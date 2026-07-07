@@ -1106,25 +1106,36 @@ export default function RoutineEditPage({
 
     const [discardOpen, setDiscardOpen] = useState(false);
 
+    // Holds the navigation continuation (`proceed`) while the discard modal is
+    // open, so confirm can complete a Home/hamburger jump instead of just
+    // popping back once.
+    const pendingNavRef = useRef(null);
+
     // While this is the ACTIVE (top) page, register a nav guard so the back arrow
-    // / browser-back prompt before discarding unsaved edits. Returning false
-    // blocks the pop. Gated on `active`, not just `open`: when a sub-editor
+    // / browser-back / Home logo / hamburger prompt before discarding unsaved
+    // edits. Returning false blocks the navigation; the stashed `proceed` runs it
+    // after confirm. Gated on `active`, not just `open`: when a sub-editor
     // (e.g. "＋ New …") is pushed on top, this page stays mounted but must
     // release the shared guard so the sub-editor's own back/close works.
     useEffect(() => {
         if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = () => {
+        navGuardRef.current = (proceed) => {
             if (!isDirtyRef.current) return true;
+            pendingNavRef.current = proceed ?? null;
             setDiscardOpen(true);
             return false;
         };
-        return () => { navGuardRef.current = null; };
+        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
     }, [open, active, navGuardRef]);
 
     function confirmDiscard() {
         setDiscardOpen(false);
         if (navGuardRef) navGuardRef.current = null;
-        onClose();
+        const proceed = pendingNavRef.current;
+        pendingNavRef.current = null;
+        if (proceed) proceed(); else onClose();
     }
 
     // ── Render ────────────────────────────────────────────────────────────────
@@ -1138,9 +1149,13 @@ export default function RoutineEditPage({
             open={open}
             title={isNew ? t('routineedit.title_new') : t('routineedit.title_edit')}
             onClose={onClose}
-            actions={auto?.routine_cid
-                ? <FavoriteButton cid={auto.routine_cid} favorites={favorites} onToggle={onToggleFavorite} />
-                : null}
+            actions={<>
+                {auto?.routine_cid && <FavoriteButton cid={auto.routine_cid} favorites={favorites} onToggle={onToggleFavorite} />}
+                <button className="btn btn-icon" title={t('common.save')}
+                    onClick={saveEditor} disabled={!isDirty}>
+                    <SaveIcon />
+                </button>
+            </>}
         >
             <main className="card-grid">
                 <div className="editor-content">
@@ -1240,14 +1255,6 @@ export default function RoutineEditPage({
                             </div>
                         )}
 
-                        {/* ── Save ── */}
-                        <div className="separator-line">
-                            <button className="btn btn-primary font-md" title={t('common.save')}
-                                onClick={saveEditor} disabled={!isDirty}>
-                                <SaveIcon /> {t('common.save')}
-                            </button>
-                        </div>
-
                     </div>
             </main>
 
@@ -1259,7 +1266,7 @@ export default function RoutineEditPage({
                 confirmLabel={t('common.discard')}
                 danger={true}
                 onConfirm={confirmDiscard}
-                onCancel={() => setDiscardOpen(false)}
+                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
             />
 
             {/* Action delete confirm */}
