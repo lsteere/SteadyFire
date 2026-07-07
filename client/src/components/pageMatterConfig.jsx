@@ -356,7 +356,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                 {/* ── Matter Server ────────────────────────────────────────── */}
                 <div className="card">
                     <div className="drawer-section-title" style={{ display: 'flex', alignItems: 'center' }}>
-                        {t('matter.server_section')} <RestartBadge />
+                        {t('matter.server_section')} {matterDirty && <RestartBadge />}
                     </div>
 
                     <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
