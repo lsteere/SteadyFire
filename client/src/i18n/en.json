@@ -53,6 +53,7 @@
   "curveedit.need_row": "Add at least one time.",
   "curveedit.finish_rows": "Finish each time row.",
   "curveedit.bad_value": "Brightness must be 0–100%.",
+  "curveedit.discard_body": "Your unsaved changes to this time-curve will be lost.",
   "curvepicker.default_label": "Brightness by time of day",
   "curvepicker.none": "None",
   "curvepicker.edit": "Edit time-curve",

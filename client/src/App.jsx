@@ -1369,6 +1369,8 @@ export default function App() {
                         send={send}
                         onSaved={saved => { if (saved) setLastCreatedCurveId(saved.curve_cid); }}
                         onClose={popPage}
+                        navGuardRef={navGuardRef}
+                        active={active}
                     />
                 );
 

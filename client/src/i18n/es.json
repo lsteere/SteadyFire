@@ -55,6 +55,7 @@
   "curveedit.need_row": "Añade al menos una hora.",
   "curveedit.finish_rows": "Completa cada fila de hora.",
   "curveedit.bad_value": "El brillo debe estar entre 0 y 100 %.",
+  "curveedit.discard_body": "Se perderán los cambios sin guardar de esta curva.",
   "curvepicker.default_label": "Brillo según la hora del día",
   "curvepicker.none": "Ninguna",
   "curvepicker.edit": "Editar curva",

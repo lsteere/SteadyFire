@@ -8,16 +8,23 @@
 // consumer policy, so it's an allowed value here.
 // ============================================================================
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { SaveIcon } from '../utils/Icons.jsx';
-import Page        from './_page.jsx';
-import NameInput   from './_nameInput.jsx';
-import CurveEditor from './_curveEditor.jsx';
+import Page         from './_page.jsx';
+import NameInput    from './_nameInput.jsx';
+import CurveEditor  from './_curveEditor.jsx';
+import ModalConfirm from './_modalConfirm.jsx';
 import { specValid } from './_timeSpec.jsx';
 import { useT }    from '../context/I18nContext.jsx';
 
-export default function CurveEditPage({ open, initialCurve = null, send, onSaved, onClose }) {
+// Signature of the editable state, for dirty detection. Rows reduce to their
+// meaningful fields so incidental object identity doesn't read as a change.
+function curveSig(name, rows) {
+    return `${(name ?? '').trim()}|${JSON.stringify((rows ?? []).map(r => [r.from, r.value]))}`;
+}
+
+export default function CurveEditPage({ open, initialCurve = null, send, onSaved, onClose, navGuardRef, active }) {
     const { t }     = useT();
     const isNew     = !initialCurve?.curve_cid;
     const curve_cid = initialCurve?.curve_cid ?? null;
@@ -26,6 +33,47 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     const [rows,      setRows]      = useState(initialCurve?.rows ?? []);
     const [saving,    setSaving]    = useState(false);
     const [saveError, setSaveError] = useState(null);
+
+    // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
+    // The curve arrives fully in initialCurve (no async load), so the baseline
+    // signature is captured once at mount.
+    const loadedSig = useRef(curveSig(initialCurve?.name, initialCurve?.rows));
+    const isDirty = open && curveSig(nameValue, rows) !== loadedSig.current;
+    const isDirtyRef = useRef(false);
+    useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
+
+    const [discardOpen, setDiscardOpen] = useState(false);
+
+    // Holds the navigation continuation (`proceed`) while the discard modal is
+    // open, so confirm can complete a Home/hamburger jump instead of just
+    // popping back once.
+    const pendingNavRef = useRef(null);
+
+    // While this is the ACTIVE (top) page, register a nav guard so the back arrow
+    // / browser-back / Home logo / hamburger prompt before discarding unsaved
+    // edits. Returning false blocks the navigation; the stashed `proceed` runs it
+    // after confirm. Gated on `active`, not just `open`: if a sub-editor is
+    // pushed on top, this page stays mounted but must release the shared guard.
+    useEffect(() => {
+        if (!open || !active || !navGuardRef) return;
+        navGuardRef.current = (proceed) => {
+            if (!isDirtyRef.current) return true;
+            pendingNavRef.current = proceed ?? null;
+            setDiscardOpen(true);
+            return false;
+        };
+        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
+    }, [open, active, navGuardRef]);
+
+    function confirmDiscard() {
+        setDiscardOpen(false);
+        if (navGuardRef) navGuardRef.current = null;
+        const proceed = pendingNavRef.current;
+        pendingNavRef.current = null;
+        if (proceed) proceed(); else onClose();
+    }
 
     async function handleSave() {
         if (!nameValue.trim()) { setSaveError(t('curveedit.need_name')); return; }
@@ -45,6 +93,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                 ? await send(COMMANDS.CURVE_CREATE, params)
                 : await send(COMMANDS.CURVE_UPDATE, { curve_cid, ...params });
             onSaved?.(res.curve);
+            if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
             onClose();
         } catch (e) {
             setSaveError(e.message || t('common.save_failed'));
@@ -54,7 +103,13 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     }
 
     return (
-        <Page open={open} title={isNew ? t('curveedit.title_new') : t('curveedit.title_edit')} onClose={onClose}>
+        <Page open={open} title={isNew ? t('curveedit.title_new') : t('curveedit.title_edit')} onClose={onClose}
+            actions={
+                <button className="btn btn-icon" title={t('common.save')}
+                    onClick={handleSave} disabled={saving || !isDirty}>
+                    {saving ? '…' : <SaveIcon />}
+                </button>
+            }>
             <main className="card-grid">
                 <div className="editor-content">
 
@@ -80,14 +135,19 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                     </div>
 
                     {saveError && <p className="status-error">{saveError}</p>}
-
-                    <div className="separator-line">
-                        <button className="btn btn-primary font-md" title={t('common.save')} onClick={handleSave} disabled={saving}>
-                            {saving ? '…' : <SaveIcon />} {t('common.save')}
-                        </button>
-                    </div>
                 </div>
             </main>
+
+            {/* Discard unsaved changes */}
+            <ModalConfirm
+                open={discardOpen}
+                title={t('common.discard_title')}
+                body={t('curveedit.discard_body')}
+                confirmLabel={t('common.discard')}
+                danger={true}
+                onConfirm={confirmDiscard}
+                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
+            />
         </Page>
     );
 }
