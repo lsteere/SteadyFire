@@ -1516,6 +1516,26 @@ export default function WatchEditPage({
                     {/* Hold is now a per-source refinement inside the condition
                         form; there is no watch-level hold section. */}
 
+                    {/* ── Run: linked routines + alerts (one ordered list). Hidden
+                        in program mode — each program row carries its own run. ── */}
+                    {!isProgram && (
+                        <RoutineList
+                            routines={routines}
+                            alerts={alerts}
+                            linked={editRoutines}
+                            label={t('watchedit.run_label')}
+                            onChange={setEditRoutines}
+                            onOpenRoutine={onOpenRoutine}
+                            active={active}
+                            onCreateRoutine={onCreateRoutine}
+                            onCreateAlert={onCreateAlert}
+                            newRoutineId={newRoutineId}
+                            newAlertId={newAlertId}
+                            onConsumeNewRoutine={onConsumeNewRoutine}
+                            onConsumeNewAlert={onConsumeNewAlert}
+                        />
+                    )}
+
                     {/* ── Mode modifier ── (shown even with no modes yet so the
                         picker can create the first one) */}
                     {((modes || []).length > 0 || onCreateMode) && (
@@ -1560,26 +1580,6 @@ export default function WatchEditPage({
                             onCreateSchedule={onCreateSchedule}
                             newScheduleId={newScheduleId}
                             onConsumeNewSchedule={onConsumeNewSchedule}
-                        />
-                    )}
-
-                    {/* ── Run: linked routines + alerts (one ordered list). Hidden
-                        in program mode — each program row carries its own run. ── */}
-                    {!isProgram && (
-                        <RoutineList
-                            routines={routines}
-                            alerts={alerts}
-                            linked={editRoutines}
-                            label={t('watchedit.run_label')}
-                            onChange={setEditRoutines}
-                            onOpenRoutine={onOpenRoutine}
-                            active={active}
-                            onCreateRoutine={onCreateRoutine}
-                            onCreateAlert={onCreateAlert}
-                            newRoutineId={newRoutineId}
-                            newAlertId={newAlertId}
-                            onConsumeNewRoutine={onConsumeNewRoutine}
-                            onConsumeNewAlert={onConsumeNewAlert}
                         />
                     )}
 
