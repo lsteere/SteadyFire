@@ -1378,7 +1378,13 @@ export default function WatchEditPage({
     if (!open) return null;
 
     return (
-        <Page open={open} title={isNew ? t('watchedit.title_new') : (presetDeviceName || t('watchedit.title_edit'))} onClose={onClose}>
+        <Page open={open} title={isNew ? t('watchedit.title_new') : (presetDeviceName || t('watchedit.title_edit'))} onClose={onClose}
+            actions={
+                <button className="btn btn-icon" title={t('common.save')}
+                    onClick={saveEditor} disabled={!canSave || !isDirty}>
+                    {saving ? '…' : <SaveIcon />}
+                </button>
+            }>
             <main className="card-grid">
                 <div className="editor-content">
 
@@ -1574,14 +1580,6 @@ export default function WatchEditPage({
                     )}
 
                     {saveError && <p className="status-error">{saveError}</p>}
-
-                    {/* ── Save ── */}
-                    <div className="separator-line">
-                        <button className="btn btn-primary font-md" title={t('common.save')}
-                            onClick={saveEditor} disabled={!canSave || !isDirty}>
-                            {saving ? '…' : <SaveIcon />} {t('common.save')}
-                        </button>
-                    </div>
                 </div>
             </main>
 
