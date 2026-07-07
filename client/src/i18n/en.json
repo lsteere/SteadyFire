@@ -294,7 +294,7 @@
   "detail.identifying": "Identifying… {secs}s",
   "detail.identify": "Identify",
   "detail.not_assigned": "Not assigned",
-  "detail.type_service": "Edit Service",
+  "detail.type_service": "Service Manager",
   "detail.type_device": "Device",
   "detail.type_group": "Group",
   "detail.type_kit": "Kit",

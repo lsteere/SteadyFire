@@ -18,7 +18,7 @@
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
 import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon } from '../utils/Icons.jsx';
-import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from './_deviceComponents.jsx';
+import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { deviceNameFromCid, qualifyLabel } from '../utils/helpers.js';
@@ -160,6 +160,13 @@ export default function RoutineEditPage({
     const [triggers, setTriggers] = useState([]);
     const [groups,   setGroups]   = useState([]);
 
+    // Representative service icon per group, read from the synthetic is_group
+    // device DEVICE_GET_ALL emits alongside real devices. Shared by the action
+    // picker and the Triggered-by watch icons.
+    const groupIconByCid = new Map((devices || []).filter(d => d.is_group).map(d => [d.device_cid, d.services?.[0]?.icon_name ?? null]));
+    // Service-type icon per endpoint — resolves a watch source's device image.
+    const serviceIconByEp = new Map((devices || []).flatMap(d => (d.services || []).map(s => [s.endpoint_cid, s.icon_name ?? null])));
+
     // Flat action-target list: ONE entry per commandable SERVICE (labelled
     // "Service (Location)" via the shared resolver) plus each commandable group.
     // The picker selects a service directly — no device→service two-step — so every
@@ -179,12 +186,9 @@ export default function RoutineEditPage({
                 out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location, icon_name: s.icon_name ?? null });
             }
         }
-        // Representative service icon per group, read from the synthetic is_group
-        // device DEVICE_GET_ALL emits alongside real devices.
-        const groupIcon = new Map((devices || []).filter(d => d.is_group).map(d => [d.device_cid, d.services?.[0]?.icon_name ?? null]));
         for (const g of (groups || [])) {
             if (!g.has_commands) continue;
-            out.push({ is_group: true, cluster_group_cid: g.cluster_group_cid, name: g.name, icon_name: groupIcon.get(g.cluster_group_cid) ?? null });
+            out.push({ is_group: true, cluster_group_cid: g.cluster_group_cid, name: g.name, icon_name: groupIconByCid.get(g.cluster_group_cid) ?? null });
         }
         return out.sort(byDeviceName);
     })();
@@ -1268,15 +1272,20 @@ export default function RoutineEditPage({
                                 {selectedTriggerCids.length === 0 && (
                                     <p className="detail-empty">{t('routineedit.triggered_by_none')}</p>
                                 )}
-                                {selectedTriggerCids.map(cid => (
-                                    <div key={cid}>
-                                        <SwipeToDelete className="item-row" onDelete={() => toggleTrigger(cid)}>
-                                            <div className="item-header">
-                                                <span className="font-md">{triggers.find(tr => tr.trigger_cid === cid)?.name ?? cid}</span>
-                                            </div>
-                                        </SwipeToDelete>
-                                    </div>
-                                ))}
+                                {selectedTriggerCids.map(cid => {
+                                    const trigger = triggers.find(tr => tr.trigger_cid === cid);
+                                    return (
+                                        <div key={cid}>
+                                            <SwipeToDelete className="item-row" onDelete={() => toggleTrigger(cid)}>
+                                                <div className="item-header">
+                                                    <span className="font-md" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                                        {getWatchIcon(trigger, groupIconByCid, serviceIconByEp)}{trigger?.name ?? cid}
+                                                    </span>
+                                                </div>
+                                            </SwipeToDelete>
+                                        </div>
+                                    );
+                                })}
                             </div>
                         )}
 
@@ -1397,7 +1406,7 @@ export default function RoutineEditPage({
                 open={triggerSheetOpen}
                 title={t('routineedit.triggered_by_title')}
                 options={[
-                    ...triggers.map(tr => ({ value: tr.trigger_cid, label: tr.name || tr.trigger_cid })),
+                    ...triggers.map(tr => ({ value: tr.trigger_cid, label: tr.name || tr.trigger_cid, icon: getWatchIcon(tr, groupIconByCid, serviceIconByEp) })),
                     ...newItemOption(ADD_WATCH, t('noun.watch'), !!onCreateWatch),
                 ]}
                 multiSelect

@@ -35,7 +35,7 @@ import { parseId }         from '../../../shared/cid.js';
 import { deviceLabel, nodeCidOf, watchFireMode, routinesControlEndpoint, qualifyLabel } from '../utils/helpers.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph } from '../utils/Icons.jsx';
-import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from './_deviceComponents.jsx';
+import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
 import Page                from './_page.jsx';
 import NameInput           from './_nameInput.jsx';
 import ModalConfirm        from './_modalConfirm.jsx';
@@ -727,8 +727,10 @@ export default function WatchEditPage({
             return deviceOrGroupOption({ is_group: true, cluster_group_cid: group_cid, name: '',
                 icon_name: groupIconByCid.get(group_cid) ?? null }).icon;
         }
-        const svc = triggerServices.find(s => s.endpoint_cid === source.target_cid);
-        return deviceOrGroupOption({ endpoint_cid: source.target_cid, name: '',
+        // target_cid is attribute-level — trim to the endpoint to find the service.
+        const { endpoint_cid } = parseId(source.target_cid);
+        const svc = triggerServices.find(s => s.endpoint_cid === endpoint_cid);
+        return deviceOrGroupOption({ endpoint_cid, name: '',
             icon_name: svc?.icon_name ?? null }).icon;
     }
 
