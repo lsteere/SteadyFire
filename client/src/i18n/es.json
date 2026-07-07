@@ -709,6 +709,7 @@
   "schededit.finish_from": "Termina una hora \"Desde\".",
   "schededit.finish_until": "Termina una hora \"Hasta\".",
   "schededit.need_day": "Elige al menos un día o añade una fecha especial.",
+  "schededit.discard_body": "Se perderán los cambios sin guardar de este horario.",
   "schededit.specific_date": "＋ Fecha específica…",
   "schededit.title_new": "Nuevo horario",
   "schededit.title_edit": "Editar horario",

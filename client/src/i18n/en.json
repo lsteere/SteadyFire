@@ -712,6 +712,7 @@
   "schededit.finish_from": "Finish a \"From\" time.",
   "schededit.finish_until": "Finish an \"Until\" time.",
   "schededit.need_day": "Pick at least one day or add a special date.",
+  "schededit.discard_body": "Your unsaved changes to this schedule will be lost.",
   "schededit.specific_date": "＋ Specific date…",
   "schededit.title_new": "New Schedule",
   "schededit.title_edit": "Edit Schedule",

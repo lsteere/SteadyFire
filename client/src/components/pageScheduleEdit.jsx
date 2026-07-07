@@ -15,11 +15,12 @@
 // segmentsToState. Time-spec + day-chip building blocks come from _timeSpec.
 // ============================================================================
 
-import { useState, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, DAYS } from '../../../shared/Shared.js';
 import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
+import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import SwipeToDelete from './_swipeToDelete.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, TimeSpecField, DayChips } from './_timeSpec.jsx';
@@ -36,6 +37,11 @@ const holidayRuleLabel = (v, t) => t(HOLIDAY_RULES.find(r => r.value === v)?.lab
 
 const ADD_SPECIFIC = '__specific_date__';
 const emptyFrame   = () => ({ start: null, end: null });
+
+// Signature of the editable state, for dirty detection. State objects are
+// built with stable shapes (segmentsToState / literal spreads), so a plain
+// stringify compares content reliably.
+const schedSig = (name, groups, specials) => JSON.stringify([(name ?? '').trim(), groups, specials]);
 
 // ── segment <-> editor-state conversion ─────────────────────────────────────
 
@@ -153,7 +159,7 @@ function groupSummary(g, settings, t) {
     return `${daysLabel(g.days, t)} · ${framesLabel(g.frames, settings, t)}${rule}`;
 }
 
-export default function ScheduleEditPage({ open, initialSchedule = null, send, onSaved, onClose }) {
+export default function ScheduleEditPage({ open, initialSchedule = null, send, onSaved, onClose, navGuardRef, active }) {
     const isNew        = !initialSchedule?.schedule_cid;
     const schedule_cid = initialSchedule?.schedule_cid ?? null;
 
@@ -177,6 +183,13 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
     const [saving,    setSaving]    = useState(false);
     const [saveError, setSaveError] = useState(null);
 
+    // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
+    // Baseline signature: the initial state on first render covers a NEW
+    // schedule; the load effect below re-captures it once the saved schedule
+    // arrives (edit is async, unlike the curve editor).
+    const loadedSig = useRef(null);
+    if (loadedSig.current === null) loadedSig.current = schedSig(nameValue, groups, specials);
+
     // Load the full schedule (edit) and the calendar's named dates (picker).
     useEffect(() => {
         if (!open) return;
@@ -192,10 +205,12 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                     const res  = await send(COMMANDS.SCHEDULE_GET, { schedule_cid });
                     const full = res.schedule;
                     if (full) {
-                        setNameValue(full.name ?? '');
                         const { groups: g, specials: s } = segmentsToState(full.segments);
-                        setGroups(g.length ? g : [{ days: DAYS.ALL, holidays: 'ignore', frames: [emptyFrame()] }]);
+                        const gg = g.length ? g : [{ days: DAYS.ALL, holidays: 'ignore', frames: [emptyFrame()] }];
+                        setNameValue(full.name ?? '');
+                        setGroups(gg);
                         setSpecials(s);
+                        loadedSig.current = schedSig(full.name ?? '', gg, s);
                     }
                 } catch (e) { setSaveError(e.message); }
             }
@@ -285,6 +300,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                 ? await send(COMMANDS.SCHEDULE_CREATE, params)
                 : await send(COMMANDS.SCHEDULE_UPDATE, { schedule_cid, ...params });
             onSaved?.(res.schedule);
+            if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
             onClose();
         } catch (e) {
             setSaveError(e.message || t('common.save_failed'));
@@ -298,8 +314,51 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
         { value: ADD_SPECIFIC, label: t('schededit.specific_date') },
     ];
 
+    const isDirty = open && schedSig(nameValue, groups, specials) !== loadedSig.current;
+    const isDirtyRef = useRef(false);
+    useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
+
+    const [discardOpen, setDiscardOpen] = useState(false);
+
+    // Holds the navigation continuation (`proceed`) while the discard modal is
+    // open, so confirm can complete a Home/hamburger jump instead of just
+    // popping back once.
+    const pendingNavRef = useRef(null);
+
+    // While this is the ACTIVE (top) page, register a nav guard so the back arrow
+    // / browser-back / Home logo / hamburger prompt before discarding unsaved
+    // edits. Returning false blocks the navigation; the stashed `proceed` runs it
+    // after confirm. Gated on `active`, not just `open`: if a sub-editor is
+    // pushed on top, this page stays mounted but must release the shared guard.
+    useEffect(() => {
+        if (!open || !active || !navGuardRef) return;
+        navGuardRef.current = (proceed) => {
+            if (!isDirtyRef.current) return true;
+            pendingNavRef.current = proceed ?? null;
+            setDiscardOpen(true);
+            return false;
+        };
+        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
+    }, [open, active, navGuardRef]);
+
+    function confirmDiscard() {
+        setDiscardOpen(false);
+        if (navGuardRef) navGuardRef.current = null;
+        const proceed = pendingNavRef.current;
+        pendingNavRef.current = null;
+        if (proceed) proceed(); else onClose();
+    }
+
     return (
-        <Page open={open} title={isNew ? t('schededit.title_new') : t('schededit.title_edit')} onClose={onClose}>
+        <Page open={open} title={isNew ? t('schededit.title_new') : t('schededit.title_edit')} onClose={onClose}
+            actions={
+                <button className="btn btn-icon" title={t('common.save')}
+                    onClick={handleSave} disabled={saving || !isDirty}>
+                    {saving ? '…' : <SaveIcon />}
+                </button>
+            }>
             <main className="card-grid">
                 <div className="editor-content">
 
@@ -462,14 +521,19 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                     </div>
 
                     {saveError && <p className="status-error">{saveError}</p>}
-
-                    <div className="separator-line">
-                        <button className="btn btn-primary font-md" title={t('common.save')} onClick={handleSave} disabled={saving}>
-                            {saving ? '…' : <SaveIcon />} {t('common.save')}
-                        </button>
-                    </div>
                 </div>
             </main>
+
+            {/* Discard unsaved changes */}
+            <ModalConfirm
+                open={discardOpen}
+                title={t('common.discard_title')}
+                body={t('schededit.discard_body')}
+                confirmLabel={t('common.discard')}
+                danger={true}
+                onConfirm={confirmDiscard}
+                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
+            />
 
             <BottomSheet open={holidaySheet} title={t('schededit.add_special')} options={holidayOptions}
                 onSelect={addSpecialDate} onClose={() => setHolidaySheet(false)} />

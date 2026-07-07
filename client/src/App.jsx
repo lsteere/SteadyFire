@@ -1347,6 +1347,8 @@ export default function App() {
                         send={send}
                         onSaved={saved => { if (saved) setLastCreatedScheduleId(saved.schedule_cid); }}
                         onClose={popPage}
+                        navGuardRef={navGuardRef}
+                        active={active}
                     />
                 );
 

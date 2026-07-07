@@ -1378,7 +1378,11 @@ export default function WatchEditPage({
     if (!open) return null;
 
     return (
-        <Page open={open} title={isNew ? t('watchedit.title_new') : (presetDeviceName || t('watchedit.title_edit'))} onClose={onClose}
+        <Page open={open}
+            title={isProgram
+                ? (isNew ? t('schededit.title_new') : t('schededit.title_edit'))
+                : (isNew ? t('watchedit.title_new') : (presetDeviceName || t('watchedit.title_edit')))}
+            onClose={onClose}
             actions={
                 <button className="btn btn-icon" title={t('common.save')}
                     onClick={saveEditor} disabled={!canSave || !isDirty}>
