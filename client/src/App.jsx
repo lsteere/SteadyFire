@@ -1398,6 +1398,7 @@ export default function App() {
                         onSaved={upsertAlert}
                         onClose={popPage}
                         navGuardRef={navGuardRef}
+                        active={active}
                     />
                 );
 

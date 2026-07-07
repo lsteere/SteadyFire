@@ -16,6 +16,7 @@
 //   onSaved(alert)  — optional persist callback (the manager also reloads on return)
 //   onClose()       — dismiss the page (pop the nav stack)
 //   navGuardRef     — ref the page populates while dirty so back-navigation prompts
+//   active          — pane-active flag from renderPage; guard registers only on top
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -67,7 +68,7 @@ function actionsSig(list) {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function AlertEditPage({ open, initialAlert, send, onSaved, onClose, navGuardRef }) {
+export default function AlertEditPage({ open, initialAlert, send, onSaved, onClose, navGuardRef, active }) {
     const { t } = useT();
     const isNew = !initialAlert?.alert_id;
 
@@ -345,27 +346,48 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     const isDirtyRef = useRef(false);
     useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
 
+    // Holds the navigation continuation (`proceed`) while the discard modal is
+    // open, so confirm can complete a Home/hamburger jump instead of just
+    // popping back once.
+    const pendingNavRef = useRef(null);
+
+    // While this is the ACTIVE (top) page, register a nav guard so the back arrow
+    // / browser-back / Home logo / hamburger prompt before discarding unsaved
+    // edits. Returning false blocks the navigation; the stashed `proceed` runs it
+    // after confirm. Gated on `active`, not just `open`: if a sub-editor is
+    // pushed on top, this page stays mounted but must release the shared guard.
     useEffect(() => {
-        if (!open || !navGuardRef) return;
-        navGuardRef.current = () => {
+        if (!open || !active || !navGuardRef) return;
+        navGuardRef.current = (proceed) => {
             if (!isDirtyRef.current) return true;
+            pendingNavRef.current = proceed ?? null;
             setDiscardOpen(true);
             return false;
         };
-        return () => { navGuardRef.current = null; };
-    }, [open, navGuardRef]);
+        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
+    }, [open, active, navGuardRef]);
 
     function confirmDiscard() {
         setDiscardOpen(false);
         if (navGuardRef) navGuardRef.current = null;
-        onClose();
+        const proceed = pendingNavRef.current;
+        pendingNavRef.current = null;
+        if (proceed) proceed(); else onClose();
     }
 
     // ── Render ────────────────────────────────────────────────────────────────
     if (!open) return null;
 
     return (
-        <Page open={open} title={isNew ? t('alertedit.title_new') : t('alertedit.title_edit')} onClose={onClose}>
+        <Page open={open} title={isNew ? t('alertedit.title_new') : t('alertedit.title_edit')} onClose={onClose}
+            actions={
+                <button className="btn btn-icon" title={t('common.save')}
+                    onClick={saveEditor} disabled={!isDirty || saving || !nameValue.trim()}>
+                    {saving ? '…' : <SaveIcon />}
+                </button>
+            }>
             <main className="card-grid">
                 <div className="editor-content">
                     {/* Name + description */}
@@ -466,13 +488,6 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                         )}
                     </div>
 
-                    {/* Save */}
-                    <div className="separator-line">
-                        <button className="btn btn-primary font-md" title={t('common.save')}
-                            onClick={saveEditor} disabled={!isDirty || saving || !nameValue.trim()}>
-                            <SaveIcon /> {saving ? t('common.saving') : t('common.save')}
-                        </button>
-                    </div>
                 </div>
             </main>
 
@@ -484,7 +499,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                 confirmLabel={t('common.discard')}
                 danger={true}
                 onConfirm={confirmDiscard}
-                onCancel={() => setDiscardOpen(false)}
+                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
             />
 
             {/* Action delete confirm */}
