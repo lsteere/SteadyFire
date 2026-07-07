@@ -166,23 +166,33 @@ export default function ModeEditPage({
 
     const [discardOpen, setDiscardOpen] = useState(false);
 
+    // Holds the navigation continuation (`proceed`) while the discard modal is
+    // open, so confirm can complete a Home/hamburger jump instead of just
+    // popping back once.
+    const pendingNavRef = useRef(null);
+
     // Gated on `active` (top page), not just `open`: when a sub-editor (e.g.
     // "＋ New …") is pushed on top, this page stays mounted but must release the
     // shared guard so the sub-editor's own back/close works.
     useEffect(() => {
         if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = () => {
+        navGuardRef.current = (proceed) => {
             if (!isDirtyRef.current) return true;
+            pendingNavRef.current = proceed ?? null;
             setDiscardOpen(true);
             return false;
         };
-        return () => { navGuardRef.current = null; };
+        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
     }, [open, active]); // eslint-disable-line react-hooks/exhaustive-deps
 
     function confirmDiscard() {
         setDiscardOpen(false);
         if (navGuardRef) navGuardRef.current = null;
-        onClose();
+        const proceed = pendingNavRef.current;
+        pendingNavRef.current = null;
+        if (proceed) proceed(); else onClose();
     }
 
     if (!open) return null;
@@ -195,7 +205,13 @@ export default function ModeEditPage({
     };
 
     return (
-        <Page open={open} title={isNew ? t('modeedit.title_new') : t('modeedit.title_edit')} onClose={onClose}>
+        <Page open={open} title={isNew ? t('modeedit.title_new') : t('modeedit.title_edit')} onClose={onClose}
+            actions={
+                <button className="btn btn-icon" title={t('common.save')}
+                    onClick={saveEditor} disabled={saving || !isDirty}>
+                    {saving ? '…' : <SaveIcon />}
+                </button>
+            }>
             <main className="card-grid">
                 <div className="editor-content">
                     {/* Name + description */}
@@ -226,13 +242,6 @@ export default function ModeEditPage({
                         {...newActionProps}
                     />
 
-                    {/* Save */}
-                    <div className="separator-line">
-                        <button className="btn btn-primary font-md" title={t('common.save')}
-                            onClick={saveEditor} disabled={saving || !isDirty}>
-                            {saving ? '…' : <SaveIcon />} {t('common.save')}
-                        </button>
-                    </div>
                 </div>
             </main>
 
@@ -243,7 +252,7 @@ export default function ModeEditPage({
                 confirmLabel={t('common.discard')}
                 danger
                 onConfirm={confirmDiscard}
-                onCancel={() => setDiscardOpen(false)}
+                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
             />
         </Page>
     );
