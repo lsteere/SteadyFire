@@ -506,7 +506,7 @@
   "routineedit.stops_on_error": "se detiene si hay error",
   "routineedit.triggered_by": "Disparado por:",
   "routineedit.triggered_by_title": "Disparado por",
-  "routineedit.none_paren": "— Ninguno —",
+  "routineedit.triggered_by_none": "— Ninguno — solo se ejecuta al iniciarse directamente",
   "routineedit.discard_body": "Se perderán los cambios sin guardar de esta rutina.",
   "routineedit.delete_step": "¿Eliminar paso n.º {num} — {label}?",
   "routineedit.action_fallback": "Acción",

@@ -200,6 +200,9 @@ export default function RoutineEditPage({
     const [selectedTriggerCids, setSelectedTriggerCids] = useState([]);
     const [origTriggerCids,     setOrigTriggerCids]     = useState([]);
     const [triggerSheetOpen,    setTriggerSheetOpen]    = useState(false);
+    // Buffered picks in the open trigger sheet — committed on Done, discarded on
+    // Cancel/overlay dismissal (same pattern as the watch editor's mode sheet).
+    const [pendingTriggerCids,  setPendingTriggerCids]  = useState([]);
 
     // ── "＋ New …" create round-trips ─────────────────────────────────────────
     // Armed while the user is off creating a new watch (Triggered by) or alert
@@ -363,7 +366,7 @@ export default function RoutineEditPage({
 
     // Triggered-by sheet tap router: the "＋ New watch…" row arms the create
     // round-trip (and closes the sheet — it portals to <body>, so it would float
-    // over the pushed editor); every other row toggles selection.
+    // over the pushed editor); every other row toggles the pending buffer.
     function handlePickTrigger(value) {
         if (value === ADD_WATCH) {
             watchBaselineRef.current = newTriggerId ?? null;
@@ -372,7 +375,19 @@ export default function RoutineEditPage({
             onCreateWatch?.();
             return;
         }
-        toggleTrigger(value);
+        setPendingTriggerCids(prev => prev.includes(value) ? prev.filter(c => c !== value) : [...prev, value]);
+    }
+
+    // Open the trigger sheet with the buffer seeded from the committed selection.
+    function openTriggerSheet() {
+        setPendingTriggerCids(selectedTriggerCids);
+        setTriggerSheetOpen(true);
+    }
+
+    // Done: commit the buffer to the live selection.
+    function commitTriggerSheet() {
+        setSelectedTriggerCids(pendingTriggerCids);
+        setTriggerSheetOpen(false);
     }
 
     // On return from the watch editor, auto-select the new watch if one appeared
@@ -1243,15 +1258,25 @@ export default function RoutineEditPage({
                             Mode picker — the owner establishes that link itself) */}
                         {!hideTriggers && (triggers.length > 0 || onCreateWatch) && (
                             <div className="separator-line">
-                                <div className="field">
-                                    <label className="font-lg dim">{t('routineedit.triggered_by')}</label>
-                                    <button className="sheet-trigger" onClick={() => setTriggerSheetOpen(true)}>
-                                        {selectedTriggerCids.length > 0
-                                            ? <span>{selectedTriggerCids.map(cid => triggers.find(tr => tr.trigger_cid === cid)?.name ?? cid).join(', ')}</span>
-                                            : <span className="sheet-trigger-placeholder">{t('routineedit.none_paren')}</span>}
-                                        <span className="sheet-trigger-arrow">▾</span>
-                                    </button>
+                                <div className="section-header">
+                                    <div className="name font-lg dim">
+                                        {t('routineedit.triggered_by')}
+                                        <button className="btn btn-icon btn-icon--small" title={t('common.add')}
+                                            onClick={openTriggerSheet}><AddIcon/></button>
+                                    </div>
                                 </div>
+                                {selectedTriggerCids.length === 0 && (
+                                    <p className="detail-empty">{t('routineedit.triggered_by_none')}</p>
+                                )}
+                                {selectedTriggerCids.map(cid => (
+                                    <div key={cid}>
+                                        <SwipeToDelete className="item-row" onDelete={() => toggleTrigger(cid)}>
+                                            <div className="item-header">
+                                                <span className="font-md">{triggers.find(tr => tr.trigger_cid === cid)?.name ?? cid}</span>
+                                            </div>
+                                        </SwipeToDelete>
+                                    </div>
+                                ))}
                             </div>
                         )}
 
@@ -1376,9 +1401,10 @@ export default function RoutineEditPage({
                     ...newItemOption(ADD_WATCH, t('noun.watch'), !!onCreateWatch),
                 ]}
                 multiSelect
-                values={selectedTriggerCids}
+                values={pendingTriggerCids}
                 onSelect={handlePickTrigger}
-                onClose={() => setTriggerSheetOpen(false)}
+                onClose={commitTriggerSheet}
+                onCancel={() => setTriggerSheetOpen(false)}
             />
             <BottomSheet
                 open={onErrorSheetOpen}
