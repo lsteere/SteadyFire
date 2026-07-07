@@ -35,7 +35,7 @@ import BehaviorsSection from './_behaviorsSection.jsx';
 import { TelemetrySection } from './_telemetryChart.jsx';
 import EventLogSection from './_eventLogSection.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
-import { AddIcon, DragIcon, FavoriteButton } from '../utils/Icons.jsx';
+import { AddIcon, DragIcon, SaveIcon, FavoriteButton } from '../utils/Icons.jsx';
 import { ServiceOptionIcon } from './_deviceComponents.jsx';
 
 export default function ContainerDetailPage({
@@ -62,14 +62,22 @@ export default function ContainerDetailPage({
     const [memberError,    setMemberError]    = useState('');
 
     // Buffered-editor state. This page is a live editor: member adds/removes/
-    // reorders and the rename are held in memory (in `device`) and only written
-    // to the server when the user confirms Save on back-out. Baseline snapshots
-    // (member ids + name at load) drive both the dirty check and the save diff.
+    // reorders and the rename are held in memory (in `device`) and written to
+    // the server on the header Save icon. Leaving while dirty prompts the
+    // standard Cancel (stay) / Discard (leave) dialog, same as every editor.
+    // Baseline snapshots (member ids + name at load, rebaselined on save)
+    // drive both the dirty check and the save diff.
     const [discardOpen, setDiscardOpen] = useState(false);
+    const [saving,      setSaving]      = useState(false);
     const origMembersRef = useRef([]);    // member ids at load (order-significant)
     const origNameRef    = useRef('');    // label at load
     const isDirtyRef     = useRef(false);
     const deviceRef      = useRef(null);  // latest device for guard closures
+    const keptRef        = useRef(false); // deferred-new container saved at least once
+    // Holds the navigation continuation (`proceed`) while the discard modal is
+    // open, so confirm can complete a Home/hamburger jump instead of just
+    // popping back once.
+    const pendingNavRef  = useRef(null);
 
     const isKit = device?.is_kit === true;
 
@@ -90,6 +98,7 @@ export default function ContainerDetailPage({
             });
             origMembersRef.current = [];
             origNameRef.current    = '';
+            keptRef.current        = false;
             setNameInput('');
             setEditingName(true);
             setLoading(false);
@@ -127,31 +136,38 @@ export default function ContainerDetailPage({
         onClusterStateChange.current = patchClusterState;
     }
 
-    // Keep the dirty flag + a device handle fresh for the nav-guard closure.
     // Dirty = member set/order differs from the load snapshot, or the name was
-    // edited. Runs every render (cheap) so the guard always sees current state.
+    // edited. Computed in render (drives the header Save icon) and mirrored
+    // into refs every render so the nav-guard closure always sees current state.
+    const curMemberIds = (device?.services || [])
+        .map(s => device?.is_kit === true ? s.endpoint_cid : s.member_cluster_cid)
+        .filter(Boolean);
+    const isDirty = !!device && (
+        curMemberIds.length !== origMembersRef.current.length
+        || curMemberIds.some((id, i) => id !== origMembersRef.current[i])
+        || (device.name ?? '') !== origNameRef.current
+    );
     useEffect(() => {
-        deviceRef.current = device;
-        const kit    = device?.is_kit === true;
-        const curIds = (device?.services || []).map(s => kit ? s.endpoint_cid : s.member_cluster_cid).filter(Boolean);
-        const orig   = origMembersRef.current;
-        const membersChanged = curIds.length !== orig.length || curIds.some((id, i) => id !== orig[i]);
-        const nameChanged    = !!device && (device.name ?? '') !== origNameRef.current;
-        isDirtyRef.current = !!device && (membersChanged || nameChanged);
+        deviceRef.current  = device;
+        isDirtyRef.current = isDirty;
     });
 
-    // While this is the ACTIVE (top) page, guard back-navigation: a clean exit on
-    // a container created this cycle silently deletes it (nothing was kept); a
-    // dirty exit prompts Save / Discard. Gated on `active` so a pushed sub-page
-    // (e.g. a member's service page) releases the shared guard.
+    // While this is the ACTIVE (top) page, guard back-navigation: a clean exit
+    // on a never-saved container created this cycle silently deletes it
+    // (nothing was kept); a dirty exit prompts the standard Cancel (stay) /
+    // Discard (leave) dialog. Gated on `active` so a pushed sub-page (e.g. a
+    // member's service page) releases the shared guard.
     useEffect(() => {
         if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = () => {
-            if (!isDirtyRef.current) { if (newGroup) fireDelete(); return true; }
+        navGuardRef.current = (proceed) => {
+            if (!isDirtyRef.current) { if (newGroup && !keptRef.current) fireDelete(); return true; }
+            pendingNavRef.current = proceed ?? null;
             setDiscardOpen(true);
             return false;
         };
-        return () => { navGuardRef.current = null; };
+        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
     }, [open, active, newGroup]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // A new container has no Save/Cancel affordance (naming is part of creation),
@@ -351,20 +367,35 @@ export default function ContainerDetailPage({
         }
     }
 
-    // Save/Discard resolutions for the back-out prompt. Both clear the nav guard
-    // so the subsequent onClose() pops instead of re-prompting.
-    async function saveAndClose() {
-        try { await flush(); }
-        catch (e) { setDiscardOpen(false); setMemberError(e.message || t('detail.add_members_failed')); return; }
-        setDiscardOpen(false);
-        if (navGuardRef) navGuardRef.current = null;
-        onClose();
+    // Header Save: flush the buffer and STAY on the page, rebaselining the
+    // snapshots so the editor is clean again. A saved deferred-new container is
+    // "kept" — the clean-exit / discard cleanup must no longer delete it.
+    async function saveNow() {
+        if (saving || !device) return;
+        setSaving(true); setMemberError('');
+        try {
+            await flush();
+            origMembersRef.current = curMemberIds;
+            const name = (device.name ?? '').trim();
+            if (name) origNameRef.current = name;
+            keptRef.current = true;
+        } catch (e) {
+            setMemberError(e.message || t('detail.add_members_failed'));
+        } finally {
+            setSaving(false);
+        }
     }
-    function discardAndClose() {
+
+    // Discard = leave and drop the buffer; a never-saved container created this
+    // cycle is deleted (a failed mid-flush create left a partial one — clean it
+    // up too). Completes the stashed navigation (Home/hamburger) when present.
+    function confirmDiscard() {
         setDiscardOpen(false);
-        if (newGroup) fireDelete();
+        if (newGroup && !keptRef.current) fireDelete();
         if (navGuardRef) navGuardRef.current = null;
-        onClose();
+        const proceed = pendingNavRef.current;
+        pendingNavRef.current = null;
+        if (proceed) proceed(); else onClose();
     }
 
     // Drag-to-reorder members — buffered: reorder device.services locally; the
@@ -415,9 +446,13 @@ export default function ContainerDetailPage({
             <Header
                 title={headerType}
                 onClose={onClose}
-                actions={device?.device_cid
-                    ? <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={onToggleFavorite} />
-                    : undefined}
+                actions={<>
+                    {device?.device_cid && <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={onToggleFavorite} />}
+                    <button className="btn btn-icon" title={t('common.save')}
+                        onClick={saveNow} disabled={saving || !isDirty}>
+                        {saving ? '…' : <SaveIcon />}
+                    </button>
+                </>}
             />
 
             {loading && <p className="status-loading">{t('common.loading')}</p>}
@@ -553,16 +588,15 @@ export default function ContainerDetailPage({
                 onCancel={() => { setPendingMembers([]); setMemberSheet(false); }}
             />
 
-            {/* Back-out prompt: only shown when there are unsaved changes. */}
+            {/* Discard unsaved changes — standard editor prompt. */}
             <ModalConfirm
                 open={discardOpen}
-                title={t('detail.save_changes_title')}
-                body={t('detail.save_changes_body')}
-                confirmLabel={t('common.save')}
-                cancelLabel={t('common.discard')}
-                danger={false}
-                onConfirm={saveAndClose}
-                onCancel={discardAndClose}
+                title={t('common.discard_title')}
+                body={t('detail.discard_body')}
+                confirmLabel={t('common.discard')}
+                danger={true}
+                onConfirm={confirmDiscard}
+                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
             />
         </div>
     );
