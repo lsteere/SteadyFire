@@ -875,6 +875,7 @@
   "serverconfig.title": "Configuración del servidor",
   "serverconfig.location_failed": "No se pudo obtener la ubicación",
   "serverconfig.load_failed": "No se pudo cargar la configuración del servidor",
+  "serverconfig.discard_body": "Hay cambios de configuración sin guardar. Se perderán.",
   "serverconfig.geo_unavailable": "La geolocalización no está disponible en este navegador",
   "serverconfig.scan_failed": "Error al escanear",
   "serverconfig.protocol_adapters": "Adaptadores de protocolo",

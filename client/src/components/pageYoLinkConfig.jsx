@@ -18,11 +18,12 @@
 //   onClose    — called when the page is dismissed
 //   connStatus — connection status enum (drives the connection notice)
 
-import { useState, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
 import Header                  from './_header.jsx';
 import ConnectionNotice        from './_connectionNotice.jsx';
+import ModalConfirm            from './_modalConfirm.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
@@ -53,7 +54,7 @@ function SectionError({ msg }) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function YoLinkConfigPage({ open, send, onClose, connStatus }) {
+export default function YoLinkConfigPage({ open, send, onClose, connStatus, navGuardRef, active }) {
     const { t } = useT();
     useBodyScrollLock(open);
 
@@ -103,9 +104,8 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus }) {
             });
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    if (!open) return null;
-
-    // ---- Dirty check --------------------------------------------------------
+    // ---- Dirty check + unsaved-changes guard --------------------------------
+    // (Above the `open` early-return: hooks must run every render.)
 
     const fieldsDirty = configRef !== null && JSON.stringify(draft) !== JSON.stringify({
         enabled:   !!configRef.enabled,
@@ -116,6 +116,42 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus }) {
     });
     const secretDirty = secretChanging && secretDraft.trim().length > 0;
     const dirty = fieldsDirty || secretDirty;
+
+    const isDirtyRef = useRef(false);
+    useEffect(() => { isDirtyRef.current = dirty; }, [dirty]);
+
+    const [discardOpen, setDiscardOpen] = useState(false);
+
+    // Holds the navigation continuation (`proceed`) while the discard modal is
+    // open, so confirm can complete a Home/hamburger jump instead of just
+    // popping back once.
+    const pendingNavRef = useRef(null);
+
+    // While this is the ACTIVE (top) page, register a nav guard so the back arrow
+    // / browser-back / Home logo / hamburger prompt before discarding unsaved
+    // edits.
+    useEffect(() => {
+        if (!open || !active || !navGuardRef) return;
+        navGuardRef.current = (proceed) => {
+            if (!isDirtyRef.current) return true;
+            pendingNavRef.current = proceed ?? null;
+            setDiscardOpen(true);
+            return false;
+        };
+        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
+    }, [open, active, navGuardRef]);
+
+    function confirmDiscard() {
+        setDiscardOpen(false);
+        if (navGuardRef) navGuardRef.current = null;
+        const proceed = pendingNavRef.current;
+        pendingNavRef.current = null;
+        if (proceed) proceed(); else onClose();
+    }
+
+    if (!open) return null;
 
     // ---- Save ---------------------------------------------------------------
 
@@ -301,6 +337,17 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus }) {
                 )}
 
             </main>
+
+            {/* Discard unsaved changes */}
+            <ModalConfirm
+                open={discardOpen}
+                title={t('common.discard_title')}
+                body={t('serverconfig.discard_body')}
+                confirmLabel={t('common.discard')}
+                danger={true}
+                onConfirm={confirmDiscard}
+                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
+            />
         </div>
     );
 }

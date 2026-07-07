@@ -10,11 +10,12 @@
 //   onClose    — called when the page is dismissed
 //   connStatus — connection status enum (drives the connection notice)
 
-import { useState, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { OFFLINE_TIERS }       from '../utils/helpers.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from './_page.jsx';
+import ModalConfirm            from './_modalConfirm.jsx';
 import ConnectionNotice        from './_connectionNotice.jsx';
 import BottomSheet             from './_bottomSheet.jsx';
 import SwipeToDelete           from './_swipeToDelete.jsx';
@@ -168,7 +169,7 @@ function normalizePolicy(raw) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function ServerConfigPage({ open, send, onClose, connStatus, onOpenMatter, onOpenYoLink, onOpenSpecialDates }) {
+export default function ServerConfigPage({ open, send, onClose, connStatus, onOpenMatter, onOpenYoLink, onOpenSpecialDates, navGuardRef, active }) {
     const { user } = useUser();
     const { t } = useT();
 
@@ -373,6 +374,49 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
         (locationDraft.latitude  ?? '') !== (configRef.location?.latitude  != null ? String(configRef.location.latitude)  : '') ||
         (locationDraft.longitude ?? '') !== (configRef.location?.longitude != null ? String(configRef.location.longitude) : '')
     );
+
+    // ---- Unsaved-changes guard ----------------------------------------------
+    // Saving stays per-card (each section is its own transaction — restart-class
+    // changes must not batch with trivial ones), but leaving the page with ANY
+    // section dirty prompts before the drafts are lost.
+
+    const anyDirty = dbDirty || emailDirty || ttsDirty || audioDirty || sessionDirty
+        || overrideDirty || watchModeDirty || networkDirty || inviteDirty
+        || policyDirty || locationDirty;
+    const isDirtyRef = useRef(false);
+    useEffect(() => { isDirtyRef.current = anyDirty; }, [anyDirty]);
+
+    const [discardOpen, setDiscardOpen] = useState(false);
+
+    // Holds the navigation continuation (`proceed`) while the discard modal is
+    // open, so confirm can complete a Home/hamburger jump instead of just
+    // popping back once.
+    const pendingNavRef = useRef(null);
+
+    // While this is the ACTIVE (top) page, register a nav guard so the back arrow
+    // / browser-back / Home logo / hamburger prompt before discarding unsaved
+    // edits. Gated on `active`, not just `open`: the Matter/YoLink sub-pages push
+    // on top, and this page must release the shared guard while they're up.
+    useEffect(() => {
+        if (!open || !active || !navGuardRef) return;
+        navGuardRef.current = (proceed) => {
+            if (!isDirtyRef.current) return true;
+            pendingNavRef.current = proceed ?? null;
+            setDiscardOpen(true);
+            return false;
+        };
+        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
+    }, [open, active, navGuardRef]);
+
+    function confirmDiscard() {
+        setDiscardOpen(false);
+        if (navGuardRef) navGuardRef.current = null;
+        const proceed = pendingNavRef.current;
+        pendingNavRef.current = null;
+        if (proceed) proceed(); else onClose();
+    }
 
     // ---- Save handlers ------------------------------------------------------
 
@@ -1302,6 +1346,17 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 onSelect={addScannedDevice}
                 onClose={() => setScanSheetOpen(false)}
                 showCancel
+            />
+
+            {/* Discard unsaved changes */}
+            <ModalConfirm
+                open={discardOpen}
+                title={t('common.discard_title')}
+                body={t('serverconfig.discard_body')}
+                confirmLabel={t('common.discard')}
+                danger={true}
+                onConfirm={confirmDiscard}
+                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
             />
         </Page>
     );
