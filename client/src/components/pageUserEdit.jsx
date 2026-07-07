@@ -68,7 +68,7 @@ function RoleChip({ label, active, disabled, onClick, title }) {
     );
 }
 
-export default function UserEditPage({ open, initialAccount, send, onSaved, showToast, onClose, navGuardRef }) {
+export default function UserEditPage({ open, initialAccount, send, onSaved, showToast, onClose, navGuardRef, active }) {
     const { t }         = useT();
     const { user }      = useUser();
     const currentUserId = user?.user_id;
@@ -166,20 +166,34 @@ export default function UserEditPage({ open, initialAccount, send, onSaved, show
     const isDirtyRef = useRef(false);
     useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
 
+    // Holds the navigation continuation (`proceed`) while the discard modal is
+    // open, so confirm can complete a Home/hamburger jump instead of just
+    // popping back once.
+    const pendingNavRef = useRef(null);
+
+    // While this is the ACTIVE (top) page, register a nav guard so the back arrow
+    // / browser-back / Home logo / hamburger prompt before discarding unsaved
+    // edits. Returning false blocks the navigation; the stashed `proceed` runs it
+    // after confirm.
     useEffect(() => {
-        if (!open || !navGuardRef) return;
-        navGuardRef.current = () => {
+        if (!open || !active || !navGuardRef) return;
+        navGuardRef.current = (proceed) => {
             if (!isDirtyRef.current) return true;
+            pendingNavRef.current = proceed ?? null;
             setDiscardOpen(true);
             return false;
         };
-        return () => { navGuardRef.current = null; };
-    }, [open, navGuardRef]);
+        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
+    }, [open, active, navGuardRef]);
 
     function confirmDiscard() {
         setDiscardOpen(false);
         if (navGuardRef) navGuardRef.current = null;
-        onClose();
+        const proceed = pendingNavRef.current;
+        pendingNavRef.current = null;
+        if (proceed) proceed(); else onClose();
     }
 
     if (!open) return null;
@@ -193,7 +207,13 @@ export default function UserEditPage({ open, initialAccount, send, onSaved, show
     const emailValid = emailValue.trim().includes('@');
 
     return (
-        <Page open={open} title={isNew ? t('useredit.title_new') : t('useredit.title_edit')} onClose={onClose}>
+        <Page open={open} title={isNew ? t('useredit.title_new') : t('useredit.title_edit')} onClose={onClose}
+            actions={
+                <button className="btn btn-icon" title={isNew ? t('useredit.invite') : t('common.save')}
+                    onClick={saveEditor} disabled={!isDirty || saving || !emailValid}>
+                    {saving ? '…' : <SaveIcon />}
+                </button>
+            }>
             <main className="card-grid">
                 <div className="editor-content">
 
@@ -250,14 +270,6 @@ export default function UserEditPage({ open, initialAccount, send, onSaved, show
 
                     {error && <p className="status-error">{error}</p>}
 
-                    {/* Save */}
-                    <div className="separator-line">
-                        <button className="btn btn-primary font-md" title={t('common.save')}
-                            onClick={saveEditor} disabled={!isDirty || saving || !emailValid}>
-                            <SaveIcon /> {saving ? t('common.saving') : (isNew ? t('useredit.invite') : t('common.save'))}
-                        </button>
-                    </div>
-
                     {/* Password reset (existing users with an email) */}
                     {!isNew && initialAccount?.email && (
                         <div className="separator-line">
@@ -278,7 +290,7 @@ export default function UserEditPage({ open, initialAccount, send, onSaved, show
                 confirmLabel={t('common.discard')}
                 danger={true}
                 onConfirm={confirmDiscard}
-                onCancel={() => setDiscardOpen(false)}
+                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
             />
 
             {/* Password reset confirm */}

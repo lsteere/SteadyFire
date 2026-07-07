@@ -1486,6 +1486,7 @@ export default function App() {
                         showToast={showToast}
                         onClose={popPage}
                         navGuardRef={navGuardRef}
+                        active={active}
                     />
                 );
 
