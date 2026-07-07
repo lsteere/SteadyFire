@@ -1,0 +1,787 @@
+// ============================================================================
+// TIMER ENGINE
+// ============================================================================
+// Two independent responsibilities, both pure scheduling — no condition logic,
+// no routine/action knowledge:
+//
+//   1. Ad-hoc one-shot timers ('adhoc')
+//        One-shot timer set by the user in the moment. fire_at is computed at
+//        creation time (now + user duration) so it survives restarts without
+//        drift. On fire it sends a direct command to its target, then removes
+//        itself. Persisted in the `timer` table.
+//
+//   2. Hold countdown scheduler (generic)
+//        Trigger.js owns ALL condition/edge evaluation for hold sources
+//        (fire_mode='hold'). When a source's condition becomes true Trigger
+//        calls startHold(); when it becomes false Trigger calls cancelHold().
+//        On expiry Timer invokes the onFire callback Trigger supplied (which
+//        runs the watch's modifiers + routines and decides whether to re-arm).
+//        Hold countdowns are in-memory only — there is no `timer` table row.
+//
+// Attribute change notification:
+//   Event.onEndpointAttributeChange() calls Timer._onAttributeChange() for the
+//   ad-hoc same-state auto-cancel. Hold edges are driven by Trigger, not here.
+//
+// Does NOT know about:
+//   - Protocol wire formats (that's the adapter)
+//   - Condition/edge evaluation for holds (that's Trigger)
+//   - How routines execute (that's Routine)
+// ============================================================================
+
+import { log, buildCid }              from '../../../shared/Utils.js';
+import { EVENTS, formatDurationHMS } from '../../../shared/Shared.js';
+
+export class Timer {
+    constructor(app) {
+        this.app = app;
+
+        // Ad-hoc timers: timer_cid → DB row + _timeout_handle
+        this.TIMER_MAP = {};
+
+        // Hold countdowns (generic scheduler): holdKey → entry
+        //   holdKey = `${trigger_cid}::${source_cid ?? '_'}::${member_cluster_cid ?? '_'}`
+        //   entry   = { trigger_cid, source_cid, member_cluster_cid, started_at,
+        //               fire_at, _timeout_handle, _onFire }
+        // source_cid is part of the key so one watch can hold several sources
+        // independently (a watch is now a set of per-source fire modes).
+        this.HOLD_MAP = {};
+
+        // Generic one-shot countdowns (no broadcasts, no DB): key → entry
+        //   entry = { key, fire_at, _timeout_handle, _onFire }
+        // Used by Schedule for the next schedule-trigger occurrence.
+        this.COUNTDOWN_MAP = {};
+    }
+
+    // ========================================================================
+    // INITIALIZATION
+    // ========================================================================
+
+    /**
+     * Load all active ad-hoc timers from the database and reconstruct in-memory
+     * state. Hold countdowns are NOT loaded — they live only in memory and are
+     * re-armed by Trigger on the next rising edge (V1: no restart resume).
+     * Called once by Server.js after DeviceService and Event are ready.
+     */
+    async load() {
+        const rows = await this.app.Database.all(
+            `SELECT * FROM timer WHERE status = 'active' AND timer_type IN ('adhoc', 'override')`,
+            []
+        );
+
+        for (const row of rows) {
+            await this._loadAdhoc(row);
+        }
+
+        log(this.app, 'INFO', 'Timer', `${rows.length} active timer(s) loaded`);
+    }
+
+    /**
+     * Restore a single ad-hoc timer.
+     * If fire_at is already in the past, fire immediately on the next tick.
+     *
+     * @param {object} row - timer table row
+     */
+    async _loadAdhoc(row) {
+        const now_ms       = Date.now();
+        const fire_at_ms   = new Date(row.fire_at).getTime();
+        const remaining_ms = fire_at_ms - now_ms;
+
+        this.TIMER_MAP[row.timer_cid] = { ...row, _timeout_handle: null };
+
+        if (remaining_ms <= 0) {
+            log(this.app, 'INFO', 'Timer',
+                `Ad-hoc timer ${row.timer_cid} overdue by ${Math.abs(Math.round(remaining_ms / 1000))}s — firing immediately`);
+            // Defer so load() can complete and all timers are in TIMER_MAP first
+            setImmediate(() => this._fireTimer(row.timer_cid));
+        } else {
+            this._scheduleAdhoc(this.TIMER_MAP[row.timer_cid]);
+            log(this.app, 'INFO', 'Timer',
+                `Loaded ad-hoc timer ${row.timer_cid} — fires in ${Math.round(remaining_ms / 1000)}s`);
+        }
+    }
+
+    // ========================================================================
+    // PUBLIC API — AD-HOC TIMERS
+    // ========================================================================
+
+    /**
+     * Create a new ad-hoc one-shot timer.
+     *
+     * Enforces one active timer per target_cid (also enforced in the DB),
+     * inserts the row, adds to TIMER_MAP and schedules it.
+     *
+     * @param {object} timer_data
+     * @param {string} timer_data.timer_type              must be 'adhoc'
+     * @param {string} timer_data.target_cid              cluster_cid or group_cid
+     * @param {string} [timer_data.target_type='cluster'] 'cluster' | 'group'
+     * @param {string} timer_data.action                  'on' | 'off'
+     * @param {string} timer_data.fire_at                 ISO timestamp
+     * @returns {Promise<{success: boolean, timer?: object, error?: string}>}
+     */
+    async add(timer_data) {
+        const { timer_type, target_cid, action } = timer_data;
+        const target_type = timer_data.target_type ?? 'cluster';
+
+        if (!timer_type || !target_cid || !action) {
+            return { success: false, error: 'Missing required fields: timer_type, target_cid, action' };
+        }
+
+        // Hold-watches are triggers now — created via TRIGGER_CREATE, not here.
+        if (timer_type !== 'adhoc') {
+            return { success: false, error: `Unsupported timer_type "${timer_type}" — hold watches are triggers` };
+        }
+
+        // One active ad-hoc timer per target (enforced in DB too).
+        const existing = await this.app.Database.get(
+            `SELECT timer_cid FROM timer
+             WHERE target_cid = ? AND timer_type = 'adhoc' AND status = 'active'`,
+            [target_cid]
+        );
+        if (existing) {
+            return {
+                success:   false,
+                error:     'CONFLICT',
+                message:   `An active adhoc timer already exists for ${target_cid}`,
+                timer_cid: existing.timer_cid
+            };
+        }
+
+        const timer_cid = buildCid('Timer');
+
+        const row = {
+            timer_cid,
+            timer_type:  'adhoc',
+            target_cid,
+            target_type,
+            action,
+            fire_at:     timer_data.fire_at ?? null,
+            status:      'active',
+        };
+
+        await this.app.Database.run(
+            `INSERT INTO timer (timer_cid, timer_type, target_cid, target_type, action, fire_at, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [row.timer_cid, row.timer_type, row.target_cid, row.target_type, row.action, row.fire_at, row.status]
+        );
+
+        this.TIMER_MAP[timer_cid] = { ...row, _timeout_handle: null };
+        this._scheduleAdhoc(this.TIMER_MAP[timer_cid]);
+
+        log(this.app, 'INFO', 'Timer',
+            `Created ad-hoc timer ${timer_cid} — action=${action} target=${target_cid}`);
+
+        return { success: true, timer: this.TIMER_MAP[timer_cid] };
+    }
+
+    /**
+     * Cancel an active ad-hoc timer: clear its timeout, remove from TIMER_MAP,
+     * mark the DB row 'cancelled' and broadcast TIMER_CANCELLED.
+     *
+     * @param {string} timer_cid
+     * @param {string} [reason='user']  'user' | 'auto'
+     * @returns {Promise<boolean>} true if found and cancelled
+     */
+    async cancel(timer_cid, reason = 'user') {
+        const timer = this.TIMER_MAP[timer_cid];
+
+        if (!timer) {
+            log(this.app, 'WARN', 'Timer',
+                `Cancel requested for unknown or already-removed timer: ${timer_cid}`);
+            return false;
+        }
+
+        return this._fullDelete(timer_cid, timer, reason);
+    }
+
+    /**
+     * Permanently remove an ad-hoc timer. For one-shot timers deleteTimer() and
+     * cancel() behave identically.
+     *
+     * @param {string} timer_cid
+     * @param {string} [reason='user']
+     * @returns {Promise<boolean>}
+     */
+    async deleteTimer(timer_cid, reason = 'user') {
+        return this.cancel(timer_cid, reason);
+    }
+
+    /**
+     * Internal: clear the timeout, remove from TIMER_MAP, mark DB cancelled,
+     * and broadcast TIMER_CANCELLED.
+     */
+    async _fullDelete(timer_cid, timer, reason) {
+        if (timer._timeout_handle) {
+            clearTimeout(timer._timeout_handle);
+        }
+
+        delete this.TIMER_MAP[timer_cid];
+
+        await this.app.Database.run(
+            `UPDATE timer SET status = 'cancelled' WHERE timer_cid = ?`,
+            [timer_cid]
+        );
+
+        log(this.app, 'INFO', 'Timer', `Timer ${timer_cid} deleted (reason: ${reason})`);
+
+        // A cancelled override window clears its hold indicator. 'auto' is the
+        // internal re-arm delete (armOverride replacing its own active window) —
+        // the fresh window keeps the indicator on, so skip the off there.
+        if (timer.timer_type === 'override' && reason !== 'auto') {
+            await this.app.DeviceService.onOverrideWindowEnded(timer.target_cid);
+        }
+
+        this.app.broadcastEvent(EVENTS.TIMER_CANCELLED, {
+            timer_cid,
+            target_cid: timer.target_cid,
+            reason,
+        });
+
+        return true;
+    }
+
+    /**
+     * Return all active TIMER_MAP entries for a given target_cid.
+     * Used by Commands.js when handling TIMER_LIST.
+     *
+     * @param {string} target_cid
+     * @returns {object[]}
+     */
+    getActive(target_cid) {
+        return Object.values(this.TIMER_MAP).filter(t => t.target_cid === target_cid);
+    }
+
+    /**
+     * Canonical client-facing shape for an ad-hoc timer. Strips internal-only
+     * fields. Single point of truth: any handler returning a timer to the client
+     * should go through this method.
+     *
+     * @param {object} timer - TIMER_MAP entry (or a stripped copy)
+     * @returns {object|null}
+     */
+    projectForClient(timer) {
+        if (!timer) return null;
+
+        return {
+            timer_cid:   timer.timer_cid,
+            timer_type:  timer.timer_type,
+            target_cid:  timer.target_cid,
+            target_type: timer.target_type,
+            action:      timer.action,
+            status:      timer.status,
+            fire_at:     timer.fire_at    ?? null,
+            created_at:  timer.created_at ?? null,
+        };
+    }
+
+    // ========================================================================
+    // PUBLIC API — USER OVERRIDE
+    // ========================================================================
+    // An 'override' timer is a suppression window, not an action. While it is
+    // active, DeviceService suppresses autonomous (trigger/routine/mode) commands
+    // to its target on/off cluster so the system doesn't fight a user who just
+    // set the state by hand. On expiry it fires NO command — it simply releases
+    // (see _fireTimer). It rides the same table/scheduling/home-screen plumbing
+    // as ad-hoc timers.
+
+    /**
+     * Arm (or re-arm) a user-override window on a target on/off cluster.
+     *
+     * Every fresh user touch resets the window: any in-progress override on the
+     * same target is cancelled first (DB row → 'cancelled'), then a new active
+     * row is inserted. Broadcasts TIMER_UPDATED so the home screen refreshes.
+     *
+     * @param {string} target_cid        on/off cluster_cid the user just set
+     * @param {number} duration_seconds  window length
+     * @param {string} action            state the user set ('on'/'off'), for the label
+     * @returns {Promise<object>} the new TIMER_MAP entry
+     */
+    async armOverride(target_cid, duration_seconds, action) {
+        // Re-arm: clear any existing active override on this target first so the
+        // unique (target_cid) WHERE override+active index doesn't reject the insert.
+        const existing = Object.values(this.TIMER_MAP).find(
+            t => t.timer_type === 'override' && t.target_cid === target_cid && t.status === 'active'
+        );
+        if (existing) await this._fullDelete(existing.timer_cid, existing, 'auto');
+
+        const timer_cid = buildCid('Timer');
+        const fire_at   = new Date(Date.now() + Math.max(0, duration_seconds ?? 0) * 1000).toISOString();
+
+        const row = {
+            timer_cid,
+            timer_type:  'override',
+            target_cid,
+            target_type: 'cluster',
+            action,
+            fire_at,
+            status:      'active',
+        };
+
+        await this.app.Database.run(
+            `INSERT INTO timer (timer_cid, timer_type, target_cid, target_type, action, fire_at, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [row.timer_cid, row.timer_type, row.target_cid, row.target_type, row.action, row.fire_at, row.status]
+        );
+
+        this.TIMER_MAP[timer_cid] = { ...row, _timeout_handle: null };
+        this._scheduleAdhoc(this.TIMER_MAP[timer_cid]);
+
+        log(this.app, 'INFO', 'Timer',
+            `Armed user override ${timer_cid} on ${target_cid} (${action}) for ${formatDurationHMS(duration_seconds ?? 0)}`);
+
+        this.app.broadcastEvent(EVENTS.TIMER_UPDATED, {
+            timer: this.projectForClient(this.TIMER_MAP[timer_cid]),
+        });
+
+        return this.TIMER_MAP[timer_cid];
+    }
+
+    /**
+     * The active override window for a target on/off cluster, or null.
+     * Used by DeviceService to gate autonomous commands.
+     *
+     * @param {string} target_cid
+     * @returns {object|null}
+     */
+    getActiveOverride(target_cid) {
+        return Object.values(this.TIMER_MAP).find(
+            t => t.timer_type === 'override' && t.target_cid === target_cid && t.status === 'active'
+        ) ?? null;
+    }
+
+    // ========================================================================
+    // PUBLIC API — HOLD COUNTDOWN SCHEDULER (generic, driven by Trigger)
+    // ========================================================================
+
+    /** Composite map key for a hold countdown. */
+    _holdKey(trigger_cid, source_cid, member_cluster_cid) {
+        return `${trigger_cid}::${source_cid ?? '_'}::${member_cluster_cid ?? '_'}`;
+    }
+
+    /**
+     * Start (or restart) a single-shot hold countdown.
+     *
+     * Called by Trigger when a hold source's condition becomes true. On expiry
+     * the supplied onFire callback runs; Trigger uses it to execute the source's
+     * run-list and decide whether to re-arm (by calling startHold again with the
+     * recurring interval). Timer itself never re-arms — it stays a pure scheduler.
+     *
+     * @param {string}   trigger_cid
+     * @param {string}   source_cid          the hold source's surrogate id
+     * @param {string|null} member_cluster_cid  member for group holds, else null
+     * @param {number}   duration_seconds
+     * @param {Function} onFire  async () => void, invoked when the countdown elapses
+     * @returns {string} fire_at ISO timestamp
+     */
+    startHold(trigger_cid, source_cid, member_cluster_cid, duration_seconds, onFire) {
+        const key = this._holdKey(trigger_cid, source_cid, member_cluster_cid);
+
+        // Replace any in-progress countdown for this key.
+        const prev = this.HOLD_MAP[key];
+        if (prev?._timeout_handle) clearTimeout(prev._timeout_handle);
+
+        const duration_ms = Math.max(0, (duration_seconds ?? 0) * 1000);
+        const started_at  = new Date().toISOString();
+        const fire_at     = new Date(Date.now() + duration_ms).toISOString();
+
+        const entry = {
+            trigger_cid,
+            source_cid:         source_cid ?? null,
+            member_cluster_cid: member_cluster_cid ?? null,
+            started_at,
+            fire_at,
+            _onFire: onFire,
+            _timeout_handle: setTimeout(() => this._fireHold(key), duration_ms),
+        };
+        this.HOLD_MAP[key] = entry;
+
+        log(this.app, 'INFO', 'Timer',
+            `Hold countdown started for ${key} — fires in ${formatDurationHMS(duration_seconds ?? 0)}`);
+
+        this.app.broadcastEvent(EVENTS.TRIGGER_HOLD_STARTED, {
+            trigger_cid,
+            source_cid:         source_cid ?? null,
+            member_cluster_cid: member_cluster_cid ?? null,
+            fire_at,
+        });
+
+        return fire_at;
+    }
+
+    /**
+     * Fire a hold countdown: remove the slot first (so onFire can cleanly
+     * re-arm), broadcast TRIGGER_HOLD_FIRED, then run the callback.
+     *
+     * @param {string} key
+     */
+    async _fireHold(key) {
+        const entry = this.HOLD_MAP[key];
+        if (!entry) return;
+
+        delete this.HOLD_MAP[key];
+
+        this.app.broadcastEvent(EVENTS.TRIGGER_HOLD_FIRED, {
+            trigger_cid:        entry.trigger_cid,
+            source_cid:         entry.source_cid,
+            member_cluster_cid: entry.member_cluster_cid,
+        });
+
+        try {
+            await entry._onFire?.();
+        } catch (error) {
+            log(this.app, 'ERROR', 'Timer',
+                `Hold countdown ${key} onFire failed: ${error.message}`);
+        }
+    }
+
+    /**
+     * Cancel an in-progress hold countdown (the source's condition went false).
+     *
+     * @param {string}   trigger_cid
+     * @param {string}   source_cid
+     * @param {string|null} member_cluster_cid
+     * @returns {boolean} true if a countdown was active and cleared
+     */
+    cancelHold(trigger_cid, source_cid, member_cluster_cid) {
+        const key   = this._holdKey(trigger_cid, source_cid, member_cluster_cid);
+        const entry = this.HOLD_MAP[key];
+        if (!entry) return false;
+
+        if (entry._timeout_handle) clearTimeout(entry._timeout_handle);
+        delete this.HOLD_MAP[key];
+
+        log(this.app, 'INFO', 'Timer', `Hold countdown cleared for ${key}`);
+
+        this.app.broadcastEvent(EVENTS.TRIGGER_HOLD_CLEARED, {
+            trigger_cid,
+            source_cid:         source_cid ?? null,
+            member_cluster_cid: member_cluster_cid ?? null,
+        });
+
+        return true;
+    }
+
+    /**
+     * Cancel in-progress hold countdowns for a trigger, optionally narrowed to a
+     * single member. Used when a watch is deleted/disabled/edited (no member) or
+     * the user manually cancels one member's countdown (member given). Clears
+     * across all of the watch's hold sources.
+     *
+     * @param {string} trigger_cid
+     * @param {string|null} [member_cluster_cid]  narrow to one member if given
+     */
+    cancelHoldsForTrigger(trigger_cid, member_cluster_cid = null) {
+        for (const entry of Object.values(this.HOLD_MAP)) {
+            if (entry.trigger_cid !== trigger_cid) continue;
+            if (member_cluster_cid && entry.member_cluster_cid !== member_cluster_cid) continue;
+            this.cancelHold(trigger_cid, entry.source_cid, entry.member_cluster_cid);
+        }
+    }
+
+    /**
+     * Return the active hold countdowns for a trigger, for client projection.
+     *
+     * @param {string} trigger_cid
+     * @returns {Array<{source_cid: string|null, member_cluster_cid: string|null, started_at: string, fire_at: string}>}
+     */
+    getActiveHolds(trigger_cid) {
+        return Object.values(this.HOLD_MAP)
+            .filter(e => e.trigger_cid === trigger_cid)
+            .map(e => ({
+                source_cid:         e.source_cid,
+                member_cluster_cid: e.member_cluster_cid,
+                started_at:         e.started_at,
+                fire_at:            e.fire_at,
+            }));
+    }
+
+    // ========================================================================
+    // PUBLIC API — GENERIC ONE-SHOT COUNTDOWNS (driven by Schedule)
+    // ========================================================================
+    // Pure scheduling, like holds, but with no event broadcasts or DB rows —
+    // the caller owns all semantics. Replaces any existing countdown for the
+    // same key.
+
+    /**
+     * Arm (or re-arm) a one-shot countdown to an absolute time.
+     *
+     * @param {string}      key      caller-scoped unique key
+     * @param {string|Date} fire_at  absolute fire time
+     * @param {Function}    onFire   async () => void, invoked at fire_at
+     * @returns {string} fire_at as ISO timestamp
+     */
+    startCountdown(key, fire_at, onFire) {
+        const prev = this.COUNTDOWN_MAP[key];
+        if (prev?._timeout_handle) clearTimeout(prev._timeout_handle);
+
+        const fire_at_ms   = new Date(fire_at).getTime();
+        const remaining_ms = Math.max(0, fire_at_ms - Date.now());
+
+        this.COUNTDOWN_MAP[key] = {
+            key,
+            fire_at: new Date(fire_at_ms).toISOString(),
+            _onFire: onFire,
+            _timeout_handle: setTimeout(() => this._fireCountdown(key), remaining_ms),
+        };
+
+        return this.COUNTDOWN_MAP[key].fire_at;
+    }
+
+    /**
+     * Cancel a countdown.
+     *
+     * @param {string} key
+     * @returns {boolean} true if one was armed
+     */
+    cancelCountdown(key) {
+        const entry = this.COUNTDOWN_MAP[key];
+        if (!entry) return false;
+
+        if (entry._timeout_handle) clearTimeout(entry._timeout_handle);
+        delete this.COUNTDOWN_MAP[key];
+        return true;
+    }
+
+    /** The armed fire_at ISO timestamp for a key, or null. */
+    getCountdownFireAt(key) {
+        return this.COUNTDOWN_MAP[key]?.fire_at ?? null;
+    }
+
+    /** Fire a countdown: free the slot first so onFire can cleanly re-arm. */
+    async _fireCountdown(key) {
+        const entry = this.COUNTDOWN_MAP[key];
+        if (!entry) return;
+
+        delete this.COUNTDOWN_MAP[key];
+
+        try {
+            await entry._onFire?.();
+        } catch (error) {
+            log(this.app, 'ERROR', 'Timer',
+                `Countdown ${key} onFire failed: ${error.message}`);
+        }
+    }
+
+    // ========================================================================
+    // SHUTDOWN
+    // ========================================================================
+
+    /**
+     * Clear all scheduled timeouts (ad-hoc timers and hold countdowns) so no
+     * callbacks fire after teardown. Called by Server.js during shutdown.
+     */
+    shutdown() {
+        for (const timer of Object.values(this.TIMER_MAP)) {
+            if (timer._timeout_handle) clearTimeout(timer._timeout_handle);
+        }
+        for (const entry of Object.values(this.HOLD_MAP)) {
+            if (entry._timeout_handle) clearTimeout(entry._timeout_handle);
+        }
+        for (const entry of Object.values(this.COUNTDOWN_MAP)) {
+            if (entry._timeout_handle) clearTimeout(entry._timeout_handle);
+        }
+        this.TIMER_MAP     = {};
+        this.HOLD_MAP      = {};
+        this.COUNTDOWN_MAP = {};
+        log(this.app, 'INFO', 'Timer', 'Timer engine stopped');
+    }
+
+    // ========================================================================
+    // PRIVATE: AD-HOC SCHEDULING
+    // ========================================================================
+
+    /**
+     * Schedule a setTimeout for the remaining ms until fire_at.
+     * If fire_at is in the past (≤ 0 remaining), fires on the next event loop tick.
+     *
+     * @param {object} timer - TIMER_MAP entry (mutated: _timeout_handle is set)
+     */
+    _scheduleAdhoc(timer) {
+        const now_ms       = Date.now();
+        const fire_at_ms   = new Date(timer.fire_at).getTime();
+        const remaining_ms = Math.max(0, fire_at_ms - now_ms);
+
+        timer._timeout_handle = setTimeout(async () => {
+            await this._fireTimer(timer.timer_cid);
+        }, remaining_ms);
+    }
+
+    // ========================================================================
+    // PRIVATE: AD-HOC FIRING
+    // ========================================================================
+
+    /**
+     * Execute an ad-hoc timer's action, mark it fired, remove it and broadcast.
+     * Called by setTimeout callbacks and by _loadAdhoc for overdue timers.
+     *
+     * @param {string} timer_cid
+     */
+    async _fireTimer(timer_cid) {
+        const timer = this.TIMER_MAP[timer_cid];
+
+        if (!timer) {
+            log(this.app, 'WARN', 'Timer',
+                `Fire called for unknown or already-removed timer: ${timer_cid}`);
+            return;
+        }
+
+        // An override window fires NO command — it just expires and releases the
+        // suppression, letting routines control the target again.
+        const isOverride = timer.timer_type === 'override';
+
+        log(this.app, 'INFO', 'Timer', isOverride
+            ? `User override ${timer_cid} expired on ${timer.target_cid} — releasing suppression`
+            : `Firing timer ${timer_cid}: ${timer.action} → ${timer.target_cid}`);
+
+        if (!isOverride) {
+            try {
+                await this._sendCommand(timer.target_cid, timer.target_type, timer.action);
+            } catch (error) {
+                log(this.app, 'ERROR', 'Timer',
+                    `Timer ${timer_cid} fire failed: ${error.message}`);
+            }
+        } else {
+            // Window elapsed — DeviceService clears the hold indicator (if any).
+            await this.app.DeviceService.onOverrideWindowEnded(timer.target_cid);
+        }
+
+        delete this.TIMER_MAP[timer_cid];
+
+        await this.app.Database.run(
+            `UPDATE timer SET status = 'fired', fired_at = ? WHERE timer_cid = ?`,
+            [new Date().toISOString(), timer_cid]
+        );
+
+        log(this.app, 'INFO', 'Timer', `Ad-hoc timer ${timer_cid} complete`);
+
+        this.app.broadcastEvent(EVENTS.TIMER_FIRED, {
+            timer_cid,
+            target_cid: timer.target_cid,
+            action:     timer.action,
+        });
+    }
+
+    /**
+     * Send an ad-hoc timer's action command to its target.
+     * Fans out to all group members when target_type is 'group'.
+     *
+     * @param {string} target_cid
+     * @param {string} target_type  'cluster' | 'group'
+     * @param {string} action       'on' | 'off'
+     */
+    async _sendCommand(target_cid, target_type, action) {
+        // Capitalize to match protocol command dictionary names ('On', 'Off')
+        const command = action.charAt(0).toUpperCase() + action.slice(1);
+
+        if (target_type === 'group') {
+            await this._sendCommandToGroup(target_cid, command);
+            return;
+        }
+
+        await this.app.DeviceService.processClusterCommand(
+            target_cid, command, null, 'timer', null
+        );
+    }
+
+    /**
+     * Fan-out a command to all members of a group in parallel.
+     * Logs individual member failures and throws if any failed.
+     *
+     * @param {string} group_cid
+     * @param {string} command
+     */
+    async _sendCommandToGroup(group_cid, command) {
+        const group = this.app.Group.getGroup(group_cid);
+
+        if (!group) {
+            throw new Error(`Group not found: ${group_cid}`);
+        }
+
+        if (group.members.length === 0) {
+            log(this.app, 'WARN', 'Timer',
+                `Group "${group.name}" has no members — skipping command "${command}"`);
+            return;
+        }
+
+        const results = await Promise.allSettled(
+            group.members.map(cluster_cid =>
+                this.app.DeviceService.processClusterCommand(
+                    cluster_cid, command, null, 'timer', null
+                )
+            )
+        );
+
+        let failCount = 0;
+        for (let i = 0; i < results.length; i++) {
+            if (results[i].status === 'rejected') {
+                failCount++;
+                log(this.app, 'WARN', 'Timer',
+                    `Command "${command}" failed on group member ${group.members[i]}: ` +
+                    `${results[i].reason?.message ?? results[i].reason}`);
+            }
+        }
+
+        if (failCount > 0) {
+            throw new Error(
+                `Command "${command}" failed on ${failCount}/${group.members.length} ` +
+                `member(s) of group "${group.name}"`
+            );
+        }
+    }
+
+    // ========================================================================
+    // PRIVATE: ATTRIBUTE CHANGE HANDLER (ad-hoc same-state auto-cancel)
+    // ========================================================================
+
+    /**
+     * Evaluate active ad-hoc timers against an incoming attribute change.
+     * Called by Event.onEndpointAttributeChange() after state has updated.
+     *
+     * Hold-watch edges are NOT handled here — Trigger drives those.
+     *
+     * @param {string} attribute_cid - Full attribute-level composite ID (depth 6)
+     * @param {*}      old_value     - Previous attribute value (unused; kept for call parity)
+     * @param {*}      new_value     - Current resolved attribute value
+     */
+    async _onAttributeChange(attribute_cid, old_value, new_value) {
+        for (const timer_cid of Object.keys(this.TIMER_MAP)) {
+            const timer = this.TIMER_MAP[timer_cid];
+            if (timer) this._handleAdhocAttributeChange(timer_cid, timer, attribute_cid, new_value);
+        }
+    }
+
+    /**
+     * Auto-cancel an ad-hoc timer if the target cluster is already in the
+     * desired state (the timer would fire a no-op command).
+     *
+     * Only applies to cluster targets — group fan-out is too complex for
+     * a simple same-state check in V1.
+     *
+     * @param {string} timer_cid
+     * @param {object} timer      - TIMER_MAP entry
+     * @param {string} attribute_cid
+     * @param {*}      new_value
+     */
+    _handleAdhocAttributeChange(timer_cid, timer, attribute_cid, new_value) {
+        // Override windows are not state-seeking — a matching state must NOT
+        // cancel them (the whole point is to hold against routines, not a value).
+        if (timer.timer_type !== 'adhoc') return;
+
+        // Only handle cluster targets (group auto-cancel is deferred to V2)
+        if (timer.target_type !== 'cluster') return;
+
+        // The changed attribute must belong to this timer's target cluster
+        if (!attribute_cid.startsWith(timer.target_cid + '.')) return;
+
+        // If the device is already in the state the timer would set, cancel it
+        if (String(new_value).toLowerCase() === timer.action.toLowerCase()) {
+            log(this.app, 'INFO', 'Timer',
+                `Auto-cancelling ad-hoc timer ${timer_cid} — ` +
+                `target already in state "${timer.action}"`);
+
+            this.cancel(timer_cid, 'auto').catch(err => {
+                log(this.app, 'ERROR', 'Timer',
+                    `Auto-cancel failed for ${timer_cid}: ${err.message}`);
+            });
+        }
+    }
+}

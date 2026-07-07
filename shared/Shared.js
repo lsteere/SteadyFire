@@ -1,0 +1,477 @@
+// ============================================================================
+// PROTOCOL
+// ============================================================================
+// Single source of truth for server-client communication.
+// Imported by server classes AND client applications.
+//
+// Three message categories:
+//   REQUEST   (Client → Server)       { id, command, params }
+//   RESPONSE  (Server → Client)       { id, success, data|error }
+//   EVENT     (Server → all Clients)  { event, data }
+// ============================================================================
+
+// ========================================================================
+// COMMANDS (Client → Server)
+// ========================================================================
+
+export const COMMANDS = {
+    // System
+    SYSTEM_PING:            'system.ping',
+    SYSTEM_STATUS:          'system.status',
+    SYSTEM_DUMP:            'system.dump',
+
+    // System config (admin only)
+    SYSTEM_CONFIG_GET:        'system.config.get',
+    SYSTEM_CONFIG_SET:        'system.config.set',
+    SYSTEM_ENV_SET:           'system.env.set',
+    SYSTEM_APLAY_ENUMERATE:   'system.aplay.enumerate',
+    SYSTEM_EMAIL_TEST:        'system.email.test',
+    SYSTEM_PIPER_MODEL_LIST:  'system.piper.modelList',
+    SYSTEM_OTBR_DATASET_GET:  'system.otbr.datasetGet',
+    SYSTEM_BT_INFO_GET:       'system.bt.infoGet',
+    SYSTEM_GEOCODE:           'system.geocode',
+
+    // Matter (commissioning only — everything else is protocol-agnostic)
+    MATTER_SET_WIFI:        'matter.setWifi',
+    MATTER_SET_THREAD:      'matter.setThread',
+    MATTER_SET_BT_ADAPTER:  'matter.setBtAdapter',
+    MATTER_COMMISSION:      'matter.commission',
+
+    // Nodes (protocol-agnostic)
+    NODE_GET_ALL:           'node.getAll',
+    NODE_GET:               'node.get',
+    NODE_GET_DETAILS:       'node.getDetails',
+    NODE_REMOVE:            'node.remove',
+    NODE_RENAME:            'node.rename',
+    NODE_SET_LOCATION:      'node.setLocation',
+
+    // Endpoints
+    ENDPOINT_GET_ALL:       'endpoint.getAll',
+    ENDPOINT_GET:           'endpoint.get',
+    ENDPOINT_RENAME:        'endpoint.rename',
+    ENDPOINT_SET_LOCATION:  'endpoint.setLocation',
+
+    // Devices (user-facing — one card per device, services hung off each)
+    DEVICE_GET_ALL:         'device.getAll',
+    DEVICE_GET:             'device.get',
+    DEVICE_UPDATE:          'device.update',
+    DEVICE_IDENTIFY:        'device.identify',
+    DEVICE_GET_EVENTS:      'device.getEvents',
+    DEVICE_SYNC_STATE:      'device.syncState',
+
+    // Node control surface (commands + writable attrs for device control page)
+    NODE_GET_CONTROL:       'node.getControl',
+
+    // Clusters
+    CLUSTER_GET_ALL:            'cluster.getAll',
+    CLUSTER_GET:                'cluster.get',
+    CLUSTER_SET_STATE:          'cluster.setState',
+    CLUSTER_TOGGLE:             'cluster.toggle',
+    COMMAND_GET_COMMANDS:           'cluster.getCommands',
+    COMMAND_GET_ARG_SCHEMA:         'cluster.getArgSchema',
+    COMMAND_GET_ENDPOINT_COMMANDS:  'cluster.getEndpointCommands',
+
+    // Modes
+    MODE_GET_ALL:           'mode.getAll',
+    MODE_SET:               'mode.set',
+    MODE_CLEAR:             'mode.clear',
+    MODE_CREATE:            'mode.create',
+    MODE_UPDATE:            'mode.update',
+    MODE_DELETE:            'mode.delete',
+    MODE_SAVE_ORDER:        'mode.saveOrder',
+    MODE_GET_ACTIONS:           'mode.getActions',
+    MODE_ADD_ACTION:            'mode.addAction',
+    MODE_REMOVE_ACTION:         'mode.removeAction',
+    MODE_REORDER_ACTIONS:       'mode.reorderActions',
+
+    // Locations
+    LOCATION_GET_ALL:       'location.getAll',
+    LOCATION_CREATE:        'location.create',
+    LOCATION_UPDATE:        'location.update',
+    LOCATION_DELETE:        'location.delete',
+    LOCATION_MOVE:          'location.move',
+
+    // Schedules (reusable time-predicate definitions)
+    SCHEDULE_GET_ALL:       'schedule.getAll',
+    SCHEDULE_GET:           'schedule.get',
+    SCHEDULE_CREATE:        'schedule.create',
+    SCHEDULE_UPDATE:        'schedule.update',
+    SCHEDULE_DELETE:        'schedule.delete',
+    SCHEDULE_STATUS:        'schedule.status',
+
+    // Curves (reusable time-lookup definitions — brightness by time of day, etc.)
+    CURVE_GET_ALL:          'curve.getAll',
+    CURVE_GET:              'curve.get',
+    CURVE_CREATE:           'curve.create',
+    CURVE_UPDATE:           'curve.update',
+    CURVE_DELETE:           'curve.delete',
+
+    // Calendar (regional holidays + user special dates)
+    CALENDAR_GET_ALL:       'calendar.getAll',
+    CALENDAR_ADD_CUSTOM:    'calendar.addCustom',
+    CALENDAR_UPDATE_CUSTOM: 'calendar.updateCustom',
+    CALENDAR_DELETE_CUSTOM: 'calendar.deleteCustom',
+
+    // Triggers
+    TRIGGER_GET_ALL:            'trigger.getAll',
+    TRIGGER_GET:                'trigger.get',
+    TRIGGER_CREATE:             'trigger.create',
+    TRIGGER_UPDATE:             'trigger.update',
+    TRIGGER_DELETE:             'trigger.delete',
+    TRIGGER_TOGGLE:             'trigger.toggle',
+    TRIGGER_GET_ENDPOINT_ATTRS: 'trigger.getEndpointAttrs',
+    TRIGGER_GET_GROUP_ATTRS:   'trigger.getGroupAttrs',
+    TRIGGER_SOURCE_ADD:        'trigger.source.add',
+    TRIGGER_SOURCE_DELETE:     'trigger.source.delete',
+    TRIGGER_SOURCE_REORDER:    'trigger.source.reorder',
+    TRIGGER_HOLD_CANCEL:       'trigger.hold.cancel',
+
+    // Routines
+    ROUTINE_GET_ALL:         'automation.getAll',
+    ROUTINE_GET:             'automation.get',
+    ROUTINE_GET_TRIGGERS:    'automation.getTriggers',
+    ROUTINE_CREATE:          'automation.create',
+    ROUTINE_UPDATE:          'automation.update',
+    ROUTINE_DELETE:          'automation.delete',
+    ROUTINE_ACTION_UPSERT:   'automation.actionUpsert',
+    ROUTINE_ACTION_REORDER:  'automation.actionReorder',
+    ROUTINE_ACTION_DELETE:   'automation.actionDelete',
+    ROUTINE_RUN:                  'automation.run',
+    ROUTINE_DRY_RUN:              'automation.dryRun',
+    ROUTINE_TOGGLE:               'automation.toggle',
+    ROUTINE_GET_ENDPOINT_ACTIONS: 'automation.getEndpointActions',
+
+    // User accounts & settings
+    USER_GET_ALL:           'user.getAll',
+    USER_GET:               'user.get',
+    USER_CREATE:            'user.create',
+    USER_UPDATE:            'user.update',
+    USER_UPDATE_ROLE:       'user.updateRole',
+    USER_FORCE_RESET:       'user.forceReset',
+    USER_DELETE:            'user.delete',
+    USER_AUTH:              'user.auth',
+    USER_LOGIN:          'user.login',
+    USER_SET_PASSWORD:   'user.setPassword',
+    USER_LOGOUT:         'user.logout',
+
+    // Groups
+    GROUP_GET_ALL:              'group.getAll',
+    GROUP_GET:                  'group.get',
+    GROUP_CREATE:               'group.create',
+    GROUP_UPDATE:               'group.update',
+    GROUP_DELETE:               'group.delete',
+    GROUP_ADD_MEMBER:           'group.addMember',
+    GROUP_REMOVE_MEMBER:        'group.removeMember',
+    GROUP_REORDER_MEMBERS:      'group.reorderMembers',
+    GROUP_GET_CANDIDATES:       'group.getCandidates',
+    ROUTINE_GET_GROUP_ACTIONS:  'routine.getGroupActions',
+
+    // Kits — co-location viewports of dissimilar services (display only)
+    KIT_CREATE:                 'kit.create',
+    KIT_UPDATE:                 'kit.update',
+    KIT_DELETE:                 'kit.delete',
+    KIT_ADD_MEMBER:             'kit.addMember',
+    KIT_REMOVE_MEMBER:          'kit.removeMember',
+    KIT_REORDER_MEMBERS:        'kit.reorderMembers',
+
+    // Favorites
+    FAVORITE_GET_ALL:       'favorite.getAll',
+    FAVORITE_ADD:           'favorite.add',
+    FAVORITE_REMOVE:        'favorite.remove',
+    FAVORITE_SAVE_ORDER:    'favorite.saveOrder',
+
+    // Notification
+    NOTIFICATION_TEST:         'notification.test',
+    NOTIFICATION_TRIGGER:      'notification.trigger',
+    NOTIFICATION_CHANNEL_LIST: 'notification.channel.list',
+    NOTIFICATION_CHANNEL_SET:  'notification.channel.set',
+    NOTIFICATION_PREF_LIST:    'notification.pref.list',
+    NOTIFICATION_PREF_SET:     'notification.pref.set',
+    NOTIFICATION_SOUND_LIST:   'notification.sound.list',
+
+    // Notification inbox (home-page ack card)
+    NOTIFICATION_INBOX_LIST:   'notification.inbox.list',
+    NOTIFICATION_ACK:          'notification.inbox.ack',
+    NOTIFICATION_ACK_ALL:      'notification.inbox.ackAll',
+
+    // Alerts
+    ALERT_LIST:             'alert.list',
+    ALERT_GET:              'alert.get',
+    ALERT_CREATE:           'alert.create',
+    ALERT_UPDATE:           'alert.update',
+    ALERT_DELETE:           'alert.delete',
+    ALERT_ACTION_UPSERT:    'alert.action.upsert',
+    ALERT_ACTION_DELETE:    'alert.action.delete',
+    ALERT_ACTION_TOGGLE:    'alert.action.toggle',
+    ALERT_TEST:             'alert.test',
+
+    // Notes (local-first; server is the sync + share backend)
+    NOTE_SYNC:              'note.sync',
+    NOTE_GET_FLAGGED:       'note.getFlagged',
+    NOTE_GET_ACTIVE:        'note.getActive',   // AI-callable: list active cards (find a card by title)
+    NOTE_GET_ARCHIVED:      'note.getArchived',
+    NOTE_UNARCHIVE_ITEM:    'note.unarchiveItem',
+    NOTE_GET_ARCHIVED_ITEMS: 'note.getArchivedItems',
+    NOTE_CREATE:            'note.create',      // AI-callable: create a text/to-do card
+    NOTE_ADD_ITEMS:         'note.addItems',    // AI-callable: append items to a to-do card
+
+    // AI conversation (server-authoritative, append-only thread)
+    CHAT_GET:               'chat.get',
+    CHAT_POST:              'chat.post',
+
+    // MCP / AI interface
+    MCP_GET_TOOLS:          'mcp.getTools',
+
+    // Timers
+    TIMER_SET:              'timer.set',
+    TIMER_CANCEL:           'timer.cancel',
+    TIMER_DELETE:           'timer.delete',
+    TIMER_LIST:             'timer.list',
+
+    // User override (toggle/latch holds)
+    OVERRIDE_HOLD_RELEASE:  'override.hold.release',
+
+    // Telemetry (time-series sensor history)
+    TELEMETRY_GET_SERIES:   'telemetry.getSeries',
+};
+
+// ========================================================================
+// EVENTS (Server → all Clients)
+// ========================================================================
+
+export const EVENTS = {
+    // Device hierarchy (protocol-agnostic)
+    DEVICE_LIST_CHANGED:    'device.listChanged',
+
+    // Cluster / Endpoint
+    CLUSTER_STATE_CHANGE:   'cluster.stateChange',
+    ENDPOINT_RELOADED:      'endpoint.reloaded',
+
+    // Mode
+    MODE_CHANGED:           'mode.changed',
+
+    // Adapter lifecycle (protocol-agnostic — payload includes protocol field for display)
+    ADAPTER_CONNECTED:      'adapter.connected',
+    ADAPTER_DISCONNECTED:   'adapter.disconnected',
+    ADAPTER_INFO_UPDATED:   'adapter.infoUpdated',
+
+    // Device structural changes (protocol-agnostic)
+    DEVICE_ADDED:           'device.added',
+    DEVICE_REMOVED:         'device.removed',
+    DEVICE_UPDATED:         'device.updated',
+    SERVICE_UPDATED:        'service.updated',
+
+    // Attribute change (protocol-agnostic — payload is event_cid + display_name)
+    ATTRIBUTE_UPDATED:      'attribute.updated',
+
+    // Attribute writes
+    ATTRIBUTE_WRITE_CONFIRMED: 'attribute_write_confirmed',
+    ATTRIBUTE_WRITE_FAILED:    'attribute_write_failed',
+
+    // Routine
+    ROUTINE_TRIGGERED:         'automation.triggered',
+    ROUTINE_EXECUTED:          'automation.executed',
+    ROUTINE_NOTIFICATION:      'automation.notification',
+
+    // Notification inbox — a new app notification posted / an inbox row acked
+    NOTIFICATION_POSTED:       'notification.posted',
+    NOTIFICATION_ACKED:        'notification.acked',
+
+    SYSTEM_RESTARTING:         'system.restarting',
+
+    // User — a user's role was changed by an admin (live permission update)
+    USER_ROLE_CHANGED:         'user.roleChanged',
+
+    // AI conversation — a new chat message was appended (live thread update)
+    CHAT_MESSAGE:              'chat.message',
+
+    // Notes — a card/items changed server-side (e.g. AI created one); prompts a
+    // live re-sync on connected clients. Payload: { owner_user_id }.
+    NOTES_CHANGED:             'note.changed',
+
+    // Timer (adhoc one-shot timers only)
+    TIMER_FIRED:            'timer.fired',
+    TIMER_CANCELLED:        'timer.cancelled',
+    TIMER_UPDATED:          'timer.updated',
+
+    // User-override toggle hold engaged/released on an on/off service.
+    // { cluster_cid, endpoint_cid, active, held_state, held_since }
+    OVERRIDE_HOLD_CHANGED:  'override.hold.changed',
+
+    // Hold-source countdowns (fire_mode='hold') — carry { trigger_cid,
+    // source_cid, member_cluster_cid }. member_cluster_cid is set only for
+    // per-member group-hold countdowns.
+    TRIGGER_HOLD_STARTED:   'trigger.hold.started',
+    TRIGGER_HOLD_CLEARED:   'trigger.hold.cleared',
+    TRIGGER_HOLD_FIRED:     'trigger.hold.fired',
+
+    // Schedule sources (fire_mode='schedule') — armed/re-armed with the next
+    // fire time { trigger_cid, source_cid, fire_at }. Sent on startup, after
+    // saves, and after each fire.
+    SCHEDULE_ARMED:         'schedule.armed',
+};
+
+// ========================================================================
+// DAY-OF-WEEK BITMASK
+// ========================================================================
+// Shared by the day_of_week trigger modifier (server evaluation) and the
+// day-chip pickers (client). Bit order matches Date.getDay().
+
+export const DAYS = {
+    SUNDAY:    0b0000001,  // 1
+    MONDAY:    0b0000010,  // 2
+    TUESDAY:   0b0000100,  // 4
+    WEDNESDAY: 0b0001000,  // 8
+    THURSDAY:  0b0010000,  // 16
+    FRIDAY:    0b0100000,  // 32
+    SATURDAY:  0b1000000,  // 64
+    WEEKDAYS:  0b0111110,  // 62
+    WEEKENDS:  0b1000001,  // 65
+    ALL:       0b1111111   // 127
+};
+
+// ========================================================================
+// ERROR CODES
+// ========================================================================
+
+export const ERRORS = {
+    // General
+    UNKNOWN_COMMAND:        'UNKNOWN_COMMAND',
+    INVALID_REQUEST:        'INVALID_REQUEST',
+    MISSING_PARAMS:         'MISSING_PARAMS',
+    INTERNAL_ERROR:         'INTERNAL_ERROR',
+
+    // Node/Endpoint
+    NODE_NOT_FOUND:         'NODE_NOT_FOUND',
+    ENDPOINT_NOT_FOUND:     'ENDPOINT_NOT_FOUND',
+    ENDPOINT_IS_GROUP:      'ENDPOINT_IS_GROUP',
+    COMMAND_FAILED:         'COMMAND_FAILED',
+
+    // Matter
+    MATTER_NOT_CONNECTED:   'MATTER_NOT_CONNECTED',
+    COMMISSION_FAILED:      'COMMISSION_FAILED',
+
+    // Mode / Trigger
+    MODE_NOT_FOUND:         'MODE_NOT_FOUND',
+    TRIGGER_NOT_FOUND:      'TRIGGER_NOT_FOUND',
+
+    // General operation
+    NOT_FOUND:              'NOT_FOUND',
+    CONFLICT:               'CONFLICT',
+    INVALID_OPERATION:      'INVALID_OPERATION',
+    FORBIDDEN: 'forbidden',
+};
+
+// ========================================================================
+// TEMPLATE TOKENS
+// ========================================================================
+// Tokens available for use in message templates (notifications, TTS).
+// The {key} format is resolved by _resolveTts (flat lookup) against the
+// runtime context object.
+
+export const TEMPLATE_TOKENS = [
+    { token: '{triggering_device_name}', label: 'Device Name',  description: 'Name of the device that triggered' },
+    { token: '{triggering_group_name}',  label: 'Group Name',   description: 'Name of the group (if group trigger)' },
+    { token: '{triggering_value}',       label: 'Trigger Value', description: 'The value that fired the trigger (e.g. On, Off)' },
+    { token: '{started_at}',             label: 'Time',          description: 'Timestamp when the trigger fired' },
+    { token: '{duration}',               label: 'Hold Duration', description: 'How long the condition was held, for hold watches (e.g. 30m)' },
+];
+
+// ========================================================================
+// MESSAGE BUILDERS
+// ========================================================================
+// Use these everywhere to guarantee consistent structure.
+
+/** Build a REQUEST message (Client → Server) */
+export function buildRequest(id, command, params = {}) {
+    return { id, command, params };
+}
+
+/** Build a success RESPONSE (Server → requesting Client) */
+export function buildSuccess(id, data = {}) {
+    return { id, success: true, data };
+}
+
+/** Build an error RESPONSE (Server → requesting Client) */
+export function buildError(id, code, message) {
+    return { id, success: false, error: { code, message } };
+}
+
+/** Build a progress RESPONSE (Server → requesting Client, long-running ops) */
+export function buildProgress(id, message) {
+    return { id, success: null, data: { message } };
+}
+
+/** Build an EVENT message (Server → all connected Clients) */
+export function buildEvent(event, data = {}) {
+    return { event, data };
+}
+
+// ========================================================================
+// AUTHORIZATION
+// ========================================================================
+
+// Capability vocabulary — the granular permissions that gates check. These
+// mirror the capability names in authz.json (the server's policy). UI gates
+// reference these constants instead of bare strings or role names, so adding a
+// role never requires touching a gate.
+export const CAP = {
+    READ:           'read',
+    DEVICE_CONTROL: 'device.control',
+    ROUTINE_RUN:    'routine.run',
+    FAVORITE:       'favorite',
+    NOTES:          'notes',
+    SELF:           'self',
+    ROUTINE_AUTHOR: 'routine.author',
+    WATCH_AUTHOR:   'watch.author',
+    DEVICE_MANAGE:  'device.manage',
+    SYSTEM_ADMIN:   'system.admin',
+    USER_ADMIN:     'user.admin',
+    DEV_TOOLS:      'dev.tools',
+    AI_TOOLS:       'ai.tools',
+};
+
+// Client-side capability gate. `user.caps` is the resolved capability list the
+// server sends with the user object (computed from authz.json by Authz.js).
+// This is UI-only — the server re-checks the capability on every request.
+//
+//   userCan(user, CAP.SYSTEM_ADMIN) → true/false
+//   userCan(user, undefined/null)   → true
+export function userCan(user, cap) {
+    if (!cap) return true;
+    return Array.isArray(user?.caps) && user.caps.includes(cap);
+}
+
+// ========================================================================
+// UTILITIES
+// ========================================================================
+
+// Converts a PascalCase string to a space-separated display string.
+// Handles acronyms correctly.
+// Examples:
+//   OnOff                                  → "On Off"
+//   LevelControl                           → "Level Control"
+//   CarbonMonoxideConcentrationMeasurement → "Carbon Monoxide Concentration Measurement"
+export function formatPascalCase(str) {
+    if (!str) return str;
+    return str
+        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+        .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+        .trim();
+}
+
+// Format a duration in seconds as compact h/m/s, skipping zero parts.
+//   75   → "1m 15s"
+//   3600 → "1h"
+//   0    → "0s"
+export function formatDurationHMS(total_seconds) {
+    const s    = Math.max(0, Math.round(Number(total_seconds) || 0));
+    const hrs  = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    const parts = [];
+    if (hrs)  parts.push(`${hrs}h`);
+    if (mins) parts.push(`${mins}m`);
+    if (secs || parts.length === 0) parts.push(`${secs}s`);
+    return parts.join(' ');
+}

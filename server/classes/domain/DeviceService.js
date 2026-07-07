@@ -1,0 +1,1414 @@
+// ============================================================================
+// DEVICE SERVICE
+// ============================================================================
+// Protocol-agnostic service layer for device operations.
+//
+// Responsibilities:
+//   - Maintains flat indexes for fast lookups:
+//       nodes     (node_cid     → Node)
+//       endpoints (endpoint_cid → Endpoint)
+//     Both indexes are rebuilt by SyncService on every full sync.
+//   - Routes inbound attribute changes to endpoint state and broadcasts
+//     to all connected clients.
+//   - Routes outbound cluster commands to the correct protocol adapter.
+//   - Provides convenience commands: toggleEndpoint, setEndpointState.
+//
+// Does NOT know about:
+//   - Protocol wire formats (that's the adapter)
+//   - Automation triggers or events (that's Event/Trigger)
+//   - Sync traversal (that's SyncService)
+// ============================================================================
+
+import { EVENTS }      from '../../../shared/Shared.js';
+import { log, buildUUID } from '../../../shared/Utils.js';
+import { parseId }      from '../../../shared/cid.js';
+
+export class DeviceService {
+    constructor(app) {
+        this.app       = app;
+        this.NODES     = {};  // node_cid     -> Node     (flat index)
+        this.ENDPOINTS = {};  // endpoint_cid -> Endpoint (flat index)
+        this.CLUSTERS  = {};  // clusters_cid -> Cluster (flat index)
+        this._fireAndForgetInFlight = new Set();  // cluster_cid keys for commands with no confirmation
+
+        // User override — toggle (latch) mode. See the USER OVERRIDE section.
+        this.OVERRIDE_HELD   = {};  // on/off cluster_cid -> { held_state, held_since } (active toggle holds)
+        this.LAST_AUTO_STATE = {};  // on/off cluster_cid -> 'on'|'off' last set by trigger/routine/mode
+
+        // Per-service "brightness by time of day" config (Level only).
+        this.LEVEL_CURVE_CIDS = {};  // endpoint_cid -> curve_cid (App.Curve library)
+    }
+
+    // ========================================================================
+    // INDEX MANAGEMENT
+    // ========================================================================
+
+    /**
+     * Add a node to the flat node index.
+     * Called by SyncService for each node during sync.
+     * @param {Node} Node
+     */
+    indexNode(Node) {
+        this.NODES[Node.node_cid] = Node;
+    }
+
+    /**
+     * Add an endpoint to the flat endpoints index.
+     * Called by SyncService for each endpoint during sync.
+     * @param {Endpoint} Endpoint
+     */
+    indexEndpoint(Endpoint) {
+        this.ENDPOINTS[Endpoint.endpoint_cid] = Endpoint;
+    }
+
+    /**
+     * Add a cluster to the flat clusters index.
+     * Called by SyncService for each cluster during sync.
+     * @param {Cluster} Cluster
+     */
+    indexCluster(Cluster) {
+        this.CLUSTERS[Cluster.cluster_cid] = Cluster;
+    }
+
+    /**
+     * Clear all flat indexes.
+     * Only use when resetting the entire server state; prefer clearIndexByFabric()
+     * for protocol-scoped syncs so other adapters' data is not disturbed.
+     */
+    clearIndex() {
+        this.NODES     = {};
+        this.ENDPOINTS = {};
+        this.CLUSTERS  = {};
+    }
+
+    /**
+     * Remove all index entries that belong to a specific fabric.
+     * Called by SyncService before a full sync for one adapter so that
+     * other adapters' nodes/endpoints/clusters are not disturbed.
+     * @param {string} fabric_cid - e.g. "matter.12345"
+     */
+    clearIndexByFabric(fabric_cid) {
+        const prefix = fabric_cid + '.';
+        for (const key of Object.keys(this.NODES))     { if (key.startsWith(prefix)) delete this.NODES[key];     }
+        for (const key of Object.keys(this.ENDPOINTS)) { if (key.startsWith(prefix)) delete this.ENDPOINTS[key]; }
+        for (const key of Object.keys(this.CLUSTERS))  { if (key.startsWith(prefix)) delete this.CLUSTERS[key];  }
+    }
+
+    /**
+     * Remove a node from the node index.
+     * Called by SyncService when a node is removed or before re-indexing.
+     * @param {string} node_cid
+     */
+    removeNode(node_cid) {
+        delete this.NODES[node_cid];
+    }
+
+    /**
+     * Remove all endpoint index entries that belong to a specific node.
+     * Called by SyncService before re-indexing a node (incremental sync)
+     * and when a node is removed.
+     * @param {string} node_cid - Composite node ID
+     */
+    removeEndpointsByNode(node_cid) {
+        for (const endpoint_cid of Object.keys(this.ENDPOINTS)) {
+            if (endpoint_cid.startsWith(node_cid + '.')) {
+                delete this.ENDPOINTS[endpoint_cid];
+            }
+        }
+    }
+
+    /**
+     * Remove all endpoint index entries that belong to a specific node.
+     * Called by SyncService before re-indexing a node (incremental sync)
+     * and when a node is removed.
+     * @param {string} node_cid - Composite node ID
+     */
+    removeClustersByNode(node_cid) {
+        for (const cluster_cid of Object.keys(this.CLUSTERS)) {
+            if (cluster_cid.startsWith(node_cid + '.')) {
+                delete this.CLUSTERS[cluster_cid];
+            }
+        }
+    }
+
+    // ========================================================================
+    // ENDPOINT STATE LOADING
+    // ========================================================================
+
+    /**
+     * Load current state for an endpoint by querying its cluster attributes
+     * and reading live values through the protocol adapter.
+     *
+     * @param {Endpoint} Endpoint
+     * @returns {Promise<object>} state object
+     */
+    async loadEndpointState(Endpoint) {
+        const attrMappings = this.getAttributeMappings(Endpoint);
+
+        if (attrMappings.length === 0) return {};
+
+        const Adapter = this.app[Endpoint.protocol];
+        if (Adapter) {
+            return await Adapter.readEndpointState(Endpoint.node_id, Endpoint.endpoint_id, attrMappings);
+        }
+
+        log(this.app, 'WARN', 'DeviceService', `No adapter found for protocol "${Endpoint.protocol}"`);
+        return {};
+    }
+
+    /**
+     * Get the attribute mappings for an endpoint.
+     * Returns the cluster/attribute pairs that should be read
+     * from the physical endpoint to populate state.
+     *
+     * @param {Endpoint} Endpoint
+     * @returns {Promise<Array<{cluster_id: number, attribute_id: number, name: string}>>}
+     */
+    getAttributeMappings(Endpoint) {
+        if (!Endpoint || !Endpoint.cluster_ids || Endpoint.cluster_ids.length === 0) return [];
+
+        const results = [];
+
+        for (const cluster_id of Endpoint.cluster_ids) {
+            const clusterAttrs = this.app.Dictionaries.ATTRIBUTE_DICT?.[Endpoint.protocol]?.[cluster_id] ?? {};
+            for (const [attribute_id, attr] of Object.entries(clusterAttrs)) {
+                results.push({ cluster_id, attribute_id: Number(attribute_id), name: attr.name });
+            }
+        }
+
+        return results;
+    }
+
+    // ========================================================================
+    // NODE ACCESS
+    // ========================================================================
+
+    /**
+     * Get a node from the flat index by composite ID.
+     * @param {string} node_cid
+     * @returns {Node|undefined}
+     */
+    getNode(node_cid) {
+        return this.NODES[node_cid];
+    }
+
+    /**
+     * Get all nodes in the flat index.
+     * @returns {object} node_cid -> Node
+     */
+    getAllNodes() {
+        return this.NODES;
+    }
+
+    /**
+     * Get the total number of indexed nodes.
+     * @returns {number}
+     */
+    getNodeCount() {
+        return Object.keys(this.NODES).length;
+    }
+
+    // ========================================================================
+    // ENDPOINT ACCESS
+    // ========================================================================
+
+    /**
+     * Get an endpoint from the flat index by composite ID.
+     * @param {string} endpoint_cid
+     * @returns {Endpoint|undefined}
+     */
+    getEndpoint(endpoint_cid) {
+        return this.ENDPOINTS[endpoint_cid];
+    }
+
+    /**
+     * Get all endpoints in the flat index.
+     * @returns {object} endpoint_cid -> Endpoint
+     */
+    getAllEndpoints() {
+        return this.ENDPOINTS;
+    }
+
+    /**
+     * Get the total number of indexed endpoints.
+     * @returns {number}
+     */
+    getEndpointCount() {
+        return Object.keys(this.ENDPOINTS).length;
+    }
+
+    // ========================================================================
+    // CLUSTER ACCESS
+    // ========================================================================
+
+    /**
+     * Get a cluster from the flat index by composite ID.
+     * @param {string} cluster_cid
+     * @returns {Cluster|undefined}
+     */
+    getCluster(cluster_cid) {
+        return this.CLUSTERS[cluster_cid];
+    }
+
+    /**
+     * Get all clusters in the flat index.
+     * @returns {object} cluster_cid
+     */
+    getAllClusters() {
+        return this.CLUSTERS;
+    }
+
+    /**
+     * Get the total number of indexed endpoints.
+     * @returns {number}
+     */
+    getClusterCount() {
+        return Object.keys(this.CLUSTERS).length;
+    }
+
+    // ========================================================================
+    // WIFI RSSI LOOKUP
+    // ========================================================================
+
+    // Cached resolution of cluster_id / attribute_id for WiFi RSSI.
+    // null  = not yet resolved
+    // -1    = resolved but not found in dict (no WiFiNetworkDiagnostics cluster)
+    // N > 0 = resolved cluster_id / attribute_id
+    _wifiClusterId   = null;
+    _wifiRssiAttrId  = null;
+    _threadClusterId = null;
+    _powerClusterId  = null;
+    _batPercentAttrId = null;
+    _batChargeAttrId  = null;
+
+    /**
+     * Return the WiFi RSSI value for a node from the in-memory cluster index.
+     * Looks up WiFiNetworkDiagnostics cluster and its Rssi attribute by
+     * system_name so no cluster or attribute IDs are hardcoded here.
+     *
+     * @param {string} node_cid
+     * @param {string} protocol
+     * @returns {*|null}
+     */
+    getWifiRssi(node_cid, protocol) {
+        if (!protocol) return null;
+
+        if (this._wifiClusterId === null) {
+            const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
+            const entry = Object.values(clusterDict).find(c => c.system_name === 'Wi-FiNetworkDiagnostics');
+            this._wifiClusterId = entry?.cluster_id ?? -1;
+        }
+        if (this._wifiClusterId === -1) return null;
+
+        if (this._wifiRssiAttrId === null) {
+            const attrDict = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[this._wifiClusterId] ?? {};
+            const entry = Object.values(attrDict).find(a => a.system_name === 'RSSI');
+            this._wifiRssiAttrId = entry?.attribute_id ?? -1;
+        }
+        if (this._wifiRssiAttrId === -1) return null;
+
+        // Scan the node's clusters for the diagnostics cluster on ANY endpoint
+        // (same pattern as getBatteryLevel). Matter hosts it on endpoint 0;
+        // other protocols (YoLink) carry signal on a functional endpoint — so we
+        // don't assume the Matter root-endpoint here.
+        const suffix = `.${this._wifiClusterId}`;
+        for (const [cluster_cid, Cluster] of Object.entries(this.CLUSTERS)) {
+            if (!cluster_cid.startsWith(node_cid + '.') || !cluster_cid.endsWith(suffix)) continue;
+            const rssi = Cluster.getAttribute(this._wifiRssiAttrId);
+            if (rssi != null) return rssi;
+        }
+        return null;
+    }
+
+    /**
+     * True when a node communicates over Thread, detected by the presence of a
+     * ThreadNetworkDiagnostics cluster on its root endpoint. The cluster id is
+     * resolved by system_name so no Matter-specific id is hardcoded here.
+     *
+     * @param {string} node_cid
+     * @param {string} protocol
+     * @returns {boolean}
+     */
+    isThread(node_cid, protocol) {
+        if (!protocol) return false;
+
+        if (this._threadClusterId === null) {
+            const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
+            const entry = Object.values(clusterDict).find(c => c.system_name === 'ThreadNetworkDiagnostics');
+            this._threadClusterId = entry?.cluster_id ?? -1;
+        }
+        if (this._threadClusterId === -1) return false;
+
+        return !!this.CLUSTERS[`${node_cid}.0.${this._threadClusterId}`];
+    }
+
+    /**
+     * Return a node's battery level as a 0–100 percent, or null when the node
+     * has no battery PowerSource. PowerSource may sit on any endpoint (not just
+     * root), so every endpoint is checked. Cluster/attribute ids are resolved by
+     * system_name so no Matter-specific ids are hardcoded here.
+     *
+     * Prefers BatPercentRemaining (reported in half-percent units, 0–200, so
+     * halved); falls back to the coarse BatChargeLevel enum (0 OK / 1 Warning /
+     * 2 Critical) mapped to representative buckets.
+     *
+     * @param {string} node_cid
+     * @param {string} protocol
+     * @returns {number|null}
+     */
+    getBatteryLevel(node_cid, protocol) {
+        if (!protocol) return null;
+
+        if (this._powerClusterId === null) {
+            const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
+            const entry = Object.values(clusterDict).find(c => c.system_name === 'PowerSource');
+            this._powerClusterId = entry?.cluster_id ?? -1;
+            const attrDict = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[this._powerClusterId] ?? {};
+            this._batPercentAttrId = Object.values(attrDict).find(a => a.system_name === 'BatPercentRemaining')?.attribute_id ?? -1;
+            this._batChargeAttrId  = Object.values(attrDict).find(a => a.system_name === 'BatChargeLevel')?.attribute_id ?? -1;
+        }
+        if (this._powerClusterId === -1) return null;
+
+        const suffix = `.${this._powerClusterId}`;
+        for (const [cluster_cid, Cluster] of Object.entries(this.CLUSTERS)) {
+            if (!cluster_cid.startsWith(node_cid + '.') || !cluster_cid.endsWith(suffix)) continue;
+
+            const pct = this._batPercentAttrId !== -1 ? Cluster.getAttribute(this._batPercentAttrId) : null;
+            if (pct != null) return Math.max(0, Math.min(100, Math.round(pct / 2)));
+
+            const level = this._batChargeAttrId !== -1 ? Cluster.getAttribute(this._batChargeAttrId) : null;
+            if (level != null) return level >= 2 ? 5 : level === 1 ? 20 : 100;
+        }
+        return null;
+    }
+
+    // ========================================================================
+    // INBOUND: ATTRIBUTE CHANGES (from protocol adapter → state + broadcast)
+    // ========================================================================
+
+    /**
+     * Process an inbound attribute change from a protocol adapter.
+     * Updates cluster attribute state and broadcasts to all clients.
+     * Does NOT fire triggers — that is Event's responsibility.
+     *
+     * event_cid always stops at the attribute level (depth 6) — no value
+     * suffix regardless of value_category. ValueResolver handles all
+     * conversion including mapped lookups, numeric math, and string passthrough.
+     *
+     * Returns the resolved value so Event can pass it to the trigger engine.
+     *
+     * @param {object} normalized_event - Full normalized event from adapter:
+     *   {
+     *     event_cid:  string,   // always depth 6 (attribute level)
+     *     raw_value:  *         // original wire value from the adapter
+     *   }
+     * @returns {Promise<*>} boolean
+     */
+    async processAttributeChange(attribute_cid, Resolved_Values) {
+        const parsed = parseId(attribute_cid);
+        const cluster_cid = parsed.parent_id;
+        const attribute_id = parsed.attribute_id;
+
+        const Cluster = this.CLUSTERS[cluster_cid];
+        if (!Cluster) {
+            const { node_cid } = parseId(cluster_cid);
+            const is_restoring = this.app.SyncService?.isRestoringNode(node_cid);
+            const node_row = await this.app.Database.get(
+                `SELECT status FROM node WHERE node_cid = ?`, [node_cid]
+            );
+            if (!node_row || node_row.status === 2 || is_restoring) {
+                log(this.app, 'DEBUG', 'DeviceService.processAttributeChange',
+                    `Cluster ${cluster_cid} not yet indexed — node offline or restoring, skipping`);
+            } else {
+                log(this.app, 'ERROR', 'DeviceService.processAttributeChange',
+                    `Cluster ${cluster_cid} not found in index — node is online, possible sync fault`);
+            }
+            return false;
+        }
+
+        const { new_value, display_name, hot_value } = Resolved_Values;
+
+        const old_value = Cluster.getAttribute(attribute_id);
+        if (old_value === new_value) return { old_value: new_value, new_value };
+
+        Cluster.applyResolvedValue(attribute_id, new_value, display_name, hot_value);
+
+        log(this.app, 'INFO', 'DeviceService.processAttributeChange',
+            `cluster_cid=${cluster_cid}  attr=${attribute_id}  ` +
+            `old=${old_value}  new=${new_value}`
+        );
+
+        const { protocol, cluster_id } = parsed;
+        const cluster_system_name   = this.app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.system_name ?? null;
+        const attribute_system_name = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.system_name ?? null;
+
+        this.app.broadcastEvent(EVENTS.CLUSTER_STATE_CHANGE, {
+            attribute_cid,
+            old_value,
+            new_value,
+            display_name,
+            hot_value: hot_value ?? null,
+            cluster_system_name,
+            attribute_system_name,
+        });
+
+        return { old_value, new_value };
+    }
+
+    // ========================================================================
+    // OUTBOUND: CLUSTER COMMANDS (from UI/automation → adapter)
+    // ========================================================================
+
+    /**
+     * Look up the expected attribute result of a command from the in-memory
+     * CLUSTER_COMMAND_DICT. Returns null for fire-and-forget commands.
+     *
+     * @param {string} cluster_cid  - Composite cluster ID
+     * @param {string} command_name - Command name (e.g. 'Toggle', 'On')
+     * @param {object} params       - Command params (used for 'from_param' result_type)
+     * @returns {{ attribute_id: number, expected_value: string } | null}
+     */
+    resolveCommandExpectedValue(cluster_cid, command_name, params = {}) {
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        const cmdDict = this.app.Dictionaries.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {};
+
+        // Dict is keyed by command_id — find by name
+        const cmd = Object.values(cmdDict).find(c => c.name === command_name);
+        if (!cmd || cmd.result_attribute_id == null || cmd.result_type == null) return null;
+
+        let expected_value;
+        switch (cmd.result_type) {
+            case 'static': {
+                // result_value stores the expected internal_value. Resolve it through
+                // the adapter dict so that stale DB values (e.g. 'True'/'False' from
+                // before a migration that renamed them to 'On'/'Off') still match.
+                const adapterEntries = Object.values(
+                    this.app.Dictionaries.CLUSTER_ADAPTER_DICT?.[protocol]?.[cluster_id]?.[cmd.result_attribute_id] ?? {}
+                );
+                const byInternal = adapterEntries.find(e => e.internal_value === cmd.result_value);
+                const byInbound  = adapterEntries.find(e =>
+                    e.inbound_value.toLowerCase() === cmd.result_value.toLowerCase()
+                );
+                expected_value = (byInternal ?? byInbound)?.internal_value ?? cmd.result_value;
+                break;
+            }
+
+            case 'inverted': {
+                const current        = String(this.CLUSTERS[cluster_cid]?.getAttribute(cmd.result_attribute_id) ?? '');
+                const adapterEntries = Object.values(
+                    this.app.Dictionaries.CLUSTER_ADAPTER_DICT?.[protocol]?.[cluster_id]?.[cmd.result_attribute_id] ?? {}
+                );
+                const opposite = adapterEntries.find(e => e.internal_value !== current);
+                if (!opposite) return null;
+                expected_value = opposite.internal_value;
+                break;
+            }
+
+            case 'from_param': {
+                // params keys vary by caller: PascalCase arg-dict names
+                // ("Level") from the device-control surface, camelCase ("level")
+                // from other paths. result_value stores the camelCase form, so
+                // match case-insensitively. If the param isn't present there is
+                // nothing to confirm against — return null (fire-and-forget)
+                // rather than registering a confirmation that can never match
+                // and is doomed to time out.
+                const want = String(cmd.result_value).toLowerCase();
+                const key  = Object.keys(params).find(k => k.toLowerCase() === want);
+                if (key == null || params[key] == null) return null;
+                expected_value = String(params[key]);
+                break;
+            }
+
+            case 'any':
+                // The command drives result_attribute_id but its echoed value can't
+                // be predicted exactly — e.g. a level that round-trips through a
+                // coarser protocol scale (YoLink brightness 0–100 ⇄ raw 0–254) and
+                // comes back rounded. A strict confirm would mismatch and time out,
+                // so these were fire-and-forget — but with no pending, the echo lost
+                // its origin and (for user_interactive attrs like YoLink CurrentLevel)
+                // was misread as a physical user action. expected_value null = "match
+                // the next echo whatever its value": an origin marker that confirms on
+                // the first report, so the change keeps the command's initiated_by.
+                return { attribute_id: cmd.result_attribute_id, expected_value: null };
+
+            default:
+                return null;
+        }
+
+        return { attribute_id: cmd.result_attribute_id, expected_value };
+    }
+
+    /**
+     * Resolve the full effect set a command produces: the primary outcome (the
+     * attribute its confirmation awaits) plus any sibling effects the adapter
+     * declared it also drives (e.g. MoveToLevelWithOnOff → CurrentLevel + OnOff).
+     * One list, so processClusterCommand can register confirmation + provenance
+     * for every attribute a command touches in a single place.
+     *
+     * Each effect carries its own initiated_by so a single command can attribute
+     * its outcomes to different actors — e.g. a curve-driven On→MoveToLevelWithOnOff
+     * records the brightness change as 'curve' while the on/off change keeps the
+     * routine/trigger that issued it. The primary takes primaryInitiatedBy (the
+     * curve override) when given, else the command's origin; each side effect takes
+     * its own declared initiated_by, else the command's origin.
+     *
+     * @param {string}      cluster_cid        the resolved target cluster
+     * @param {object|null} primary            resolveCommandExpectedValue result, or null
+     * @param {Array<{cluster_cid, command_name, params?, initiated_by?}>} sideEffects
+     * @param {string}      commandInitiatedBy the command's origin actor
+     * @param {string|null} primaryInitiatedBy override for the primary effect, or null
+     * @returns {Array<{cluster_cid, attribute_id, expected_value, primary, initiated_by}>}
+     */
+    _buildCommandEffects(cluster_cid, primary, sideEffects = [], commandInitiatedBy = null, primaryInitiatedBy = null) {
+        const effects = [];
+        if (primary) {
+            effects.push({ cluster_cid, attribute_id: primary.attribute_id, expected_value: primary.expected_value, primary: true, initiated_by: primaryInitiatedBy ?? commandInitiatedBy });
+        }
+        for (const se of sideEffects) {
+            const seExpected = this.resolveCommandExpectedValue(se.cluster_cid, se.command_name, se.params ?? {});
+            if (seExpected) {
+                effects.push({ cluster_cid: se.cluster_cid, attribute_id: seExpected.attribute_id, expected_value: seExpected.expected_value, primary: false, initiated_by: se.initiated_by ?? commandInitiatedBy });
+            }
+        }
+        return effects;
+    }
+
+    /**
+     * Send a cluster command to a device via the correct protocol adapter.
+     *
+     * @param {string}  cluster_cid  - Composite cluster ID
+     * @param {string}  command_name - Protocol command name (e.g. 'Toggle', 'On')
+     * @param {*|null}  value        - Optional value parameter
+     * @param {string}  source       - 'client' | 'automation'
+     */
+    /**
+     * Log and throw the rejection for a command/write aimed at an offline node.
+     * The log level follows the node's offline tier: benign means offline is
+     * normal (WARN, no alert); other tiers log ERROR, which fires the generic
+     * system.error alert. The thrown error is tagged (code, offline_tier) so
+     * callers like Routine can tell an expected offline failure from a real one.
+     *
+     * @param {string} fn_name  caller name for the log category
+     * @param {string} what     description of the rejected operation
+     * @param {string} node_cid
+     */
+    async _throwNodeOffline(fn_name, what, node_cid) {
+        const row  = await this.app.Database.get(
+            `SELECT offline_tier FROM node WHERE node_cid = ?`, [node_cid]);
+        const tier = row?.offline_tier ?? 'non_critical';
+        log(this.app, tier === 'benign' ? 'WARN' : 'ERROR', `DeviceService.${fn_name}`,
+            `${what} rejected — node is offline: ${node_cid}`);
+        const err = new Error(`Node is offline: ${node_cid}`);
+        err.code         = 'NODE_OFFLINE';
+        err.offline_tier = tier;
+        throw err;
+    }
+
+    /**
+     * Map a command's mechanism (source) + routine execution context to the
+     * origin actor recorded as initiated_by on the command and its state-change
+     * echo. 'client' is a direct UI action; 'timer' an ad-hoc timer; everything
+     * else is engine work whose finer origin (trigger / mode / manual run) is
+     * carried on context.origin.
+     */
+    _deriveInitiatedBy(source, context) {
+        if (source === 'client') return 'ui';
+        if (source === 'timer')  return 'timer';
+        return context?.origin ?? 'routine';
+    }
+
+    // ------------------------------------------------------------------------
+    // USER OVERRIDE
+    // ------------------------------------------------------------------------
+    // Don't fight the user: when someone sets an on/off service by hand, routine/
+    // trigger/mode control of that service is suppressed. Enforcement lives at the
+    // two command chokepoints below (processClusterCommand + writeClusterAttribute),
+    // the sole callers of the adapter's send/write. Origin is read from
+    // initiated_by: {trigger, routine, mode} are suppressed; {ui, physical, timer}
+    // pass. Two modes, selected per service (and resolved from user_override_seconds):
+    //
+    //   TIMER  (> 0 seconds): suppression for a fixed window, then auto-release.
+    //                         Rides the 'override' timer in App.Timer.
+    //   TOGGLE (OVERRIDE_TOGGLE sentinel): an indefinite latch armed only when the
+    //                         user COUNTERMANDS the last automation state, released
+    //                         when they flip the service back. No clock; the latch
+    //                         lives in OVERRIDE_HELD and persists across restart.
+    //
+    // A toggle hold can also drive a per-service indicator (e.g. a night light) on
+    // while held and off on release, and broadcasts OVERRIDE_HOLD_CHANGED so the
+    // home screen and any future trigger can react to it.
+
+    /** initiated_by values that a user override suppresses. */
+    static _AUTONOMOUS_ORIGINS = ['trigger', 'routine', 'mode'];
+
+    /** user_override_seconds sentinel selecting the indefinite toggle latch. */
+    static OVERRIDE_TOGGLE = -1;
+
+    /**
+     * Whether a command from `initiated_by` to `cluster_cid` should be skipped
+     * because the service is under a user override — either an active toggle hold
+     * or a timer window. Logs the skip.
+     *
+     * @param {string} cluster_cid
+     * @param {string} initiated_by
+     * @returns {boolean}
+     */
+    _isSuppressedByOverride(cluster_cid, initiated_by) {
+        if (!DeviceService._AUTONOMOUS_ORIGINS.includes(initiated_by)) return false;
+
+        // The override is keyed on the service's on/off cluster, but an autonomous
+        // command can land on a sibling cluster of the same service — e.g. Matter
+        // swaps an "On" into MoveToLevelWithOnOff on the LevelControl cluster, which
+        // would still turn the service on. Resolve back to the on/off cluster so the
+        // held state is found no matter which cluster of the service is targeted.
+        const { endpoint_cid } = parseId(cluster_cid);
+        const onOffCid = this.getOnOffClusterCid(endpoint_cid) ?? cluster_cid;
+
+        const held = !!this.OVERRIDE_HELD[onOffCid];
+        if (!held && !this.app.Timer?.getActiveOverride(onOffCid)) return false;
+
+        log(this.app, 'INFO', 'DeviceService',
+            `Command to ${cluster_cid} suppressed — user override ${held ? 'hold' : 'window'} active (origin: ${initiated_by})`);
+        return true;
+    }
+
+    /**
+     * True if this cluster is an on/off cluster — i.e. it supports both On and
+     * Off commands in the command dictionary. Dictionary-driven and protocol-
+     * agnostic: no hardcoded cluster IDs, nothing Matter-specific.
+     *
+     * @param {string} cluster_cid
+     * @returns {boolean}
+     */
+    isOnOffCluster(cluster_cid) {
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        const cmds = Object.values(
+            this.app.Dictionaries.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {}
+        );
+        return cmds.some(c => c.name === 'On') && cmds.some(c => c.name === 'Off');
+    }
+
+    /**
+     * Find the on/off cluster_cid on an endpoint, or null. The override config is
+     * stored per service (endpoint); this maps it to the cluster the window,
+     * latch and suppression check are keyed on.
+     *
+     * @param {string} endpoint_cid
+     * @returns {string|null}
+     */
+    getOnOffClusterCid(endpoint_cid) {
+        for (const cl of Object.values(this.CLUSTERS)) {
+            if (!cl.cluster_cid.startsWith(endpoint_cid + '.')) continue;
+            if (this.isOnOffCluster(cl.cluster_cid)) return cl.cluster_cid;
+        }
+        return null;
+    }
+
+    /**
+     * True if this cluster is a level/brightness cluster — i.e. it supports the
+     * MoveToLevel command. Dictionary-driven and protocol-agnostic, mirroring
+     * isOnOffCluster: no hardcoded cluster IDs, nothing Matter-specific.
+     *
+     * @param {string} cluster_cid
+     * @returns {boolean}
+     */
+    isLevelCluster(cluster_cid) {
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        const cmds = Object.values(
+            this.app.Dictionaries.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {}
+        );
+        return cmds.some(c => c.name === 'MoveToLevel');
+    }
+
+    /**
+     * Find the level/brightness cluster_cid on an endpoint, or null if the service
+     * is not dimmable. The twin of getOnOffClusterCid.
+     *
+     * @param {string} endpoint_cid
+     * @returns {string|null}
+     */
+    getLevelClusterCid(endpoint_cid) {
+        for (const cl of Object.values(this.CLUSTERS)) {
+            if (!cl.cluster_cid.startsWith(endpoint_cid + '.')) continue;
+            if (this.isLevelCluster(cl.cluster_cid)) return cl.cluster_cid;
+        }
+        return null;
+    }
+
+    /** Curve percent (0–100) → raw canonical level (1–254). 0% is handled as Off
+     *  upstream, so a value reaching here is always positive — never raw 0 (off).
+     *  The canonical level scale is protocol-neutral; adapters translate it to
+     *  their own wire units (e.g. YoLink's 0–100 brightness) in sendClusterCommand. */
+    _levelPercentToRaw(pct) {
+        return Math.max(1, Math.min(254, Math.round((Number(pct) / 100) * 254)));
+    }
+
+    /** Normalise a resolved on/off value to 'on' | 'off', or null if neither. */
+    _onOffState(new_value) {
+        const s = String(new_value).toLowerCase();
+        return (s === 'on' || s === 'off') ? s : null;
+    }
+
+    /**
+     * Resolve a service's effective override setting (seconds), applying the
+     * global default when the per-service value is NULL.
+     *   0 → off · OVERRIDE_TOGGLE → toggle latch · > 0 → timer window seconds
+     *
+     * @param {string} cluster_cid
+     * @returns {Promise<number>}
+     */
+    async _resolveOverrideSeconds(cluster_cid) {
+        const { endpoint_cid } = parseId(cluster_cid);
+        const row = await this.app.Database.get(
+            `SELECT user_override_seconds FROM service_settings WHERE endpoint_cid = ?`,
+            [endpoint_cid]
+        );
+        return row?.user_override_seconds ?? this._defaultOverrideSeconds();
+    }
+
+    /** Global override default (seconds), applied when a service has no per-service
+     *  value (the "Use default" selection). Single source for the fallback so the
+     *  runtime resolver and the display predicate can never disagree. */
+    _defaultOverrideSeconds() {
+        return this.app.config?.user_override_default_seconds ?? 0;
+    }
+
+    /**
+     * Does a per-service override value engage a hold — i.e. is it indicator-worthy?
+     * Resolves "Use default" (null) against the global default, matching
+     * _resolveOverrideSeconds. Every non-Off mode engages a hold (the toggle latch
+     * and every timed window); only 0/Off does not. The client gates the hold-
+     * indicator row on this so "Use default" tracks the actual default.
+     *
+     * @param {number|null} user_override_seconds  the raw per-service setting
+     * @returns {boolean}
+     */
+    overrideEngagesHold(user_override_seconds) {
+        return (user_override_seconds ?? this._defaultOverrideSeconds()) !== 0;
+    }
+
+    /**
+     * Is anything autonomous wired to control this service? The user override only
+     * exists to stop an automation from undoing a manual change, so if nothing can
+     * act on this service there is nothing to suppress and no override should arm.
+     *
+     * Counts (inclusive — under-counting would silently drop the user's protection):
+     *  1. a routine action targeting this on/off cluster or any cluster on its
+     *     endpoint (target_cid = cluster_cid or endpoint_cid.%),
+     *  2. a routine action targeting a group this cluster belongs to, and
+     *  3. an enabled trigger source watching this service — a manual touch could
+     *     fire it (e.g. a routine acting on '@trigger', the touched cluster itself).
+     *
+     * @param {string} cluster_cid  the on/off cluster the user just set
+     * @returns {Promise<boolean>}
+     */
+    async _serviceHasAutomationTarget(cluster_cid) {
+        const { endpoint_cid } = parseId(cluster_cid);
+        const endpointLike = `${endpoint_cid}.%`;
+
+        // 1. A routine action targeting this service directly.
+        const directRoutine = await this.app.Database.get(
+            `SELECT 1 FROM routine_action
+             WHERE target_cid = ? OR target_cid LIKE ?
+             LIMIT 1`,
+            [cluster_cid, endpointLike]
+        );
+        if (directRoutine) return true;
+
+        // 2. A routine action targeting a group this cluster is a member of.
+        const groupCids = this.app.Group.getGroupsContaining(cluster_cid)
+            .map(g => g.cluster_group_cid);
+        if (groupCids.length > 0) {
+            const placeholders = groupCids.map(() => '?').join(', ');
+            const groupRoutine = await this.app.Database.get(
+                `SELECT 1 FROM routine_action
+                 WHERE target_cid IN (${placeholders})
+                 LIMIT 1`,
+                groupCids
+            );
+            if (groupRoutine) return true;
+        }
+
+        // 3. An enabled trigger source watching this service.
+        const watchingTrigger = await this.app.Database.get(
+            `SELECT 1 FROM trigger_source
+             WHERE enabled = 1 AND target_cid LIKE ?
+             LIMIT 1`,
+            [endpointLike]
+        );
+        return !!watchingTrigger;
+    }
+
+    /**
+     * Record the on/off state an autonomous actor (trigger/routine/mode) just set.
+     * This is the reference toggle mode countermands against. Called from Event on
+     * autonomous on/off changes.
+     *
+     * @param {string} cluster_cid
+     * @param {*}      new_value
+     */
+    recordAutoOnOffState(cluster_cid, new_value) {
+        const state = this._onOffState(new_value);
+        if (state) this.LAST_AUTO_STATE[cluster_cid] = state;
+    }
+
+    /**
+     * Handle a user (physical/ui) on/off change: release an active toggle hold if
+     * the user flipped back, otherwise arm the configured override (timer window
+     * or toggle latch). Called from Event BEFORE trigger evaluation so a routine
+     * this very change would fire can't beat the suppression.
+     *
+     * @param {string} cluster_cid  the on/off cluster the user just set
+     * @param {*}      new_value    resolved new state
+     */
+    async handleUserOnOffChange(cluster_cid, new_value) {
+        if (!this.isOnOffCluster(cluster_cid)) return;
+
+        const state = this._onOffState(new_value);
+        if (!state) return;
+
+        // An active toggle hold releases the moment the user flips the service off
+        // its held state (the "toggle it back" gesture). While held, we leave
+        // arming/timers alone — the user is already in control.
+        const held = this.OVERRIDE_HELD[cluster_cid];
+        if (held) {
+            if (state !== held.held_state) await this.releaseHold(cluster_cid, 'user');
+            return;
+        }
+
+        // Nothing autonomous can fight the user on this service — no routine,
+        // group, or trigger targets it — so there is nothing to suppress. Skip
+        // arming the override entirely (no timer window, no toggle latch).
+        if (!(await this._serviceHasAutomationTarget(cluster_cid))) return;
+
+        const seconds = await this._resolveOverrideSeconds(cluster_cid);
+
+        if (seconds === DeviceService.OVERRIDE_TOGGLE) {
+            // Toggle mode arms only on a COUNTERMAND — a manual flip contradicting
+            // the last state an automation set. With no prior automation state
+            // there is nothing to fight, so a plain manual touch never latches
+            // (this is what prevents a one-time touch locking automations out).
+            //
+            // A 0 curve is itself a STANDING automatic "off" assertion (presence
+            // etc. will keep sending Off), so a manual on during a 0 window is
+            // always a countermand even before any Off has fired — treat the
+            // curve's intent as the last-auto state so the latch engages and
+            // automation can't immediately undo the user.
+            const { endpoint_cid } = parseId(cluster_cid);
+            const curveIntent = this.getConfiguredLevel(endpoint_cid) === 0 ? 'off' : null;
+            const lastAuto    = this.LAST_AUTO_STATE[cluster_cid] ?? curveIntent;
+            if (lastAuto && state !== lastAuto) await this.engageHold(cluster_cid, state);
+            return;
+        }
+
+        if (seconds > 0) {
+            await this.app.Timer.armOverride(cluster_cid, seconds, state);
+            // A timed window is a hold too, so it drives the same indicator as a
+            // toggle latch — on for the duration, off when the window ends (see
+            // onOverrideWindowEnded, called back from Timer on expiry/cancel).
+            const { endpoint_cid } = parseId(cluster_cid);
+            await this._fireIndicator(endpoint_cid, true);
+        }
+        // seconds === 0 → override disabled for this service.
+    }
+
+    /**
+     * Follow-up after a manual on: if the service has a configured level curve,
+     * set the brightness to the configured value (the service is already on, so the
+     * adapter sends a plain level set — no on/off). Fires only on a physical/ui on;
+     * a later manual dim is a change on a different cluster and is left alone. The
+     * adapter uses a non-suppressed origin so the user-override guard doesn't eat it.
+     *
+     * A 0 curve resolves to null here (see getConfiguredLevelForActivation) so a
+     * human switching the light on during a 0 window is left to come up at its
+     * natural level rather than being yanked back off.
+     */
+    async applyConfiguredLevelOnPhysicalOn(cluster_cid, new_value, initiated_by) {
+        if (!this.isOnOffCluster(cluster_cid)) return;
+        if (this._onOffState(new_value) !== 'on') return;
+
+        const { endpoint_cid } = parseId(cluster_cid);
+        const level = this.getConfiguredLevelForActivation(endpoint_cid, initiated_by);
+        if (level == null) return;
+
+        const levelClusterCid = this.getLevelClusterCid(endpoint_cid);
+        if (!levelClusterCid) return;   // not dimmable
+
+        try {
+            // The service is already on, so a plain MoveToLevel suffices (no on/off).
+            // Origin 'curve' is non-autonomous, so the user-override guard passes it
+            // (this follows a manual on) and the change shows the curve icon in the
+            // log. Protocol-neutral — the adapter renders it to the wire.
+            await this.processClusterCommand(
+                levelClusterCid, 'MoveToLevel',
+                { level: this._levelPercentToRaw(level), transition_time: 0, options_mask: 0, options_override: 0 },
+                'system', { origin: 'curve' }
+            );
+        } catch (e) {
+            log(this.app, 'DEBUG', 'DeviceService',
+                `Level follow-up after physical on failed for ${endpoint_cid}: ${e.message}`);
+        }
+    }
+
+    /**
+     * Engage an indefinite toggle hold: latch the held state, persist it (survives
+     * restart), switch the configured indicator on, and broadcast the change.
+     *
+     * @param {string} cluster_cid
+     * @param {string} state  'on' | 'off' the user is being held at
+     */
+    async engageHold(cluster_cid, state) {
+        const { endpoint_cid } = parseId(cluster_cid);
+        const held_since = new Date().toISOString();
+        this.OVERRIDE_HELD[cluster_cid] = { held_state: state, held_since };
+
+        await this.app.Database.run(
+            `INSERT INTO service_settings (endpoint_cid, override_held, override_held_state, override_held_since)
+             VALUES (?, 1, ?, ?)
+             ON CONFLICT(endpoint_cid) DO UPDATE SET
+                 override_held       = 1,
+                 override_held_state = excluded.override_held_state,
+                 override_held_since = excluded.override_held_since`,
+            [endpoint_cid, state, held_since]
+        );
+
+        log(this.app, 'INFO', 'DeviceService',
+            `User override hold engaged on ${cluster_cid} (held ${state}) — routines suppressed until the user flips it back`);
+
+        await this._fireIndicator(endpoint_cid, true);
+
+        this.app.broadcastEvent(EVENTS.OVERRIDE_HOLD_CHANGED, {
+            cluster_cid, endpoint_cid, active: true, held_state: state, held_since,
+        });
+    }
+
+    /**
+     * Release an active toggle hold (user flipped back, or manual release from the
+     * home screen): clear the latch, persist, switch the indicator off, broadcast.
+     *
+     * @param {string} cluster_cid
+     * @param {string} [reason='user']
+     * @returns {Promise<boolean>} true if a hold was active and cleared
+     */
+    async releaseHold(cluster_cid, reason = 'user') {
+        if (!this.OVERRIDE_HELD[cluster_cid]) return false;
+
+        const { endpoint_cid } = parseId(cluster_cid);
+        delete this.OVERRIDE_HELD[cluster_cid];
+
+        await this.app.Database.run(
+            `UPDATE service_settings SET override_held = 0, override_held_state = NULL, override_held_since = NULL
+             WHERE endpoint_cid = ?`,
+            [endpoint_cid]
+        );
+
+        log(this.app, 'INFO', 'DeviceService',
+            `User override hold released on ${cluster_cid} (reason: ${reason}) — routines may control it again`);
+
+        await this._fireIndicator(endpoint_cid, false);
+
+        this.app.broadcastEvent(EVENTS.OVERRIDE_HOLD_CHANGED, {
+            cluster_cid, endpoint_cid, active: false,
+        });
+        return true;
+    }
+
+    /**
+     * A timed override window on `cluster_cid` has ended (expired or cancelled) —
+     * switch its hold indicator off. The timer window is the suppression state for
+     * timed mode (there is no OVERRIDE_HELD latch), so this only mirrors the
+     * indicator; Timer calls it back from the two window-end paths. A re-arm is
+     * skipped there so the indicator stays on across it.
+     *
+     * @param {string} cluster_cid  the on/off cluster the window was keyed on
+     */
+    async onOverrideWindowEnded(cluster_cid) {
+        const { endpoint_cid } = parseId(cluster_cid);
+        await this._fireIndicator(endpoint_cid, false);
+    }
+
+    /**
+     * Switch a service's configured hold indicator on or off. No-op when none is
+     * set. Commanded with a non-autonomous origin so it is never itself suppressed.
+     *
+     * @param {string}  endpoint_cid  the held service
+     * @param {boolean} on
+     */
+    async _fireIndicator(endpoint_cid, on) {
+        const row = await this.app.Database.get(
+            `SELECT override_indicator_cid, override_indicator_type FROM service_settings WHERE endpoint_cid = ?`,
+            [endpoint_cid]
+        );
+        const target_cid = row?.override_indicator_cid;
+        if (!target_cid) return;
+
+        const command     = on ? 'On' : 'Off';
+        const target_type = row.override_indicator_type ?? 'cluster';
+
+        try {
+            if (target_type === 'group') {
+                for (const member_cid of this.app.Group?.getGroup(target_cid)?.members ?? []) {
+                    await this.processClusterCommand(member_cid, command, null, 'override', { origin: 'indicator' });
+                }
+            } else {
+                await this.processClusterCommand(target_cid, command, null, 'override', { origin: 'indicator' });
+            }
+        } catch (error) {
+            log(this.app, 'ERROR', 'DeviceService',
+                `Override hold indicator ${command} failed on ${target_cid}: ${error.message}`);
+        }
+    }
+
+    /**
+     * Active toggle holds, projected for the client (home screen "manual hold"
+     * rows). Names are resolved client-side from the cid, as for timers.
+     *
+     * @returns {Array<{cluster_cid: string, endpoint_cid: string, held_state: string, held_since: string}>}
+     */
+    listManualHolds() {
+        return Object.entries(this.OVERRIDE_HELD).map(([cluster_cid, h]) => ({
+            cluster_cid,
+            endpoint_cid: parseId(cluster_cid).endpoint_cid,
+            held_state:   h.held_state,
+            held_since:   h.held_since,
+        }));
+    }
+
+    /**
+     * Restore persisted toggle holds into memory at startup. Must run after device
+     * sync so the on/off cluster of each held service can be resolved. Called by
+     * Server.js alongside Timer.load().
+     */
+    async loadOverrideHolds() {
+        const rows = await this.app.Database.all(
+            `SELECT endpoint_cid, override_held_state, override_held_since
+             FROM service_settings WHERE override_held = 1`,
+            []
+        );
+
+        let restored = 0;
+        for (const row of rows) {
+            const cluster_cid = this.getOnOffClusterCid(row.endpoint_cid);
+            if (!cluster_cid) continue;  // service gone or no longer on/off
+            this.OVERRIDE_HELD[cluster_cid] = {
+                held_state: row.override_held_state,
+                held_since: row.override_held_since,
+            };
+            restored++;
+        }
+
+        log(this.app, 'INFO', 'DeviceService', `${restored} user-override hold(s) restored`);
+    }
+
+    // ── Level curves (brightness by time of day) ────────────────────────────
+
+    /** Load each service's assigned curve REFERENCE into memory at startup. */
+    async loadLevelCurves() {
+        const rows = await this.app.Database.all(
+            `SELECT endpoint_cid, level_curve_cid FROM service_settings WHERE level_curve_cid IS NOT NULL`,
+            []
+        );
+        this.LEVEL_CURVE_CIDS = {};
+        let loaded = 0;
+        for (const row of rows) {
+            this.LEVEL_CURVE_CIDS[row.endpoint_cid] = row.level_curve_cid;
+            loaded++;
+        }
+        log(this.app, 'INFO', 'DeviceService', `${loaded} level curve assignment(s) loaded`);
+    }
+
+    /** Set/clear a service's assigned curve reference in memory (mirrors the DB). */
+    setLevelCurveCid(endpoint_cid, curve_cid) {
+        if (curve_cid) this.LEVEL_CURVE_CIDS[endpoint_cid] = curve_cid;
+        else delete this.LEVEL_CURVE_CIDS[endpoint_cid];
+    }
+
+    /**
+     * Drop every service's reference to a curve that is being deleted, in both
+     * the DB and the in-memory index. Called by Curve.delete() so a removed
+     * curve can never leave a dangling level_curve_cid behind.
+     */
+    async clearCurveReferences(curve_cid) {
+        await this.app.Database.run(
+            `UPDATE service_settings SET level_curve_cid = NULL WHERE level_curve_cid = ?`,
+            [curve_cid]
+        );
+        for (const [endpoint_cid, cid] of Object.entries(this.LEVEL_CURVE_CIDS)) {
+            if (cid === curve_cid) delete this.LEVEL_CURVE_CIDS[endpoint_cid];
+        }
+    }
+
+    /**
+     * The configured brightness for a service right now, as a PERCENT 0–100, or
+     * null when no curve is assigned (or it can't resolve). The consumer scales
+     * percent to the device's own level range. 0 = off is a consumer policy.
+     */
+    getConfiguredLevel(endpoint_cid, at = new Date()) {
+        const curve_cid = this.LEVEL_CURVE_CIDS[endpoint_cid];
+        if (!curve_cid) return null;
+        return this.app.Curve?.evaluate(curve_cid, at) ?? null;
+    }
+
+    /**
+     * The configured brightness to apply for an activation of `endpoint_cid`,
+     * given who initiated it. This is the ONE place the curve-vs-human policy
+     * lives, called from both activation paths (outbound command swap and the
+     * physical/in-app on follow-up) so they can't drift apart.
+     *
+     * A curve level of 0 means "don't bring this service on automatically" — but
+     * it must NEVER override a human. So a 0 from a manual on (physical switch or
+     * in-app tap) resolves to null: leave the activation alone and let the light
+     * come up at its natural level. Every other case returns the curve value
+     * unchanged (including 0 for an automatic on, which turns the service off).
+     *
+     * @param {string} endpoint_cid
+     * @param {string} initiated_by  - 'physical' | 'ui' | 'routine' | 'trigger' | 'mode' | 'device'
+     * @returns {number|null} raw level 0–254, or null for "no curve override"
+     */
+    getConfiguredLevelForActivation(endpoint_cid, initiated_by) {
+        const level = this.getConfiguredLevel(endpoint_cid);
+        if (level == null) return null;
+
+        const isManual = initiated_by === 'physical' || initiated_by === 'ui';
+        if (level === 0 && isManual) return null;
+
+        return level;
+    }
+
+    /**
+     * Protocol-NEUTRAL level-curve application. If `resolved` is an "On" to a
+     * dimmable service that has a configured level curve, rewrite it so the service
+     * comes up at the curve's brightness in one shot. Returns the rewritten command,
+     * or null to leave it unchanged.
+     *
+     * This is the single home for the curve-vs-on/off policy. It used to be copied
+     * into each protocol adapter (Matter, YoLink) as _upgradeOnToConfiguredLevel,
+     * which let the curve+override behaviour drift per protocol and — because the
+     * swap retargets the on/off cluster to the level cluster — let curve commands
+     * slip past an override keyed on the on/off cluster. Centralizing it makes the
+     * behaviour identical for every protocol. Cluster identity is dictionary-driven
+     * (isOnOffCluster / isLevelCluster), so nothing here is protocol-specific; each
+     * adapter only translates the canonical MoveToLevelWithOnOff to its wire form.
+     *
+     *  - A 0 curve on an automatic on means "stay off" → a plain Off on the on/off
+     *    cluster (dedups when already off, preserves the remembered brightness). A 0
+     *    on a manual on already resolved to null in getConfiguredLevelForActivation,
+     *    so reaching here with 0 is always automatic.
+     *  - Otherwise → MoveToLevelWithOnOff(level) on the level cluster, declaring the
+     *    sibling OnOff "On" as a side effect so the confirmation layer attributes its
+     *    echo to this command instead of mistaking it for a physical user on (which
+     *    would wrongly engage the user override).
+     *
+     * @param {{cluster_cid:string, command_name:string, value:*}} resolved
+     * @param {string} initiated_by
+     * @returns {{cluster_cid:string, command_name:string, value:*, side_effects?:Array}|null}
+     */
+    _applyLevelCurve(resolved, initiated_by) {
+        const { cluster_cid, command_name } = resolved;
+        if (command_name !== 'On' || !this.isOnOffCluster(cluster_cid)) return null;
+
+        const { endpoint_cid } = parseId(cluster_cid);
+        const level = this.getConfiguredLevelForActivation(endpoint_cid, initiated_by);
+        if (level == null) return null;
+
+        if (level === 0) return { cluster_cid, command_name: 'Off', value: null };
+
+        const levelClusterCid = this.getLevelClusterCid(endpoint_cid);
+        if (!levelClusterCid) return null;   // not dimmable → plain On
+
+        log(this.app, 'DEBUG', 'DeviceService',
+            `On→MoveToLevelWithOnOff(${level}%) for ${endpoint_cid} (configured level curve)`);
+        return {
+            cluster_cid:  levelClusterCid,
+            command_name: 'MoveToLevelWithOnOff',
+            value:        { level: this._levelPercentToRaw(level), transition_time: 0, options_mask: 0, options_override: 0 },
+            // The brightness is the curve's doing — record CurrentLevel as 'curve'.
+            // The on/off side effect keeps the original origin (the routine/trigger
+            // that asked to turn the service on), so the log shows on=routine,
+            // brightness=curve rather than both as one actor.
+            primary_initiated_by: 'curve',
+            side_effects: [{ cluster_cid, command_name: 'On' }],
+        };
+    }
+
+    async processClusterCommand(cluster_cid, command_name, value = null, source, context = null) {
+        const { protocol, node_cid } = parseId(cluster_cid);
+        const Adapter = this.app[protocol];
+
+        if (!Adapter) {
+            throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
+        }
+
+        // Who is driving this command — needed both for the override guard below
+        // and for the adapter's command normalization (a 0 curve suppresses an
+        // automatic on but must not fight a manual one).
+        const initiated_by = this._deriveInitiatedBy(source, context);
+
+        // User override: don't let routines/triggers/modes fight a state the user
+        // just set by hand. Checked BEFORE the adapter's command swap below — that
+        // swap can retarget the command to a sibling cluster (On →
+        // MoveToLevelWithOnOff on LevelControl), which would slip past an override
+        // keyed on the on/off cluster. Suppress on the original target instead.
+        if (this._isSuppressedByOverride(cluster_cid, initiated_by)) {
+            return { status: 'suppressed_override' };
+        }
+
+        // Normalize the command up front, in two layers, so the confirmation tracks
+        // the command that actually goes on the wire (a pre-swap command would wait
+        // on an attribute the sent command never touches and always time out):
+        //   1. Adapter.resolveCommand — protocol-specific normalization only (e.g.
+        //      YoLink resolving Toggle → On/Off, which it can't perform natively).
+        //   2. _applyLevelCurve — the protocol-NEUTRAL level-curve swap (On →
+        //      MoveToLevelWithOnOff at the configured brightness). Lives here, not in
+        //      the adapter, so the curve+override policy is identical for every
+        //      protocol. Runs after the adapter layer so a resolved Toggle→On is also
+        //      curve-upgraded.
+        // Both stay on the same node, so node_cid above remains valid.
+        let resolved      = Adapter.resolveCommand(cluster_cid, command_name, value, initiated_by);
+        resolved          = this._applyLevelCurve(resolved, initiated_by) ?? resolved;
+        const sideEffects = resolved.side_effects ?? [];
+        ({ cluster_cid, command_name, value } = resolved);
+
+        const Node = this.getNode(node_cid);
+        if (!Node?.isAvailable()) {
+            await this._throwNodeOffline('processClusterCommand', `Command "${command_name}"`, node_cid);
+        }
+
+        // Resolve expected outcome and check if already in desired state
+        const params   = value && typeof value === 'object' ? value : {};
+        const expected = this.resolveCommandExpectedValue(cluster_cid, command_name, params);
+
+        if (expected) {
+            const current = this.CLUSTERS[cluster_cid]?.getAttribute(expected.attribute_id);
+            if (String(current) === expected.expected_value) {
+                return { status: 'already_in_state', message: `Already at desired value: ${expected.expected_value}` };
+            }
+        }
+
+        // Per-cluster in-flight guard — one outbound command per cluster at a time,
+        // so a burst (e.g. a rapid double-tap) can't stack concurrent sends. Held
+        // only across the await of the send itself (released in finally), since
+        // success is now the adapter ack, not a later echo — there is no long-lived
+        // pending to gate on. A coalescing adapter (YoLink level) returns at once,
+        // so the window is tiny.
+        if (this._fireAndForgetInFlight.has(cluster_cid)) {
+            return { status: 'command_pending' };
+        }
+        this._fireAndForgetInFlight.add(cluster_cid);
+
+        const event_id = buildUUID('Event');
+
+        // The full set of attributes this command drives: the primary outcome plus
+        // any sibling effects the adapter declared (e.g. MoveToLevelWithOnOff flips
+        // OnOff as well as CurrentLevel). Each carries its own origin so the echo is
+        // attributed correctly and not mistaken for a physical user action (which
+        // would wrongly engage the override). primary_initiated_by lets a normalized
+        // command attribute its primary outcome to a different actor than its own
+        // origin — the curve swap records the brightness as 'curve' while the on/off
+        // side effect stays the routine/trigger that issued the On.
+        const effects = this._buildCommandEffects(cluster_cid, expected, sideEffects, initiated_by, resolved.primary_initiated_by);
+
+        // Stamp the affected attributes BEFORE the send so an echo that races back
+        // can't beat the stamp and be misread as a user action. A failed send clears
+        // the stamps so they can't mislabel an unrelated later report.
+        this.app.Event.stampEffects(effects, source, event_id);
+
+        try {
+            await Adapter.sendClusterCommand(cluster_cid, command_name, value);
+        } catch (error) {
+            this.app.Event.clearStampEffects(effects);
+            log(this.app, 'ERROR', 'DeviceService.processClusterCommand',
+                `Command "${command_name}" failed on ${cluster_cid}: ${error.message}`);
+            throw error;
+        } finally {
+            this._fireAndForgetInFlight.delete(cluster_cid);
+        }
+
+        this.app.EventLog.record({
+            event_id,
+            parent_event_id: context?.event_id ?? null,
+            event_type:      'command',
+            source,
+            initiated_by,
+            target_cid:      cluster_cid,
+            metadata:        { command_name, params: value },
+        });
+
+        // Success is the adapter ack above — the device received and accepted the
+        // command. The state-change echo is tracked separately by the origin stamp
+        // (attribution + override), so the caller never blocks on (or fails for) an
+        // echo that a coalescing or rate-limited protocol may report much later.
+        return { status: 'sent' };
+    }
+
+    /**
+     * Write a value directly to a writable cluster attribute via the adapter.
+     * Used by automation write_attribute actions. Distinct from processClusterCommand
+     * because attribute writes and command invocations are different at the
+     * protocol wire level.
+     *
+     * @param {string} cluster_cid  - Composite cluster ID
+     * @param {number} attribute_id - Attribute ID from attribute_dict
+     * @param {*}      value        - Value to write (protocol adapter handles encoding)
+     * @param {string} source       - 'client' | 'automation'
+     */
+    async writeClusterAttribute(cluster_cid, attribute_id, value, source, context = null) {
+        const { protocol, node_cid } = parseId(cluster_cid);
+        const Adapter = this.app[protocol];
+
+        if (!Adapter) {
+            throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
+        }
+
+        const Node = this.getNode(node_cid);
+        if (!Node?.isAvailable()) {
+            await this._throwNodeOffline('writeClusterAttribute', 'Attribute write', node_cid);
+        }
+
+        // Check if already at the desired value
+        const current = this.CLUSTERS[cluster_cid]?.getAttribute(attribute_id);
+        const target  = String(value);
+        if (String(current) === target) {
+            return { status: 'already_in_state', message: `Already at desired value: ${target}` };
+        }
+
+        // Generate event_id now so it can be linked to the pending confirmation.
+        const event_id     = buildUUID('Event');
+        const initiated_by = this._deriveInitiatedBy(source, context);
+
+        // User override: on/off can also be driven by writing the attribute (not
+        // just the On/Off command), so the same suppression applies here.
+        if (this._isSuppressedByOverride(cluster_cid, initiated_by)) {
+            return { status: 'suppressed_override' };
+        }
+
+        // Stamp the attribute before the write so its echo is attributed to this
+        // write (and not misread as a physical user action). A failed write clears
+        // the stamp. Success is the write-ack below — attribute writes never need a
+        // subscription echo to be considered done (some, e.g. StartUpOnOff, send none).
+        this.app.Event.stampOrigin(cluster_cid, attribute_id, initiated_by, source, event_id);
+
+        try {
+            await Adapter.writeClusterAttribute(cluster_cid, attribute_id, value);
+        } catch (error) {
+            this.app.Event.clearStamp(cluster_cid, attribute_id);
+            log(this.app, 'ERROR', 'DeviceService.writeClusterAttribute',
+                `Attribute write failed on ${cluster_cid} attr=${attribute_id}: ${error.message}`);
+            throw error;
+        }
+
+        this.app.EventLog.record({
+            event_id,
+            parent_event_id: context?.event_id ?? null,
+            event_type:      'command',
+            source,
+            initiated_by,
+            target_cid:      `${cluster_cid}.${attribute_id}`,
+            new_value:       target,
+            metadata:        { action: 'write_attribute' },
+        });
+
+        return { status: 'sent' };
+    }
+
+}

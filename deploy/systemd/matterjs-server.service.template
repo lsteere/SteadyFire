@@ -1,0 +1,15 @@
+[Unit]
+Description=Matter.js Server (RapidFyer Matter middleware)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__PREFIX__/matterjs-server
+ExecStart=__NODE__ --enable-source-maps packages/matter-server/dist/esm/MatterServer.js --storage-path __PREFIX__/matter_data --log-level info
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

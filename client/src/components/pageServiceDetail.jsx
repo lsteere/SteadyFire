@@ -1,0 +1,1284 @@
+
+// ============================================================================
+// pageServiceDetail.jsx
+// ============================================================================
+// Service / device detail page. Scoped to a single service when opened with an
+// ep_filter (a tap on a service card); otherwise shows the whole device.
+
+import { useState, useEffect, useRef } from 'react';
+import { COMMANDS, formatPascalCase, formatDurationHMS, userCan, CAP } from '../../../shared/Shared.js';
+import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
+import { useLongPress }                from '../hooks/useLongPress.js';
+import { useUser }                     from '../context/UserContext.js';
+import { useLabel }                    from '../context/LabelContext.jsx';
+import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
+import {
+    formatAttributeValue,
+    formatDateTime,
+    applyClusterStateToDevices,
+    deviceLabel,
+    serviceLabel,
+    pickPrimaryAttr,
+    supportsOnOffActions,
+    OFFLINE_TIERS,
+    deviceCardStatus,
+    formatElapsedSince,
+} from '../utils/helpers.js';
+import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
+import Header                          from './_header.jsx';
+import BottomSheet, { newItemOption }  from './_bottomSheet.jsx';
+import Sheet                           from './_sheet.jsx';
+import EventLogSection                 from './_eventLogSection.jsx';
+import BehaviorsSection                 from './_behaviorsSection.jsx';
+import GroupMembershipPicker             from './_groupMembershipPicker.jsx';
+import CurvePicker                      from './_curvePicker.jsx';
+import { percentToLevel } from '../utils/level.js';
+import { TelemetrySection }            from './_telemetryChart.jsx';
+import DurationPicker                  from './_durationPicker.jsx';
+import styles                          from './pageServiceDetail.module.css';
+import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, FavoriteButton } from '../utils/Icons.jsx';
+import CollapseCard                 from './_collapseCard.jsx';
+import PageHero                     from './_pageHero.jsx';
+import { CONTROL_REGISTRY }           from './controls/index.js';
+import { useT }                      from '../context/I18nContext.jsx';
+import ActiveTimerCard, { buildHoldCountdowns, formatCountdown } from './_activeTimerCard.jsx';
+
+// User-override presets carried on user_override_seconds. null = use global
+// default, 0 = off, -1 = toggle (indefinite latch), > 0 = timer window seconds.
+const OVERRIDE_PRESETS = [
+    { value: null, key: 'detail.override_use_default' },
+    { value: 0,    key: 'detail.override_off' },
+    { value: -1,   key: 'detail.override_toggle' },
+    { value: 300,  key: 'detail.override_5min' },
+    { value: 900,  key: 'detail.override_15min' },
+    { value: 1800, key: 'detail.override_30min' },
+    { value: 3600, key: 'detail.override_1hr' },
+    { value: 7200, key: 'detail.override_2hr' },
+];
+
+// ---- Helpers ----------------------------------------------------------------
+
+function locationPath(location_id, locations) {
+    if (location_id == null || !locations?.length) return null;
+    const parts = [];
+    let current = locations.find(l => l.location_id === location_id);
+    while (current) {
+        parts.unshift(current.name);
+        current = locations.find(l => l.location_id === current.parent_id);
+    }
+    return parts.length > 0 ? parts.join(' › ') : null;
+}
+
+// Sentinel value for the "add new location" action row in the location picker.
+const ADD_LOCATION = '__add_location__';
+
+function buildLocationOptions(locations, t) {
+    const opts = [{ value: null, label: t('detail.no_location') }];
+    for (const loc of (locations || [])) {
+        const parts = [];
+        let current = loc;
+        while (current) {
+            parts.unshift(current.name);
+            current = locations.find(l => l.location_id === current.parent_id);
+        }
+        opts.push({ value: loc.location_id, label: parts.join(' › ') });
+    }
+    opts.sort((a, b) => {
+        if (a.value === null) return -1;
+        if (b.value === null) return 1;
+        return a.label.localeCompare(b.label);
+    });
+    // Hoisted to the top: tappable action row that opens the location editor
+    // (action: true → no checkmark, doesn't auto-close the sheet).
+    opts.push(...newItemOption(ADD_LOCATION, t('noun.location')));
+    return opts;
+}
+
+// ---- LevelSlider ------------------------------------------------------------
+// Vertical brightness slider for Level Control endpoints (cluster 8).
+// Owns optimistic local state so the UI responds instantly on drag.
+// Syncs back from live cluster-state events when not dragging.
+// Sends CLUSTER_SET_STATE on pointer/touch release.
+
+function LevelSlider({ levelAttr, online, send }) {
+    // Derive percentage from the attribute value.
+    // display_value ending in '%' means the server has already resolved to percent;
+    // otherwise treat value as the raw 0–254 Matter wire value.
+    function toPct(attr) {
+        if (!attr || attr.value == null) return 0;
+        return Math.max(0, Math.min(100, Math.round(Number(attr.value ?? 0))));
+    }
+
+    const [pct,      setPct]      = useState(() => toPct(levelAttr));
+    const [dragging, setDragging] = useState(false);
+    const pctRef                  = useRef(pct);
+
+    // holdRef stays true from the moment we fire a command until the server
+    // echoes back a value that matches — prevents the slider snapping back to
+    // the old value in the gap between release and server confirmation.
+    const holdRef        = useRef(false);
+
+    // sendTimerRef: debounce handle — send fires 250 ms after the last release.
+    // holdTimerRef: stale-hold safety net — if the server hasn't confirmed
+    //   within 3 s of sending, release the hold and sync to server state.
+    const sendTimerRef   = useRef(null);
+    const holdTimerRef   = useRef(null);
+
+    // Always-current ref to levelAttr so setTimeout callbacks are never stale.
+    const levelAttrRef   = useRef(levelAttr);
+    useEffect(() => { levelAttrRef.current = levelAttr; });
+
+    // Cancel both timers and release hold — used on unmount and on error.
+    function _clearTimers() {
+        clearTimeout(sendTimerRef.current);
+        clearTimeout(holdTimerRef.current);
+        holdRef.current = false;
+    }
+
+    // Clean up on unmount so timers don't fire against a dead component.
+    useEffect(() => () => _clearTimers(), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Stay in sync with server-pushed updates when the user is not dragging.
+    useEffect(() => {
+        if (dragging) return;
+        const next = toPct(levelAttr);
+        if (holdRef.current) {
+            // Waiting for server confirmation — only release the hold once the
+            // echoed value is within 1% of what we sent (rounding tolerance).
+            if (Math.abs(next - pctRef.current) <= 1) {
+                clearTimeout(holdTimerRef.current);
+                holdRef.current = false;
+                setPct(next);
+                pctRef.current = next;
+            }
+            return;
+        }
+        setPct(next);
+        pctRef.current = next;
+    }, [levelAttr?.value, dragging]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    function handleChange(e) {
+        const val = Number(e.target.value);
+        if (!dragging) setDragging(true);
+        setPct(val);
+        pctRef.current = val;
+    }
+
+    function handleRelease() {
+        // Set hold immediately — prevents server pushes from snapping the slider
+        // back during the 250 ms debounce window before the command is sent.
+        holdRef.current = true;
+        setDragging(false);
+
+        // Debounce: cancel any pending send and schedule a fresh one 250 ms out.
+        // Rapid sequential drags collapse into a single command for the final position.
+        clearTimeout(sendTimerRef.current);
+        sendTimerRef.current = setTimeout(() => {
+            // Stale-hold safety net: if the server hasn't confirmed within 3 s,
+            // release the hold and snap to current server state.
+            clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = setTimeout(() => {
+                holdRef.current = false;
+                const current = toPct(levelAttrRef.current);
+                setPct(current);
+                pctRef.current = current;
+            }, 3000);
+
+            const rawValue = percentToLevel(pctRef.current);
+            send(COMMANDS.CLUSTER_TOGGLE, {
+                cluster_cid: levelAttr.cluster_cid,
+                command:     'MoveToLevel',
+                value:       { level: rawValue, transition_time: null, options_mask: 0, options_override: 0 },
+            }).catch(_clearTimers); // on error, unblock immediately
+        }, 250);
+    }
+
+    // The input is absolutely centred inside a fixed box then rotated −90°
+    // so that the track runs vertically: min (0%) at the bottom, max (100%) at top.
+    // Container height == input width (track length) so the % label in the
+    // column flex sits flush directly below the bottom of the visible track.
+    const TRACK_LEN = 90;
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+            <div style={{ position: 'relative', width: 96, height: TRACK_LEN, flexShrink: 0 }}>
+                <input
+                    type="range"
+                    min={1}
+                    max={100}
+                    value={pct}
+                    disabled={!online}
+                    onChange={handleChange}
+                    onMouseUp={handleRelease}
+                    onTouchEnd={handleRelease}
+                    onKeyUp={handleRelease}
+                    style={{
+                        position:    'absolute',
+                        width:       TRACK_LEN,
+                        top:         '50%',
+                        left:        '50%',
+                        transform:   'translate(-50%, -50%) rotate(-90deg)',
+                        margin:      0,
+                        cursor:      online ? 'pointer' : 'default',
+                        opacity:     online ? 1 : 0.4,
+                        touchAction: 'none',
+                    }}
+                />
+            </div>
+            <span className="font-md dim">
+                {pct}%
+            </span>
+        </div>
+    );
+}
+
+
+// ---- Component --------------------------------------------------------------
+
+export default function ServiceDetailPage({
+    open,
+    node_cid,
+    ep_filter,
+    device_cid,
+    newGroup,
+    connected,
+    send,
+    devices,
+    locations,
+    triggers,
+    routines,
+    groups,
+    onGroupsChange,
+    onTriggersChange,
+    active,
+    onAddLocation,
+    newLocationId,
+    onConsumeNewLocation,
+    onAddCurve,
+    onEditCurve,
+    newCurveId,
+    onConsumeNewCurve,
+    onClose,
+    onOpenDevice,
+    onOpenDeviceControl,
+    onOpenDeviceProperties,
+    onOpenWatchEdit,
+    onOpenServiceBehaviors,
+    onClusterStateChange,
+    favorites,
+    onToggleFavorite,
+}) {
+    useBodyScrollLock(open);
+    const { user, settings } = useUser();
+    const { t } = useT();
+    const label = useLabel();
+
+    const [device,        setDevice]        = useState(null);
+    const [loading,       setLoading]       = useState(false);
+    const [error,         setError]         = useState(null);
+
+    const [editingName,       setEditingName]       = useState(false);
+    const [nameInput,         setNameInput]         = useState('');
+    const [locationSheetOpen, setLocationSheetOpen] = useState(false);
+    // Armed when the user taps "New location…" so we only auto-select a location
+    // created during *this* round-trip to the editor (baseline = newest id at arm
+    // time; a different id on return means something new was created).
+    const [awaitingLoc, setAwaitingLoc] = useState(false);
+    const locBaselineRef = useRef(null);
+
+    // Identify (triggered from the location icon)
+    const [identifying,  setIdentifying]  = useState(false);
+    const [identifySecs, setIdentifySecs] = useState(0);
+    const identifyRef = useRef(null);
+
+    // Timer state
+    const [timerList,       setTimerList]       = useState([]);
+    // Manual (toggle) holds — same list the home Active Timers card shows.
+    const [manualHolds,     setManualHolds]     = useState([]);
+    const [timerPanelOpen,  setTimerPanelOpen]  = useState(false);
+    const [timerCustomSecs, setTimerCustomSecs] = useState(0);
+    const [timerCustomTime, setTimerCustomTime] = useState('');
+    // null → default to the opposite of the current state; 'on'/'off' once the
+    // user explicitly picks, so they can force either regardless of state.
+    const [timerActionOverride, setTimerActionOverride] = useState(null);
+    const [timerActionSheetOpen, setTimerActionSheetOpen] = useState(false);
+    const [timerSaving,     setTimerSaving]     = useState(false);
+    const [timerError,      setTimerError]      = useState(null);
+    const [, setTick]       = useState(0);
+    const tickRef           = useRef(null);
+
+    // Collapsible cards (collapsed by default, like Watches)
+    const [deviceSettingsOpen, setDeviceSettingsOpen] = useState(false);
+    const [developerOpen,      setDeveloperOpen]      = useState(false);
+    // Picklist sheets inside the Device Settings card.
+    const [offlineSheetOpen, setOfflineSheetOpen] = useState(false);
+    // The on/off service whose User Override duration is being edited, or null.
+    const [overrideSheetSvc, setOverrideSheetSvc] = useState(null);
+    // The on/off service whose hold indicator is being chosen, or null.
+    const [indicatorSheetSvc, setIndicatorSheetSvc] = useState(null);
+
+    function startEditName() {
+        setNameInput(targetService ? serviceLabel(targetService) : (device ? deviceLabel(device) : ''));
+        setEditingName(true);
+    }
+
+    const longPressLocation = useLongPress(() => setLocationSheetOpen(true));
+
+    // Tick every second to keep timer countdowns live.
+    useEffect(() => {
+        tickRef.current = setInterval(() => setTick(t => t + 1), 1000);
+        return () => clearInterval(tickRef.current);
+    }, []);
+
+    // Stop the identify countdown if the page unmounts mid-identify.
+    useEffect(() => () => clearInterval(identifyRef.current), []);
+
+    // Load device + timers whenever the page opens (or connection is restored).
+    // Events are loaded on demand via the "Show events" button in the Events
+    // section — no auto-fetch and no polling.
+    useEffect(() => {
+        if (!open || !connected || (!node_cid && !device_cid)) return;
+        setDevice(null);
+        setError(null);
+        setLoading(true);
+        setEditingName(false);
+        setTimerPanelOpen(false);
+        setTimerList([]);
+        setManualHolds([]);
+
+        // Groups load by their synthetic device_cid; real devices by node_cid.
+        const getParams = device_cid
+            ? { device_cid }
+            : { node_cid, ...(ep_filter ? { ep_filter } : {}) };
+
+        Promise.all([
+            send(COMMANDS.DEVICE_GET, getParams),
+            send(COMMANDS.TIMER_LIST, {}).catch(() => ({ timers: [] })),
+        ])
+            .then(([devResult, timerResult]) => {
+                setTimerList(timerResult?.timers || []);
+                setManualHolds(timerResult?.manual_holds || []);
+                setDevice(devResult.device);
+            })
+            .catch(e => setError(e.message))
+            .finally(() => setLoading(false));
+    }, [open, node_cid, ep_filter, device_cid, newGroup, connected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Live cluster state patch — exposed via ref so App.jsx can call it.
+    // Only updates the live state on the page (icon, value); does not touch
+    // the events list, which is on-demand via the "Show events" button.
+    function patchClusterState(data, parsed) {
+        setDevice(prev => {
+            if (!prev) return prev;
+            // Real devices short-circuit on node mismatch; groups match per-member
+            // inside applyClusterStateToDevices (they have no node_cid).
+            if (!prev.is_group && parsed.node_cid !== node_cid) return prev;
+            const [updated] = applyClusterStateToDevices([prev], data, parsed);
+            return updated;
+        });
+    }
+
+    if (typeof onClusterStateChange === 'object' && onClusterStateChange !== null) {
+        onClusterStateChange.current = patchClusterState;
+    }
+
+    // Reactively refresh on TIMER_UPDATED / TIMER_FIRED / TIMER_CANCELLED so
+    // watch countdowns and adhoc timer state stay live without a manual reload.
+    // (refreshTimers is hoisted further down — async function declaration.)
+    useSubscribeTimerEvents(refreshTimers);
+
+    if (!open) return null;
+
+    const online = device?.status === 1;
+
+    // ---- Name edit ----------------------------------------------------------
+
+    function cancelEditName() {
+        setEditingName(false);
+    }
+
+    async function confirmEditName() {
+        if (!targetService) return;
+        const trimmed = nameInput.trim();
+        setEditingName(false);
+        if (trimmed === serviceLabel(targetService)) return;
+        // This page is scoped to one service, so a rename renames THAT endpoint
+        // (empty clears the override → label reverts to the type). Optimistic
+        // patch; the SERVICE_UPDATED broadcast reconciles other views.
+        const name = trimmed || null;
+        const endpoint_cid = targetService.endpoint_cid;
+        setDevice(prev => prev && {
+            ...prev,
+            services: (prev.services || []).map(s =>
+                s.endpoint_cid === endpoint_cid ? { ...s, name } : s
+            ),
+        });
+        try {
+            await send(COMMANDS.ENDPOINT_RENAME, { endpoint_cid, name });
+        } catch {
+            // SERVICE_UPDATED broadcast will reconcile
+        }
+    }
+
+    // ---- Offline tier -------------------------------------------------------
+    // How this device's offline (and recovery) events alert. Admin-only.
+
+    async function setTier(tier) {
+        if (!device || tier === (device.offline_tier ?? 'non_critical')) return;
+        const prev = device.offline_tier ?? 'non_critical';
+        setDevice(p => p && { ...p, offline_tier: tier });
+        try {
+            await send(COMMANDS.DEVICE_UPDATE, { device_cid: device.device_cid, offline_tier: tier });
+        } catch {
+            setDevice(p => p && { ...p, offline_tier: prev });
+        }
+    }
+
+    // ---- User override (per on/off service) ---------------------------------
+    // How long routine/trigger/mode control of this service is suppressed after
+    // the user sets it by hand. null = use global default, 0 = off, > 0 = window.
+
+    async function setOverride(svc, seconds) {
+        const prev = svc.user_override_seconds ?? null;
+        if (seconds === prev) { setOverrideSheetSvc(null); return; }
+        const patch = (s, v) => p => p && { ...p, services: p.services.map(x =>
+            x.endpoint_cid === s.endpoint_cid ? { ...x, user_override_seconds: v } : x) };
+        setDevice(patch(svc, seconds));
+        try {
+            await send(COMMANDS.DEVICE_UPDATE, {
+                device_cid:   device.device_cid,
+                endpoint_cid: svc.endpoint_cid,
+                user_override_seconds: seconds,
+            });
+        } catch {
+            setDevice(patch(svc, prev));
+        }
+        setOverrideSheetSvc(null);
+    }
+
+    // ---- Brightness by time of day (per dimmable service) -------------------
+    // A service references a reusable curve from the App.Curve library by
+    // curve_cid (or null to clear). The server resolves it to a percent and
+    // scales to the device's level for any On (and after a physical switch-on).
+    // Saved optimistically (mirrors setOverride).
+    async function setLevelCurveCid(svc, curve_cid) {
+        const prev = svc.level_curve_cid ?? null;
+        const patch = v => p => p && { ...p, services: p.services.map(x =>
+            x.endpoint_cid === svc.endpoint_cid ? { ...x, level_curve_cid: v } : x) };
+        setDevice(patch(curve_cid));
+        try {
+            await send(COMMANDS.DEVICE_UPDATE, {
+                device_cid:      device.device_cid,
+                endpoint_cid:    svc.endpoint_cid,
+                level_curve_cid: curve_cid,
+            });
+        } catch {
+            setDevice(patch(prev));
+        }
+    }
+
+    // ---- Hold indicator (per on/off service) --------------------------------
+    // An on/off service switched on while a toggle hold is active on this service
+    // and off when it releases — a glance-able physical sign. '' clears it.
+
+    async function setIndicator(svc, indicator_cid) {
+        const prev = svc.override_indicator_cid ?? null;
+        const next = indicator_cid || null;
+        if (next === prev) { setIndicatorSheetSvc(null); return; }
+        const patch = (v) => p => p && { ...p, services: p.services.map(x =>
+            x.endpoint_cid === svc.endpoint_cid ? { ...x, override_indicator_cid: v } : x) };
+        setDevice(patch(next));
+        try {
+            await send(COMMANDS.DEVICE_UPDATE, {
+                device_cid:              device.device_cid,
+                endpoint_cid:            svc.endpoint_cid,
+                override_indicator_cid:  next,
+                override_indicator_type: 'cluster',
+            });
+        } catch {
+            setDevice(patch(prev));
+        }
+        setIndicatorSheetSvc(null);
+    }
+
+    // ---- Identify -----------------------------------------------------------
+
+    async function handleIdentify() {
+        if (identifying || !device) return;
+        setIdentifying(true);
+        try {
+            const result = await send(COMMANDS.DEVICE_IDENTIFY, { device_cid: device.device_cid });
+            const dur = result.duration ?? 10;
+            setIdentifySecs(dur);
+            identifyRef.current = setInterval(() => {
+                setIdentifySecs(prev => {
+                    if (prev <= 1) { clearInterval(identifyRef.current); setIdentifying(false); return 0; }
+                    return prev - 1;
+                });
+            }, 1000);
+        } catch {
+            setIdentifying(false);
+        }
+    }
+
+    // ---- Location picker ----------------------------------------------------
+
+    async function handleLocationSelect(location_id) {
+        if (!device) return;
+        // "New location…" row: open the location editor. The sheet must be closed
+        // here — it portals to <body>, so it would otherwise float on top of the
+        // editor instead of being covered with the rest of the pane. The return
+        // effect reopens it (see below).
+        if (location_id === ADD_LOCATION) {
+            locBaselineRef.current = newLocationId ?? null;
+            setAwaitingLoc(true);
+            setLocationSheetOpen(false);
+            onAddLocation?.();
+            return;
+        }
+        setLocationSheetOpen(false);
+        assignLocation(location_id);
+    }
+
+    async function assignLocation(location_id) {
+        try {
+            const result = await send(COMMANDS.DEVICE_UPDATE, {
+                device_cid: device.device_cid,
+                location_id,
+            });
+            setDevice(result.device);
+        } catch {
+            // leave as-is
+        }
+    }
+
+    // Returning from the location editor (opened via the "New location…" row):
+    // reopen the picker (it was closed when the editor opened) and, when a
+    // location newer than the arm-time baseline was created, assign it to this
+    // device so it lands highlighted. Backing out without creating anything just
+    // reopens the picker with the previous selection untouched.
+    useEffect(() => {
+        if (!awaitingLoc || !active || !device) return;
+        if (newLocationId != null && newLocationId !== locBaselineRef.current) {
+            // Optimistically reflect the new location so the reopened picker shows
+            // it highlighted (and scrolls to it) right away; assignLocation then
+            // persists and reconciles with the server's copy.
+            setDevice(prev => prev ? { ...prev, location_id: newLocationId } : prev);
+            assignLocation(newLocationId);
+            onConsumeNewLocation?.();
+        }
+        setLocationSheetOpen(true);
+        setAwaitingLoc(false);
+    }, [awaitingLoc, active, newLocationId, device]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // ---- Timer helpers ------------------------------------------------------
+
+    async function refreshTimers() {
+        try {
+            const result = await send(COMMANDS.TIMER_LIST, {});
+            setTimerList(result.timers || []);
+            setManualHolds(result.manual_holds || []);
+        } catch { }
+    }
+
+    function resetTimerPanel() {
+        setTimerPanelOpen(false);
+        setTimerCustomSecs(0);
+        setTimerCustomTime('');
+        setTimerActionOverride(null);
+        setTimerActionSheetOpen(false);
+        setTimerError(null);
+    }
+
+    async function handleSetTimer() {
+        if (!targetClusterCid) return;
+        let fire_at = null, duration_seconds = null;
+        if (timerCustomTime) {
+            const [hours, minutes] = timerCustomTime.split(':').map(Number);
+            const target = new Date();
+            target.setHours(hours, minutes, 0, 0);
+            if (target <= new Date()) target.setDate(target.getDate() + 1);
+            fire_at = target.toISOString();
+        } else if (timerCustomSecs > 0) {
+            duration_seconds = timerCustomSecs;
+        } else {
+            setTimerError(t('detail.timer_need_time'));
+            return;
+        }
+        setTimerSaving(true);
+        setTimerError(null);
+        try {
+            await send(COMMANDS.TIMER_SET, {
+                timer_type:  'adhoc',
+                target_cid:  targetClusterCid,
+                target_type: 'cluster',
+                action:      timerAction,
+                ...(fire_at ? { fire_at } : { duration_seconds }),
+            });
+            await refreshTimers();
+            resetTimerPanel();
+        } catch (e) {
+            setTimerError(e.message || t('detail.timer_set_failed'));
+        } finally {
+            setTimerSaving(false);
+        }
+    }
+
+    async function handleCancelTimer(timer_cid) {
+        try {
+            await send(COMMANDS.TIMER_CANCEL, { timer_cid });
+            setTimerList(prev => prev.filter(t => t.timer_cid !== timer_cid));
+        } catch { }
+    }
+
+    async function handleHoldCancel(trigger_cid, member_cluster_cid) {
+        try {
+            await send(COMMANDS.TRIGGER_HOLD_CANCEL, { trigger_cid, member_cluster_cid });
+        } catch { }
+    }
+
+    async function handleReleaseHold(cluster_cid) {
+        setManualHolds(prev => prev.filter(h => h.cluster_cid !== cluster_cid));
+        try {
+            await send(COMMANDS.OVERRIDE_HOLD_RELEASE, { cluster_cid });
+        } catch { }
+    }
+
+    // ---- Derived state ------------------------------------------------------
+
+    const locPath = device ? locationPath(device.location_id, locations) : null;
+
+    // Timer derived values
+    const targetService    = device ? (ep_filter
+        ? device.services?.find(s => s.endpoint_cid === ep_filter)
+        : device.services?.[0]) : null;
+    const targetPrimaryAttr = pickPrimaryAttr(targetService?.primary_attrs);
+
+    // Telemetry attributes across all services → "Sensor History" charts.
+    // Service page: a tap on a specific service (ep_filter) scopes this page to
+    // that one endpoint — siblings fall away and it reads as a single service.
+    // Used by telemetry, behaviors, and serviceRows below.
+    const serviceScoped = !!ep_filter && !device?.is_group
+        && (device?.services || []).some(s => s.endpoint_cid === ep_filter);
+    const scopedServices = (device?.services || [])
+        .filter(s => !serviceScoped || s.endpoint_cid === ep_filter);
+
+    const telemetryAttrs = scopedServices.flatMap(s =>
+        (s.primary_attrs || [])
+            .filter(a => a.is_telemetry && a.cluster_cid && a.attribute_id != null)
+            .map(a => ({
+                target_cid: `${a.cluster_cid}.${a.attribute_id}`,
+                label:      formatPascalCase(a.cluster_system_name || a.system_name || t('detail.sensor_fallback')),
+                type:       a.type ?? null,
+            })));
+    const onOffTimerAttr    = supportsOnOffActions(targetPrimaryAttr?.system_name) ? targetPrimaryAttr : null;
+    const timerDeviceIsOn  = onOffTimerAttr?.hot_value === 1 || onOffTimerAttr?.value === 1;
+    // Default to flipping the current state, but honour an explicit user choice
+    // so they can force ON or OFF regardless of the present state.
+    const timerAction      = timerActionOverride ?? (timerDeviceIsOn ? 'off' : 'on');
+    const targetClusterCid = onOffTimerAttr?.cluster_cid ?? null;
+
+    const devicePrefix = ep_filter ? (ep_filter + '.') : (node_cid ? (node_cid + '.') : null);
+    const deviceTimers = timerList.filter(t => {
+        if (!devicePrefix) return false;
+        if (t.target_cid.startsWith(devicePrefix)) return true;
+        if (ep_filter && t.target_cid === ep_filter) return true;
+        return false;
+    });
+    const adhocTimer  = deviceTimers.find(t => t.timer_type === 'adhoc') ?? null;
+
+    // Hold-watch countdowns and manual (toggle) holds for THIS device — the same
+    // rows the home Active Timers card builds, filtered to this device by cid
+    // prefix. member_cluster_cid / cluster_cid sit under the endpoint, so the
+    // shared devicePrefix (node- or endpoint-scoped) matches them directly.
+    const deviceHolds = devicePrefix
+        ? buildHoldCountdowns(triggers, routines).filter(h => h.member_cluster_cid?.startsWith(devicePrefix))
+        : [];
+    const deviceManualHolds = devicePrefix
+        ? manualHolds.filter(mh => mh.cluster_cid?.startsWith(devicePrefix))
+        : [];
+
+    // Group-of-services derived values (is_group only).
+    const isGroup          = device?.is_group === true;
+    // Sibling services on the same real device — the "hop to another service"
+    // list that replaces the retired device page's service list. Empty for a
+    // single-service device (nothing else to hop to).
+    const siblingServices  = !isGroup
+        ? (device?.services || []).filter(s => s.endpoint_type_name && s.endpoint_cid !== targetService?.endpoint_cid)
+        : [];
+    const hasIdentify      = device?.services?.some(svc =>
+        svc.primary_attrs?.some(attr => attr.cluster_system_name === 'Identify')
+    );
+
+    const serviceRows = (device?.services || [])
+        .filter(svc => svc.endpoint_type_name)
+        .filter(svc => !serviceScoped || svc.endpoint_cid === ep_filter)
+        .map(svc => {
+            const primaryAttr = pickPrimaryAttr(svc.primary_attrs);
+            const onOffAttr  = (svc.primary_attrs || []).find(a => a.system_name === 'OnOff');
+            const levelAttr  = (svc.primary_attrs || []).find(a => a.system_name === 'CurrentLevel');
+            const thermoAttr = (svc.primary_attrs || []).find(a => a.cluster_system_name === 'Thermostat');
+            const thermoDisplay = thermoAttr
+                ? (formatAttributeValue(thermoAttr.value, thermoAttr.type, settings, thermoAttr.precision) ?? thermoAttr.display_value ?? null)
+                : null;
+            return { svc, primaryAttr, onOffAttr, levelAttr, thermoDisplay };
+        });
+
+    // First OnOff cluster across all services — drives the action-bar power button.
+    const primaryOnOff = serviceRows.find(r => r.onOffAttr)?.onOffAttr ?? null;
+    const isOn         = primaryOnOff?.hot_value === 1 || primaryOnOff?.value === 1;
+
+    // Events are already scoped by the server (per active tab endpoint).
+
+
+    // ---- Render -------------------------------------------------------------
+
+    // Header names the page *type*; the specific name lives in the body hero.
+    const headerType = isGroup
+        ? t('detail.type_group')
+        : (serviceScoped ? t('detail.type_service') : t('detail.type_device'));
+
+    const heroLabel = targetService ? serviceLabel(targetService) : (device ? deviceLabel(device) : '');
+
+    return (
+        <div
+            className="drawer-container--fullscreen"
+            data-status={device ? deviceCardStatus(device) : undefined}
+        >
+            <Header
+                title={headerType}
+                onClose={onClose}
+                actions={device
+                    ? <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={onToggleFavorite} />
+                    : undefined}
+            />
+
+            {loading && <p className="status-loading">Loading…</p>}
+            {error   && <p className="status-error">Failed to load: {error}</p>}
+
+            {device && !loading && <>
+
+                <PageHero
+                    label={heroLabel}
+                    editable={!!device}
+                    editing={editingName}
+                    value={nameInput}
+                    onChange={setNameInput}
+                    onStartEdit={startEditName}
+                    onCommit={confirmEditName}
+                    onCancel={cancelEditName}
+                    actions={!isGroup && (
+                        <DeviceBadges
+                            protocol={device.protocol}
+                            isThread={device.is_thread}
+                            wifiRssi={device.wifi_rssi}
+                            battery={device.battery}
+                            online={online}
+                        />
+                    )}
+                />
+
+                {/* Device-level rows (location + When Offline). These are
+                    node-level and shared across a device's services, so every
+                    service page of a real device carries them — the device page is
+                    being retired. Groups have no underlying node, so skip.
+                    (Identity badges now sit in the hero name row via DeviceBadges.) */}
+                {!isGroup && (<>
+                <div className={styles.locationRow} {...longPressLocation}>
+                    {online && hasIdentify ? (
+                        <button
+                            className="btn btn-icon"
+                            title={identifying ? t('detail.identifying', { secs: identifySecs }) : t('detail.identify')}
+                            style={{ color: identifying ? 'var(--accent)' : undefined }}
+                            onPointerDown={e => e.stopPropagation()}
+                            onClick={e => { e.stopPropagation(); handleIdentify(); }}
+                        >
+                            <LocationIcon />
+                        </button>
+                    ) : (
+                        <LocationIcon className="btn btn-icon" />
+                    )}
+                    <div className={styles.locationContent}>
+                        <span className="font-lg dim">{locPath || t('detail.not_assigned')}</span>
+                    </div>
+                    {identifying && <span className="font-sm" style={{ color: 'var(--accent)' }}>{identifySecs}s</span>}
+                </div>
+
+                {/* "How important is this service?" (offline tier) now lives as the
+                    first row of the Service Settings card below. */}
+
+                <BottomSheet
+                    open={locationSheetOpen}
+                    title={t('detail.location')}
+                    options={buildLocationOptions(locations, t)}
+                    value={device.location_id}
+                    onSelect={handleLocationSelect}
+                    onClose={() => setLocationSheetOpen(false)}
+                    searchable showCancel scrollToActive
+                />
+                <BottomSheet
+                    open={offlineSheetOpen}
+                    title={t('detail.when_offline')}
+                    options={OFFLINE_TIERS.map(tr => ({
+                        value: tr.key,
+                        label: (
+                            <span style={{ display: 'flex', flexDirection: 'column' }}>
+                                <span>{t(tr.labelKey)}</span>
+                                <span className="font-sm dim">{t(tr.descKey)}</span>
+                            </span>
+                        ),
+                    }))}
+                    value={device?.offline_tier ?? 'non_critical'}
+                    onSelect={setTier}
+                    onClose={() => setOfflineSheetOpen(false)}
+                />
+                </>)}
+
+                {/* Hero — the single scoped service. */}
+                {serviceRows.length > 0 && (
+                    <div className={styles.servicesSection}>
+                        {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, thermoDisplay }) => {
+                            const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
+                            if (CustomControl) {
+                                const lastChanged = svc.last_changed ?? null;
+                                return (
+                                    <div key={svc.endpoint_cid} className={styles.serviceColumn}>
+                                        <CustomControl
+                                            service={svc}
+                                            online={online}
+                                            send={send}
+                                        />
+                                        {lastChanged && (
+                                            <span className="font-md dim">
+                                                {formatDateTime(lastChanged, settings)}
+                                            </span>
+                                        )}
+                                    </div>
+                                );
+                            }
+                            const display = thermoDisplay
+                                ?? (primaryAttr
+                                    ? (formatAttributeValue(primaryAttr.value, primaryAttr.type, settings, primaryAttr.precision)
+                                        ?? primaryAttr.display_value
+                                        ?? String(primaryAttr.value ?? ''))
+                                    : null);
+                            const lastChanged = svc.last_changed ?? null;
+                            return (
+                                <div key={svc.endpoint_cid} className={styles.serviceColumn} style={{ position: 'relative' }}>
+                                    <EndpointIcon
+                                        svc={svc}
+                                        primaryAttr={primaryAttr}
+                                        iconHeight={80}
+                                        online={online}
+                                    />
+
+                                    {lastChanged && (
+                                        <span className="font-md dim">
+                                            {formatDateTime(lastChanged, settings)}
+                                        </span>
+                                    )}
+                                    {levelAttr && (
+                                        <div style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 32 }}>
+                                            <LevelSlider
+                                                levelAttr={levelAttr}
+                                                online={online && (onOffAttr ? onOffAttr.hot_value === 1 || onOffAttr.value === 1 : true)}
+                                                send={send}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+
+
+                {/* Action row: Offline status (centered) | Timer · Power.
+                    The favorite now lives in the page header, left of the menu. */}
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '8px 12px', flexShrink: 0 }}>
+                    {!online && (
+                        <span
+                            className="font-md"
+                            style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}
+                        >
+                            {t('status.offline')}
+                            {device?.offline_since && (
+                                <span className="dim font-sm"> · {formatElapsedSince(device.offline_since)}</span>
+                            )}
+                        </span>
+                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        {/* Timer — opens the timer sheet; accent + countdown when one is set. */}
+                        {!isGroup && targetClusterCid && (
+                            <button
+                                className={styles.iconBtn}
+                                title={t('detail.timer')}
+                                style={{ color: adhocTimer ? 'var(--accent)' : undefined, background: 'transparent', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                                onClick={() => { setTimerError(null); setTimerPanelOpen(true); }}
+                            >
+                                <TimerIcon />
+                            </button>
+                        )}
+                        {!isGroup && online && primaryOnOff && (
+                            <button
+                                className={styles.iconBtn}
+                                title={isOn ? t('device.turn_off') : t('device.turn_on')}
+                                style={{ background: 'transparent' }}
+                                onClick={() => send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: primaryOnOff.cluster_cid, command: 'Toggle' }).catch(() => {})}
+                            >
+                                <PowerIcon tone={isOn ? 'accent-amber' : undefined} />
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {/* Timer sheet — set an adhoc on/off timer, or view/cancel the
+                    active one. Opened from the timer icon in the action row. */}
+                {!isGroup && targetClusterCid && (
+                    <Sheet
+                        open={timerPanelOpen}
+                        title={t('detail.timer')}
+                        onClose={resetTimerPanel}
+                        keyboardAware
+                    >
+                        {adhocTimer ? (
+                            <div className="drawer-item drawer-item--spread">
+                                <div>
+                                    <div style={{ fontSize: '0.9rem' }}>
+                                        {t('detail.timer_turns_at', {
+                                            action: adhocTimer.action,
+                                            time: new Date(adhocTimer.fire_at).toLocaleTimeString(undefined, {
+                                                hour:    'numeric',
+                                                minute:  '2-digit',
+                                                hour12:  settings?.time_format !== '24h',
+                                                ...(settings?.timezone ? { timeZone: settings.timezone } : {}),
+                                            }),
+                                        })}
+                                    </div>
+                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                        <span>{t('detail.countdown')}: {formatCountdown(adhocTimer.fire_at, t)}</span>
+                                        <button
+                                            className="btn btn-secondary"
+                                            style={{ fontSize: '0.75rem', padding: '2px 8px' }}
+                                            onClick={() => handleCancelTimer(adhocTimer.timer_cid)}
+                                        >
+                                            {t('common.cancel')}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
+                            <div style={{ padding: '0.5rem 1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+
+                                <div className="font-md" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    {t('detail.timer_turn')}
+                                    <button
+                                        type="button"
+                                        onClick={() => setTimerActionSheetOpen(true)}
+                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--accent)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                    >
+                                        {timerAction === 'on' ? t('detail.timer_on') : t('detail.timer_off')}
+                                        <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
+                                    </button>
+                                    {t('detail.timer_in')}
+                                </div>
+
+                                <BottomSheet
+                                    open={timerActionSheetOpen}
+                                    title={t('detail.timer_action')}
+                                    options={[
+                                        { value: 'on',  label: t('detail.timer_turn_on') },
+                                        { value: 'off', label: t('detail.timer_turn_off') },
+                                    ]}
+                                    value={timerAction}
+                                    onSelect={v => setTimerActionOverride(v)}
+                                    onClose={() => setTimerActionSheetOpen(false)}
+                                />
+
+                                <div className="field">
+                                    <DurationPicker
+                                        value={timerCustomSecs}
+                                        onChange={secs => { setTimerCustomSecs(secs); setTimerCustomTime(''); }}
+                                    />
+                                </div>
+
+                                <div className="field">
+                                    <label className="font-sm dim">{t('detail.or_specific_time')}</label>
+                                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                        <input
+                                            className="input"
+                                            type="time"
+                                            style={{ flex: 1 }}
+                                            value={timerCustomTime}
+                                            onChange={e => { setTimerCustomTime(e.target.value); setTimerCustomSecs(0); }}
+                                        />
+                                        <button className="btn btn-primary" onClick={handleSetTimer} disabled={timerSaving}>
+                                            {timerSaving ? '…' : t('detail.set_timer')}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {timerError && <p className="status-error" style={{ margin: 0 }}>{timerError}</p>}
+                            </div>
+                        )}
+                    </Sheet>
+                )}
+
+                {/* Bars stack — Watches, Events */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '12px' }}>
+
+                {/* Active Timers — same card as the home page, filtered to this
+                    device: adhoc/override timers, hold-watch countdowns, and
+                    manual holds. Navigation is disabled (devices=[]) since we're
+                    already on this device. */}
+                {(deviceTimers.length > 0 || deviceHolds.length > 0 || deviceManualHolds.length > 0) && (
+                    <ActiveTimerCard
+                        timers={deviceTimers}
+                        holds={deviceHolds}
+                        manualHolds={deviceManualHolds}
+                        devices={[]}
+                        groups={groups}
+                        onCancel={handleCancelTimer}
+                        onCancelHold={handleHoldCancel}
+                        onReleaseHold={handleReleaseHold}
+                        onNavigate={() => {}}
+                    />
+                )}
+
+                {/* Behaviors. Real devices use the per-service launcher: the
+                    device is a container, the service is the atomic subject, so
+                    each service taps through to its own two lenses (decision
+                    #10/#11). Groups keep the original single Watches section —
+                    their sources are group-shaped, not per-endpoint. A memberless
+                    group has no anchor endpoint, so skip it then. */}
+                {!isGroup && (
+                    <BehaviorsSection
+                        device={device}
+                        triggers={triggers}
+                        routines={routines}
+                        groups={groups}
+                        ep_filter={serviceScoped ? ep_filter : null}
+                        onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
+                    />
+                )}
+                {/* Groups — join/leave this service to/from cluster groups. Only
+                    for real-device services (groups are typed on a node's cluster);
+                    needs a scoped endpoint to know which service is the subject. */}
+                {!isGroup && targetService?.endpoint_cid && (
+                    <GroupMembershipPicker
+                        endpoint_cid={targetService.endpoint_cid}
+                        primaryClusterCid={targetPrimaryAttr?.cluster_cid ?? null}
+                        groups={groups}
+                        send={send}
+                        onGroupsChange={onGroupsChange}
+                    />
+                )}
+                {/* Sensor history — telemetry charts for numeric sensor attrs */}
+                <TelemetrySection attrs={telemetryAttrs} send={send} />
+
+                {/* Event Log — the page is scoped to one service (ep_filter), so
+                    this is a single tab over that endpoint. */}
+                <EventLogSection
+                    send={send}
+                    services={scopedServices}
+                    resetKey={ep_filter ?? device_cid ?? node_cid ?? null}
+                    locations={locations}
+                />
+
+                {/* Service Settings — offline alert tier plus per-service rows
+                    (user override, hold indicator, brightness curve), each a
+                    BottomSheet picklist row. House policy per offline tier is set
+                    in Server Config; this picks the tier. Admin-only; not shown for
+                    groups (no node, so no offline tier). */}
+                {!isGroup && userCan(user, CAP.DEVICE_MANAGE) && (() => {
+                    const tier        = device.offline_tier ?? 'non_critical';
+                    const activeTier  = OFFLINE_TIERS.find(x => x.key === tier) ?? OFFLINE_TIERS[1];
+                    // User override is offered per on/off service.
+                    const onOffSvcs   = serviceRows.filter(r => r.onOffAttr).map(r => r.svc);
+                    // Brightness curve is offered per dimmable service.
+                    const dimmableSvcs = serviceRows.filter(r => r.levelAttr).map(r => r.svc);
+                    const overrideLabel = (secs) => {
+                        const p = OVERRIDE_PRESETS.find(x => x.value === (secs ?? null));
+                        return p ? t(p.key) : t('detail.override_minutes', { n: Math.round(secs / 60) });
+                    };
+                    // Candidate hold indicators: every on/off service in the system.
+                    // Labels come from the centralized location-aware resolver
+                    // (useLabel().fromCid) so a service with no user-set name shows
+                    // "Type (Location)" — never the raw cid.
+                    const indicatorOptions = [
+                        { value: '', label: t('detail.indicator_none') },
+                        ...(devices || []).flatMap(d => (d.services || [])
+                            .filter(s => s.on_off_cluster_cid)
+                            .map(s => ({
+                                value: s.on_off_cluster_cid,
+                                label: label.fromCid(s.on_off_cluster_cid).qualified,
+                            }))),
+                    ];
+                    const indicatorLabel = (svc) => {
+                        const cid = svc.override_indicator_cid ?? null;
+                        if (!cid) return t('detail.indicator_none');
+                        return indicatorOptions.find(o => o.value === cid)?.label ?? cid;
+                    };
+                    return (
+                        <>
+                        <CollapseCard
+                            title={t('detail.settings')}
+                            expanded={deviceSettingsOpen}
+                            onToggle={() => setDeviceSettingsOpen(o => !o)}
+                        >
+                            {/* "How important is this service?" — the offline tier.
+                                First row on every real device's service page; the tier
+                                is node-level, so any of a device's service pages edits
+                                the same value (the device page is retired). */}
+                            <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={() => setOfflineSheetOpen(true)}>
+                                <span className="dim">{t('detail.when_offline')}</span>
+                                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <span className="font-md">{t(activeTier.labelKey)}</span>
+                                    <ForwardIcon />
+                                </span>
+                            </div>
+
+                            {/* User override — how long to ignore routine control of an
+                                on/off service after the user sets it by hand. One row
+                                per on/off service. */}
+                            {onOffSvcs.map((svc, oi) => (
+                                <div key={svc.endpoint_cid}>
+                                    <div className="drawer-divider" />
+                                    <div
+                                        className="drawer-item drawer-item--spread"
+                                        style={{ cursor: 'pointer' }}
+                                        onClick={() => setOverrideSheetSvc(svc)}
+                                    >
+                                        <span className="dim">{onOffSvcs.length > 1
+                                            ? `${t('detail.user_override')} · ${serviceLabel(svc)}`
+                                            : t('detail.user_override')}</span>
+                                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                            <span className="font-md">{overrideLabel(svc.user_override_seconds ?? null)}</span>
+                                            <ForwardIcon />
+                                        </span>
+                                    </div>
+                                    {/* Hold indicator — shown whenever the override
+                                        engages a hold (toggle latch or any timed
+                                        window). Server-resolved so "Use default"
+                                        tracks the actual global default: the row is
+                                        hidden for Off and for a default that is Off. */}
+                                    {svc.override_engages_hold && (
+                                        <div
+                                            className="drawer-item drawer-item--spread"
+                                            style={{ cursor: 'pointer' }}
+                                            onClick={() => setIndicatorSheetSvc(svc)}
+                                        >
+                                            <span className="dim">{t('detail.hold_indicator')}</span>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                                <span className="font-md">{indicatorLabel(svc)}</span>
+                                                <ForwardIcon />
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+
+                            {/* Brightness by time of day — per dimmable service, a spread
+                                row matching the rows above. Tapping opens the curve
+                                picker sheet (App.Curve library + "＋ New curve…"). */}
+                            {dimmableSvcs.map(svc => (
+                                <div key={`bright-${svc.endpoint_cid}`}>
+                                    <div className="drawer-divider" />
+                                    <CurvePicker
+                                        value={svc.level_curve_cid ?? null}
+                                        onChange={cid => setLevelCurveCid(svc, cid)}
+                                        send={send}
+                                        active={active}
+                                        asRow
+                                        label={dimmableSvcs.length > 1
+                                            ? `${t('detail.brightness_schedule')} · ${serviceLabel(svc)}`
+                                            : t('detail.brightness_schedule')}
+                                        onCreateCurve={() => onAddCurve?.()}
+                                        onEditCurve={onEditCurve}
+                                        newCurveId={newCurveId}
+                                        onConsumeNewCurve={onConsumeNewCurve}
+                                    />
+                                </div>
+                            ))}
+                        </CollapseCard>
+
+                        <BottomSheet
+                            open={!!overrideSheetSvc}
+                            title={t('detail.user_override')}
+                            options={OVERRIDE_PRESETS.map(p => ({
+                                value: p.value === null ? '__default__' : p.value,
+                                label: t(p.key),
+                            }))}
+                            value={overrideSheetSvc
+                                ? ((overrideSheetSvc.user_override_seconds ?? null) === null
+                                    ? '__default__'
+                                    : overrideSheetSvc.user_override_seconds)
+                                : undefined}
+                            onSelect={(v) => setOverride(overrideSheetSvc, v === '__default__' ? null : v)}
+                            onClose={() => setOverrideSheetSvc(null)}
+                        />
+
+                        <BottomSheet
+                            open={!!indicatorSheetSvc}
+                            title={t('detail.hold_indicator')}
+                            options={indicatorOptions}
+                            value={(indicatorSheetSvc?.override_indicator_cid) ?? ''}
+                            onSelect={(v) => setIndicator(indicatorSheetSvc, v)}
+                            onClose={() => setIndicatorSheetSvc(null)}
+                        />
+                        </>
+                    );
+                })()}
+
+                {/* Sibling services — the other services sharing this device (same
+                    parent node). Navigation that replaces the retired device page's
+                    service list. Collapsible (persisted); only shown when there's
+                    more than the one scoped service to hop to. */}
+                {!isGroup && siblingServices.length > 0 && onOpenDevice && (
+                    <CollapseCard
+                        title={t('detail.sibling_services')}
+                        summary={<span className="count-badge">{siblingServices.length}</span>}
+                        persistKey="service:siblings"
+                    >
+                        {siblingServices.map((svc, i) => (
+                            <div key={svc.endpoint_cid}>
+                                {i > 0 && <div className="drawer-divider" />}
+                                <div
+                                    className="drawer-item drawer-item--spread"
+                                    style={{ cursor: 'pointer' }}
+                                    onClick={() => onOpenDevice(node_cid, svc.endpoint_cid)}
+                                >
+                                    <span>{serviceLabel(svc)}</span>
+                                    <ForwardIcon />
+                                </div>
+                            </div>
+                        ))}
+                    </CollapseCard>
+                )}
+
+                {/* Developer — quick links to the raw Control and Device Properties
+                    pages. Requires the dev-tools capability AND the personal
+                    Developer Mode toggle; not shown for groups (no underlying node). */}
+                {!isGroup && userCan(user, CAP.DEV_TOOLS) && settings?.developer_mode === 1 && (
+                    <CollapseCard
+                        title={t('detail.developer')}
+                        expanded={developerOpen}
+                        onToggle={() => setDeveloperOpen(o => !o)}
+                    >
+                        <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={onOpenDeviceControl}>
+                            <span>{t('devicecontrol.title')}</span>
+                            <ForwardIcon />
+                        </div>
+                        <div className="drawer-divider" />
+                        <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={onOpenDeviceProperties}>
+                            <span>{t('deviceprops.title')}</span>
+                            <ForwardIcon />
+                        </div>
+                    </CollapseCard>
+                )}
+
+                </div>
+
+            </>}
+        </div>
+    );
+}

@@ -1,0 +1,66 @@
+/* ============================================================================
+   quickCaptureFab.module.css — floating quick-capture button + composer
+   (developer-mode only). Above pages (z 200) but below sheets (500)/modals.
+   ============================================================================ */
+
+.fab {
+    position: fixed;
+    z-index: 300;
+    width: 45px;
+    height: 45px;
+    border-radius: 50%;
+    border: none;
+    background: var(--accent);
+    color: var(--text-on-accent);
+    box-shadow: var(--fab-shadow);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    touch-action: none;                 /* we drive dragging ourselves */
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.fab:active { cursor: grabbing; }
+.dragging   { transform: scale(1.12); opacity: 0.92; }
+
+.chooser {
+    display: flex;
+    flex-direction: column;
+    padding: 6px 8px 12px;
+}
+
+.composer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px 18px;
+}
+
+.addRow {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.noteBody {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 64px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    padding: 6px 8px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    resize: vertical;
+    outline: none;
+}
+
+.composerActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}

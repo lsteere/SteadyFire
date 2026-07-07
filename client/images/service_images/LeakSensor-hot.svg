@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="108 54 200 200"
+   width="200"
+   height="200"
+   version="1.1"
+   id="svg6"
+   sodipodi:docname="LeakSensor-hot.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview6"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="3.99"
+     inkscape:cx="99.874687"
+     inkscape:cy="100"
+     inkscape:window-width="2560"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg6" />
+  <defs
+     id="defs4">
+    <filter
+       id="glow"
+       x="-0.21132525"
+       y="-0.14829491"
+       width="1.4226505"
+       height="1.2965932">
+      <feGaussianBlur
+         stdDeviation="2.9804209"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
+    </filter>
+    <radialGradient
+       id="dotG"
+       cx="0.5"
+       cy="0.5"
+       r="0.5">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.7"
+         id="stop2" />
+      <stop
+         offset="60%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.2"
+         id="stop3" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop4" />
+    </radialGradient>
+    <filter
+       id="filter7"
+       x="-0.82120804"
+       y="-1.1737365"
+       width="2.6424161"
+       height="3.3474731">
+      <feGaussianBlur
+         stdDeviation="7.5803821"
+         result="b"
+         id="feGaussianBlur6" />
+      <feMerge
+         id="feMerge7">
+        <feMergeNode
+           in="b"
+           id="feMergeNode6" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode7" />
+      </feMerge>
+    </filter>
+  </defs>
+  <circle
+     cx="208"
+     cy="154"
+     r="92"
+     fill="#b3f9ce"
+     stroke="#5dc6b2"
+     stroke-width="2.67768"
+     id="circle4" />
+  <circle
+     cx="208"
+     cy="154"
+     r="58"
+     fill="none"
+     stroke="#5dc6b2"
+     stroke-width="2.15073"
+     id="circle5" />
+  <ellipse
+     cx="208"
+     cy="160"
+     rx="28"
+     ry="34"
+     fill="url(#dotG)"
+     id="ellipse5" />
+  <path
+     d="M 208 126&#10;    C 214 140, 228 152, 228 163&#10;    A 20 20 0 1 1 188 163&#10;    C 188 152, 202 140, 208 126 Z"
+     fill="none"
+     stroke="#ef5a4a"
+     stroke-width="2.6"
+     stroke-linejoin="round"
+     filter="url(#glow)"
+     id="path5"
+     style="filter:url(#glow)" />
+  <path
+     d="m 197,166 q 11,-7 22,0 1,11 -11,12 -12,-1 -11,-12 z"
+     fill="#ef5a4a"
+     filter="url(#glow)"
+     id="path6"
+     transform="matrix(1,0,0,1.3098656,0,-57.015266)"
+     style="filter:url(#filter7)" />
+</svg>

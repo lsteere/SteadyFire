@@ -1,0 +1,13 @@
+[Unit]
+Description=Run the notes triage agent every 30 minutes
+
+[Timer]
+# First run 5 min after boot, then every 30 min after each run finishes.
+OnBootSec=5min
+OnUnitActiveSec=30min
+# Catch up one missed run if the Pi was asleep/off at the scheduled time.
+Persistent=true
+Unit=auto-notes-agent.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,406 @@
+// ============================================================================
+// EVENT HANDLER
+// ============================================================================
+// Central handler for all incoming events — protocol-agnostic.
+// Receives already-translated events from protocol adapters (matter.js, etc.)
+//
+// Event sources:
+//   - Protocol adapters: device attribute changes, node add/remove/update
+//   - Future: Scheduled events, sunrise/sunset events
+//
+// IMPORTANT: All state changes flow through DeviceService.processAttributeChange().
+// This class does NOT update endpoint state or broadcast to clients directly.
+// It routes protocol events to the device service and evaluates triggers.
+//
+// State change flows:
+//
+//   UI/API command:
+//     Command → DeviceService.setEndpointState()
+//       → sends protocol command → updates state → broadcasts
+//       → Event.evaluateTriggers()
+//
+//   Protocol event (e.g. Matter attribute_updated):
+//     Matter → Event.onEndpointAttributeChange()
+//       → DeviceService.processAttributeChange()
+//         → updates state → broadcasts
+//         → Event.evaluateTriggers()
+//
+//   Routine action:
+//     Routine → DeviceService.processClusterCommand()
+//       → sends protocol command → updates state → broadcasts
+//       (no trigger evaluation — prevents cascade)
+//
+//   Node structural changes (add/update/remove):
+//     Matter → Event.onNodeChange()
+//       node_added/updated → SyncService.syncNodeById()
+//       node_removed       → SyncService.removeNode()
+//
+// This class does NOT know about Matter endpoints, clusters, or attribute
+// paths. Protocol adapters translate their wire formats before calling here.
+// Normalized events arrive as plain objects — this class routes them without
+// inspecting their contents.
+// ============================================================================
+
+import { EVENTS }      from '../../../shared/Shared.js';
+import { log, buildUUID } from '../../../shared/Utils.js';
+import { parseId }     from '../../../shared/cid.js';
+
+// How long an origin stamp waits for the echo it expects before expiring. A
+// command's success is the adapter ack (see DeviceService.processClusterCommand),
+// NOT this — the stamp only labels the eventual state-change echo with the actor
+// that caused it (for the event log + user-override), and suppresses our own
+// echo from being misread as a physical user action. If the echo never comes
+// (device dropped it, coalesced it, rate-limited it) the stamp simply expires;
+// nothing fails. Generous because some adapters report state seconds later.
+const ORIGIN_STAMP_TTL_MS = 15000;
+
+export class Event {
+    constructor(app) {
+        this.app = app;
+        // Origin stamps — the attribution half of the command lifecycle (the other
+        // half, success, is the adapter ack in DeviceService). When we send a
+        // command we stamp the attribute(s) it will change with the actor that
+        // caused it; the eventual state-change echo reads the stamp to label itself
+        // and to tell the user-override layer "this wasn't the user", then clears
+        // it. Value-agnostic (no value to match — survives protocol rounding),
+        // overwrite-on-restamp (a newer command wins, so coalesced slider sends
+        // don't pile up), and self-expiring (a never-arriving echo just lets the
+        // stamp lapse — nothing fails). It never gates command success.
+        // Key:   `${cluster_cid}.${attribute_id}`
+        // Value: { origin: string, source: string, command_event_id: string|null, timer: Timeout }
+        this._originStamps = new Map();
+        // Per-attribute FIFO chains. Attribute reports arrive fire-and-forget from
+        // the adapter, so two rapid changes to the same attribute (e.g. a hold
+        // condition going true then false) would otherwise process concurrently
+        // and reorder — a falling edge could read a stale old_value or cancel a
+        // hold countdown the rising edge hasn't started yet. Keyed by attribute_cid
+        // so same-attribute events serialize while different attributes stay
+        // concurrent. Entries are dropped once their tail settles.
+        // Value: Promise (the tail of that attribute's chain)
+        this._attributeQueues = new Map();
+    }
+
+    // ========================================================================
+    // ORIGIN STAMPS
+    // ========================================================================
+
+    /**
+     * Stamp the attribute a command is about to change with the actor that caused
+     * it, so the eventual echo is attributed to that actor instead of being misread
+     * as a physical user action. Overwrites any existing stamp on the same
+     * attribute (a newer command supersedes an older one) and (re)arms the TTL.
+     *
+     * @param {string} cluster_cid     - Composite cluster ID
+     * @param {number} attribute_id    - Attribute ID
+     * @param {string} origin          - initiated_by actor (ui/timer/trigger/routine/mode/curve…)
+     * @param {string} source          - command mechanism ('routine' | 'client' | …)
+     * @param {string} [commandEventId]- event_id of the command log row (audit chain)
+     */
+    stampOrigin(cluster_cid, attribute_id, origin, source, commandEventId = null) {
+        const key      = `${cluster_cid}.${attribute_id}`;
+        const existing = this._originStamps.get(key);
+        if (existing) clearTimeout(existing.timer);
+
+        const timer = setTimeout(() => this._originStamps.delete(key), ORIGIN_STAMP_TTL_MS);
+        if (timer.unref) timer.unref();   // a pending stamp must not keep the process alive
+
+        this._originStamps.set(key, { origin, source, command_event_id: commandEventId, timer });
+    }
+
+    /**
+     * Stamp every attribute a command drives in one call. Each effect carries its
+     * own origin, so a single command can attribute its outcomes to different
+     * actors — e.g. a curve-driven On→MoveToLevelWithOnOff records the brightness
+     * change as 'curve' while the on/off change stays the routine/trigger.
+     *
+     * @param {Array<{cluster_cid, attribute_id, initiated_by}>} effects
+     * @param {string} source
+     * @param {string} [commandEventId]
+     */
+    stampEffects(effects, source, commandEventId = null) {
+        for (const e of effects) {
+            this.stampOrigin(e.cluster_cid, e.attribute_id, e.initiated_by, source, commandEventId);
+        }
+    }
+
+    /**
+     * Drop the stamp on an attribute. Used when a send fails before the echo could
+     * arrive, so a stale stamp can't mislabel an unrelated later report.
+     */
+    clearStamp(cluster_cid, attribute_id) {
+        const key   = `${cluster_cid}.${attribute_id}`;
+        const stamp = this._originStamps.get(key);
+        if (stamp) {
+            clearTimeout(stamp.timer);
+            this._originStamps.delete(key);
+        }
+    }
+
+    /** Drop the stamps for a whole effect set (e.g. the send failed). */
+    clearStampEffects(effects) {
+        for (const e of effects) this.clearStamp(e.cluster_cid, e.attribute_id);
+    }
+
+    // ========================================================================
+    // DEVICE ATTRIBUTE CHANGES
+    // ========================================================================
+
+    /**
+     * Public entry point for an attribute report. Serializes processing per
+     * attribute so reports for the same attribute run in arrival order, while
+     * different attributes process concurrently. Delegates the actual work to
+     * _processEndpointAttributeChange.
+     *
+     * @param {string} event_cid - Composite ID of the attribute that changed
+     */
+    onEndpointAttributeChange(event_cid) {
+        const { attribute_cid } = parseId(event_cid);
+        // No usable key (shouldn't happen) — process without serialization.
+        if (!attribute_cid) return this._processEndpointAttributeChange(event_cid);
+
+        // Chain after the prior event for this attribute. The predecessor's
+        // outcome is swallowed (then(fn, fn)) so one failure can't stall the
+        // chain. The chain only orders execution — each event still resolves to
+        // its own result/rejection for the caller's .catch.
+        const prev = this._attributeQueues.get(attribute_cid) ?? Promise.resolve();
+        const next = prev.then(
+            () => this._processEndpointAttributeChange(event_cid),
+            () => this._processEndpointAttributeChange(event_cid),
+        );
+        this._attributeQueues.set(attribute_cid, next);
+
+        // Drop the map entry once this settles, unless a newer event already
+        // replaced the tail. Handlers never throw, so this branch can't leak an
+        // unhandled rejection.
+        const cleanup = () => {
+            if (this._attributeQueues.get(attribute_cid) === next) {
+                this._attributeQueues.delete(attribute_cid);
+            }
+        };
+        next.then(cleanup, cleanup);
+
+        return next;
+    }
+
+    /**
+     * Process a single attribute change: update state, broadcast, evaluate
+     * triggers and timers. Runs under the per-attribute FIFO from
+     * onEndpointAttributeChange, so for a given attribute the previous report has
+     * fully settled (state committed) before the next one starts here.
+     *
+     * @param {string} event_cid - Composite event ID from adapter
+     */
+    async _processEndpointAttributeChange(event_cid) {
+        if (!this.app.DeviceService) {
+            log(this.app, 'WARN', 'Event.onEndpointAttributeChange', 'DeviceService not available, cannot process attribute change');
+            return;
+        }
+
+        const { protocol, cluster_id, attribute_id, cluster_cid, attribute_cid } = parseId(event_cid);
+
+        // Look up attribute definition first — needed for source and log_changes checks.
+        const attrDef = this.app.Dictionaries.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
+
+        // Three-way source detection via the origin stamp left by our own command:
+        //   'system' — echo of a command we sent (a stamp claims this report)
+        //   'user'   — physical user interaction with the device (user_interactive = 1)
+        //   'device' — autonomous device change (no stamp, not user_interactive)
+        // The stamp is value-agnostic, so it works even when the echoed value can't
+        // be predicted (protocol rounding) — the thing strict confirmations couldn't.
+        const key   = `${cluster_cid}.${attribute_id}`;
+        const stamp = this._originStamps.get(key);
+
+        let source, initiated_by;
+        if (stamp) {
+            source       = 'system';
+            initiated_by = stamp.origin ?? 'routine';
+        } else if (attrDef?.user_interactive) {
+            source       = 'user';
+            initiated_by = 'physical';
+        } else {
+            source       = 'device';
+            initiated_by = 'device';
+        }
+
+        // The stamp is claimed by the first echo that matches it, then cleared so a
+        // later unrelated report on the same attribute isn't mislabeled. Its audit
+        // link (the command's event_id) and command source are read off first.
+        const command_event_id = stamp?.command_event_id ?? null;
+        const stamp_source     = stamp?.source ?? null;
+        if (stamp) this.clearStamp(cluster_cid, attribute_id);
+
+        const user_initiated    = source === 'user' ? 1 : 0;
+        const user_initiated_at = user_initiated ? new Date().toISOString() : null;
+
+        // Resolve raw wire value to typed value + display string.
+        const resolved_values = await this.app.ValueResolver.resolve(event_cid);
+        if (!resolved_values) return;
+
+        const { new_value, display_name } = resolved_values;
+
+        // Capture old_value before processAttributeChange overwrites state.
+        const old_value = this.app.DeviceService.getCluster(cluster_cid)?.getAttribute(attribute_id) ?? null;
+
+        await this.app.DeviceService.processAttributeChange(attribute_cid, resolved_values);
+
+        // User override: if the user just set an on/off service by hand (physical
+        // or in-app), arm/release the override NOW — before trigger evaluation
+        // below — so a routine this very change would fire can't beat it. When an
+        // automation sets the state, record it as the reference toggle mode
+        // countermands against.
+        if (initiated_by === 'physical' || initiated_by === 'ui') {
+            await this.app.DeviceService.handleUserOnOffChange(cluster_cid, new_value);
+            // A physical/in-app ON also brings the light up at its configured
+            // brightness-by-time-of-day (the server couldn't pre-set it; follow up).
+            await this.app.DeviceService.applyConfiguredLevelOnPhysicalOn(cluster_cid, new_value, initiated_by);
+        } else if (initiated_by === 'trigger' || initiated_by === 'routine' || initiated_by === 'mode') {
+            this.app.DeviceService.recordAutoOnOffState(cluster_cid, new_value);
+        }
+
+        const target_cid  = `${cluster_cid}.${attribute_id}`;
+        const log_changes = attrDef?.log_changes === 1;
+
+        // Continuous numeric readings (illuminance, temperature, level, …) are
+        // time-series telemetry, not discrete audit events: route them to the
+        // telemetry store instead of event_log, keeping the audit log sparse.
+        const isTelemetry = this.app.TelemetryLog.isTelemetry(attrDef);
+        if (log_changes && isTelemetry) {
+            const numeric = Number(new_value);
+            if (Number.isFinite(numeric)) {
+                this.app.TelemetryLog.record({ target_cid, value: numeric });
+            }
+        }
+
+        // event_id anchors the audit chain — trigger/routine rows link back via
+        // parent_event_id. Build the entry once. Discrete attributes are logged
+        // to event_log now; a telemetry reading is anchored there only if it
+        // actually trips a trigger (handled lazily after evaluateTrigger) — an
+        // action-causing reading is a meaningful event, an idle one is noise.
+        const attribute_event_id = log_changes ? buildUUID('Event') : null;
+        const eventEntry = attribute_event_id ? {
+            event_id:        attribute_event_id,
+            parent_event_id: command_event_id,
+            event_type:      'attribute_change',
+            source,
+            target_cid,
+            old_value:       old_value !== null ? String(old_value) : null,
+            new_value:       String(new_value),
+            initiated_by,
+            metadata:        user_initiated_at ? { user_initiated_at } : null,
+        } : null;
+
+        if (eventEntry && !isTelemetry) {
+            this.app.EventLog.record(eventEntry);
+        }
+
+        // Echo of our own routine-initiated write: skip trigger evaluation to
+        // prevent cascade loops (a routine's effect re-firing a watch). Identified
+        // by the origin stamp's command source, claimed above.
+        if (stamp_source === 'routine') return;
+
+        if (!this.app.Trigger) return;
+
+        try {
+            const fired = await this.app.Trigger.evaluateTrigger(attribute_cid, old_value, resolved_values.new_value, user_initiated, user_initiated_at, attribute_event_id);
+
+            // A telemetry reading that tripped a trigger is a meaningful event —
+            // anchor it in event_log now so the trigger's parent_event_id resolves.
+            if (fired && isTelemetry && eventEntry) {
+                this.app.EventLog.record(eventEntry);
+            }
+        } catch (err) {
+            log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Trigger evaluation failed: ${err.message}`);
+        }
+
+        if (this.app.Timer) {
+            try {
+                await this.app.Timer._onAttributeChange(attribute_cid, old_value, resolved_values.new_value);
+            } catch (err) {
+                log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Timer evaluation failed: ${err.message}`);
+            }
+        }
+    }
+
+    // ========================================================================
+    // PROTOCOL NODE CHANGES
+    // ========================================================================
+
+    /**
+     * Handle a structural node change from a protocol adapter.
+     * Called by Matter (and future adapters) when a node is added, updated,
+     * or removed.
+     *
+     * Routing:
+     *   node_added   → syncNodeById: syncs node + endpoints + clusters,
+     *                  inserts or restores the database record, indexes in DeviceService
+     *   node_updated → syncNodeById: same path — handles both fresh data and
+     *                  availability changes
+     *   node_removed → removeNode:   soft-deletes the database record, removes
+     *                  from fabric memory and DeviceService index
+     *
+     * After structural changes a DEVICE_LIST_CHANGED event is broadcast so
+     * connected clients can refresh their device list.
+     *
+     * @param {string} event    - Event type ('node_added' | 'node_updated' | 'node_removed')
+     * @param {string} protocol - Protocol name (e.g. 'matter')
+     * @param {number} node_id  - Raw protocol node ID
+     */
+    async onNodeChange(event, protocol, node_id) {
+        log(this.app, 'INFO', 'Event',
+            `Node event: event=${event} protocol=${protocol} node=${node_id}`
+        );
+
+        const adapter = this.app[protocol];
+        if (!adapter) {
+            log(this.app, 'WARN', 'Event', `No adapter found for protocol "${protocol}"`);
+            return;
+        }
+
+        switch (event) {
+            case 'node_added':
+            case 'node_updated':
+                await this.app.SyncService.syncNodeById(adapter, node_id);
+                this.app.Client?.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, { event, node_id, protocol });
+                break;
+
+            case 'node_removed':
+                await this.app.SyncService.removeNode(adapter, node_id);
+                this.app.Client?.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, { event, node_id, protocol });
+                break;
+
+            default:
+                log(this.app, 'WARN', 'Event', `Unhandled node event: ${event}`);
+        }
+    }
+
+    // ========================================================================
+    // SCHEDULED EVENTS (Future)
+    // ========================================================================
+
+    /**
+     * Handle a time-based trigger firing.
+     * Called by a future scheduler when a scheduled trigger's time arrives.
+     *
+     * @param {string} trigger_cid - Trigger to fire
+     */
+    async scheduledEvent(trigger_cid) {
+        // TODO: Build a minimal context and call trigger.executeLinkedRoutines()
+        log(this.app, 'INFO', 'Event', `Scheduled trigger: ${trigger_cid}`);
+    }
+
+    // ========================================================================
+    // SUN EVENTS (Future)
+    // ========================================================================
+
+    /**
+     * Handle a sunrise or sunset event.
+     * Called by a future sun-position service.
+     *
+     * @param {string} event_type - 'sunrise' | 'sunset'
+     * @param {number} offset     - Minutes before (negative) or after the event
+     */
+    async sunEvent(event_type, offset = 0) {
+        // TODO: Map to matching triggers and fire them
+        log(this.app, 'INFO', 'Event', `Sun event: ${event_type} offset=${offset}min`);
+    }
+}

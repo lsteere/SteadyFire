@@ -1,0 +1,15 @@
+[Unit]
+Description=RapidFyer Home Automation Server
+Wants=network-online.target
+After=network-online.target matterjs-server.service
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__PREFIX__/current/server
+ExecStart=__NODE__ Server.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

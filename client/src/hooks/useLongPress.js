@@ -1,0 +1,105 @@
+// ============================================================================
+// useLongPress.js
+// ============================================================================
+// Returns pointer/touch event props that fire a callback only after the user
+// holds down for DURATION ms.  Adds/removes a CSS 'pressing' class on the
+// target element so CSS can animate a progress indicator.
+//
+// Because start() calls preventDefault() on touchstart (to suppress the mobile
+// context-menu / text-selection), the browser no longer synthesises a click on
+// touch.  Callers that also need a normal tap on the same element can pass an
+// optional `onTap` callback, fired on a short release that wasn't a long-press
+// or a swipe.
+
+import { useRef, useCallback } from 'react';
+
+const DURATION  = 600; // ms
+const MOVE_SLOP = 24;  // px — movement beyond this cancels the press (it's a swipe/scroll).
+                       // Generous enough to tolerate natural finger wobble during the hold;
+                       // a real scroll/swipe still travels well past this.
+const GHOST_MS  = 700; // ms — window after a touch during which synthesised mouse events
+                       // (the browser's "ghost" mousedown/up) are ignored.
+
+export function useLongPress(callback, { onTap } = {}) {
+    const timerRef    = useRef(null);
+    const elementRef  = useRef(null);
+    const startPosRef = useRef(null);
+    const lastTouchRef = useRef(0);
+    const callbackRef = useRef(callback);
+    callbackRef.current = callback; // always capture latest value
+    const onTapRef    = useRef(onTap);
+    onTapRef.current  = onTap;
+
+    const start = useCallback((e) => {
+        if (e.type === 'touchstart') {
+            // Prevent context-menu / text-selection on mobile long-press
+            e.preventDefault();
+            lastTouchRef.current = Date.now();
+        } else if (Date.now() - lastTouchRef.current < GHOST_MS) {
+            // Synthesised mouse event echoing a real touch — ignore it, or the
+            // tap (onTap) and long-press would fire twice and cancel out.
+            return;
+        }
+
+        const p = e.touches?.[0] ?? e;
+        startPosRef.current = { x: p.clientX, y: p.clientY };
+
+        elementRef.current = e.currentTarget;
+        elementRef.current.classList.add('pressing');
+
+        timerRef.current = setTimeout(() => {
+            timerRef.current = null;
+            if (elementRef.current) {
+                elementRef.current.classList.remove('pressing');
+                elementRef.current = null;
+            }
+            callbackRef.current();
+        }, DURATION);
+    }, []);
+
+    const cancel = useCallback(() => {
+        if (timerRef.current) {
+            clearTimeout(timerRef.current);
+            timerRef.current = null;
+        }
+        if (elementRef.current) {
+            elementRef.current.classList.remove('pressing');
+            elementRef.current = null;
+        }
+        startPosRef.current = null;
+    }, []);
+
+    // Release: a still-pending timer means the press was short and didn't move —
+    // i.e. a tap, not a long-press or swipe.  Fire onTap (if provided) since the
+    // suppressed touchstart default means no native click will arrive.
+    const end = useCallback((e) => {
+        // Keep the ghost-suppression window alive from release, so the
+        // synthesised mousedown/up that arrives ~300ms later is still ignored.
+        if (e?.type === 'touchend') lastTouchRef.current = Date.now();
+        const wasTap = timerRef.current != null;
+        cancel();
+        if (wasTap && onTapRef.current) onTapRef.current(e);
+    }, [cancel]);
+
+    // Movement past a small slop means the user is swiping/scrolling, not
+    // pressing — cancel so the long-press editor doesn't fire mid-gesture.
+    const move = useCallback((e) => {
+        if (!timerRef.current || !startPosRef.current) return;
+        const p  = e.touches?.[0] ?? e;
+        const dx = p.clientX - startPosRef.current.x;
+        const dy = p.clientY - startPosRef.current.y;
+        if (Math.hypot(dx, dy) > MOVE_SLOP) cancel();
+    }, [cancel]);
+
+    return {
+        onMouseDown:   start,
+        onMouseMove:   move,
+        onMouseUp:     end,
+        onMouseLeave:  cancel,
+        onTouchStart:  start,
+        onTouchMove:   move,
+        onTouchEnd:    end,
+        onTouchCancel: cancel,
+        onContextMenu: (e) => e.preventDefault(),
+    };
+}

@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="122 72 105.03593 135.62637"
+   width="105.03593"
+   height="135.62637"
+   version="1.1"
+   id="svg10"
+   sodipodi:docname="OccupancySensor-cold.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview10"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="2.2166667"
+     inkscape:cx="48.721804"
+     inkscape:cy="46.917293"
+     inkscape:window-width="1341"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="0"
+     inkscape:current-layer="svg10"
+     showgrid="true">
+    <inkscape:grid
+       id="grid1"
+       units="px"
+       originx="-0.050071501"
+       originy="0.050973649"
+       spacingx="1.0000001"
+       spacingy="1"
+       empcolor="#0099e5"
+       empopacity="0.30196078"
+       color="#0099e5"
+       opacity="0.14901961"
+       empspacing="5"
+       enabled="true"
+       visible="true" />
+  </sodipodi:namedview>
+  <defs
+     id="defs4">
+    <inkscape:path-effect
+       effect="fillet_chamfer"
+       id="path-effect1"
+       is_visible="true"
+       lpeversion="1"
+       nodesatellites_param="F,0,0,1,0,1.6983184,0,1 @ F,0,0,1,0,2.1142916,0,1 @ F,0,0,1,0,10.01033,0,1 @ F,0,0,1,0,9.6670921,0,1"
+       radius="0"
+       unit="px"
+       method="auto"
+       mode="F"
+       chamfer_steps="1"
+       flexible="false"
+       use_knot_distance="true"
+       apply_no_radius="true"
+       apply_with_radius="true"
+       only_selected="false"
+       hide_knots="false" />
+    <linearGradient
+       id="swatch18"
+       inkscape:swatch="solid">
+      <stop
+         style="stop-color:#f3e0cd;stop-opacity:0.78624219;"
+         offset="0"
+         id="stop18" />
+    </linearGradient>
+    <linearGradient
+       id="swatch10"
+       inkscape:swatch="solid">
+      <stop
+         style="stop-color:#ef5a4a;stop-opacity:1;"
+         offset="0"
+         id="stop10" />
+    </linearGradient>
+    <filter
+       id="glow"
+       x="-0.029211056"
+       y="-0.05110253"
+       width="1.0584221"
+       height="1.105725">
+      <feGaussianBlur
+         stdDeviation="3.4564048e-06"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
+    </filter>
+    <radialGradient
+       id="waveG"
+       cx="0.5"
+       cy="0.5"
+       r="0.30000001">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.6"
+         id="stop2" />
+      <stop
+         offset="1"
+         stop-color="#ef5a4a"
+         stop-opacity="0.15"
+         id="stop3" />
+    </radialGradient>
+  </defs>
+  <g
+     stroke="#5dc6b2"
+     stroke-width="2.5"
+     fill="none"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     id="g4"
+     transform="matrix(1.2115705,0,0,1.3859385,-70.824393,-133.46272)" />
+  <g
+     stroke="#5dc6b2"
+     stroke-width="2.5"
+     fill="none"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     id="g5"
+     transform="matrix(1.3696074,0,0,1.4408042,-95.890486,-139.43802)"
+     style="fill:#5dc6b2;fill-opacity:1">
+    <rect
+       x="186"
+       y="148"
+       width="28"
+       height="10"
+       rx="4"
+       id="rect5"
+       style="fill:#5dc6b2;fill-opacity:1" />
+    <line
+       x1="200"
+       y1="148"
+       x2="200"
+       y2="152"
+       id="line5"
+       style="fill:#5dc6b2;fill-opacity:1" />
+  </g>
+  <g
+     stroke="#ef5a4a"
+     stroke-width="2.5"
+     fill="none"
+     stroke-linecap="round"
+     filter="url(#glow)"
+     id="g6"
+     transform="matrix(1.0391879,0,0,1.0204314,-29.709296,-72.412944)"
+     style="stroke:#5dc6b2;stroke-opacity:1;filter:url(#glow)">
+    <path
+       d="m 182,170 q 18,12 36,0"
+       id="path5"
+       style="stroke:#5dc6b2;stroke-width:4.11034;stroke-dasharray:none;stroke-opacity:1" />
+    <path
+       d="m 172,186 c 21.40884,9.29494 35.50522,9.74578 56,0"
+       id="path6"
+       style="stroke:#5dc6b2;stroke-width:4.11034;stroke-dasharray:none;stroke-opacity:1"
+       sodipodi:nodetypes="cc" />
+    <path
+       d="m 162.25356,202.17152 c 27.90283,10.75712 50.37707,10.69682 76.573,0"
+       id="path1"
+       style="stroke:#5dc6b2;stroke-width:4.47354;stroke-dasharray:none;stroke-opacity:1"
+       sodipodi:nodetypes="cc" />
+  </g>
+</svg>

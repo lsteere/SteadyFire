@@ -1,0 +1,1612 @@
+/* ============================================================
+   ha-ui — index.css
+
+   Color system: two layers
+     Layer 1 — Raw palette  (:root [palette] section)
+       Named color values. Never referenced by components directly.
+     Layer 2 — Semantic tokens  (:root [tokens] and :root.light)
+       What components actually use. Maps tokens → palette values.
+       To add a new theme, add a new [data-theme] block and remap tokens.
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&display=swap');
+
+/* ============================================================
+   LAYER 1 — RAW PALETTE
+   These never change between themes. Do not use in components.
+   ============================================================ */
+
+:root {
+    /* Neutrals */
+    --palette-white:        rgba(255, 255, 255, 1);
+    --palette-black:        rgba(0, 0, 0, 1);
+    --palette-gray-50:      rgba(248, 249, 250, 1);
+    --palette-gray-100:     rgba(240, 240, 240, 1);
+    --palette-gray-200:     rgba(224, 224, 224, 1);
+    --palette-gray-300:     rgba(204, 204, 204, 1);
+    --palette-gray-400:     rgba(136, 136, 136, 1);
+    --palette-gray-500:     rgba(85, 85, 85, 1);
+    --palette-gray-600:     rgba(68, 68, 68, 1);
+    --palette-gray-650:     rgba(60, 60, 60, 1);
+    --palette-gray-700:     rgba(51, 51, 51, 1);
+    --palette-gray-750:     rgba(47, 47, 47, 1);
+    --palette-gray-800:     rgba(42, 42, 42, 1);
+    --palette-gray-850:     rgba(34, 34, 34, 1);
+    --palette-gray-900:     rgba(30, 30, 30, 1);
+    --palette-gray-950:     rgba(18, 18, 18, 1);
+
+    /* Green */
+    --palette-green-bright: rgba(76, 175, 80, 1);
+    --palette-green-mid:    rgba(34, 68, 34, 1);
+    --palette-green-dim:    rgba(27, 58, 27, 1);
+    --palette-green-light:  rgba(232, 245, 233, 1);
+    --palette-green-light2: rgba(200, 230, 201, 1);
+
+    /* Red */
+    --palette-red-bright:   rgba(244, 60, 60, 1);
+    --palette-red-mid:      rgba(68, 34, 34, 1);
+    --palette-red-dim:      rgba(58, 27, 27, 1);
+    --palette-red-error:    rgba(122, 32, 32, 1);
+    --palette-red-light:    rgba(255, 235, 238, 1);
+    --palette-red-light2:   rgba(255, 205, 210, 1);
+    --palette-red-dark:     rgba(198, 40, 40, 1);
+    --palette-red-darker:   rgba(183, 28, 28, 1);
+    --palette-red-border:   rgba(244, 60, 60, 0.45);
+
+    /* Blue */
+    --palette-blue-bright:  rgba(0, 140, 255, 1);
+    --palette-blue-mid:     rgba(25, 118, 210, 1);
+    --palette-blue-dim:     rgba(42, 58, 74, 1);
+    --palette-blue-light:   rgba(227, 242, 253, 1);
+    --palette-blue-light2:  rgba(187, 222, 251, 1);
+
+    /* Teal — Matter protocol color */
+    --palette-teal:         rgba(0, 200, 190, 1);
+    --palette-teal-bg:      rgba(0, 200, 190, 0.13);
+    --palette-teal-border:  rgba(0, 200, 190, 0.33);
+
+    /* Icon — default glyph colour */
+    --palette-icon:         rgba(93, 198, 178, 1);   /* #5dc6b2 */
+
+    /* Amber — primary attribute value highlight / warning */
+    --palette-amber:        rgba(255, 183, 77, 1);
+    --palette-amber-dark:   rgba(255, 143, 0, 1);
+    --palette-amber-bg:     rgba(255, 183, 77, 0.13);
+    --palette-amber-border: rgba(255, 183, 77, 0.60);
+
+    /* Silver */
+    --palette-silver:       rgba(204, 204, 204, 1);
+
+    /* Overlays */
+    --palette-overlay:      rgba(0, 0, 0, 0.70);
+    --palette-shadow:       rgba(0, 0, 0, 0.40);
+    --palette-shadow-light: rgba(0, 0, 0, 0.12);
+}
+
+/* ============================================================
+   LAYER 2 — SEMANTIC TOKENS  (dark theme — default)
+   ============================================================ */
+
+:root {
+    color-scheme: dark;
+    --t: 0.3s;
+
+    /* ── Surfaces ── */
+    --bg:               var(--palette-gray-950);
+    --surface:          var(--palette-gray-900);
+    --surface2:         var(--palette-gray-750);
+    --border:           var(--palette-gray-650);
+
+    /* ── Text ── */
+    --text:             var(--palette-gray-200);
+    --text-bright:      var(--palette-white);
+    --text-muted:       var(--palette-gray-400);
+    --text-on-accent:   var(--palette-white);
+
+    /* ── Status — online ── */
+    --online:           var(--palette-green-bright);
+    --online-badge-bg:  var(--palette-green-dim);
+    --card-online:      var(--palette-green-mid);
+
+    /* ── Status — offline ── */
+    --offline:          var(--palette-red-bright);
+    --offline-badge-bg: var(--palette-red-dim);
+    --card-offline:     var(--palette-red-mid);
+
+    /* ── Card tint — benign offline (muted grey, not an alarm) ── */
+    --card-benign-bg:          var(--palette-gray-800);
+    --card-benign-border:      var(--palette-gray-600);
+    --card-benign-text:        var(--palette-gray-400);
+    --card-benign-text-muted:  var(--palette-gray-500);
+
+    /* ── Card tint — non-critical offline (muted red) ── */
+    --card-noncrit-bg:         var(--palette-red-mid);
+    --card-noncrit-border:     var(--palette-red-border);
+    --card-noncrit-text:       var(--palette-gray-200);
+    --card-noncrit-text-muted: var(--palette-gray-400);
+
+    /* ── Accent (primary action color) ── */
+    --accent:           var(--palette-blue-bright);
+    --accent-hover:     var(--palette-blue-mid);
+
+    /* ── Danger ── */
+    --danger:           var(--palette-red-dark);
+    --danger-hover:     var(--palette-red-darker);
+
+    /* ── Protocol badges ── */
+    --proto-default-bg: var(--palette-gray-600);
+    --proto-default-fg: var(--palette-gray-300);
+    --proto-matter-bg:  var(--palette-teal-bg);
+    --proto-matter-fg:  var(--palette-teal);
+    --proto-matter-bd:  var(--palette-teal-border);
+
+    /* ── Detail screen ── */
+    --endpoint-border:  var(--palette-blue-dim);
+    --table-divider:    var(--palette-gray-850);
+
+    /* ── Primary value highlight (e.g. temperature on card) ── */
+    --primary-value:    var(--palette-amber);
+
+    /* ── Wifi bars ── */
+    --wifi-bar-active:  var(--palette-gray-200);
+
+    /* ── Theme toggle ── */
+    --toggle-track:     var(--palette-gray-500);
+
+    /* ── Misc ── */
+    --video-bg:         var(--palette-black);
+    --modal-overlay:    var(--palette-overlay);
+    --fab-shadow:       var(--palette-shadow);
+    --svg-icon-filter:  invert(1);
+    --card-shadow:      0 2px 5px rgba(0,0,0,0.4), inset 0 2px 0 rgba(255,255,255,0.05);
+    --test-shadow:      0px 2px 5px 0px rgba(0,0,0,0.4), inset 0 2px 0 rgba(255,255,255,0.05);
+
+    /* ── Shape ── */
+    --radius:           10px;
+
+    /* --icon-size / --icon-size-sm are injected at boot by applyIconSizeVars()
+       (utils/Icons.jsx) — the JS constants are the single source of truth, so
+       they are intentionally NOT defined here. Reference them via var(); never
+       hardcode an icon size in this file. */
+
+    /* ── Icon colours — single source of truth for glyph colour ──
+       Every <Glyph> renders with class `.icon`; its colour resolves from
+       --icon-color (inheritable, so a container can recolour all glyphs inside
+       it) falling back to the brand default. Tone modifiers override one glyph. */
+    --icon-default:         var(--palette-icon);
+    --icon-muted:           var(--text-muted);
+    --icon-accent:          var(--accent);
+    --icon-accent-amber:    var(--palette-amber);
+    --icon-danger:          var(--palette-red-bright);
+    --icon-success:         var(--palette-green-bright);
+    --icon-bright:          var(--text-bright);
+
+}
+
+/* ============================================================
+   FONT CLASSES
+   Canonical typography — use these instead of ad-hoc font rules.
+   Modifiers: .bright (high contrast), .dim (muted)
+   Override color inline when needed: style={{ color: '...' }}
+   ============================================================ */
+
+.font-xs  { font-size: 0.65rem; font-weight: 700; color: var(--text); }
+.font-sm  { font-size: 0.75rem; font-weight: 600; color: var(--text); }
+.font-md  { font-size: 0.85rem; font-weight: 500; color: var(--text); }
+.font-lg  { font-size: 1.00rem; font-weight: 600; color: var(--text); }
+.font-xl  { font-size: 1.20rem; font-weight: 600; color: var(--text); }
+
+/* ============================================================
+   ICONS — glyph colour system (single source of truth)
+   <Glyph> (utils/Icons.jsx) renders every icon with class `.icon`. Colour
+   resolves from --icon-color (inheritable — a container can recolour every
+   glyph within it) falling back to the brand default. Interactive surfaces
+   (buttons, menu rows) opt icons back into currentColor so state
+   (active / danger / disabled / hover) keeps driving the glyph. A single glyph
+   overrides with a tone modifier; an inline style="color:…" still wins.
+   ============================================================ */
+.icon { color: var(--icon-color, var(--icon-default)); }
+
+.icon--muted   { --icon-color: var(--icon-muted); }
+.icon--accent  { --icon-color: var(--icon-accent); }
+.icon--danger  { --icon-color: var(--icon-danger); }
+.icon--accent-amber { --icon-color: var(--icon-accent-amber); }
+.icon--success { --icon-color: var(--icon-success); }
+.icon--bright  { --icon-color: var(--icon-bright); }
+.icon--inherit { --icon-color: currentColor; }
+
+/* Solid / semantic / disabled buttons keep currentColor so the glyph tracks the
+   surface's own colour (readable on the fill, and honouring active / danger /
+   disabled state). Plain transparent icon buttons — and ordinary menu rows —
+   fall through to the brand default. Only the *stateful* menu rows (.active,
+   --counted) opt back into currentColor below, so their icon follows the tint. */
+.btn-primary,
+.btn-danger,
+.btn-secondary,
+.btn:disabled { --icon-color: currentColor; }
+
+/* ============================================================
+   RESET & BASE
+   ============================================================ */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* Anchor the base text colour to the theme token so nothing inherits the OS
+   system colour (canvastext). Without this, any element that never sets its own
+   colour falls through to a UA system colour that tracks `color-scheme`, not the
+   app theme — the class of bug behind the invisible/mis-coloured glyphs. */
+body { font-family: 'Barlow', sans-serif; color: var(--text); }
+button { -webkit-tap-highlight-color: transparent; -webkit-appearance: none; appearance: none; }
+
+
+/* ============================================================
+   HEADER
+   ============================================================ */
+
+header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    transition: background var(--t), border-color var(--t);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+/* Trailing menu button sits 24px from the preceding action icon (12px container
+   gap + 12px here). Defined once so every header — home and sub-page — matches. */
+.header-menu-btn { margin-left: 12px; }
+
+
+header h1 {
+    letter-spacing: 0.02em;
+}
+
+.header-center {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    margin-left: 0;
+}
+
+
+/* ============================================================
+   Drawer Classes
+   ============================================================ */
+.drawer--inline {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height var(--t) ease-out;
+}
+
+.drawer--inline.open {
+    max-height: 4000px;
+    overflow-y: auto;
+    transition: max-height var(--t) ease-in;
+}
+
+.drawer-container {
+    background: var(--surface);
+    overflow: hidden;
+}
+
+/* ── Drawer sections ── */
+.drawer-container--fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    overflow-y: auto;
+    background: var(--bg);
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+/* ── Nav stack slide transitions (iOS-style parallax) ──
+   Applied by NavViewport to each page's full-screen container. Push: incoming
+   slides in from the right, covered page parallaxes ~30% left + dims. Pop is
+   the reverse. `both` fill-mode holds the leaving page off-screen until it is
+   unmounted. Home / the commission modal don't match this selector, so they
+   stay static and the page slides over them. */
+@keyframes navEnter   { from { transform: translateX(100%); }                       to { transform: translateX(0); } }
+@keyframes navExit    { from { transform: translateX(0); }                          to { transform: translateX(100%); } }
+@keyframes navCover   { from { transform: translateX(0);     filter: brightness(1);   } to { transform: translateX(-30%); filter: brightness(0.8); } }
+@keyframes navUncover { from { transform: translateX(-30%); filter: brightness(0.8); } to { transform: translateX(0);     filter: brightness(1);   } }
+
+.nav-pane--enter   > .drawer-container--fullscreen { animation: navEnter   .3s ease both; }
+.nav-pane--exit    > .drawer-container--fullscreen { animation: navExit    .3s ease both; }
+.nav-pane--cover   > .drawer-container--fullscreen { animation: navCover   .3s ease both; }
+.nav-pane--uncover > .drawer-container--fullscreen { animation: navUncover .3s ease both; }
+
+@media (prefers-reduced-motion: reduce) {
+    .nav-pane--enter   > .drawer-container--fullscreen,
+    .nav-pane--exit    > .drawer-container--fullscreen,
+    .nav-pane--cover   > .drawer-container--fullscreen,
+    .nav-pane--uncover > .drawer-container--fullscreen { animation-duration: 1ms; }
+}
+
+.drawer-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 0;
+}
+
+.drawer-body--wrap {
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 8px 16px 10px;
+}
+
+.editor-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+}
+
+.separator-line {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+}
+
+/* First section in the editor has nothing above it — no leading divider. */
+.editor-content > .separator-line:first-child {
+    border-top: none;
+    padding-top: 0;
+}
+
+.drawer-section-title {
+    margin-bottom: 12px;
+    color: var(--text);
+}
+
+.drawer-arrow {
+    transition: transform var(--t);
+}
+.drawer-arrow.open {
+    transform: rotate(180deg);
+}
+
+.drawer-btn {
+    min-width: 72px;
+    height: 34px;
+    padding: 0 14px;
+    background: var(--surface2);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    white-space: nowrap;
+}
+
+.drawer-btn-active {
+    background: color-mix(in srgb, var(--accent) 18%, var(--surface2));
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
+/* ── Drawer wrap + toggle (shared by dropdowns, hamburger, scene drawer) ── */
+.drawer-wrap {
+    position: relative;
+    flex-shrink: 0;
+}
+
+/* ── Drawer toggle ── */
+.drawer-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: transparent;
+    color: var(--text);
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    white-space: nowrap;
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.drawer-toggle:hover  { color: var(--text-muted); }
+.drawer-toggle.active { color: var(--accent); }
+
+.drawer-toggle--center {
+    width: 100%;
+    justify-content: center;
+    color: var(--text-muted);
+    padding: 1px 0 0;
+    letter-spacing: 0.05em;
+    line-height: 1;
+}
+
+/* ── Drawer items ── */
+.drawer-item {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 14px;
+    margin: 0;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    font-size: 0.85rem;
+    font-weight: 500;
+    line-height: 1.4;
+    box-sizing: border-box;
+}
+
+.drawer-item:hover         { background: var(--surface); }
+.drawer-item.active        { color: var(--accent); --icon-color: currentColor; }
+.drawer-item--spread       { justify-content: space-between; }
+
+/* Behaviors lens: rows that directly act on the subject read bright, while the
+   supporting context rows (nested routines/alerts, invokers) are muted. Scoped
+   to the lens so the app-wide .drawer-item default is untouched. */
+.behaviors-lens .drawer-item { color: var(--text-muted); }
+.behaviors-lens .drawer-item--counted { color: var(--text); --icon-color: currentColor; }
+
+.drawer-item input[type="checkbox"],
+.drawer-item input[type="radio"] {
+    accent-color: var(--accent);
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+/* ── Drawer panel (animated, absolutely positioned) ── */
+.drawer-panel {
+    position: absolute;
+    top: calc(100% + 4px);
+    z-index: 100;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    min-width: 100%;
+    width: max-content;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+    max-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    border-width: 0;
+    pointer-events: none;
+    transition: max-height var(--t) ease-out, opacity var(--t) ease-out, border-width 0.1s;
+}
+
+.drawer-panel--left  { left: 0; }
+.drawer-panel--right { right: 0; }
+
+.drawer-panel.open {
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    opacity: 1;
+    border-width: 1px;
+    pointer-events: auto;
+    transition: max-height var(--t) ease-in, opacity var(--t) ease-in, border-width 0.1s;
+}
+
+.drawer-divider {
+    height: 1px;
+    background: var(--border);
+}
+
+/* ── Sheet trigger button (looks like a select, opens a bottom sheet) ── */
+.sheet-trigger {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    text-align: left;
+}
+.sheet-trigger-placeholder { color: var(--text-muted); }
+.sheet-trigger-arrow { color: var(--text-muted); font-size: 1.6em; line-height: 0; }
+
+/* ── Bottom sheet ── */
+.bottom-sheet-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 500;
+    display: flex;
+    align-items: flex-end;
+}
+
+.bottom-sheet {
+    width: 100%;
+    background: var(--surface);
+    border-radius: 16px 16px 0 0;
+    max-height: 70vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transform: translateY(100%);
+    transition: transform var(--t);
+}
+
+.bottom-sheet-body {
+    overflow-y: auto;
+    flex: 1;
+    overscroll-behavior: contain;
+}
+
+.bottom-sheet-overlay.open 
+.bottom-sheet {
+    transform: translateY(0);
+}
+
+.bottom-sheet-title {
+    padding: 14px 16px;
+    font-weight: 600;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    text-align: center;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.bottom-sheet-item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 14px 16px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--table-divider);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 1rem;
+}
+.bottom-sheet-item:last-child { border-bottom: none; }
+.bottom-sheet-item:hover      { background: var(--surface2); }
+.bottom-sheet-item.active     { color: var(--accent); font-weight: 600; }
+
+.bottom-sheet-title--multi {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.bottom-sheet-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+.bottom-sheet-done {
+    background: none;
+    border: none;
+    color: var(--accent);
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0;
+}
+.bottom-sheet-cancel {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0;
+}
+/* Action row (e.g. Clear Filters) — tappable, accent, no checkmark */
+.bottom-sheet-item--action {
+    color: var(--accent);
+    font-weight: 600;
+}
+/* Hoisted action row (e.g. "＋ New …") — separated from the list below it */
+.bottom-sheet-item--top { border-bottom: 1px solid var(--border); }
+.bottom-sheet-check {
+    width: 1.4em;
+    flex-shrink: 0;
+    color: var(--accent);
+}
+
+/* ── Editor ── */
+.editor-content {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 0 4px;
+}
+
+.editor-section:first-child {
+    border-top: none;
+    padding-top: 0;
+}
+
+/* ── Buttons ── */
+
+.btn {
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: none;
+    cursor: pointer;
+    background: transparent;
+    /* Buttons don't inherit `color` from their parent by default (UA gives them
+       the `buttontext` system colour). Re-inherit so a plain button's text and
+       any currentColor glyph track the app theme, not the OS. Semantic variants
+       (.btn-primary/-danger/-secondary, :disabled) set their own colour below. */
+    color: inherit;
+    align-self: center;
+/*    flex-direction: column; */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background var(--t), color var(--t);
+}
+
+.btn:hover { background: var(--accent-hover); }
+.btn:disabled { color: var(--text-muted); opacity: 0.5; cursor: not-allowed; }
+
+.btn-primary           { background: var(--accent);   color: var(--text-on-accent); }
+.btn-primary:hover     { background: var(--accent-hover); }
+
+.btn-danger            { background: var(--danger);   color: var(--text-on-accent); }
+.btn-danger:hover      { background: var(--danger-hover); }
+
+.btn-secondary         { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+.btn-secondary:hover   { background: var(--border); }
+
+.btn-icon {
+    padding: 0;
+}
+
+.btn-icon--small {
+    width: var(--icon-size);
+    height: var(--icon-size);
+}
+
+.btn-icon:hover { background: var(--border); }
+
+.drag-handle {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+}
+
+/* Long-press targets: useLongPress adds .pressing on touchstart. Suppress the
+   native text-selection / copy / select-all callout while holding (preventDefault
+   on the passive touchstart listener isn't reliable for this). */
+.pressing {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* Long-press progress fill — grows left→right over the useLongPress hold
+   (600ms) while .pressing is set, mirroring the mode-button fill bar. Reusable
+   underline for any small long-press target (e.g. the enable/disable zap). */
+.longpress-progress {
+    position: relative;
+    overflow: hidden;
+}
+.longpress-progress::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 1;
+    height: 2px;
+    width: 0%;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: none;
+}
+.longpress-progress.pressing::after {
+    width: 100%;
+    transition: width 600ms linear;
+}
+
+/* ── Toggle switch ── */
+.toggle-switch {
+    position: relative;
+    display: inline-block;
+    width: 36px;
+    height: 20px;
+    flex-shrink: 0;
+}
+
+.toggle-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+}
+
+/* ── Toggle slider ── */
+.toggle-slider {
+    position: absolute;
+    inset: 0;
+    background: var(--toggle-track);
+    border-radius: 20px;
+    transition: background var(--t);
+    cursor: pointer;
+}
+
+.toggle-slider::before {
+    content: '';
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    left: 3px;
+    top: 3px;
+    background: var(--palette-white);
+    border-radius: 50%;
+    transition: transform var(--t);
+}
+
+.toggle-switch input:checked + .toggle-slider         { background: rgba(229, 57, 53, 1); }
+.toggle-switch input:checked + .toggle-slider::before { transform: translateX(16px); }
+
+.resize-40 {
+  transform: scale(0.4);
+  /* Optional: Ensures scaling happens from the center */
+  transform-origin: center; 
+}
+
+/* ============================================================
+   CARD (base)
+   ============================================================ */
+
+.card {
+    --card-bg: var(--surface);
+    background: var(--card-bg);
+    border: 0px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    box-sizing: border-box;
+    transition: border-color var(--t), box-shadow var(--t);
+    position: relative;
+    box-shadow: var(--card-shadow);
+    /* Cards are tap/long-press surfaces, not text — suppress the browser's
+       long-press text-selection and iOS callout. Real inputs opt back in below. */
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* Genuine text-entry inside a card stays selectable/editable. */
+.card input,
+.card textarea,
+.card [contenteditable] {
+    user-select: text;
+    -webkit-user-select: text;
+    -webkit-touch-callout: default;
+}
+
+/* ── Card status states — always dark regardless of theme ──
+   The fullscreen device page opts in too, so an offline device's page picks up
+   the same tier tint as its card. */
+.card[data-status="error"],
+.drawer-container--fullscreen[data-status="error"],
+.card-layout[data-status="error"] {
+    border-color: var(--palette-red-bright);
+    --card-bg:    var(--palette-red-error);
+    background:   var(--card-bg);
+    --text:       var(--palette-gray-200);
+    --text-bright: var(--palette-white);
+    --text-muted: var(--palette-gray-400);
+    --surface2:   var(--palette-gray-800);
+    --border:     var(--palette-gray-700);
+    color:        var(--palette-gray-200);
+}
+
+.card[data-status="warning"],
+.drawer-container--fullscreen[data-status="warning"],
+.card-layout[data-status="warning"] {
+    border-color:  var(--card-noncrit-border);
+    --card-bg:     var(--card-noncrit-bg);
+    background:    var(--card-bg);
+    --text:        var(--card-noncrit-text);
+    --text-bright: var(--card-noncrit-text);
+    --text-muted:  var(--card-noncrit-text-muted);
+    color:         var(--card-noncrit-text);
+}
+
+/* Benign-offline — greyed/muted, not an alarm. Offline is normal here. */
+.card[data-status="offline"],
+.drawer-container--fullscreen[data-status="offline"],
+.card-layout[data-status="offline"] {
+    border-color: var(--card-benign-border);
+    --card-bg:    var(--card-benign-bg);
+    background:   var(--card-bg);
+    --text:       var(--card-benign-text);
+    --text-muted: var(--card-benign-text-muted);
+    color:        var(--card-benign-text);
+}
+
+/* ── Generic card anatomy ── */
+.card-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+.card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+}
+
+.card-footer {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    margin-top: auto;
+}
+
+/* ── Sticky card headers (phones only) ──
+   Opt-in class for a card's header row: it pins just below the page header
+   while the card's body scrolls, then is pushed off by the card's bottom edge
+   (native position:sticky constrained to the card). Gated to single-column
+   widths because position:sticky does not work inside the CSS multi-column
+   .card-grid used at ≥560px — there the class is inert and headers scroll
+   normally. --sticky-card-top is measured from the live page header by
+   _header.jsx (rem-based sizing means its height follows the browser font
+   size); the 48px fallback covers the un-measured first paint. Negative
+   margins pull the header over the card's 10px padding so body content can't
+   peek past its edges; width:auto restores flex-stretch for header rows that
+   carry width:100% (e.g. .drawer-item); --card-bg keeps the pinned header
+   opaque in status-tinted cards. */
+@media (max-width: 559px) {
+    .card-header--sticky {
+        position: sticky;
+        top: var(--sticky-card-top, 48px);
+        z-index: 5;
+        width: auto;
+        background: var(--card-bg, var(--surface));
+        margin: -10px -10px 0;
+        padding: 10px 10px 8px;
+        border-radius: var(--radius) var(--radius) 0 0;
+    }
+}
+
+/* ── Card kebab menu panel — fixed to escape overflow:auto scroll containers.
+   Rendered by _cardMenu.jsx. ── */
+.card-menu-panel {
+    position: fixed;
+    z-index: 300;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    min-width: 180px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+    overflow: hidden;
+}
+
+/* Masonry-style card grid: CSS multi-columns, so cards keep their natural
+   height and fill down each column then across (column-major).
+
+   Column count uses explicit width breakpoints rather than intrinsic
+   auto-fill. Real devices report very different CSS widths for similar
+   physical sizes (e.g. a Samsung tablet ~602px vs an older tablet ~980px),
+   so a single px-based auto-fill threshold can't yield the same column count
+   on both. Breakpoints make the count deterministic per viewport width. */
+.card-grid {
+    padding: 12px;
+    column-gap: 10px;
+}
+.card-grid > * {
+    break-inside: avoid;
+    margin-bottom: 10px;
+}
+/* Full-width children span all columns. */
+.card-grid > .empty-state,
+.card-grid > .grid-toolbar,
+.card-grid > .grid-section-header,
+.card-grid > .mode-bar,
+.card-grid > .fav-list { column-span: all; }
+
+/* Favorites lists are nested full-width blocks inside the card-grid flow;
+   they masonry-pack their own cards with the same column breakpoints. */
+.fav-list {
+    column-gap: 10px;
+}
+.fav-list > * {
+    break-inside: avoid;
+    margin-bottom: 10px;
+}
+
+/* Allow a card to shrink to its track so a narrow column clips/wraps its
+   content instead of pushing the page off the right edge. */
+.card-grid > *,
+.fav-list > * { min-width: 0; }
+
+@media (min-width: 560px) {
+    .card-grid,
+    .fav-list { column-count: 2; }
+}
+
+@media (min-width: 1080px) {
+    .card-grid,
+    .fav-list { column-count: 3; }
+}
+
+@media (min-width: 1500px) {
+    .card-grid,
+    .fav-list { column-count: 4; }
+}
+
+/* ── Card status/badge icon (Matter/Thread logo, protocol text) ── */
+/* Sized at --icon-size so these <img> logos line up with the WiFi / battery
+   Glyph badges beside them in the identity row (all default to ICON_SIZE). */
+.card-icon {
+    height: var(--icon-size);
+    width: auto;
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25em;
+    color: var(--text-muted);
+}
+
+/* ── Card left/right layout ── */
+.card-layout {
+    display: flex;
+    gap: 8px;
+    flex: 1;
+    width: 100%;
+}
+
+.card-left {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.card-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+/* ── Endpoint icon (device cards) ── */
+.endpoint-icon-wrap {
+    position: relative;
+    height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.endpoint-text-wrap {
+    /* Match .endpoint-icon-wrap's height so a device type WITHOUT an image
+       keeps the same 60px icon-column footprint — service rows stay the same
+       height whether they resolve to an image or a text value. */
+    height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.endpoint-icon {
+    width: auto;
+    height: 45px;
+    object-fit: contain;
+}
+
+.endpoint-icon-overlay {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.device-values-group {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+/* ── CARD GRID ── */
+
+.grid-toolbar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: 4px;
+    position: relative;
+}
+
+.grid-section-header {
+    grid-column: 1 / -1;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+    padding: 8px 0 4px;
+    border-bottom: 1px solid var(--border);
+}
+
+.group-bridged-btn {
+    margin-left: auto;
+    justify-content: flex-end;
+}
+
+/* ── Mode bar (home page) ── */
+.mode-bar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0 10px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 2px;
+    overflow: hidden;
+}
+
+.mode-bar-label {
+    flex-shrink: 0;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+}
+
+.mode-bar-scroll {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    flex: 1;
+    min-width: 0;
+}
+
+.mode-bar-scroll::-webkit-scrollbar { display: none; }
+
+.mode-btn {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.70rem;
+    font-weight: 500;
+    white-space: nowrap;
+    position: relative;
+    overflow: hidden;
+    user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+/* Long-press fill-bar: grows from left to right over 600ms while holding */
+.mode-btn::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 3px;
+    width: 0%;
+    background: var(--accent);
+    border-radius: 12px 12px 0 0;
+    transition: none;
+}
+.mode-btn.pressing::after {
+    width: 100%;
+    transition: width 600ms linear;
+}
+
+.mode-btn:hover  { border-color: var(--accent); color: var(--accent); }
+.mode-btn.active { background: var(--accent); color: var(--text-on-accent); border-color: var(--accent); }
+
+/* Masked so the icon inherits the button's currentColor (text/hover/active)
+   regardless of the source SVG's own colour, fill, stroke, or viewBox. */
+.mode-btn-icon {
+    width: var(--icon-size);
+    height: var(--icon-size);
+    background-color: currentColor;
+    -webkit-mask: var(--mode-icon-url) center / contain no-repeat;
+            mask: var(--mode-icon-url) center / contain no-repeat;
+    opacity: 0.5;
+    transition: opacity 0.15s;
+}
+
+.mode-btn:hover  .mode-btn-icon { opacity: 0.8; }
+.mode-btn.active .mode-btn-icon { opacity: 1; }
+
+/* ── Icon picker (mode editor): visual single-select grid of mode icons ── */
+.icon-picker-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.icon-picker-swatch {
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+.icon-picker-swatch.selected { border-color: var(--accent); color: var(--accent); }
+.icon-picker-swatch .mode-btn-icon { opacity: 1; }   /* full strength in the picker */
+
+/* ── Mode icon on the mode manager card ── */
+.mode-card-icon {
+    width: var(--icon-size);
+    height: var(--icon-size);
+    object-fit: contain;
+    opacity: 0.55;
+    flex-shrink: 0;
+    filter: brightness(0) invert(1);
+}
+
+.filter-clear {
+    background: none;
+    border: none;
+    color: var(--accent);
+    cursor: pointer;
+    padding: 8px 14px 4px;
+    display: block;
+}
+
+.filter-category {
+    text-transform: uppercase;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+    padding: 8px 14px 4px;
+}
+
+.filter-category:first-child {
+    padding-top: 0;
+}
+
+.bridge-group-proto-logo {
+    height: 16px;
+    width: auto;
+    flex-shrink: 0;
+    vertical-align: middle;
+}
+
+.bridge-group-proto-logo-push {
+    margin-left: auto;
+}
+
+.bridge-group-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: var(--text-muted);
+    padding: 12px 0;
+}
+
+.empty-state {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--text-muted);
+}
+
+.empty-state p { margin-top: 8px; }
+
+
+.wifi-bar {
+    display: block;
+    width: 1.5px;
+    background: var(--wifi-bar-active);
+    border-radius: 1px;
+}
+
+/* ── Disconnected message ── */
+.disconnected-message {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 1.4rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+/* Connection status block shown under the header during startup / reconnect.
+   Does not unmount the underlying UI — the user keeps seeing their last
+   page with cached data while the socket comes back. */
+.connection-notice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 8px;
+    background: var(--surface2);
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+}
+.connection-notice--error { color: var(--danger); }
+
+.connection-spinner {
+    width: 22px;
+    height: 22px;
+    border: 3px solid var(--border);
+    border-top-color: var(--text-muted);
+    border-radius: 50%;
+    animation: connection-spin 0.8s linear infinite;
+}
+@keyframes connection-spin { to { transform: rotate(360deg); } }
+
+/* ── Filter-icon flash — draws the eye to an already-active filter when a
+      page opens (useFilterFlash hook). 2 pulses × 0.5s = 1s. ── */
+.filter-flash { animation: filter-flash 0.5s ease-in-out 2; }
+@keyframes filter-flash {
+    50% { transform: scale(1.35); opacity: 0.4; }
+}
+
+/* ── Active status dot ── */
+.active-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: transparent;
+}
+.active-dot-on { background: var(--online); }
+
+/* ── Item info — flex column text block inside a row ── */
+.item-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+/* ── Row actions — icon button group at end of a row ── */
+.row-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+/* ── List row — clickable row with border-bottom ── */
+.list-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--table-divider);
+    cursor: pointer;
+    border-radius: 4px;
+    transition: background 0.15s, transform 0.15s ease, opacity 0.15s ease;
+}
+.list-row:last-child { border-bottom: none; }
+.list-row:hover      { background: var(--surface2); }
+.list-row-active     { cursor: default; }
+
+/* ── Plain section — strips card styling from drawer-section ── */
+.plain-section { border: none; background: transparent; padding: 0; }
+.plain-section.flush { padding-top: 0; padding-bottom: 0; }
+
+/* ── Section header with inline right-side action ── */
+.section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+.section-header .drawer-section-title { margin-bottom: 0; }
+
+/* ── Form field (label + input stacked) ── */
+.field { display: flex; flex-direction: column; gap: 5px; }
+
+/* ── List item rows (actions, sources, etc.) ── */
+.item-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--table-divider);
+    transition: transform 0.15s ease, opacity 0.15s ease;
+}
+.item-row:last-child { border-bottom: none; }
+.item-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: space-between;
+}
+
+/* ── Inline editor form card ── */
+.editor-form {
+    padding: 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin: 8px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+/* ── Block text input / select / textarea ── */
+input[type="text"],
+input[type="email"],
+select,
+textarea,
+.sheet-trigger {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 8px 10px;
+    width: 100%;
+    outline: none;
+    transition: border-color var(--t);
+    font-family: inherit;
+    font-size: inherit;
+    box-sizing: border-box;
+}
+
+input[type="text"]:focus,
+input[type="email"]:focus,
+select:focus,
+textarea:focus { border-color: var(--accent); }
+
+/* ── Item name / description (shared across list screens) ── */
+.name {
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+
+/* ── Inline name editor ── */
+.name-edit {
+    width: 100%;
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    text-align: left;
+    padding: 2px 6px;
+    outline: none;
+    font-family: inherit;
+    box-sizing: border-box;
+}
+
+.row-name-input {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    padding: 2px 6px;
+    margin-top: 4px;
+    width: 100%;
+    outline: none;
+    font-family: inherit;
+    box-sizing: border-box;
+}
+
+.row-desc-input {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: 0 0 2px;
+    width: 100%;
+    outline: none;
+}
+
+/* ── Form action row (Save / Cancel buttons) ── */
+.form-actions {
+    display: flex;
+    gap: 20px;
+    justify-content: flex-end;
+    margin-top: 4px;
+}
+
+/* ============================================================
+   PAGE HEADER (sub-screens)
+   ============================================================ */
+
+.page-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+.page-header h2 { flex: 1; }
+
+/* Page hero — the specific thing's name at the top of the body (the Header
+   above names the page *type*). See _pageHero.jsx. */
+.page-hero {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 20px 4px;
+}
+
+.page-hero-name {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.status-loading,
+.status-error {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--text-muted);
+}
+
+.status-error { color: var(--offline); }
+
+.attr-writable {
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    padding: 0 3px;
+    vertical-align: middle;
+    margin-left: 4px;
+}
+
+.detail-empty {
+    color: var(--text-muted);
+    font-style: italic;
+    padding: 6px 0;
+}
+
+/* ── Card left/right layout ── */
+.status-indicator {
+    width: 6px;
+    height: 22px;
+    border-radius: 2px;
+    border: 0.5px solid var(--text-muted);
+    background: transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+    align-self: center;
+    padding: 0;
+    transition: background var(--t), border-color var(--t);
+}
+.status-indicator.enabled {
+    background: var(--accent);
+    border-color: var(--accent);
+}
+.status-indicator.broken {
+    background: var(--warning, #f59e0b);
+    border-color: var(--warning, #f59e0b);
+}
+
+.item-desc {
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+
+.primary-value {
+    color: var(--primary-value);
+}
+
+.broken-badge {
+    color: var(--palette-amber);
+    flex-shrink: 0;
+}
+
+/* ── Member-count badge on a group-of-services card icon ── */
+/* Inline amber count pill shown after a name (todo cards, location cards). */
+.count-badge {
+    flex-shrink: 0;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    box-sizing: border-box;
+    border-radius: 9px;
+    background: var(--palette-silver);
+    color: var(--palette-gray-700);
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.svc-count-badge {
+    position: absolute;
+    top: 0;
+    right: 2px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 9px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+
+/* ============================================================
+   MODALS
+   ============================================================ */
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: var(--modal-overlay);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 20px;
+}
+
+.modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    width: 100%;
+    max-width: 400px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.modal p  { color: var(--text-muted); line-height: 1.5; }
+
+.modal-buttons { display: flex; gap: 10px; justify-content: flex-end; }
+
+.bright   { color: var(--text-bright); }
+.dim      { color: var(--text-muted); }
+
+

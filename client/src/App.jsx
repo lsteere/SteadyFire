@@ -1,0 +1,1511 @@
+// ============================================================================
+// App.jsx
+// ============================================================================
+// Root component. Owns all application state and orchestrates:
+//   • WebSocket connection via useWebSocket hook
+//   • Server-push event routing (device.added/removed/updated, cluster.stateChange)
+//   • Node list state and real-time patching
+//   • Page navigation via a single page stack
+//   • Toast notifications
+
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { useWebSocket }    from './hooks/useWebSocket.js';
+import { COMMANDS, EVENTS } from '../../shared/Shared.js';
+import { parseId }          from '../../shared/cid.js';
+import { NavContext }  from './context/NavContext.js';
+import { UserContext } from './context/UserContext.js';
+import { TimerEventsContext } from './context/TimerEventsContext.js';
+import { NotesEventsContext } from './context/NotesEventsContext.js';
+import { NotificationEventsContext } from './context/NotificationEventsContext.js';
+import { LabelProvider } from './context/LabelContext.jsx';
+import { useT } from './context/I18nContext.jsx';
+import { getStoredEmail, clearEmail } from './utils/userIdentity.js';
+import LoginPage          from './components/pageLogin.jsx';
+import SetPasswordPage    from './components/pageSetPassword.jsx';
+
+import Header                    from './components/_header.jsx';
+import ConnectionNotice          from './components/_connectionNotice.jsx';
+import DevicesPage               from './components/pageDevices.jsx';
+import HomePage                  from './components/pageHome.jsx';
+import ModalCommission           from './components/_modalCommission.jsx';
+import ServiceDetailPage         from './components/pageServiceDetail.jsx';
+import ContainerDetailPage       from './components/pageContainerDetail.jsx';
+import DevicePropertiesPage      from './components/pageDeviceProperties.jsx';
+import DeviceControlPage         from './components/pageDeviceControl.jsx';
+import WatchManagerPage          from './components/pageWatches.jsx';
+import LocationManagerPage       from './components/pageLocations.jsx';
+import RoutineManagerPage        from './components/pageRoutines.jsx';
+import RoutineEditPage           from './components/pageRoutineEdit.jsx';
+import WatchEditPage             from './components/pageWatchEdit.jsx';
+import ServiceBehaviorsPage      from './components/pageServiceBehaviors.jsx';
+import ScheduleManagerPage       from './components/pageSchedules.jsx';
+import ScheduleEditPage          from './components/pageScheduleEdit.jsx';
+import CurvesPage                from './components/pageCurves.jsx';
+import CurveEditPage             from './components/pageCurveEdit.jsx';
+import SpecialDatesPage          from './components/pageSpecialDates.jsx';
+import UserSettingsPage          from './components/pageUserSettings.jsx';
+import ServerConfigPage          from './components/pageServerConfig.jsx';
+import MatterConfigPage          from './components/pageMatterConfig.jsx';
+import YoLinkConfigPage          from './components/pageYoLinkConfig.jsx';
+import UserAdminPage             from './components/pageUserAdmin.jsx';
+import UserEditPage              from './components/pageUserEdit.jsx';
+import AlertsPage               from './components/pageAlerts.jsx';
+import AlertEditPage            from './components/pageAlertEdit.jsx';
+import ModeEditPage             from './components/pageModeEdit.jsx';
+import NotesPage                 from './components/pageNotes.jsx';
+import Toast                     from './components/_toast.jsx';
+import QuickCaptureFab           from './components/_quickCaptureFab.jsx';
+import NavViewport              from './components/_navViewport.jsx';
+
+import { applyClusterStateToEndpoints, applyClusterStateToDevices, nodeCidOf, firstServiceEpFilter } from './utils/helpers.js';
+import { useNavStack, STACK_KEY } from './hooks/useNavStack.js';
+
+const CACHE_PREFIX     = 'auto_cache_';
+const CACHE_VERSION    = '1';
+const CACHE_VERSION_KEY = CACHE_PREFIX + 'version';
+
+// Wipe the cache if a schema-incompatible build is loaded. Anything cached
+// under the previous version is unreadable to the new code, so drop it once.
+if (sessionStorage.getItem(CACHE_VERSION_KEY) !== CACHE_VERSION) {
+    clearCache();
+    sessionStorage.setItem(CACHE_VERSION_KEY, CACHE_VERSION);
+}
+
+function readCache(key, fallback) {
+    try {
+        const raw = sessionStorage.getItem(CACHE_PREFIX + key);
+        return raw === null ? fallback : JSON.parse(raw);
+    } catch { return fallback; }
+}
+function writeCache(key, value) {
+    try { sessionStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value)); } catch {}
+}
+// Drop every cached value (device data, user, hasConnectedBefore, …). Used on a
+// schema-version bump and on sign-out.
+function clearCache() {
+    for (const k of Object.keys(sessionStorage)) {
+        if (k.startsWith(CACHE_PREFIX)) sessionStorage.removeItem(k);
+    }
+}
+
+export default function App() {
+    const { t } = useT();
+    // ---- Theme -------------------------------------------------------------
+    // localStorage is a paint-optimization cache only — prevents flicker on
+    // load before server settings arrive. Server settings are authoritative.
+    const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
+
+    useEffect(() => {
+        const root = document.documentElement.style;
+        const body = document.body.style;
+        if (theme === 'light') {
+            // Align the UA colour-scheme with the app theme so native chrome
+            // (scrollbars, form-control internals, caret, autofill) renders light
+            // too, instead of staying pinned to the CSS `:root { color-scheme: dark }`
+            // default. App-drawn text/icons are anchored to theme tokens (see
+            // body/.btn colour in index.css), so this now governs only native chrome.
+            root.setProperty('color-scheme', 'light');
+            root.setProperty('--bg',               '#ffffff');
+            body.setProperty('--bg',               '#ffffff');
+            root.setProperty('--surface',          '#f8f9fa');
+            body.setProperty('--surface',          '#f8f9fa');
+            root.setProperty('--surface2',         '#f0f0f0');
+            body.setProperty('--surface2',         '#f0f0f0');
+            root.setProperty('--border',           '#e0e0e0');
+            body.setProperty('--border',           '#e0e0e0');
+            root.setProperty('--text',             '#1a1a1a');
+            body.setProperty('--text',             '#1a1a1a');
+            root.setProperty('--text-bright',      '#000000');
+            body.setProperty('--text-bright',      '#000000');
+            root.setProperty('--text-muted',       '#888888');
+            body.setProperty('--text-muted',       '#888888');
+            root.setProperty('--online-badge-bg',  '#e8f5e9');
+            body.setProperty('--online-badge-bg',  '#e8f5e9');
+            root.setProperty('--card-online',      '#c8e6c9');
+            body.setProperty('--card-online',      '#c8e6c9');
+            root.setProperty('--offline-badge-bg', '#ffebee');
+            body.setProperty('--offline-badge-bg', '#ffebee');
+            root.setProperty('--card-offline',     '#ffcdd2');
+            body.setProperty('--card-offline',     '#ffcdd2');
+            // Benign offline — light shade of grey
+            root.setProperty('--card-benign-bg',          '#eeeeee');
+            body.setProperty('--card-benign-bg',          '#eeeeee');
+            root.setProperty('--card-benign-border',      '#d6d6d6');
+            body.setProperty('--card-benign-border',      '#d6d6d6');
+            root.setProperty('--card-benign-text',        '#555555');
+            body.setProperty('--card-benign-text',        '#555555');
+            root.setProperty('--card-benign-text-muted',  '#888888');
+            body.setProperty('--card-benign-text-muted',  '#888888');
+            // Non-critical offline — light shade of pink
+            root.setProperty('--card-noncrit-bg',         '#ffd2d7');
+            body.setProperty('--card-noncrit-bg',         '#ffd2d7');
+            root.setProperty('--card-noncrit-border',     '#f3aab0');
+            body.setProperty('--card-noncrit-border',     '#f3aab0');
+            root.setProperty('--card-noncrit-text',       '#7a2020');
+            body.setProperty('--card-noncrit-text',       '#7a2020');
+            root.setProperty('--card-noncrit-text-muted', '#a06666');
+            body.setProperty('--card-noncrit-text-muted', '#a06666');
+            root.setProperty('--endpoint-border',  '#bbdefb');
+            body.setProperty('--endpoint-border',  '#bbdefb');
+            root.setProperty('--table-divider',    '#e0e0e0');
+            body.setProperty('--table-divider',    '#e0e0e0');
+            root.setProperty('--primary-value',    '#ff8f00');
+            body.setProperty('--primary-value',    '#ff8f00');
+            root.setProperty('--wifi-bar-active',  '#888888');
+            body.setProperty('--wifi-bar-active',  '#888888');
+            root.setProperty('--toggle-track',     '#888888');
+            body.setProperty('--toggle-track',     '#888888');
+            root.setProperty('--fab-shadow',       'rgba(0,0,0,0.12)');
+            body.setProperty('--fab-shadow',       'rgba(0,0,0,0.12)');
+            root.setProperty('--svg-icon-filter',  'none');
+            body.setProperty('--svg-icon-filter',  'none');
+            root.setProperty('--card-shadow',      '0 1px 3px rgba(0,0,0,0.08), 0 1px 1px rgba(0,0,0,0.05)');
+            body.setProperty('--card-shadow',      '0 1px 3px rgba(0,0,0,0.08), 0 1px 1px rgba(0,0,0,0.05)');
+        } else {
+            // Remove all overrides — CSS file dark defaults take over
+            const props = ['--bg','--surface','--surface2','--border','--text','--text-bright',
+                '--text-muted','--online-badge-bg','--card-online','--offline-badge-bg',
+                '--card-offline','--endpoint-border','--table-divider','--primary-value',
+                '--wifi-bar-active','--toggle-track','--fab-shadow','--card-shadow','--svg-icon-filter',
+                '--card-benign-bg','--card-benign-border','--card-benign-text','--card-benign-text-muted',
+                '--card-noncrit-bg','--card-noncrit-border','--card-noncrit-text','--card-noncrit-text-muted'];
+            for (const p of props) { root.removeProperty(p); body.removeProperty(p); }
+            // Drop the light override so the CSS `:root { color-scheme: dark }` default resumes.
+            root.removeProperty('color-scheme');
+        }
+        // Keep localStorage in sync as a paint-optimization cache
+        localStorage.setItem('theme', theme);
+    }, [theme]);
+
+    // ---- User account & settings -------------------------------------------
+    // Cached in sessionStorage so a PWA reload restores instantly and the next
+    // WS connect takes the lightweight reconnect branch.
+    const [user,       setUser]       = useState(() => readCache('user', null));
+    const [needsLogin, setNeedsLogin] = useState(false);
+    const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
+    const [setupUserId,        setSetupUserId]         = useState(null);
+    const [inviteToken,        setInviteToken]         = useState(null);
+    const inviteTokenRef = useRef(null);
+
+    // Deep-link target from a notification (?device=<node_cid>) — opens that
+    // device's page once the list has loaded. Captured at mount, applied later.
+    const deepLinkDeviceRef = useRef(null);
+
+    // Invite / password-reset landing: if the URL carries ?invite=<token>, jump
+    // straight to the set-password screen (the token identifies the account).
+    // Strip the token from the URL so it isn't bookmarked or left in history.
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const token  = params.get('invite');
+        const device = params.get('device');
+        if (token) {
+            inviteTokenRef.current = token;
+            setInviteToken(token);
+            setNeedsPasswordSetup(true);
+        }
+        if (device) deepLinkDeviceRef.current = device;
+        if (token || device) window.history.replaceState({}, '', window.location.pathname);
+    }, []);
+
+    useEffect(() => { writeCache('user', user); }, [user]);
+
+    // Optimistic setting update — immediately reflects in UI, then confirms with server.
+    // Accepts either a single key/value pair or a patch object for atomic multi-key updates.
+    async function updateSetting(keyOrPatch, value) {
+        if (!user) return;
+        const patch = typeof keyOrPatch === 'string' ? { [keyOrPatch]: value } : keyOrPatch;
+
+        setUser(prev => ({ ...prev, settings: { ...prev.settings, ...patch } }));
+        if ('theme' in patch) { setTheme(patch.theme); localStorage.setItem('theme', patch.theme); }
+
+        try {
+            const result = await send(COMMANDS.USER_UPDATE, {
+                user_id:  user.user_id,
+                settings: patch,
+            });
+            setUser(result.user);
+            setTheme(result.user.settings.theme);
+            localStorage.setItem('theme', result.user.settings.theme);
+        } catch {
+            // Server update failed — local optimistic state remains acceptable
+        }
+    }
+
+    function toggleTheme() {
+        updateSetting('theme', theme === 'dark' ? 'light' : 'dark').catch(() => {});
+    }
+
+    // Favorites coexist at device/group OR service (endpoint_cid) granularity.
+    // A device and its services are alternative representations, so favoriting
+    // one clears the others via `exclusiveWith` (favoriting a service drops the
+    // parent device favorite; favoriting the whole device drops its services').
+    async function toggleFavorite(cid, { exclusiveWith = [] } = {}) {
+        if (!user) return;
+        const user_id = user.user_id;
+        if (favorites.has(cid)) {
+            setFavorites(prev => { const next = new Set(prev); next.delete(cid); return next; });
+            setFavoritesOrder(prev => prev.filter(c => c !== cid));
+            await send(COMMANDS.FAVORITE_REMOVE, { user_id, cid }).catch(() => {
+                setFavorites(prev => new Set([...prev, cid])); // rollback
+                setFavoritesOrder(prev => [...prev, cid]);
+            });
+        } else {
+            const drop = exclusiveWith.filter(c => favorites.has(c));
+            setFavorites(prev => { const next = new Set(prev); drop.forEach(c => next.delete(c)); next.add(cid); return next; });
+            setFavoritesOrder(prev => [...prev.filter(c => !drop.includes(c)), cid]);
+            await send(COMMANDS.FAVORITE_ADD, { user_id, cid }).catch(() => {
+                setFavorites(prev => { const next = new Set(prev); next.delete(cid); drop.forEach(c => next.add(c)); return next; }); // rollback
+                setFavoritesOrder(prev => [...prev.filter(c => c !== cid), ...drop]);
+            });
+            for (const c of drop) send(COMMANDS.FAVORITE_REMOVE, { user_id, cid: c }).catch(() => {});
+        }
+    }
+
+    // ---- Connection state --------------------------------------------------
+    const [connected, setConnected] = useState(false);
+    const [connStatus, setConnStatus] = useState('connecting');
+    const [adapterInfo, setAdapterInfo] = useState(null);
+
+    // Newly-commissioned device (detected by diffing the device list after
+    // DEVICE_LIST_CHANGED fires post-commission). Drives the optional naming
+    // panel in modalCommission. Cleared by the modal when closed.
+    const [newlyCommissionedDevice, setNewlyCommissionedDevice] = useState(null);
+
+    // ---- Domain data -------------------------------------------------------
+    const [endpoints,     setEndpoints]     = useState(() => readCache('endpoints', []));
+    const [devices,       setDevices]       = useState(() => readCache('devices',   []));
+    const [groups,        setGroups]        = useState(() => readCache('groups',    []));
+    const [locations,     setLocations]     = useState(() => readCache('locations', []));
+    // location_id of the most recently created location, so a device's location
+    // picker can auto-select it after the user returns from the location editor.
+    const [lastCreatedLocationId, setLastCreatedLocationId] = useState(null);
+    const [routines,      setRoutines]      = useState(() => readCache('routines',  []));
+    const [alerts,        setAlerts]        = useState(() => readCache('alerts',    []));
+    const [triggers,      setTriggers]      = useState(() => readCache('triggers',  []));
+    // ids of the most recently created routine/alert/watch/mode, so a picker can
+    // auto-link them on return from the corresponding editor.
+    const [lastCreatedRoutineId, setLastCreatedRoutineId] = useState(null);
+    const [lastCreatedAlertId,   setLastCreatedAlertId]   = useState(null);
+    const [lastCreatedTriggerId, setLastCreatedTriggerId] = useState(null);
+    const [lastCreatedModeId,    setLastCreatedModeId]    = useState(null);
+    const [lastCreatedScheduleId, setLastCreatedScheduleId] = useState(null);
+    const [lastCreatedCurveId, setLastCreatedCurveId] = useState(null);
+    const [favorites,      setFavorites]      = useState(() => new Set(readCache('favorites', [])));
+    const [favoritesOrder, setFavoritesOrder] = useState(() => readCache('favoritesOrder', []));
+    const [modes,         setModes]         = useState(() => readCache('modes',     []));
+    const [activeModeCid, setActiveModeCid] = useState(() => readCache('activeModeCid', null));
+
+    useEffect(() => { writeCache('endpoints',      endpoints);      }, [endpoints]);
+    useEffect(() => { writeCache('devices',        devices);        }, [devices]);
+    useEffect(() => { writeCache('groups',         groups);         }, [groups]);
+    useEffect(() => { writeCache('locations',      locations);      }, [locations]);
+    useEffect(() => { writeCache('routines',       routines);       }, [routines]);
+    useEffect(() => { writeCache('alerts',         alerts);         }, [alerts]);
+    useEffect(() => { writeCache('triggers',       triggers);       }, [triggers]);
+    useEffect(() => { writeCache('favorites',      [...favorites]); }, [favorites]);
+    useEffect(() => { writeCache('favoritesOrder', favoritesOrder); }, [favoritesOrder]);
+    useEffect(() => { writeCache('modes',          modes);          }, [modes]);
+    useEffect(() => { writeCache('activeModeCid',  activeModeCid);  }, [activeModeCid]);
+
+    // ---- Page stack --------------------------------------------------------
+    // Navigation stack + browser-history sync lives in useNavStack. The restore
+    // orchestration (firstConnect / endpoint-deferred) stays here since it
+    // depends on App connection + endpoint state.
+    const {
+        pageStack,
+        pushPage,
+        popPage,
+        goHome,
+        applyRestoredStack,
+        navGuardRef,
+    } = useNavStack();
+
+    // Upsert a saved routine into the list so other surfaces stay in sync.
+    // A brand-new routine also arms the action pickers' "＋ New routine…" return.
+    const upsertRoutine = (saved) => setRoutines(prev => {
+        const i = prev.findIndex(r => r.routine_cid === saved.routine_cid);
+        if (i === -1) { setLastCreatedRoutineId(saved.routine_cid); return [...prev, saved]; }
+        const next = [...prev];
+        next[i] = { ...next[i], ...saved };
+        return next;
+    });
+
+    // Same for alerts (the alert editor calls onSaved with the full alert).
+    const upsertAlert = (saved) => setAlerts(prev => {
+        const i = prev.findIndex(a => a.alert_id === saved.alert_id);
+        if (i === -1) { setLastCreatedAlertId(saved.alert_id); return [...prev, saved]; }
+        const next = [...prev];
+        next[i] = { ...next[i], ...saved };
+        return next;
+    });
+
+    // Upsert a saved watch (trigger) into the list so other surfaces stay in sync.
+    // A brand-new watch also arms the routine editor's "＋ New watch…" return.
+    const upsertTrigger = (saved) => setTriggers(prev => {
+        const i = prev.findIndex(t => t.trigger_cid === saved.trigger_cid);
+        if (i === -1) { setLastCreatedTriggerId(saved.trigger_cid); return [...prev, saved]; }
+        const next = [...prev];
+        next[i] = { ...next[i], ...saved };
+        return next;
+    });
+
+    // Upsert a saved mode into the list. A brand-new mode arms the watch editor's
+    // "＋ New mode…" return, and the very first mode created is auto-activated
+    // (matching the previous inline-editor behavior).
+    const upsertMode = (saved) => {
+        const isNew = !modes.some(m => m.mode_cid === saved.mode_cid);
+        setModes(prev => {
+            const i = prev.findIndex(m => m.mode_cid === saved.mode_cid);
+            if (i === -1) { setLastCreatedModeId(saved.mode_cid); return [...prev, saved]; }
+            const next = [...prev];
+            next[i] = { ...next[i], ...saved };
+            return next;
+        });
+        if (isNew && modes.length === 0) send(COMMANDS.MODE_SET, { mode_cid: saved.mode_cid }).catch(() => {});
+    };
+
+    // Once devices are loaded for a signed-in user, honour a ?device deep link
+    // (from a notification) by opening that device's page.
+    useEffect(() => {
+        const node_cid = deepLinkDeviceRef.current;
+        if (!node_cid || !user || !(devices?.length)) return;
+        deepLinkDeviceRef.current = null;
+        openDeviceOrService(node_cid);
+    }, [devices, user]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Endpoint-dependent restore — properties needs endpoints loaded to merge
+    // primary_attrs. If a saved stack contains 'properties', defer the restore.
+    const pendingRestore = useRef(null);
+
+    // Page-stack restore must run only once on initial mount, never on
+    // subsequent reconnects (those would clobber the user's current navigation
+    // and pollute browser history).
+    const restoredOnceRef = useRef(false);
+
+    useEffect(() => {
+        if (endpoints.length === 0 || !pendingRestore.current) return;
+        const stack = pendingRestore.current;
+        pendingRestore.current = null;
+        applyRestoredStack(stack);
+    }, [endpoints]);
+
+    // ---- Live state patch refs (set by the pages themselves) ---------------
+    const devicePatchRef  = useRef(null); // updated by ServiceDetailPage
+    const controlPatchRef = useRef(null); // updated by DeviceControlPage
+    const propsPatchRef   = useRef(null); // updated by DevicePropertiesPage
+    // Pub/sub channel for TIMER_UPDATED / TIMER_FIRED / TIMER_CANCELLED. Any
+    // component that needs to react to timer activity registers via
+    // useSubscribeTimerEvents(); we fan every timer event to the whole Set.
+    const timerListenersRef = useRef(new Set());
+    const subscribeTimerEvents = useCallback(fn => {
+        timerListenersRef.current.add(fn);
+        return () => timerListenersRef.current.delete(fn);
+    }, []);
+    // Pub/sub channel for CHAT_MESSAGE (a new AI-conversation message).
+    const notesListenersRef = useRef(new Set());
+    const subscribeNotesEvents = useCallback(fn => {
+        notesListenersRef.current.add(fn);
+        return () => notesListenersRef.current.delete(fn);
+    }, []);
+    // Pub/sub channel for NOTIFICATION_POSTED / NOTIFICATION_ACKED (inbox card).
+    const notificationListenersRef = useRef(new Set());
+    const subscribeNotificationEvents = useCallback(fn => {
+        notificationListenersRef.current.add(fn);
+        return () => notificationListenersRef.current.delete(fn);
+    }, []);
+
+    // ---- Remove device ---------------------------------------------------------
+
+    // ---- Toast -------------------------------------------------------------
+    const [toastMsg,     setToastMsg]     = useState('');
+    const [toastVisible, setToastVisible] = useState(false);
+    const toastTimerRef = { current: null };
+
+    function showToast(msg) {
+        setToastMsg(msg);
+        setToastVisible(true);
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToastVisible(false), 4500);
+    }
+
+    // ---- WebSocket ---------------------------------------------------------
+
+    const handleEvent = useCallback((event, data) => {
+        if (
+            event === EVENTS.DEVICE_ADDED ||
+            event === EVENTS.DEVICE_REMOVED ||
+            event === EVENTS.DEVICE_LIST_CHANGED
+        ) {
+            // Re-fetch the device list and endpoint list on structural changes.
+            // DEVICE_ADDED fires immediately after matter.js returns from
+            // commissioning — before SyncService has written the device row.
+            // DEVICE_LIST_CHANGED fires after sync completes, so this second
+            // refetch is what actually picks up the new device.
+            send(COMMANDS.DEVICE_GET_ALL)
+                .then(result => {
+                    const next = result.devices || [];
+                    // Detect a newly-added device by diffing against current list.
+                    if (event === EVENTS.DEVICE_LIST_CHANGED) {
+                        setDevices(prev => {
+                            const prevCids = new Set(prev.map(d => d.device_cid));
+                            const added = next.find(d => !prevCids.has(d.device_cid));
+                            if (added) setNewlyCommissionedDevice(added);
+                            return next;
+                        });
+                    } else {
+                        setDevices(next);
+                    }
+                })
+                .catch(() => {});
+            send(COMMANDS.ENDPOINT_GET_ALL)
+                .then(result => setEndpoints(result.endpoints || []))
+                .catch(() => {});
+            // Group membership changes also broadcast DEVICE_LIST_CHANGED — keep
+            // the raw groups list (used by home, triggers, routines) in sync too.
+            send(COMMANDS.GROUP_GET_ALL)
+                .then(result => setGroups(result.groups || []))
+                .catch(() => {});
+        } else if (event === EVENTS.SERVICE_UPDATED) {
+            setDevices(prev => prev.map(d => {
+                if (!d.services?.some(s => s.endpoint_cid === data.endpoint_cid)) return d;
+                return {
+                    ...d,
+                    services: d.services.map(s =>
+                        s.endpoint_cid === data.endpoint_cid
+                            ? { ...s, name: data.name }
+                            : s
+                    ),
+                };
+            }));
+            setEndpoints(prev => prev.map(ep =>
+                ep.endpoint_cid === data.endpoint_cid
+                    ? { ...ep, name: data.name }
+                    : ep
+            ));
+        } else if (event === EVENTS.DEVICE_UPDATED) {
+            if (data.status !== undefined) {
+                if (data.status === 1) {
+                    // Re-fetch on coming online to restore fresh data
+                    send(COMMANDS.DEVICE_GET_ALL)
+                        .then(result => setDevices(result.devices || []))
+                        .catch(() => {});
+                    send(COMMANDS.ENDPOINT_GET_ALL)
+                        .then(result => setEndpoints(result.endpoints || []))
+                        .catch(() => {});
+                } else {
+                    // Offline — patch status in-place on all rows for this node
+                    setDevices(prev => prev.map(d =>
+                        d.node_cid === data.node_cid ? { ...d, status: data.status } : d
+                    ));
+                    setEndpoints(prev => prev.map(ep =>
+                        ep.node_cid === data.node_cid ? { ...ep, status: data.status } : ep
+                    ));
+                }
+
+                // A node status change also flips is_broken on any routine
+                // actions or triggers that reference it. Re-fetch both so the
+                // home screen issues list reflects the new broken state immediately.
+                send(COMMANDS.ROUTINE_GET_ALL)
+                    .then(result => setRoutines(result.routines || []))
+                    .catch(() => {});
+                send(COMMANDS.TRIGGER_GET_ALL)
+                    .then(result => setTriggers(result.triggers || []))
+                    .catch(() => {});
+            } else if (data.device_cid) {
+                // User-facing fields updated (name, location_id, offline_tier).
+                // Only overwrite keys actually present in the broadcast — partial
+                // updates must not clobber other fields.
+                setDevices(prev => prev.map(d => {
+                    if (d.device_cid !== data.device_cid) return d;
+                    const patch = {};
+                    if (data.name         !== undefined) patch.name         = data.name;
+                    if (data.location_id  !== undefined) patch.location_id  = data.location_id;
+                    if (data.offline_tier !== undefined) patch.offline_tier = data.offline_tier;
+
+                    // A rename targets the representative (lowest-sort) service; a
+                    // reorder restamps sort. Rebuild the services array so it stays
+                    // the single source of truth for the label and order.
+                    const repCid      = d.primary_endpoint_cid;
+                    const orderUpdate = Array.isArray(data.service_order) ? data.service_order : null;
+                    if (orderUpdate || data.name !== undefined) {
+                        const orderIdx = orderUpdate ? new Map(orderUpdate.map((cid, i) => [cid, i])) : null;
+                        patch.services = [...(d.services || [])]
+                            .map(s => {
+                                let ns = s;
+                                if (orderIdx?.has(s.endpoint_cid)) ns = { ...ns, sort: orderIdx.get(s.endpoint_cid) };
+                                if (data.name !== undefined && s.endpoint_cid === repCid) ns = { ...ns, name: data.name };
+                                return ns;
+                            })
+                            .sort((a, b) => (a.sort ?? a.endpoint_id ?? 0) - (b.sort ?? b.endpoint_id ?? 0));
+                    }
+                    return { ...d, ...patch };
+                }));
+            }
+        } else if (event === EVENTS.MODE_CHANGED) {
+            const mode = data.mode;
+            setActiveModeCid(mode ? mode.mode_cid : null);
+            if (mode) {
+                setModes(prev => prev.map(m => ({ ...m, is_active: m.mode_cid === mode.mode_cid ? 1 : 0 })));
+            }
+        } else if (
+            event === EVENTS.TIMER_UPDATED         ||
+            event === EVENTS.TIMER_FIRED           ||
+            event === EVENTS.TIMER_CANCELLED       ||
+            event === EVENTS.OVERRIDE_HOLD_CHANGED ||
+            event === EVENTS.TRIGGER_HOLD_STARTED  ||
+            event === EVENTS.TRIGGER_HOLD_CLEARED  ||
+            event === EVENTS.TRIGGER_HOLD_FIRED    ||
+            event === EVENTS.SCHEDULE_ARMED
+        ) {
+            // Hold countdowns and schedule next-fires live on triggers — refresh
+            // so countdown lists and "next fire" labels stay current.
+            if (event === EVENTS.TRIGGER_HOLD_STARTED ||
+                event === EVENTS.TRIGGER_HOLD_CLEARED ||
+                event === EVENTS.TRIGGER_HOLD_FIRED   ||
+                event === EVENTS.SCHEDULE_ARMED) {
+                send(COMMANDS.TRIGGER_GET_ALL)
+                    .then(result => setTriggers(result.triggers || []))
+                    .catch(() => {});
+            }
+            timerListenersRef.current.forEach(fn => {
+                try { fn(); } catch { /* listener errors must not abort fan-out */ }
+            });
+        } else if (event === EVENTS.CHAT_MESSAGE) {
+            // A new AI-conversation message — fan to the Notes chat (if open) so
+            // it appends live. Pass the payload ({ owner_user_id, message }).
+            notesListenersRef.current.forEach(fn => {
+                try { fn(data); } catch { /* listener errors must not abort fan-out */ }
+            });
+        } else if (event === EVENTS.NOTES_CHANGED) {
+            // A card changed server-side (e.g. the AI created one). Fan to the
+            // Notes page so it re-syncs live. Tagged so subscribers can tell it
+            // apart from a CHAT_MESSAGE (which carries `message`); the chat
+            // subscriber ignores payloads without a message.
+            notesListenersRef.current.forEach(fn => {
+                try { fn({ ...data, notes_changed: true }); } catch { /* listener errors must not abort fan-out */ }
+            });
+        } else if (event === EVENTS.NOTIFICATION_POSTED || event === EVENTS.NOTIFICATION_ACKED) {
+            // A new in-app notification or an ack (possibly from another device)
+            // — refresh the home inbox card.
+            notificationListenersRef.current.forEach(fn => {
+                try { fn(); } catch { /* listener errors must not abort fan-out */ }
+            });
+        } else if (event === EVENTS.USER_ROLE_CHANGED) {
+            // An admin changed someone's role. If it's us, update our role in
+            // place so role-gated UI (e.g. the Developer cards) reacts live —
+            // no log-out/in needed. The server already enforces the new role on
+            // every request regardless of this client-side update.
+            setUser(prev =>
+                prev && prev.user_id === data.user_id
+                    ? { ...prev, role: data.role, caps: data.caps ?? prev.caps }
+                    : prev
+            );
+        } else if (event === EVENTS.ADAPTER_INFO_UPDATED) {
+            setAdapterInfo(data);
+        } else if (event === EVENTS.CLUSTER_STATE_CHANGE) {
+            // Update card display values and detail screens simultaneously
+            const parsed = parseId(data.attribute_cid);
+            if (parsed.depth >= 6) {
+                const stamped = { ...data, last_changed: new Date().toISOString() };
+                setEndpoints(prev => applyClusterStateToEndpoints(prev, stamped, parsed));
+                setDevices(prev => applyClusterStateToDevices(prev, stamped, parsed));
+                devicePatchRef.current?.(stamped, parsed);
+                propsPatchRef.current?.(stamped, parsed);
+                controlPatchRef.current?.(stamped, parsed);
+            }
+        }
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Survives a PWA reload via sessionStorage so the reconnect branch fires
+    // even after the page is killed and restored by the OS.
+    const hasConnectedBefore = useRef(sessionStorage.getItem(CACHE_PREFIX + 'hasConnectedBefore') === '1');
+
+    // Fires every authenticated data load. Called after USER_AUTH succeeds,
+    // and after login or first-time password-set. Never called when there is
+    // no valid session — every command here requires authentication.
+    function loadAuthenticatedData(user_id) {
+        send(COMMANDS.FAVORITE_GET_ALL, { user_id })
+            .then(result => {
+                setFavorites(new Set(result.cids));
+                setFavoritesOrder(result.cids);
+            })
+            .catch(() => {});
+        send(COMMANDS.DEVICE_GET_ALL)
+            .then(result => setDevices(result.devices || []))
+            .catch(() => showToast(t('app.load_devices_failed')));
+        send(COMMANDS.ENDPOINT_GET_ALL)
+            .then(result => setEndpoints(result.endpoints || []))
+            .catch(() => {});
+        send(COMMANDS.GROUP_GET_ALL)
+            .then(result => setGroups(result.groups || []))
+            .catch(() => {});
+        send(COMMANDS.MODE_GET_ALL)
+            .then(result => {
+                setModes(result.modes || []);
+                setActiveModeCid(result.activeMode?.mode_cid ?? null);
+            })
+            .catch(() => {});
+        send(COMMANDS.LOCATION_GET_ALL)
+            .then(result => setLocations(result.locations || []))
+            .catch(() => {});
+        send(COMMANDS.ROUTINE_GET_ALL)
+            .then(result => setRoutines(result.routines || []))
+            .catch(() => {});
+        send(COMMANDS.ALERT_LIST, {})
+            .then(result => setAlerts(result.alerts || []))
+            .catch(() => {});
+        send(COMMANDS.TRIGGER_GET_ALL)
+            .then(result => setTriggers(result.triggers || []))
+            .catch(() => {});
+    }
+
+    function onConnected() {
+        setConnected(true);
+
+        // Invite/reset claim in progress — don't auto-auth a stale token; let the
+        // set-password screen drive the flow.
+        if (inviteTokenRef.current) return;
+
+        // No session — show the login screen and send nothing. We must bail
+        // before the reconcile below: hasConnectedBefore survives a sign-out
+        // reload via sessionStorage, but that must not drive an unauthenticated
+        // USER_AUTH / data load.
+        const storedToken = localStorage.getItem('auto_token');
+        if (!storedToken) {
+            setNeedsLogin(true);
+            return;
+        }
+
+        const firstConnect = !hasConnectedBefore.current;
+        if (firstConnect) {
+            hasConnectedBefore.current = true;
+            sessionStorage.setItem(CACHE_PREFIX + 'hasConnectedBefore', '1');
+        }
+
+        // Reconcile the FULL server state on every (re)connect — not just on the
+        // first one. The summary cards and Current Issues live off long-lived
+        // client state whose node status, structure, and broken flags only come
+        // from this load. Relying on transient broadcasts to survive a
+        // disconnect — which is exactly when a device flaps offline→online —
+        // left that state permanently stale until a fresh browser session. The
+        // device page never drifts because it refetches on open; this applies
+        // the same pull-from-server reconcile globally.
+        send(COMMANDS.USER_AUTH)
+            .then(result => {
+                setUser(result.user);
+                setTheme(result.user.settings.theme);
+                localStorage.setItem('theme', result.user.settings.theme);
+                loadAuthenticatedData(result.user.user_id);
+            })
+            .catch(() => {
+                setToken(null);
+                setNeedsLogin(true);
+            });
+
+        // Restore saved page stack only on the very first connect — reconnects
+        // must preserve the user's current navigation.
+        if (firstConnect && !restoredOnceRef.current) {
+            restoredOnceRef.current = true;
+            const saved = (() => {
+                try { return JSON.parse(sessionStorage.getItem(STACK_KEY)); }
+                catch { return null; }
+            })();
+            if (Array.isArray(saved) && saved.length > 1 && saved[0]?.page === 'favorites') {
+                if (saved.some(p => p.page === 'properties')) {
+                    pendingRestore.current = saved;
+                } else {
+                    applyRestoredStack(saved);
+                }
+            }
+        }
+    }
+
+    const { send, setToken } = useWebSocket({
+        onConnected,
+        onDisconnected: () => setConnected(false),
+        onEvent: handleEvent,
+        onStatus: setConnStatus,
+    });
+
+    // ---- Login -------------------------------------------------------------
+
+    function handleLogin(loggedInUser, token) {
+        setToken(token);
+        setUser(loggedInUser);
+        setNeedsLogin(false);
+        setTheme(loggedInUser.settings.theme);
+        localStorage.setItem('theme', loggedInUser.settings.theme);
+        loadAuthenticatedData(loggedInUser.user_id);
+    }
+
+    async function handleSignOut() {
+        try { await send(COMMANDS.USER_LOGOUT); } catch { /* ignore */ }
+        setToken(null);
+        // Clear cached identity so "logged out = no offline access" is enforced
+        // by the data, not just the login gate: drop the email and every cached
+        // value (user, device data, hasConnectedBefore, …).
+        clearEmail();
+        clearCache();
+        window.location.reload();
+    }
+
+    function handlePasswordSet(loggedInUser, token) {
+        setToken(token);
+        setUser(loggedInUser);
+        setNeedsPasswordSetup(false);
+        setSetupUserId(null);
+        setInviteToken(null);
+        inviteTokenRef.current = null;
+        setTheme(loggedInUser.settings.theme);
+        localStorage.setItem('theme', loggedInUser.settings.theme);
+        loadAuthenticatedData(loggedInUser.user_id);
+    }
+
+    // ---- Properties save ---------------------------------------------------
+
+    async function handleSaveProperties(_nodeRename, endpointRenames, _locationChange, epLocationChange) {
+        for (const ep of endpointRenames) {
+            await send(COMMANDS.ENDPOINT_RENAME, ep);
+        }
+        if (epLocationChange) {
+            await send(COMMANDS.ENDPOINT_SET_LOCATION, epLocationChange);
+        }
+
+        // Patch endpoint names and locations into the flat endpoint list and
+        // device services list in-place (optimistic update — the SERVICE_UPDATED
+        // event will also patch these but local feedback should be immediate).
+        if (endpointRenames.length > 0 || epLocationChange) {
+            const epRenameMap = Object.fromEntries(endpointRenames.map(e => [e.endpoint_cid, e]));
+            setEndpoints(prev => prev.map(ep => {
+                const rename     = epRenameMap[ep.endpoint_cid];
+                const epLocMatch = epLocationChange && ep.endpoint_cid === epLocationChange.endpoint_cid;
+                if (!rename && !epLocMatch) return ep;
+                return {
+                    ...ep,
+                    ...(rename ? { name: rename.name } : {}),
+                    ...(epLocMatch ? {
+                        location_id:           epLocationChange.location_id,
+                        effective_location_id: epLocationChange.location_id,
+                    } : {}),
+                };
+            }));
+
+            if (endpointRenames.length > 0) {
+                setDevices(prev => prev.map(d => {
+                    if (!d.services?.some(s => epRenameMap[s.endpoint_cid])) return d;
+                    return {
+                        ...d,
+                        services: d.services.map(s => {
+                            const rename = epRenameMap[s.endpoint_cid];
+                            return rename ? { ...s, name: rename.name } : s;
+                        }),
+                    };
+                }));
+            }
+        }
+
+        showToast(t('app.saved'));
+    }
+
+    // ---- Nav callbacks (pushPage wrappers that also refresh data) ---------
+
+    async function openLocationManager() {
+        pushPage({ page: 'location' });
+        const result = await send(COMMANDS.LOCATION_GET_ALL).catch(() => null);
+        if (result) setLocations(result.locations || []);
+    }
+
+    // Central device/service navigation. Groups & kits (device_cid, no node) open
+    // the container page; everything else is a real device and opens a concrete
+    // service page — a specific service when ep_filter is given, otherwise the
+    // device's first service (the device page is retired, so a whole-device tap
+    // resolves to a service here).
+    const openDeviceOrService = (node_cid, ep_filter = null, device_cid = null) => {
+        if (device_cid && !node_cid) {
+            pushPage({ page: 'container', node_cid: null, ep_filter: null, device_cid });
+            return;
+        }
+        pushPage({
+            page:       'service',
+            node_cid,
+            ep_filter:  ep_filter ?? firstServiceEpFilter(devices, node_cid),
+            device_cid: null,
+        });
+    };
+
+    const openWatchesManager        = () => pushPage({ page: 'watches' });
+    const openSchedulesManager      = () => pushPage({ page: 'schedules' });
+    const openScheduleEdit          = (opts = null) => pushPage({ page: 'schedule_edit', schedule: opts?.schedule ?? null, _editKey: Date.now() });
+    const openCurvesManager         = () => pushPage({ page: 'curves' });
+    const openCurveEdit             = (opts = null) => pushPage({ page: 'curve_edit', curve: opts?.curve ?? null, _editKey: Date.now() });
+    const openSpecialDates          = () => pushPage({ page: 'special_dates' });
+    const openRoutineManager        = () => pushPage({ page: 'routine' });
+    const openRoutineEdit           = (routine_cid = null, opts = {}) => pushPage({ page: 'routine_edit', routine_cid, ...opts });
+    // Open the watch editor page. `opts` carries the trigger summary to edit
+    // (null for new), the locked source (device page), and the creation `intent`
+    // ('condition' | 'program') that fixes the editor mode for a new watch. A
+    // fresh _editKey forces the keyed editor to remount per invocation.
+    const openWatchEdit             = (opts = null) => pushPage({
+        page:         'watch_edit',
+        trigger:      opts?.trigger ?? null,
+        presetSource: opts?.presetSource ?? null,
+        intent:       opts?.intent ?? 'condition',
+        addSource:    opts?.addSource ?? false,
+        controlTarget: opts?.controlTarget ?? null,
+        _editKey:     Date.now(),
+    });
+    const openServiceBehaviors      = (node_cid, service) => pushPage({ page: 'service_behaviors', node_cid, service });
+    const openGroupBehaviors        = (group) => pushPage({ page: 'service_behaviors', group });
+    const openSettingsManager       = () => pushPage({ page: 'settings' });
+    const openAlerts                = () => pushPage({ page: 'alerts' });
+    // Open the alert editor page. `alert` is the summary to edit (alert_id null
+    // for a new draft). A fresh _editKey forces the keyed editor to remount.
+    const openAlertEdit             = (alert = null) => pushPage({ page: 'alert_edit', alert, _editKey: Date.now() });
+    const openNotes                 = () => pushPage({ page: 'notes' });
+    const openServerConfig          = () => pushPage({ page: 'server_config' });
+    const openUserAdmin             = () => pushPage({ page: 'user_admin' });
+    // Open the user editor page. `account` is the user to edit (user_id null for
+    // a new invite draft). A fresh _editKey forces the keyed editor to remount.
+    const openUserEdit              = (account = null) => pushPage({ page: 'user_edit', account, _editKey: Date.now() });
+
+    // ---- Mode actions ------------------------------------------------------
+
+    const openModeEdit = (mode = null) => pushPage({ page: 'mode_edit', mode, _editKey: Date.now() });
+
+    async function handleModeActivate(mode_cid) {
+        await send(COMMANDS.MODE_SET, { mode_cid }).catch(() => {});
+    }
+
+    async function handleModeDeactivate() {
+        await send(COMMANDS.MODE_CLEAR).catch(() => {});
+    }
+
+    // ---- Location actions --------------------------------------------------
+
+    async function handleLocationCreate(name, parent_id) {
+        const result = await send(COMMANDS.LOCATION_CREATE, { name, parent_id });
+        setLocations(prev => [...prev, result.location]);
+        setLastCreatedLocationId(result.location.location_id);
+    }
+
+    async function handleLocationUpdate(location_id, name) {
+        const result = await send(COMMANDS.LOCATION_UPDATE, { location_id, name });
+        setLocations(prev => prev.map(l => l.location_id === location_id ? result.location : l));
+    }
+
+    async function handleLocationDelete(location_id, force = false) {
+        const result = await send(COMMANDS.LOCATION_DELETE, { location_id, force });
+        if (!force) return result; // probe — caller handles confirmation
+        setLocations(prev => prev
+            .filter(l => l.location_id !== location_id)
+            .map(l => l.parent_id === location_id ? { ...l, parent_id: result.promoted_to } : l)
+        );
+        setDevices(prev => prev.map(d =>
+            d.location_id === location_id ? { ...d, location_id: null } : d
+        ));
+    }
+
+    async function handleLocationMove(location_id, new_parent_id) {
+        const result = await send(COMMANDS.LOCATION_MOVE, { location_id, new_parent_id });
+        const updatedMap = Object.fromEntries(result.updated.map(l => [l.location_id, l]));
+        setLocations(prev => prev.map(l => updatedMap[l.location_id] ?? l));
+    }
+
+    // Assign (or, with location_id null, unassign) a device's location. Used by
+    // the location page's "devices here" picker. Optimistically patch the store
+    // so the picker's checkmark flips immediately; the DEVICE_UPDATED broadcast
+    // confirms.
+    async function handleSetDeviceLocation(device_cid, location_id) {
+        setDevices(prev => prev.map(d => d.device_cid === device_cid ? { ...d, location_id } : d));
+        try {
+            await send(COMMANDS.DEVICE_UPDATE, { device_cid, location_id });
+        } catch (e) {
+            showToast(t('app.move_device_failed', { error: e.message }));
+        }
+    }
+
+    // ---- Commission --------------------------------------------------------
+
+    async function handleCommission(setupCode) {
+        await send(COMMANDS.MATTER_COMMISSION, { setupCode });
+        // Device list will refresh via the device.added server event
+    }
+
+    // Open the Group Editor for a brand-new group. Creation is DEFERRED: nothing
+    // is written to the server until the user saves on back-out, so backing out
+    // without keeping anything leaves the grid untouched (no placeholder flash).
+    // container_kind tells the editor which empty container to synthesize.
+    function handleNewGroup() {
+        pushPage({ page: 'container', node_cid: null, ep_filter: null, device_cid: null, new_group: true, container_kind: 'group' });
+    }
+
+    // Open the Kit Editor for a brand-new kit (co-location viewport). Creation is
+    // deferred the same way as a group (see handleNewGroup).
+    function handleNewKit() {
+        pushPage({ page: 'container', node_cid: null, ep_filter: null, device_cid: null, new_group: true, container_kind: 'kit' });
+    }
+
+    // ---- Render ------------------------------------------------------------
+
+    if (needsPasswordSetup) {
+        return <SetPasswordPage userId={setupUserId} inviteToken={inviteToken} send={send} onComplete={handlePasswordSet} />;
+    }
+    if (needsLogin) {
+        return <LoginPage
+            send={send}
+            onLogin={handleLogin}
+            onNeedsPasswordSetup={(userId) => {
+                setNeedsPasswordSetup(true);
+                setSetupUserId(userId);
+                setNeedsLogin(false);
+            }}
+        />;
+    }
+
+    // Route top-level (hamburger) navigation through the active page's unsaved-
+    // changes guard, so picking a destination while an editor is dirty shows its
+    // discard prompt first and only jumps once the user confirms. The guard is
+    // handed the navigation as its `proceed` callback (run on confirm); with no
+    // guard, or nothing dirty, the jump happens immediately. goHome self-guards,
+    // so onFavorites stays raw.
+    // `page` is the destination's page key (singleton menu pages only). If it's
+    // already the top of the stack, re-selecting it from the menu is a mis-tap —
+    // stay put (keep scroll/filter state) instead of stacking a duplicate copy.
+    const guardedNav = (action, page) => () => {
+        if (page && pageStack[pageStack.length - 1]?.page === page) return;
+        if (navGuardRef.current && !navGuardRef.current(action)) return;
+        action();
+    };
+
+    const navValue = {
+        pushPage,
+        theme,
+        onToggleTheme:       toggleTheme,
+        onFavorites:         goHome,
+        onNotes:             guardedNav(openNotes,             'notes'),
+        onDevices:           guardedNav(() => pushPage({ page: 'devices' }), 'devices'),
+        onLocationManager:   guardedNav(openLocationManager,   'location'),
+        onWatchesManager:    guardedNav(openWatchesManager,    'watches'),
+        onSchedulesManager:  guardedNav(openSchedulesManager,  'schedules'),
+        onCurvesManager:     guardedNav(openCurvesManager,     'curves'),
+        onRoutineManager:    guardedNav(openRoutineManager,    'routine'),
+        onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
+        onAlerts:            guardedNav(openAlerts,            'alerts'),
+        onServerConfig:      guardedNav(openServerConfig,      'server_config'),
+        onUserAdmin:         guardedNav(openUserAdmin,         'user_admin'),
+    };
+
+    const userValue = {
+        user,
+        settings:       user?.settings ?? {},
+        updateSetting,
+        onSignOut:      handleSignOut,
+    };
+
+    // Shared wiring for RoutineList's "＋ New routine / ＋ New alert…" flow,
+    // spread into every page that hosts an action picker (watch + mode editors).
+    // `active` and `alerts` are passed per-call-site (they vary by page).
+    const actionPickerProps = {
+        onCreateRoutine:     () => openRoutineEdit(null, { hideTriggers: true }),
+        onCreateAlert:       () => openAlertEdit(),
+        newRoutineId:        lastCreatedRoutineId,
+        newAlertId:          lastCreatedAlertId,
+        onConsumeNewRoutine: () => setLastCreatedRoutineId(null),
+        onConsumeNewAlert:   () => setLastCreatedAlertId(null),
+    };
+
+    // Render the page for one stack descriptor. `active` marks the top pane —
+    // pages stay mounted while covered (so scroll/state survive), so managers
+    // that must reflect edits made in a pushed editor reload when re-activated.
+    function renderPage(d, active) {
+        switch (d.page) {
+            case 'favorites':
+                return (
+                    <HomePage
+                        devices={devices}
+                        groups={groups}
+                        routines={routines}
+                        triggers={triggers}
+                        endpoints={endpoints}
+                        modes={modes}
+                        activeModeCid={activeModeCid}
+                        onModeActivate={handleModeActivate}
+                        onModeDeactivate={handleModeDeactivate}
+                        onModesChange={setModes}
+                        onOpenModeEdit={openModeEdit}
+                        favorites={favorites}
+                        favoritesOrder={favoritesOrder}
+                        connected={connected}
+                        locations={locations}
+                        send={send}
+                        onControl={openDeviceOrService}
+                        onProperties={(node_cid, ep_filter, device_cid = null) =>
+                            pushPage({ page: 'properties', node_cid, ep_filter: ep_filter ?? null, device_cid })
+                        }
+                        onToggleFavorite={toggleFavorite}
+                        onFavoritesReorder={setFavoritesOrder}
+                        onRoutinesChange={setRoutines}
+                        onTriggersChange={setTriggers}
+                        onOpenRoutineEdit={openRoutineEdit}
+                        user={user}
+                    />
+                );
+
+            case 'devices':
+                return (
+                    <DevicesPage
+                        open
+                        onClose={popPage}
+                        devices={devices}
+                        connected={connected}
+                        onControl={openDeviceOrService}
+                        onProperties={(node_cid, ep_filter, device_cid = null) =>
+                            pushPage({ page: 'properties', node_cid, ep_filter: ep_filter ?? null, device_cid })
+                        }
+                        send={send}
+                        locations={locations}
+                        favorites={favorites}
+                        onToggleFavorite={toggleFavorite}
+                        onAddDevice={() => pushPage({ page: 'commission' })}
+                        onNewGroup={handleNewGroup}
+                        onNewKit={handleNewKit}
+                        showToast={showToast}
+                    />
+                );
+
+            case 'commission':
+                return (
+                    <ModalCommission
+                        open
+                        onClose={() => { setNewlyCommissionedDevice(null); popPage(); }}
+                        onCommission={handleCommission}
+                        newlyCommissionedDevice={newlyCommissionedDevice}
+                        send={send}
+                    />
+                );
+
+            case 'container':
+                return (
+                    <ContainerDetailPage
+                        open
+                        active={active}
+                        device_cid={d.device_cid ?? null}
+                        newGroup={d.new_group ?? false}
+                        newKind={d.container_kind ?? null}
+                        connected={connected}
+                        send={send}
+                        devices={devices}
+                        locations={locations}
+                        triggers={triggers}
+                        routines={routines}
+                        groups={groups}
+                        navGuardRef={navGuardRef}
+                        onClose={popPage}
+                        onOpenService={(svc) => pushPage({
+                            page:       'service',
+                            node_cid:   nodeCidOf(svc.endpoint_cid),
+                            ep_filter:  svc.endpoint_cid,
+                            device_cid: null,
+                        })}
+                        onOpenGroupBehaviors={openGroupBehaviors}
+                        onClusterStateChange={devicePatchRef}
+                        favorites={favorites}
+                        onToggleFavorite={toggleFavorite}
+                    />
+                );
+
+            case 'service':
+                return (
+                    <ServiceDetailPage
+                        open
+                        node_cid={d.node_cid ?? null}
+                        ep_filter={d.ep_filter ?? null}
+                        device_cid={d.device_cid ?? null}
+                        newGroup={d.new_group ?? false}
+                        connected={connected}
+                        send={send}
+                        devices={devices}
+                        locations={locations}
+                        triggers={triggers}
+                        routines={routines}
+                        groups={groups}
+                        onGroupsChange={setGroups}
+                        onTriggersChange={setTriggers}
+                        active={active}
+                        onAddLocation={openLocationManager}
+                        newLocationId={lastCreatedLocationId}
+                        onConsumeNewLocation={() => setLastCreatedLocationId(null)}
+                        onAddCurve={openCurveEdit}
+                        onEditCurve={curve => openCurveEdit({ curve })}
+                        newCurveId={lastCreatedCurveId}
+                        onConsumeNewCurve={() => setLastCreatedCurveId(null)}
+                        onClose={popPage}
+                        onOpenDevice={(node_cid, ep_filter = null) => openDeviceOrService(node_cid, ep_filter)}
+                        onOpenDeviceControl={() => pushPage({
+                            page:         'control',
+                            node_cid:     d.node_cid,
+                            endpoint_cid: null,
+                        })}
+                        onOpenDeviceProperties={() => pushPage({
+                            page:      'properties',
+                            node_cid:  d.node_cid,
+                            ep_filter: null,
+                        })}
+                        onOpenWatchEdit={openWatchEdit}
+                        onOpenServiceBehaviors={openServiceBehaviors}
+                        onClusterStateChange={devicePatchRef}
+                        favorites={favorites}
+                        onToggleFavorite={toggleFavorite}
+                    />
+                );
+
+            case 'control':
+                return (
+                    <DeviceControlPage
+                        open
+                        node_cid={d.node_cid ?? null}
+                        endpoint_cid={d.endpoint_cid ?? null}
+                        connected={connected}
+                        send={send}
+                        onClose={popPage}
+                        onProperties={() => pushPage({
+                            page:      'properties',
+                            node_cid:  d.node_cid,
+                            ep_filter: d.endpoint_cid ?? null,
+                        })}
+                        onClusterStateChange={controlPatchRef}
+                    />
+                );
+
+            case 'properties':
+                return (
+                    <DevicePropertiesPage
+                        open
+                        node_cid={d.node_cid ?? null}
+                        ep_filter={d.ep_filter ?? null}
+                        connected={connected}
+                        endpoints={endpoints}
+                        locations={locations}
+                        onClose={popPage}
+                        onSave={handleSaveProperties}
+                        send={send}
+                        onClusterStateChange={propsPatchRef}
+                    />
+                );
+
+            case 'location':
+                return (
+                    <LocationManagerPage
+                        open
+                        locations={locations}
+                        devices={devices}
+                        onClose={popPage}
+                        onCreate={handleLocationCreate}
+                        onUpdate={handleLocationUpdate}
+                        onDelete={handleLocationDelete}
+                        onMove={handleLocationMove}
+                        onSetDeviceLocation={handleSetDeviceLocation}
+                    />
+                );
+
+            case 'routine':
+                return (
+                    <RoutineManagerPage
+                        open
+                        onClose={popPage}
+                        send={send}
+                        devices={devices}
+                        routines={routines}
+                        onRoutinesChange={setRoutines}
+                        onOpenRoutineEdit={openRoutineEdit}
+                    />
+                );
+
+            case 'routine_edit': {
+                const editing = d.routine_cid
+                    ? (routines.find(r => r.routine_cid === d.routine_cid) ?? null)
+                    : { routine_cid: null, name: '', enabled: 1, actions: [] };
+                return (
+                    <RoutineEditPage
+                        open
+                        auto={editing}
+                        send={send}
+                        devices={devices}
+                        endpoints={endpoints}
+                        locations={locations}
+                        routines={routines}
+                        favorites={favorites}
+                        onToggleFavorite={toggleFavorite}
+                        onSaved={upsertRoutine}
+                        onClose={popPage}
+                        navGuardRef={navGuardRef}
+                        hideTriggers={d.hideTriggers ?? false}
+                        presetTarget={d.presetTarget ?? null}
+                        active={active}
+                        onCreateWatch={() => openWatchEdit()}
+                        newTriggerId={lastCreatedTriggerId}
+                        onConsumeNewTrigger={() => setLastCreatedTriggerId(null)}
+                        onCreateAlert={() => openAlertEdit()}
+                        newAlertId={lastCreatedAlertId}
+                        onConsumeNewAlert={() => setLastCreatedAlertId(null)}
+                    />
+                );
+            }
+
+            case 'watches':
+                return (
+                    <WatchManagerPage
+                        open
+                        onClose={popPage}
+                        send={send}
+                        devices={devices}
+                        routines={routines}
+                        initialTriggers={triggers}
+                        onTriggersChange={setTriggers}
+                        onOpenWatchEdit={openWatchEdit}
+                    />
+                );
+
+            case 'watch_edit':
+                return (
+                    <WatchEditPage
+                        open
+                        initialTrigger={d.trigger ?? null}
+                        presetSource={d.presetSource ?? null}
+                        intent={d.intent ?? 'condition'}
+                        addSource={d.addSource ?? false}
+                        controlTarget={d.controlTarget ?? null}
+                        send={send}
+                        devices={devices}
+                        endpoints={endpoints}
+                        locations={locations}
+                        modes={modes}
+                        routines={routines}
+                        alerts={alerts}
+                        active={active}
+                        {...actionPickerProps}
+                        onCreateRoutine={() => openRoutineEdit(null, { hideTriggers: true, presetTarget: d.controlTarget ?? null })}
+                        onOpenRoutine={(routine_cid) => openRoutineEdit(routine_cid, { hideTriggers: true })}
+                        onCreateMode={() => openModeEdit()}
+                        newModeId={lastCreatedModeId}
+                        onConsumeNewMode={() => setLastCreatedModeId(null)}
+                        onCreateSchedule={() => openScheduleEdit()}
+                        newScheduleId={lastCreatedScheduleId}
+                        onConsumeNewSchedule={() => setLastCreatedScheduleId(null)}
+                        onSaved={upsertTrigger}
+                        onClose={popPage}
+                        navGuardRef={navGuardRef}
+                    />
+                );
+
+            case 'service_behaviors':
+                return (
+                    <ServiceBehaviorsPage
+                        open
+                        send={send}
+                        service={d.service ?? null}
+                        group={d.group ?? null}
+                        node_cid={d.node_cid ?? null}
+                        devices={devices}
+                        triggers={triggers}
+                        routines={routines}
+                        groups={groups}
+                        modes={modes}
+                        alerts={alerts}
+                        onTriggersChange={setTriggers}
+                        onGroupsChange={setGroups}
+                        onRoutinesChange={setRoutines}
+                        onClose={popPage}
+                        onOpenWatchEdit={openWatchEdit}
+                        onOpenRoutineEdit={openRoutineEdit}
+                        onOpenModeEdit={openModeEdit}
+                        onOpenAlertEdit={openAlertEdit}
+                    />
+                );
+
+            case 'schedules':
+                return (
+                    <ScheduleManagerPage
+                        open
+                        active={active}
+                        send={send}
+                        devices={devices}
+                        routines={routines}
+                        triggers={triggers}
+                        onTriggersChange={setTriggers}
+                        onClose={popPage}
+                        onOpenScheduleEdit={openScheduleEdit}
+                        onOpenWatchEdit={openWatchEdit}
+                    />
+                );
+
+            case 'schedule_edit':
+                return (
+                    <ScheduleEditPage
+                        open
+                        initialSchedule={d.schedule ?? null}
+                        send={send}
+                        onSaved={saved => { if (saved) setLastCreatedScheduleId(saved.schedule_cid); }}
+                        onClose={popPage}
+                    />
+                );
+
+            case 'curves':
+                return (
+                    <CurvesPage
+                        open
+                        active={active}
+                        send={send}
+                        onClose={popPage}
+                        onOpenCurveEdit={openCurveEdit}
+                    />
+                );
+
+            case 'curve_edit':
+                return (
+                    <CurveEditPage
+                        open
+                        initialCurve={d.curve ?? null}
+                        send={send}
+                        onSaved={saved => { if (saved) setLastCreatedCurveId(saved.curve_cid); }}
+                        onClose={popPage}
+                    />
+                );
+
+            case 'special_dates':
+                return <SpecialDatesPage open send={send} onClose={popPage} />;
+
+            case 'settings':
+                return <UserSettingsPage open send={send} onClose={popPage} />;
+
+            case 'alerts':
+                return (
+                    <AlertsPage
+                        open
+                        active={active}
+                        send={send}
+                        onClose={popPage}
+                        onOpenEdit={openAlertEdit}
+                    />
+                );
+
+            case 'alert_edit':
+                return (
+                    <AlertEditPage
+                        open
+                        initialAlert={d.alert ?? null}
+                        send={send}
+                        onSaved={upsertAlert}
+                        onClose={popPage}
+                        navGuardRef={navGuardRef}
+                    />
+                );
+
+            case 'mode_edit':
+                return (
+                    <ModeEditPage
+                        open
+                        mode={d.mode ?? null}
+                        active={active}
+                        send={send}
+                        routines={routines}
+                        alerts={alerts}
+                        onSaved={upsertMode}
+                        onClose={popPage}
+                        navGuardRef={navGuardRef}
+                        {...actionPickerProps}
+                    />
+                );
+
+            case 'notes':
+                return <NotesPage open send={send} connected={connected} user={user} onClose={popPage} showToast={showToast} />;
+
+            case 'server_config':
+                return (
+                    <ServerConfigPage
+                        open
+                        send={send}
+                        onClose={popPage}
+                        connStatus={connStatus}
+                        onOpenMatter={() => pushPage({ page: 'matter_config' })}
+                        onOpenYoLink={() => pushPage({ page: 'yolink_config' })}
+                        onOpenSpecialDates={openSpecialDates}
+                    />
+                );
+
+            case 'matter_config':
+                return (
+                    <MatterConfigPage
+                        open
+                        send={send}
+                        onClose={popPage}
+                        connStatus={connStatus}
+                        adapterInfo={adapterInfo}
+                    />
+                );
+
+            case 'yolink_config':
+                return (
+                    <YoLinkConfigPage
+                        open
+                        send={send}
+                        onClose={popPage}
+                        connStatus={connStatus}
+                    />
+                );
+
+            case 'user_admin':
+                return (
+                    <UserAdminPage
+                        open
+                        active={active}
+                        send={send}
+                        onClose={popPage}
+                        onOpenEdit={openUserEdit}
+                        showToast={showToast}
+                    />
+                );
+
+            case 'user_edit':
+                return (
+                    <UserEditPage
+                        open
+                        initialAccount={d.account ?? null}
+                        send={send}
+                        showToast={showToast}
+                        onClose={popPage}
+                        navGuardRef={navGuardRef}
+                    />
+                );
+
+            default:
+                return null;
+        }
+    }
+
+    return (
+        <UserContext.Provider value={userValue}>
+        <NavContext.Provider value={navValue}>
+        <TimerEventsContext.Provider value={subscribeTimerEvents}>
+        <NotesEventsContext.Provider value={subscribeNotesEvents}>
+        <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
+        <LabelProvider devices={devices} locations={locations}>
+            <Header />
+
+            <ConnectionNotice status={connStatus} />
+
+            <>
+                <NavViewport stack={pageStack} renderPage={renderPage} />
+
+                <Toast message={toastMsg} visible={toastVisible} />
+
+                <QuickCaptureFab send={send} connected={connected} />
+            </>
+        </LabelProvider>
+        </NotificationEventsContext.Provider>
+        </NotesEventsContext.Provider>
+        </TimerEventsContext.Provider>
+        </NavContext.Provider>
+        </UserContext.Provider>
+    );
+}

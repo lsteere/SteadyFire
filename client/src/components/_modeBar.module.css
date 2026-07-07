@@ -1,0 +1,32 @@
+/* ============================================================================
+   modeBar.module.css — home-screen mode bar (normal + edit mode)
+   Reuses global .mode-bar / .mode-btn / .btn. Only edit-mode extras here.
+   ============================================================================ */
+
+.modeSlot {
+    position: relative;
+    flex-shrink: 0;
+}
+
+/* Delete badge sits inside the button's top-right corner (the bar clips
+   vertical overflow, so it can't hang outside the slot). */
+.deleteBadge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    z-index: 2;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--danger);
+    color: #fff;
+    font-size: 13px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+

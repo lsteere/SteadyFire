@@ -1,0 +1,59 @@
+/* ── Broken action text ── */
+.broken { color: var(--palette-amber); }
+
+.actionBroken {
+    background: rgba(255, 183, 77, 0.07);
+    border-radius: 4px;
+}
+
+.onErrorBadge {
+    color: var(--palette-amber);
+    background: rgba(255, 183, 77, 0.12);
+    border: 1px solid rgba(255, 183, 77, 0.3);
+    border-radius: 3px;
+    padding: 1px 5px;
+}
+
+.formNote  {
+    color: var(--text-muted);
+    font-style: italic;
+    padding: 4px 0;
+}
+
+/* ── Textarea variant ── */
+.textarea {
+    resize: vertical;
+    min-height: 60px;
+    font-family: monospace;
+    font-size: var(--fs-body);
+}
+
+/* ── Bitmap multi-select checkboxes ── */
+.bitmapOptions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px 0;
+}
+
+.bitmapOption {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+.bitmapOption input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+}
+
+/* ── Nullable "Use default" checkbox ── */
+.nullableCheck {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+    cursor: pointer;
+}

@@ -1,0 +1,186 @@
+// ============================================================================
+// CLUSTER - Domain Object
+// ============================================================================
+// Represents a single cluster within an endpoint.
+// A cluster owns Attributes and knows its own identity and revision.
+//
+// Hierarchy: Fabric → Node → Endpoint → Cluster → Attribute
+//
+// Responsibilities:
+//   - Owns its collection of Attributes (attribute_id → value)
+//   - Knows its identity (cluster_cid, cluster_id, revision, is_server)
+//   - Provides attribute read/write and count access
+//
+// Does NOT know about:
+//   - Protocol-specific wire formats (that's the adapter)
+//   - WebSocket clients or commands
+//   - Automation triggers or events
+//   - Dictionary lookups (that's Dictionaries)
+// ============================================================================
+
+import { parseId } from '../../../shared/cid.js';
+
+export class Cluster {
+    constructor(Data = {}) {
+        // Identity — composite ID is canonical
+        this.cluster_cid = Data.cluster_cid;    // "matter.12870094331232977000.1.1.6"
+        this.cluster_id  = Data.cluster_id;     // raw cluster ID (integer, e.g. 6)
+        this.revision    = Data.revision;       // cluster spec revision
+        this.is_server   = Data.is_server ?? 1; // server-side cluster flag
+
+        // Parent identity (derived from cluster_cid at construction)
+        this.fabric_cid  = Data.fabric_cid;     // "matter.12870094331232977000"
+        this.node_id     = Data.node_id;        // raw node ID (integer)
+        this.endpoint_id = Data.endpoint_id;    // raw endpoint ID (integer)
+
+        // Attributes: attribute_id (integer) → value
+        this.Attributes = new Map(
+            Data.Attributes instanceof Map ? Data.Attributes : undefined
+        );
+
+        // Human-readable display strings for attributes, keyed by attribute_id.
+        // Populated by ValueResolver at sync time and on live attribute changes.
+        this._displayNames = new Map();
+
+        // Hot state values for attributes, keyed by attribute_id.
+        // null = cluster doesn't drive icon state; 1 = hot (on/open); 0 = cold (off/closed).
+        // Populated by ValueResolver at sync time and on live attribute changes.
+        this._hotValues = new Map();
+    }
+
+    // ========================================================================
+    // IDENTITY
+    // ========================================================================
+
+    // ========================================================================
+    // ATTRIBUTES
+    // ========================================================================
+
+    /**
+     * Set an attribute value on this cluster.
+     * @param {number} attribute_id - Raw attribute ID
+     * @param {*}      value        - Attribute value
+     */
+    setAttribute(attribute_id, value) {
+        this.Attributes.set(attribute_id, value);
+    }
+
+    /**
+     * Get an attribute value from this cluster.
+     * @param {number} attribute_id - Raw attribute ID
+     * @returns {*} Attribute value or undefined
+     */
+    getAttribute(attribute_id) {
+        return this.Attributes.get(attribute_id);
+    }
+
+    /**
+     * Apply a fully-resolved attribute value in one call.
+     * Used by both the startup sync path (SyncService) and the live update
+     * path (DeviceService) so the three stores stay in sync.
+     *
+     * @param {number}      attribute_id
+     * @param {*}           new_value    - Resolved internal value
+     * @param {string|null} display_name - Human-readable label (null = leave unchanged)
+     * @param {number|null} hot_value    - Icon state (1 = hot, 0 = cold, null = stateless)
+     */
+    applyResolvedValue(attribute_id, new_value, display_name, hot_value) {
+        this.Attributes.set(attribute_id, new_value);
+        if (display_name != null) this._displayNames.set(attribute_id, display_name);
+        this._hotValues.set(attribute_id, hot_value ?? null);
+    }
+
+    /**
+     * Store the human-readable display string for an attribute.
+     * @param {number} attribute_id
+     * @param {string} display_name
+     */
+    setDisplayName(attribute_id, display_name) {
+        this._displayNames.set(attribute_id, display_name);
+    }
+
+    /**
+     * Get the human-readable display string for an attribute.
+     * Returns undefined if no display name has been stored.
+     * @param {number} attribute_id
+     * @returns {string|undefined}
+     */
+    getDisplayName(attribute_id) {
+        return this._displayNames.get(attribute_id);
+    }
+
+    /**
+     * Store the hot state value for an attribute.
+     * @param {number}      attribute_id
+     * @param {number|null} hot_value  — 1 = hot, 0 = cold, null = stateless
+     */
+    setHotValue(attribute_id, hot_value) {
+        this._hotValues.set(attribute_id, hot_value ?? null);
+    }
+
+    /**
+     * Get the hot state value for an attribute.
+     * Returns null if no hot value has been stored.
+     * @param {number} attribute_id
+     * @returns {number|null}
+     */
+    getHotValue(attribute_id) {
+        return this._hotValues.has(attribute_id)
+            ? this._hotValues.get(attribute_id)
+            : null;
+    }
+
+    /**
+     * Check if this cluster has a specific attribute.
+     * @param {number} attribute_id - Raw attribute ID
+     * @returns {boolean}
+     */
+    hasAttribute(attribute_id) {
+        return this.Attributes.has(attribute_id);
+    }
+
+    /**
+     * Get all attribute IDs on this cluster.
+     * @returns {number[]}
+     */
+    getAttributeIds() {
+        return Array.from(this.Attributes.keys());
+    }
+
+    // ── Named attribute accessors (encapsulates Matter attribute ID conventions)
+
+    /** attribute_id 0 — the primary/main state attribute for a cluster */
+    getPrimaryAttribute()   { return this.getAttribute(0); }
+    getPrimaryDisplayName() { return this.getDisplayName(0); }
+    getPrimaryHotValue()    { return this.getHotValue(0); }
+    hasPrimaryAttribute()   { return this.hasAttribute(0); }
+
+    /** attribute_id 65532 — the universal Matter FeatureMap attribute */
+    getFeatureMap()         { return this.getAttribute(65532); }
+
+    // ========================================================================
+    // FACTORY
+    // ========================================================================
+
+    /**
+     * Create a Cluster from raw protocol sync data.
+     * Used by SyncService during node discovery and sync.
+     *
+     * @param {string} cluster_cid - Composite cluster ID
+     * @param {number} revision    - Cluster revision
+     * @param {number} is_server   - Server cluster flag (1 or 0)
+     * @returns {Cluster}
+     */
+    static fromProtocolData(cluster_cid, revision, is_server = 1) {
+        const { fabric_cid, node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+        return new Cluster({
+            cluster_cid,
+            cluster_id,
+            revision,
+            is_server,
+            fabric_cid,
+            node_id,
+            endpoint_id
+        });
+    }
+}

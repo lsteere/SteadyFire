@@ -1,0 +1,20 @@
+/* ============================================================================
+   SwipeToDelete.module.css — shared swipe-left-to-delete row chrome.
+   Mirrors the Notes to-do swipe styling so the gesture looks the same
+   everywhere it is reused.
+   ============================================================================ */
+
+.wrap {
+    position: relative;
+}
+
+.deleteBg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 16px;
+    background: var(--danger);
+    color: #fff;
+}

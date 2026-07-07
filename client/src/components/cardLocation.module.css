@@ -1,0 +1,121 @@
+/* ── Expandable editor drawer ── */
+.editorDrawer { margin-top: -6px; }
+
+.editorContent {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+}
+
+/* ── Error banner ── */
+.error {
+    background: var(--offline-badge-bg);
+    color: var(--offline);
+    padding: 8px 12px;
+    border-radius: var(--radius);
+}
+
+/* ── Breadcrumb ── */
+.breadcrumb {
+    display: flex;
+    align-items: center;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+    gap: 2px;
+    line-height: 1;
+    background: var(--surface2);
+    border-radius: var(--radius);
+    flex-shrink: 0;
+    max-height: 0;
+    opacity: 0;
+    padding: 0 12px;
+    margin-bottom: 0;
+    transition: max-height var(--t), opacity var(--t), margin-bottom var(--t), padding var(--t);
+}
+.breadcrumb.visible {
+    max-height: 50px;
+    opacity: 1;
+    padding: 3px 12px;
+    margin-bottom: 2px;
+}
+
+.crumbGroup { display: inline-flex; align-items: center; gap: 2px; }
+.crumbSep   { color: var(--text-muted); padding: 0 2px; }
+
+.crumb {
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+}
+.crumb:hover    { color: var(--text); background: var(--surface); }
+.crumbActive    { color: var(--text); cursor: default; }
+.crumbActive:hover { background: transparent; }
+.crumbNew       { animation: crumbAppear 0.3s ease; }
+
+@keyframes crumbAppear {
+    from { transform: translateY(8px); opacity: 0; }
+    to   { transform: translateY(0);   opacity: 1; }
+}
+
+/* ── Location rows ── */
+.node { display: flex; flex-direction: column; }
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0 6px 16px;
+    border-bottom: 1px solid var(--border);
+}
+.row:last-child { border-bottom: none; }
+
+.nameDrillable { cursor: pointer; }
+.nameDrillable:hover { color: var(--accent); }
+
+.drillArrow {
+    margin-left: 6px;
+    color: var(--text-muted);
+    display: inline-block;
+    font-size: 1.30rem;
+    align-items: center;
+    justify-content: center;
+    transition: transform var(--t);
+}
+.arrowOpen { transform: rotate(90deg); }
+
+/* ── Children drawer ── */
+.childrenDrawer {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height var(--t);
+}
+.childrenDrawerOpen { max-height: 1000px; }
+
+/* ── Child / add rows ── */
+.rowChild { padding-left: 32px; }
+
+.rowAdd {
+    opacity: 0.75;
+    cursor: pointer;
+    min-height: 28px;
+}
+.rowAdd:hover { opacity: 1; background: var(--surface2); }
+
+.rowAddActive {
+    min-height: 36px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+/* ── Navigation slide animations ── */
+@keyframes slideOutUp   { from { transform: translateY(0);     opacity: 1; } to { transform: translateY(-30px); opacity: 0; } }
+@keyframes slideInUp    { from { transform: translateY(30px);  opacity: 0; } to { transform: translateY(0);     opacity: 1; } }
+@keyframes slideOutDown { from { transform: translateY(0);     opacity: 1; } to { transform: translateY(30px);  opacity: 0; } }
+@keyframes slideInDown  { from { transform: translateY(-30px); opacity: 0; } to { transform: translateY(0);     opacity: 1; } }
+
+.slideOutUp   { animation: slideOutUp   0.2s ease forwards; }
+.slideInUp    { animation: slideInUp    0.2s ease forwards; }
+.slideOutDown { animation: slideOutDown 0.2s ease forwards; }
+.slideInDown  { animation: slideInDown  0.2s ease forwards; }

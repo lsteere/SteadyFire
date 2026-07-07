@@ -1,0 +1,332 @@
+/* Name Row — name+pencil left, ProtoBadge+WiFi right */
+.nameRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+}
+
+.nameMain {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex: 1;
+    min-width: 0;
+}
+
+
+.nameText {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nameInput {
+    font-size: 1.00rem;
+    font-weight: 600;
+    background: var(--surface2);
+    border: 1px solid var(--primary-value);
+    border-radius: 4px;
+    padding: 4px 8px;
+    color: var(--text);
+    outline: none;
+    width: 160px;
+    box-sizing: border-box;
+}
+
+.nameMeta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.iconBtn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--text-muted);
+    padding: 3px 5px;
+    display: flex;
+    align-items: center;
+    border-radius: 4px;
+    font-size: 1rem;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+.iconBtn:hover {
+    color: var(--text);
+    background: var(--surface2);
+}
+
+/* Location Row */
+.locationRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    cursor: pointer;
+}
+
+.locationRow:hover {
+    background: var(--surface2);
+}
+
+.locationContent {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex: 1;
+    min-width: 0;
+}
+
+
+/*.locationText {
+    color: var(--text);
+    font-size: 0.9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+} */
+
+.locationNone {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    font-style: italic;
+}
+
+/* Service Icons */
+.servicesSection {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    gap: 32px;
+    flex-wrap: wrap;
+    padding: 20px 16px;
+}
+
+.serviceColumn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+/* Non-primary services on a multi-service device — vertically stacked rows
+   under the hero. One small icon + label + current value per row. */
+.secondaryServices {
+    display: flex;
+    flex-direction: column;
+}
+
+.secondaryRow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+}
+
+.secondaryRow .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.secondaryRow .value {
+    flex-shrink: 0;
+    color: var(--text-muted);
+}
+
+/* Fixed-width icon column so labels always start at the same x, the same way
+   the device card's icon sits in a fixed column. */
+.rowIcon {
+    flex-shrink: 0;
+    width: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.statusTime {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.identifyBtn {
+    background: none;
+    border: none;
+    padding: 4px;
+    cursor: pointer;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.identifyBtn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.countdownText {
+    font-size: 0.85rem;
+    color: var(--primary-value);
+    white-space: nowrap;
+}
+
+/* Event Log */
+.eventLogTitle {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 10px 16px 6px;
+    flex-shrink: 0;
+}
+
+.eventLog {
+    display: flex;
+    flex-direction: column;
+}
+
+.tabBar {
+    display: flex;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    background: var(--bg);
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}
+
+.tab {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    padding: 8px 14px;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* Devices-page tabs match the .font-lg section-header type (1rem / 600). */
+.tabLg {
+    font-size: 1.00rem;
+    font-weight: 600;
+}
+
+.tabName {
+    line-height: 1.2;
+}
+
+/* Location stays muted even on the active tab (explicit colour beats the
+   inherited active colour/weight). */
+.tabLoc {
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: var(--text-muted);
+    line-height: 1.2;
+}
+
+.tab:hover {
+    color: var(--text);
+}
+
+.tabActive {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+}
+
+.dateHeader {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 6px 16px 4px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+}
+
+.eventRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.8rem;
+}
+
+.eventTime {
+    color: var(--text-muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.eventAttr {
+    color: var(--text);
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.eventSource {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+    min-width: 16px;
+    color: var(--text);
+}
+
+.eventValue {
+    color: var(--primary-value);
+    white-space: nowrap;
+    font-weight: 500;
+    max-width: 100px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 0;
+}
+
+.emptyEvents {
+    padding: 24px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+.loadMoreBtn {
+    display: block;
+    width: 100%;
+    padding: 10px;
+    text-align: center;
+    background: var(--surface2);
+    border: none;
+    border-top: 1px solid var(--border);
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    margin-top: auto;
+}
+
+.loadMoreBtn:hover {
+    color: var(--text);
+}
+

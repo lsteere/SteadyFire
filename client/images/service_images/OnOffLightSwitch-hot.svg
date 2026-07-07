@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="136 54 144.99973 199.99998"
+   width="144.99973"
+   height="199.99998"
+   version="1.1"
+   id="svg23"
+   sodipodi:docname="OnOffLightSwitch-hot.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     showgrid="true"
+     inkscape:zoom="3.8644082"
+     inkscape:cx="68.962694"
+     inkscape:cy="72.197342"
+     inkscape:window-width="1341"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="0"
+     inkscape:current-layer="svg23">
+    <inkscape:grid
+       id="grid1"
+       units="px"
+       originx="0"
+       originy="0"
+       spacingx="1"
+       spacingy="0.99999998"
+       empcolor="#0099e5"
+       empopacity="0.30196078"
+       color="#0099e5"
+       opacity="0.14901961"
+       empspacing="5"
+       enabled="true"
+       visible="true" />
+  </sodipodi:namedview>
+  <defs
+     id="defs4">
+    <inkscape:path-effect
+       effect="fillet_chamfer"
+       id="path-effect1"
+       is_visible="true"
+       lpeversion="1"
+       nodesatellites_param="F,0,0,1,0,7.8120208,0,1 @ F,0,0,1,0,8.3295644,0,1 @ F,0,0,1,0,8.5883363,0,1 @ F,0,0,1,0,8.5883362,0,1"
+       radius="4.4479867"
+       unit="px"
+       method="auto"
+       mode="F"
+       chamfer_steps="1"
+       flexible="false"
+       use_knot_distance="true"
+       apply_no_radius="true"
+       apply_with_radius="true"
+       only_selected="false"
+       hide_knots="false" />
+    <filter
+       id="glow"
+       x="-0.5"
+       y="-0.5"
+       width="2"
+       height="2">
+      <feGaussianBlur
+         stdDeviation="2.5"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
+    </filter>
+    <radialGradient
+       id="dotG"
+       cx="0.5"
+       cy="0.5"
+       r="0.5">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.7"
+         id="stop2" />
+      <stop
+         offset="60%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.2"
+         id="stop3" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop4" />
+    </radialGradient>
+    <filter
+       style="color-interpolation-filters:sRGB"
+       id="filter24"
+       x="-0.2135092"
+       y="-0.21350918"
+       width="1.4270184"
+       height="1.4270184">
+      <feGaussianBlur
+         stdDeviation="1.1623779"
+         id="feGaussianBlur24" />
+    </filter>
+  </defs>
+  <path
+     x="137.33884"
+     y="55.33884"
+     width="142.32205"
+     height="197.32231"
+     rx="0"
+     stroke="#5dc6b2"
+     stroke-width="2.67768"
+     fill="none"
+     id="rect4"
+     ry="0"
+     style="fill:#b3f9ce;fill-opacity:1;stroke:#5dc6b2;stroke-opacity:1"
+     inkscape:path-effect="#path-effect1"
+     sodipodi:type="rect"
+     d="m 145.15086,55.33884 h 126.18046 a 8.3295644,8.3295644 45 0 1 8.32957,8.329565 V 244.07282 a 8.5883363,8.5883363 135 0 1 -8.58834,8.58833 l -125.14538,0 a 8.5883362,8.5883362 45 0 1 -8.58833,-8.58833 V 63.150861 a 7.8120208,7.8120208 135 0 1 7.81202,-7.812021 z" />
+  <rect
+     x="169.87009"
+     y="79.575356"
+     width="77.849266"
+     height="147.84927"
+     rx="4.8655791"
+     stroke="#5dc6b2"
+     stroke-width="2.15073"
+     fill="none"
+     id="rect5"
+     style="stroke:#5dc6b2;stroke-opacity:1" />
+  <ellipse
+     cx="209.08215"
+     cy="202.99969"
+     stroke="#5dc6b2"
+     stroke-width="4.05401"
+     fill="none"
+     id="circle21"
+     rx="12.972994"
+     ry="12.972995"
+     style="fill:#000000;fill-opacity:0;stroke:#ff0f0f;stroke-width:5.5;stroke-dasharray:none;stroke-opacity:1;filter:url(#filter24)" />
+</svg>

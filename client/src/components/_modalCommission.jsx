@@ -1,0 +1,522 @@
+// ============================================================================
+// _modalCommission.jsx
+// ============================================================================
+// Handles both QR scanning and manual code entry for Matter commissioning.
+//
+// Camera strategy:
+//   • Enumerates rear-facing cameras on open, scores them to prefer main lens.
+//   • Restores the previously-selected camera via localStorage.
+//   • Polls every 250 ms; tries BarcodeDetector first, falls back to jsQR.
+//   • Applies contrast enhancement before decode for low-contrast labels.
+
+import { useState, useEffect, useRef, useCallback } from 'react';
+import jsQR from 'jsqr';
+import { extractSetupCode, OFFLINE_TIERS } from '../utils/helpers.js';
+import { COMMANDS } from '../../../shared/Shared.js';
+
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
+import styles from './_modalCommission.module.css';
+import { useT } from '../context/I18nContext.jsx';
+
+// ---------------------------------------------------------------------------
+// Camera helpers
+// ---------------------------------------------------------------------------
+
+// Score a camera label — penalise ultra-wide, reward main/standard lenses.
+function scoreCamera(label) {
+    const l = label.toLowerCase();
+    if (/ultra.?wide|ultrawide|0\.5x|0\.6x|wide angle/.test(l)) return -1;
+    if (/main|back camera|rear|telephoto|standard/.test(l))     return  2;
+    return 0;
+}
+
+// Stretch image contrast to full 0-255 range — improves jsQR decode rate.
+function enhanceContrast(imageData) {
+    const d = imageData.data;
+    let min = 255, max = 0;
+    const gray = new Uint8Array(d.length / 4);
+    for (let i = 0; i < d.length; i += 4) {
+        const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        gray[i / 4] = g;
+        if (g < min) min = g;
+        if (g > max) max = g;
+    }
+    const range = max - min || 1;
+    for (let i = 0; i < d.length; i += 4) {
+        const v = ((gray[i / 4] - min) / range * 255) | 0;
+        d[i] = d[i + 1] = d[i + 2] = v;
+        d[i + 3] = 255;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
+
+// Camera/QR scanning requires a secure context (HTTPS or localhost); browsers
+// block getUserMedia otherwise. Gate the Scan tab on this so an HTTP-served app
+// offers manual entry only, instead of a dead camera view + "camera denied".
+const CAMERA_AVAILABLE =
+    typeof window !== 'undefined' &&
+    window.isSecureContext &&
+    !!navigator.mediaDevices?.getUserMedia;
+
+export default function Commission({ open, onClose, onCommission, newlyCommissionedDevice, send }) {
+    const { t } = useT();
+    useBodyScrollLock(open);
+
+    const [activeTab,    setActiveTab]    = useState(CAMERA_AVAILABLE ? 'scan' : 'manual');
+    const [statusMsg,    setStatusMsg]    = useState('');
+    const [statusType,   setStatusType]   = useState('');   // '' | 'error' | 'success'
+    const [scannedCode,  setScannedCode]  = useState(null); // code ready to commission
+    const [manualCode,   setManualCode]   = useState('');
+    const [busy,         setBusy]         = useState(false);
+    const [multipleCams, setMultipleCams] = useState(false);
+
+    // Post-commission state — drives the optional service-naming panel.
+    const [commissioned, setCommissioned] = useState(false);
+    const [nameInputs,   setNameInputs]   = useState({});  // endpoint_cid → input string
+    const [savingNames,  setSavingNames]  = useState(false);
+    const [tier,         setTier]         = useState('non_critical');  // offline_tier picker
+
+    // Set the offline tier on the freshly-commissioned device. Optional and
+    // non-blocking — the device already defaults to non_critical server-side.
+    function pickTier(next) {
+        setTier(next);
+        const cid = newlyCommissionedDevice?.device_cid;
+        if (cid) send(COMMANDS.DEVICE_UPDATE, { device_cid: cid, offline_tier: next }).catch(() => {});
+    }
+
+    const videoRef    = useRef(null);
+    const canvasRef   = useRef(null);
+    const streamRef   = useRef(null);
+    const timerRef    = useRef(null);
+    const camerasRef  = useRef([]);
+    const camIndexRef = useRef(0);
+
+    // Derived: which code is ready to commission (scan or manual tab)
+    const pendingCode = activeTab === 'scan' ? scannedCode : (manualCode.trim() || null);
+
+    // ---- Scanner start/stop ------------------------------------------------
+
+    const stopScanner = useCallback(() => {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+        if (streamRef.current) {
+            streamRef.current.getTracks().forEach(t => t.stop());
+            streamRef.current = null;
+        }
+        if (videoRef.current) videoRef.current.srcObject = null;
+    }, []);
+
+    const startScanner = useCallback(async () => {
+        if (!videoRef.current || !canvasRef.current) return;
+
+        if (typeof jsQR === 'undefined') {
+            setStatusMsg(t('commission.qr_unavailable'));
+            setStatusType('error');
+            return;
+        }
+
+        try {
+            // Enumerate cameras once per modal open
+            if (camerasRef.current.length === 0) {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                let rear = devices.filter(d =>
+                    d.kind === 'videoinput' &&
+                    !d.label.toLowerCase().includes('front') &&
+                    !d.label.toLowerCase().includes('selfie')
+                );
+                if (rear.length === 0) rear = devices.filter(d => d.kind === 'videoinput');
+                rear.sort((a, b) => scoreCamera(b.label) - scoreCamera(a.label));
+                camerasRef.current = rear;
+                setMultipleCams(rear.length > 1);
+
+                // Restore previously preferred camera
+                const savedId  = localStorage.getItem('preferred_camera_id');
+                const savedIdx = savedId ? rear.findIndex(c => c.deviceId === savedId) : -1;
+                camIndexRef.current = savedIdx !== -1 ? savedIdx : 0;
+            }
+
+            const deviceId = camerasRef.current[camIndexRef.current]?.deviceId;
+            const stream   = await navigator.mediaDevices.getUserMedia({
+                video: {
+                    deviceId:   deviceId ? { exact: deviceId } : undefined,
+                    facingMode: deviceId ? undefined : 'environment',
+                    width:  { ideal: 3840 },
+                    height: { ideal: 2160 },
+                },
+            });
+
+            streamRef.current            = stream;
+            videoRef.current.srcObject   = stream;
+
+            // Apply continuous autofocus after stream starts (getUserMedia ignores it)
+            const track = stream.getVideoTracks()[0];
+            const caps  = track.getCapabilities?.() || {};
+            if (caps.focusMode?.includes('continuous')) {
+                track.applyConstraints({ focusMode: 'continuous' }).catch(() => {});
+            }
+
+            const ctx      = canvasRef.current.getContext('2d');
+            const detector = 'BarcodeDetector' in window
+                ? new BarcodeDetector({ formats: ['qr_code'] })
+                : null;
+
+            timerRef.current = setInterval(async () => {
+                const video = videoRef.current;
+                if (!video || video.readyState < 2 || video.videoWidth === 0) return;
+
+                // Crop to center 60% — matches the scan-frame guide overlay
+                const vw = video.videoWidth, vh = video.videoHeight;
+                const cropW = vw * 0.6, cropH = vh * 0.6;
+                const outSize = 600;
+
+                canvasRef.current.width  = outSize;
+                canvasRef.current.height = outSize;
+                ctx.drawImage(video, (vw - cropW) / 2, (vh - cropH) / 2, cropW, cropH, 0, 0, outSize, outSize);
+
+                try {
+                    let raw = null;
+
+                    // Enhance contrast — critical for small or low-contrast codes
+                    const imageData = ctx.getImageData(0, 0, outSize, outSize);
+                    enhanceContrast(imageData);
+                    ctx.putImageData(imageData, 0, 0);
+
+                    if (detector) {
+                        const barcodes = await detector.detect(canvasRef.current);
+                        if (barcodes.length > 0) raw = barcodes[0].rawValue;
+                    }
+                    if (!raw) {
+                        const enhanced = ctx.getImageData(0, 0, outSize, outSize);
+                        const code = jsQR(enhanced.data, outSize, outSize, { inversionAttempts: 'attemptBoth' });
+                        if (code) raw = code.data;
+                    }
+                    if (raw) {
+                        stopScanner();
+                        const setupCode = extractSetupCode(raw);
+                        setScannedCode(setupCode);
+                        setStatusMsg(t('commission.scanned', { code: setupCode }));
+                        setStatusType('');
+                    }
+                } catch (_) {}
+            }, 250);
+
+        } catch (_) {
+            setStatusMsg(t('commission.camera_denied'));
+            setStatusType('error');
+        }
+    }, [stopScanner, t]);
+
+    // ---- Tab switching -----------------------------------------------------
+
+    function switchTab(name) {
+        setActiveTab(name);
+        setStatusMsg('');
+        setStatusType('');
+        if (name === 'scan') {
+            setScannedCode(null);
+            startScanner();
+        } else {
+            stopScanner();
+        }
+    }
+
+    // ---- Camera switch button ----------------------------------------------
+
+    async function switchCamera() {
+        camIndexRef.current = (camIndexRef.current + 1) % camerasRef.current.length;
+        stopScanner();
+        await startScanner();
+    }
+
+    // ---- Commission --------------------------------------------------------
+
+    async function handleCommission() {
+        if (!pendingCode) return;
+        setBusy(true);
+        setStatusMsg(t('commission.in_progress'));
+        setStatusType('');
+        try {
+            await onCommission(pendingCode);
+            setStatusMsg(t('commission.success'));
+            setStatusType('success');
+            stopScanner();
+            setCommissioned(true);
+            setBusy(false);
+            // Stay open — the parent will set newlyCommissionedDevice once the
+            // device list refresh completes. If no same-type group is found
+            // there, the user can press Done.
+        } catch (err) {
+            setStatusMsg(t('commission.failed', { error: err.message }));
+            setStatusType('error');
+            setBusy(false);
+        }
+    }
+
+    // ── Same-type-group detection for the optional naming panel ───────────
+    // Build the list of services on the new device that share their endpoint
+    // type with at least one sibling. Defaults are auto-numbered.
+    const sameTypeServices = (() => {
+        if (!commissioned || !newlyCommissionedDevice?.services) return [];
+        const counts = new Map();
+        for (const s of newlyCommissionedDevice.services) {
+            const key = s.endpoint_type_name || s.icon_name || t('device.service');
+            counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        const numbering = new Map();
+        return newlyCommissionedDevice.services
+            .filter(s => {
+                const key = s.endpoint_type_name || s.icon_name || t('device.service');
+                return counts.get(key) > 1;
+            })
+            .map(s => {
+                const key = s.endpoint_type_name || s.icon_name || t('device.service');
+                const n   = (numbering.get(key) || 0) + 1;
+                numbering.set(key, n);
+                return {
+                    endpoint_cid: s.endpoint_cid,
+                    type_name:    key,
+                    default_name: s.name || `${key} ${n}`,
+                };
+            });
+    })();
+
+    // Seed name inputs the first time a same-type group becomes visible.
+    useEffect(() => {
+        if (sameTypeServices.length === 0) return;
+        setNameInputs(prev => {
+            if (Object.keys(prev).length > 0) return prev;
+            const seeded = {};
+            for (const s of sameTypeServices) seeded[s.endpoint_cid] = s.default_name;
+            return seeded;
+        });
+    }, [sameTypeServices.length]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+    async function saveNames() {
+        setSavingNames(true);
+        try {
+            for (const s of sameTypeServices) {
+                const value = (nameInputs[s.endpoint_cid] || '').trim();
+                if (!value) continue;
+                await send(COMMANDS.ENDPOINT_RENAME, {
+                    endpoint_cid: s.endpoint_cid,
+                    name:         value,
+                });
+            }
+        } finally {
+            setSavingNames(false);
+            handleClose();
+        }
+    }
+
+    // ---- Open / close lifecycle --------------------------------------------
+
+    function handleClose() {
+        stopScanner();
+        // Persist camera preference
+        const deviceId = camerasRef.current[camIndexRef.current]?.deviceId;
+        if (deviceId) localStorage.setItem('preferred_camera_id', deviceId);
+        camerasRef.current = [];
+        camIndexRef.current = 0;
+        setCommissioned(false);
+        setNameInputs({});
+        onClose();
+    }
+
+    // Start scanner when modal opens on the scan tab
+    useEffect(() => {
+        if (!open) return;
+        // Reset state on each open
+        setActiveTab(CAMERA_AVAILABLE ? 'scan' : 'manual');
+        setStatusMsg('');
+        setStatusType('');
+        setScannedCode(null);
+        setManualCode('');
+        setBusy(false);
+        setCommissioned(false);
+        setNameInputs({});
+        setTier('non_critical');
+        // Small delay to allow the video element to mount
+        const t = CAMERA_AVAILABLE ? setTimeout(startScanner, 50) : null;
+        return () => {
+            clearTimeout(t);
+            stopScanner();
+        };
+    }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    if (!open) return null;
+
+    const confirmLabel = busy ? t('commission.commissioning') : t('commission.commission');
+
+    return (
+        <div className="modal-overlay">
+            <div className="modal">
+                <h2 className="font-xl">{t('devices.add_device')}</h2>
+
+                {/* Tab bar — the Scan tab only exists in a secure context (camera). */}
+                {CAMERA_AVAILABLE && (
+                    <div className={styles.tabBar}>
+                        {['scan', 'manual'].map(tab => (
+                            <div
+                                key={tab}
+                                className={`${styles.tab} ${activeTab === tab ? ' ' + styles.active : ''}`}
+                                onClick={() => !busy && switchTab(tab)}
+                            >
+                                {tab === 'scan' ? t('commission.tab_scan') : t('commission.tab_manual')}
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+                {/* Scan tab */}
+                {!commissioned && activeTab === 'scan' && (
+                    <div className={`${styles.tabPanel} ${styles.active}`}>
+                        <div className={styles.videoContainer}>
+                            <video ref={videoRef} autoPlay playsInline muted />
+                            <canvas ref={canvasRef} style={{ display: 'none' }} />
+                            <div className={styles.scanFrame} />
+                            {multipleCams && (
+                                <button
+                                    onClick={switchCamera}
+                                    style={{
+                                        position: 'absolute', top: 8, right: 8,
+                                        background: 'rgba(0,0,0,0.5)', border: '1px solid #fff',
+                                        color: '#fff', borderRadius: 6, padding: '5px 10px',
+                                        fontSize: '0.75rem', cursor: 'pointer',
+                                    }}
+                                >
+                                    {t('commission.switch_camera')}
+                                </button>
+                            )}
+                        </div>
+                        <p className={`${styles.scanHint}`}>
+                            {t('commission.scan_hint')}
+                        </p>
+                    </div>
+                )}
+
+                {/* Manual tab */}
+                {!commissioned && activeTab === 'manual' && (
+                    <div className={`${styles.tabPanel} ${styles.active}`}>
+                        <input
+                            type="text"
+                            placeholder={t('commission.code_placeholder')}
+                            autoComplete="off"
+                            value={manualCode}
+                            onChange={e => setManualCode(e.target.value)}
+                        />
+                        <p className={`${styles.scanHint}`}>
+                            {t('commission.manual_hint')}
+                        </p>
+                        {!CAMERA_AVAILABLE && (
+                            <p className={`${styles.scanHint}`}>
+                                {t('commission.scan_unavailable_hint')}
+                            </p>
+                        )}
+                    </div>
+                )}
+
+                {/* Status message */}
+                <div className={`${styles.statusMsg} ${statusType ? ' ' + styles[statusType] : ''}`}>
+                    {statusMsg}
+                </div>
+
+                {/* Optional service naming panel (post-commission) */}
+                {commissioned && sameTypeServices.length > 0 && (
+                    <div className={styles.namingPanel}>
+                        <h3 className="font-md">{t('commission.name_services')}</h3>
+                        {sameTypeServices.map(s => (
+                            <label key={s.endpoint_cid} className={styles.nameRow}>
+                                <span className={styles.nameRowLabel}>{s.type_name}</span>
+                                <input
+                                    type="text"
+                                    value={nameInputs[s.endpoint_cid] ?? s.default_name}
+                                    onChange={e => setNameInputs(prev => ({
+                                        ...prev,
+                                        [s.endpoint_cid]: e.target.value,
+                                    }))}
+                                />
+                            </label>
+                        ))}
+                    </div>
+                )}
+
+                {/* Optional offline-tier picker (post-commission). Defaults to
+                    Non-Critical; the admin can downgrade a bulb to Benign or
+                    promote something important to Critical right here. */}
+                {commissioned && newlyCommissionedDevice?.device_cid && (
+                    <div className={styles.namingPanel}>
+                        <h3 className="font-md">{t('commission.offline_heading')}</h3>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                            {OFFLINE_TIERS.map(tr => (
+                                <button
+                                    key={tr.key}
+                                    className={`btn ${tr.key === tier ? 'btn-primary' : 'btn-secondary'}`}
+                                    style={{ flex: 1 }}
+                                    onClick={() => pickTier(tr.key)}
+                                >
+                                    {t(tr.labelKey)}
+                                </button>
+                            ))}
+                        </div>
+                        <div className="font-sm dim" style={{ marginTop: 6 }}>
+                            {t((OFFLINE_TIERS.find(x => x.key === tier) ?? OFFLINE_TIERS[1]).descKey)}
+                        </div>
+                    </div>
+                )}
+
+                {/* Buttons */}
+                <div className="modal-buttons">
+                    {!commissioned && (
+                        <>
+                            <button
+                                className="btn btn-secondary"
+                                onClick={handleClose}
+                                disabled={busy}
+                            >
+                                {t('common.cancel')}
+                            </button>
+                            {pendingCode && (
+                                <button
+                                    className="btn btn-primary"
+                                    onClick={handleCommission}
+                                    disabled={busy}
+                                >
+                                    {confirmLabel}
+                                </button>
+                            )}
+                        </>
+                    )}
+                    {commissioned && sameTypeServices.length > 0 && (
+                        <>
+                            <button
+                                className="btn btn-secondary"
+                                onClick={handleClose}
+                                disabled={savingNames}
+                            >
+                                {t('commission.skip')}
+                            </button>
+                            <button
+                                className="btn btn-primary"
+                                onClick={saveNames}
+                                disabled={savingNames}
+                            >
+                                {savingNames ? t('common.saving') : t('commission.save_names')}
+                            </button>
+                        </>
+                    )}
+                    {commissioned && sameTypeServices.length === 0 && (
+                        <button
+                            className="btn btn-primary"
+                            onClick={handleClose}
+                        >
+                            {t('common.done')}
+                        </button>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}

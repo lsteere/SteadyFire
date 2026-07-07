@@ -1,0 +1,101 @@
+// ============================================================================
+// cardRoutine.jsx
+// ============================================================================
+// Routine summary card for the routines list. Tapping it opens the full-screen
+// editor (pageRoutineEdit.jsx) via onOpenEdit; the card itself only renders the
+// summary plus the enable / run / duplicate affordances.
+//
+// Built on <EditableCard>, which owns the swipe-to-delete + status indicator +
+// card menu + duplicate-confirm modal; this card supplies the summary content,
+// the Run button, and the async toggle/duplicate bodies.
+//
+// Props:
+//   auto         — routine summary (routine_cid, name, description, enabled, …)
+//   send         — server comms function
+//   triggers     — all triggers, for the "(N triggers)" count
+//   onOpenEdit(routine_cid) — open the editor page for this routine
+//   onDelete(cid)           — request delete confirm in the parent
+//   onRun(cid)              — run the routine
+//   onUpdate(auto)          — patch the routine in the parent list (enable toggle)
+//   onDuplicate(routine)    — append a duplicated routine to the parent list
+//   showMenu     — show the counts + card menu (false on embedded surfaces)
+//   swipe        — allow swipe-to-delete (default true; false on the Home page)
+//   dragHandle   — optional drag-handle element
+
+import { COMMANDS } from '../../../shared/Shared.js';
+import { RunIcon }  from '../utils/Icons.jsx';
+import EditableCard from './_editableCard.jsx';
+import { useT }     from '../context/I18nContext.jsx';
+
+export default function CardRoutine({ auto, send, triggers = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
+    const { t } = useT();
+    const hasBroken    = auto.actions?.some(a => a.is_broken);
+    const actionCount  = auto.actions?.length ?? auto.action_count ?? 0;
+    const triggerCount = triggers.filter(t => (t.routine_cids || []).includes(auto.routine_cid)).length;
+
+    async function handleToggle() {
+        const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
+        if (result) onUpdate({ ...auto, enabled: result.enabled });
+    }
+
+    async function duplicate() {
+        const { routine: full } = await send(COMMANDS.ROUTINE_GET, { routine_cid: auto.routine_cid });
+        const actions = (full.actions || []).map(a => ({
+            action_type:          a.action_type,
+            target_cid:           a.target_cid           ?? null,
+            command:              a.command              ?? null,
+            params:               a.params               ?? null,
+            delay_ms:             a.delay_ms             ?? null,
+            target_routine_cid:   a.target_routine_cid   ?? null,
+            on_error:             a.on_error             ?? 'continue',
+        }));
+        const result = await send(COMMANDS.ROUTINE_CREATE, {
+            name:        t('common.copy_of', { name: full.name }),
+            description: full.description ?? null,
+            actions,
+        });
+        onDuplicate?.({
+            routine_cid: result.routine_cid,
+            _local_key:  `dup-${result.routine_cid}`,
+            name:        t('common.copy_of', { name: full.name }),
+            description: full.description ?? null,
+            actions:     full.actions || [],
+            action_count: (full.actions || []).length,
+            enabled:     1,
+            is_broken:   0,
+        });
+    }
+
+    return (
+        <EditableCard
+            saved={!!auto.routine_cid}
+            enabled={!!auto.enabled}
+            broken={hasBroken}
+            brokenTitle={t('cardroutine.has_broken')}
+            name={auto.name}
+            onOpen={() => { if (auto.routine_cid) onOpenEdit(auto.routine_cid); }}
+            onDelete={() => onDelete(auto.routine_cid)}
+            onToggle={handleToggle}
+            onDuplicate={duplicate}
+            duplicateTitle={t('cardroutine.duplicate_title')}
+            duplicateBody={t('watch.duplicate_body', { name: auto.name })}
+            showMenu={showMenu}
+            swipe={swipe}
+            rightActions={auto.routine_cid && (<>
+                <button className="btn btn-icon" title={t('cardroutine.run')} onClick={() => onRun(auto.routine_cid)}><RunIcon/></button>
+                {dragHandle}
+            </>)}
+        >
+            {showMenu && (
+                <div className="font-sm dim">
+                    {`(${t('cardroutine.action_count', { count: actionCount })}) (${t('cardroutine.trigger_count', { count: triggerCount })})`}
+                </div>
+            )}
+            {auto.description && (
+                <div className="item-desc">
+                    <span className="font-sm dim">{auto.description}</span>
+                </div>
+            )}
+        </EditableCard>
+    );
+}

@@ -1,0 +1,109 @@
+/* ── Data row ── */
+.row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    border-bottom: 1px solid var(--table-divider);
+}
+.row:last-child { border-bottom: none; }
+
+.rowEdit { display: flex; align-items: center; }
+
+/* ── Row label and value ── */
+.key {
+    color: var(--text-muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.val { color: var(--text); word-break: break-all; text-align: right; }
+
+/* ── Inline text input ── */
+.editInput {
+    flex: 1;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    padding: 0 4px;
+    line-height: 1.2;
+    height: 1.4em;
+    outline: none;
+    min-width: 0;
+    text-align: right;
+}
+.editInput:focus { border-bottom-color: var(--accent); }
+.editInput::placeholder { color: var(--text-muted); }
+
+/* ── Endpoint section title ── */
+.endpointTitle {
+    color: var(--accent);
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+/* ── Cluster separator ── */
+.cluster {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+    padding-top: 6px;
+}
+
+
+/* ── Muted metadata spans ── */
+.id  { color: var(--text-muted); }
+.raw { color: var(--text-muted); margin-left: 4px; }
+
+/* ── Feature map list (attribute 65532) ── */
+.attrBlock {
+    display: flex;
+    flex-direction: column;
+    border-bottom: 1px solid var(--table-divider);
+}
+.attrBlock:last-child { border-bottom: none; }
+.attrBlock .row { border-bottom: none; }
+
+.featureList {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px 0 6px 8px;
+}
+
+.featureGroup {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.featureGroupLabel {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+}
+
+.featureRow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    color: var(--text);
+}
+
+.featureInactive {
+    opacity: 0.4;
+}
+
+.featureDot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+}

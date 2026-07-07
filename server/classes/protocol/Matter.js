@@ -1,0 +1,1160 @@
+// ============================================================================
+// MATTER PROTOCOL ADAPTER
+// ============================================================================
+// All Matter-specific logic lives here.
+// Extends ProtocolAdapter -- implements the standard adapter interface so
+// SyncService can drive the sync hierarchy without knowing anything about
+// Matter's wire format.
+//
+// Responsibilities:
+// - Connection lifecycle with matterjs-server (WebSocket)
+// - Inbound event normalization (raw wire -> clean typed objects)
+// - Outbound command translation (generic attribute -> Matter cluster command)
+// - ProtocolAdapter sync interface:
+//     getNodeList()                   fetches nodes, primes _syncCache
+//     getEndpointList(node_id)        reads from _syncCache
+//     getClusterList(node_id, ep_id)  reads from _syncCache
+// - ProtocolAdapter runtime interface:
+//     readEndpointState()             reads live attribute values
+//     sendAttributeCommand()          generic attribute -> Matter command
+//     sendAttributeCommandEntry()     pre-resolved command -> Matter command
+//
+// Sync cache (_syncCache):
+//   getNodeList() fetches raw nodes from matterjs-server and stores them
+//   by node_id. Subsequent getEndpointList() and getClusterList() read from
+//   this cache -- no extra server round-trips during a sync cycle.
+//   Raw node objects from matterjs-server never leave this file.
+//
+// Protocol constants (static CLUSTER / ATTRIBUTE):
+//   Well-known Matter spec IDs used during discovery, namespaced by cluster
+//   to avoid ambiguity. Attribute ID 3 means PartsList in Descriptor but
+//   ProductName in Basic Information.
+//
+// UI helper methods (getNodes, getNodeAttribute, getNodeEndpoints, etc.):
+//   Used by Command.js to display live node info. These accept raw node
+//   objects returned by getNodes() and are intentionally Matter-specific --
+//   they exist only for the Command layer and do not participate in sync.
+//
+// This is the ONLY file that knows about Matter's data structures.
+// ============================================================================
+
+import WebSocket from 'ws';
+import { exec }                   from 'child_process';
+import { promisify }             from 'util';
+import { ProtocolAdapter }        from './ProtocolAdapter.js';
+import { EVENTS }                 from '../../../shared/Shared.js';
+import { log }                     from '../../../shared/Utils.js';
+import { buildId, parseId }        from '../../../shared/cid.js';
+import { Fabric }                 from '../domain/Fabric.js';
+
+const execAsync = promisify(exec);
+
+export class Matter extends ProtocolAdapter {
+    static TIMEOUT_MS         = 60000;
+    static RECONNECT_DELAY_MS = 5000;
+
+    // OTBR (Thread border router) systemd service — a Matter/Thread transport
+    // detail, so reachability checks for it live in this adapter.
+    static OTBR_SERVICE = 'otbr-agent';
+
+    // ── Well-known Matter spec cluster IDs ───────────────────────────────────
+    static CLUSTER = {
+        DESCRIPTOR:    29,  // Topology discovery (endpoint list, parts list)
+        BASIC_INFO:    40,  // Device identity (vendor, product, serial number)
+        ON_OFF:         6,  // On/Off
+        LEVEL_CONTROL:  8,  // Dimming (CurrentLevel 0–254)
+    };
+
+    // ── Well-known Matter spec attribute IDs, namespaced by cluster ──────────
+    // Attribute IDs are only unique within a cluster -- the same integer means
+    // different things in different clusters, so always qualify with the cluster.
+    static ATTRIBUTE = {
+        DESCRIPTOR: {
+            ENDPOINT_TYPE_LIST: 0,  // [{endpoint_type_id, revision}, ...] for this endpoint
+            SERVER_LIST:        1,  // [cluster_id, ...] clusters implemented on this endpoint
+            PARTS_LIST:         3,  // [endpoint_id, ...] child endpoints (bridges only)
+        },
+        BASIC_INFO: {
+            VENDOR_NAME:   1,   // string
+            VENDOR_ID:     2,   // integer
+            PRODUCT_NAME:  3,   // string
+            PRODUCT_ID:    4,   // integer
+            PART_NUMBER:   12,  // string — manufacturer model/part number
+            SERIAL_NUMBER: 15,  // string
+        },
+        UNIVERSAL: {
+            CLUSTER_REVISION: 65533,  // present on every cluster
+        },
+    };
+
+    constructor(app, config = {}) {
+        super();
+        this.app = app;
+        this._url = config.url || 'ws://localhost:5580/ws';
+
+        // WebSocket connection state
+        this._Ws              = null;
+        this._connected       = 0;
+        this._messageId       = 0;
+        this._pendingRequests = new Map();
+        this._reconnectTimer  = null;
+        this._disconnecting  = 0;  // set by disconnect() to suppress reconnect
+
+        // Protocol identity
+        this.protocol = 'Matter';
+
+        // Fabric domain object -- populated by connect()
+        this.Fabric = null;
+
+        // Called after every successful connect (initial and reconnect).
+        // Assigned by the orchestrator (Server.js) so Matter doesn't need to
+        // know about SyncService or any other app-level component.
+        this._onConnected = config.onConnected || null;
+
+        // Sync cache -- populated by getNodeList(), read by getEndpointList()
+        // and getClusterList(). Cleared at the start of each sync cycle.
+        // Raw matterjs-server node objects never leave this class.
+        this._SYNC_CACHE = new Map();  // node_id (number) -> Raw_Node
+    }
+
+    // ========================================================================
+    // CONNECTION MANAGEMENT
+    // ========================================================================
+
+    async connect() {
+        this._disconnecting = 0;
+
+        return new Promise((resolve, reject) => {
+            log(this.app, 'INFO', 'Matter.connect', `Connecting to ${this._url}...`);
+
+            this._Ws = new WebSocket(this._url);
+
+            const connectionTimeout = setTimeout(() => {
+                this._Ws.close();
+                reject(new Error('Connection timeout'));
+            }, this.constructor.TIMEOUT_MS);
+
+            this._Ws.on('open', async () => {
+                clearTimeout(connectionTimeout);
+                log(this.app, 'INFO', 'Matter.connect', 'Connected successfully');
+                this._connected = 1;
+
+                if (this._reconnectTimer) {
+                    clearTimeout(this._reconnectTimer);
+                    this._reconnectTimer = null;
+                }
+
+                try {
+                    const Server_Info = await this.sendCommand('server_info');
+                    const fabric_id   = String(Server_Info.compressed_fabric_id);
+                    const fabric_cid = buildId(this.protocol, fabric_id);
+
+                    this.Fabric = new Fabric({
+                        fabric_cid,
+                        protocol:  this.protocol,
+                        fabric_id
+                    });
+
+                    log(this.app, 'INFO', 'Matter.connect', `Fabric CID: ${this.Fabric.fabric_cid}`);
+
+                    await this.sendCommand('start_listening');
+                    log(this.app, 'INFO', 'Matter.connect', 'Started listening for events');
+
+                    if (this._onConnected) await this._onConnected();
+
+                    resolve(this.Fabric.fabric_cid);
+                } catch (error) {
+                    log(this.app, 'ERROR', 'Matter.connect', 'Post-connection setup failed', error);
+                    reject(error);
+                }
+            });
+
+            this._Ws.on('message', (data) => this._handleMessage(data));
+
+            this._Ws.on('error', (error) => {
+                clearTimeout(connectionTimeout);
+                log(this.app, 'ERROR', 'Matter.connect', 'Connection error', error);
+                reject(error);
+            });
+
+            this._Ws.on('close', () => {
+                log(this.app, 'WARN', 'Matter.connect', 'Disconnected');
+                this._connected = 0;
+                this.app.Client?.broadcastEvent(EVENTS.ADAPTER_DISCONNECTED, { protocol: this.protocol });
+                if (!this._disconnecting) this._scheduleReconnect();
+            });
+        });
+    }
+
+    _scheduleReconnect() {
+        if (this._reconnectTimer) return;
+
+        const delaySec = this.constructor.RECONNECT_DELAY_MS / 1000;
+        log(this.app, 'INFO', 'Matter.scheduleReconnect', `Reconnecting in ${delaySec}s...`);
+
+        this._reconnectTimer = setTimeout(() => {
+            this._reconnectTimer = null;
+            this.connect().catch(() => {});
+        }, this.constructor.RECONNECT_DELAY_MS);
+    }
+
+    async disconnect() {
+        this._disconnecting = 1;
+
+        if (this._reconnectTimer) {
+            clearTimeout(this._reconnectTimer);
+            this._reconnectTimer = null;
+        }
+
+        this._pendingRequests.forEach((request) => {
+            request.reject(new Error('Connection closing'));
+        });
+        this._pendingRequests.clear();
+
+        // An already-CLOSED socket (e.g. a failed connect attempt whose
+        // reconnect was pending) never emits another 'close' — waiting on
+        // it would hang shutdown forever.
+        if (this._Ws && this._Ws.readyState !== WebSocket.CLOSED) {
+            await new Promise((resolve) => {
+                this._Ws.once('close', resolve);
+                this._Ws.close();
+            });
+        }
+        this._Ws = null;
+
+        this._connected = 0;
+    }
+
+    // ========================================================================
+    // MESSAGE HANDLING (matterjs-server wire protocol)
+    // ========================================================================
+
+    async _handleMessage(data) {
+        let message;
+        try {
+            message = JSON.parse(data.toString());
+        } catch (error) {
+            log(this.app, 'ERROR', 'Matter.handleMessage', 'Failed to parse message', error);
+            return;
+        }
+
+        // if it's a response
+        if (message.message_id && this._pendingRequests.has(message.message_id)) {
+            this._handleResponse(message);
+
+        // If it's an event
+        } else if (message.event !== undefined) {
+            // _normalizeMessage() is the single point of contact with the wire
+            // format. All shape ambiguity is resolved here. If it returns
+            // null the message is malformed and silently dropped.
+            const normalized_message = this._normalizeMessage(message);
+            if (normalized_message) this.dispatchEvent(normalized_message);
+
+        // If it's server info
+        } else if (message.fabric_id !== undefined) {
+            log(this.app, 'DEBUG', 'Matter.handleMessage', 'Received server info', message);
+
+        // otherwise it's a message type we don't yet handle
+        } else {
+            log(this.app, 'DEBUG', 'Matter.handleMessage', 'Unhandled message type', message);
+        }
+    }
+
+    /**
+     * Normalize a raw matterjs-server message into a clean typed object.
+     *
+     * This is the single point of contact with the wire format. All shape
+     * ambiguity and defensive access is handled here.
+     *
+     * matterjs-server wire shapes:
+     *   attribute_updated: [node_id, "endpoint/cluster/attribute", value]
+     *   node_added/removed/updated: plain integer OR {node_id: integer}
+     *
+     * Returns null on malformed input, causing _handleMessage() to drop the
+     * message after logging the warning.
+     *
+     * @param {object} message - Raw parsed message from matterjs-server
+     * @returns {object|null}  Clean typed event object, or null if malformed
+     */
+    _normalizeMessage(message) {
+        const raw = message.data;
+
+        switch (message.event) {
+            case 'attribute_updated': {
+                // Wire format: [node_id, "endpoint/cluster/attribute", value]
+                if (!Array.isArray(raw) || raw.length < 3) {
+                    log(this.app, 'WARN', 'Matter.normalizeMessage', 'Malformed attribute_updated event', raw);
+                    return null;
+                }
+                const parts = String(raw[1]).split('/');
+                if (parts.length !== 3) {
+                    log(this.app, 'WARN', 'Matter.normalizeMessage', 'Invalid attribute path in attribute_updated', raw[1]);
+                    return null;
+                }
+
+                const node_id      = raw[0];
+                const endpoint_id  = parseInt(parts[0]);
+                const cluster_id   = parseInt(parts[1]);
+                const attribute_id = parseInt(parts[2]);
+                const raw_value    = raw[2];
+
+//                if (this.app.Dictionaries.CLUSTER_DICT?.[this.protocol]?.[cluster_id]?.suppress_display) {
+//                    log(this.app, 'DEBUG', 'Matter.normalizeMessage',
+//                        `Ignored cluster_id=${cluster_id} node=${node_id} endpoint=${endpoint_id}`);
+//                    return null;
+//                }
+
+                log(this.app, 'DEBUG', 'Matter.normalizeMessage',
+                    `event=${message.event}: node_id=${node_id}: endpoint_id=${endpoint_id}: ` +
+                    `cluster_id=${cluster_id}: attribute_id=${attribute_id}: value=${raw_value}`
+                );
+
+                const event_cid = buildId(
+                    this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id, attribute_id, raw_value
+                );
+
+//                log(this.app, 'DEBUG', 'Matter.normalizeMessage',
+//                    `Normalized event_cid=${event_cid}`
+//                );
+
+                return {
+                    event: message.event,
+                    event_cid,
+                };
+            }
+
+            case 'node_added':
+            case 'node_removed':
+            case 'node_updated': {
+                // Wire format: plain integer OR {node_id: integer}
+                // Both forms are observed in the wild -- handle both explicitly.
+                const node_id = (raw !== null && typeof raw === 'object')
+                    ? raw.node_id
+                    : raw;
+                if (node_id === undefined || node_id === null) {
+                    log(this.app, 'WARN', 'Matter.normalizeEvent', `Malformed ${message.event} event`, raw);
+                    return null;
+                }
+                return { event: message.event, node_id };
+            }
+
+            case 'endpoint_added':
+            case 'endpoint_removed': {
+                // Bridges and multi-endpoint devices emit one of these per child
+                // endpoint when their endpoint set changes. We don't track endpoints
+                // independently — a full node re-sync picks up the new shape, so
+                // route this through the existing node_updated path.
+                const node_id = raw?.node_id;
+                if (node_id === undefined || node_id === null) {
+                    log(this.app, 'WARN', 'Matter.normalizeEvent', `Malformed ${message.event} event`, raw);
+                    return null;
+                }
+                return { event: 'node_updated', node_id };
+            }
+
+            case 'node_event': {
+                log(this.app, 'DEBUG', 'Matter.normalizeEvent', 'node_event raw payload', JSON.stringify(raw));
+                const event_cid  = buildId(this.Fabric.fabric_cid, raw?.node_id, raw?.endpoint_id, raw?.cluster_id, raw?.event_id);
+                const event_data = raw?.data ?? {};
+                return { event: 'node_event', event_cid, event_data };
+            }
+
+            case 'server_info_updated':
+                return {
+                    event:                 'server_info_updated',
+                    wifi_credentials_set:  !!raw?.wifi_credentials_set,
+                    thread_credentials_set: !!raw?.thread_credentials_set,
+                    bluetooth_enabled:     !!raw?.bluetooth_enabled,
+                };
+
+            default:
+                log(this.app, 'WARN', 'Matter.normalizeEvent', `Unknown event: ${message.event}`, raw);
+                return { event: message.event, raw };
+        }
+    }
+
+    _handleResponse(message) {
+        const request = this._pendingRequests.get(message.message_id);
+        if (!request) return;
+
+        this._pendingRequests.delete(message.message_id);
+
+        if (message.error_code !== undefined) {
+            // Quiet requests handle their own failure — log at DEBUG so the
+            // trace stays available but the System Error alert doesn't fire.
+            log(this.app, request.quiet ? 'DEBUG' : 'ERROR',
+                'Matter.handleResponse', 'Error response', message);
+            const errorMsg = message.details || message.error || message.message || 'Unknown error';
+            request.reject(new Error(errorMsg));
+            return;
+        }
+
+        request.resolve(message.result);
+    }
+
+    // ========================================================================
+    // COMMAND SENDING (to matterjs-server)
+    // ========================================================================
+
+    async sendCommand(command, args = {}, options = {}) {
+        if (!this._connected) {
+            throw new Error('Not connected to matterjs-server');
+        }
+
+        const messageId = String(++this._messageId);
+        const message   = { message_id: messageId, command };
+
+        if (args && Object.keys(args).length > 0) {
+            message.args = args;
+        }
+
+        const promise = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                this._pendingRequests.delete(messageId);
+                reject(new Error(`Request timeout: ${command}`));
+            }, this.constructor.TIMEOUT_MS);
+
+            this._pendingRequests.set(messageId, {
+                resolve: (result) => { clearTimeout(timer); resolve(result); },
+                reject:  (error)  => { clearTimeout(timer); reject(error); },
+                // When set, an error response is logged at DEBUG instead of ERROR
+                // so it doesn't fire the System Error alert. The caller takes
+                // responsibility for the failure — used for benign, expected
+                // failures such as get_node on a node that is mid-removal.
+                quiet:   options.quiet === true,
+            });
+        });
+
+        this._Ws.send(JSON.stringify(message));
+        return promise;
+    }
+
+    // ========================================================================
+    // ENDPOINT COMMANDS (outbound translation boundary)
+    // ========================================================================
+
+    /**
+     * Convert PascalCase object keys to camelCase.
+     * python-matter-server expects command payload fields in camelCase
+     * (matching Python dataclass field names), but the Matter XML spec and
+     * our database store arg names in PascalCase.
+     */
+    _toCamelCaseKeys(obj) {
+        const result = {};
+        for (const [key, val] of Object.entries(obj)) {
+            result[key.charAt(0).toLowerCase() + key.slice(1)] = val;
+        }
+        return result;
+    }
+
+    /**
+     * Send a protocol command from a pre-resolved cluster_command_dict entry.
+     * Used by Routine.executeEndpointCommand() for routine actions.
+     *
+     * @param {string}  cluster_cid  - Composite cluster ID
+     * @param {string}  command_name - Command name
+     * @param {*|null}  value        - Params value, or null for no-payload commands
+     */
+    /**
+     * matterjs-server addresses nodes by NUMERIC id. In the protocol-agnostic
+     * cid contract (parseId) node_id is an opaque string, so coerce to a number
+     * here at the wire — "node ids are numbers" is a Matter detail and stays in
+     * Matter.js. Every outbound matterjs-server call routes node_id through this.
+     */
+    _wireNodeId(node_id) {
+        return Number(node_id);
+    }
+
+    async sendClusterCommand(cluster_cid, command_name, value = null) {
+        let payload = value === null          ? {}
+                   : typeof value === 'object' ? this._toCamelCaseKeys(value)
+                   : { value };
+
+        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+
+        const payloadStr = Object.keys(payload).length > 0
+            ? JSON.stringify(payload)
+            : '(none)';
+        log(this.app, 'DEBUG', 'Matter.sendClusterCommand', `Sending command: cluster_cid=${cluster_cid}. command=${command_name}. payload=${payloadStr}`);
+
+        return await this.sendCommand('device_command', {
+            node_id: this._wireNodeId(node_id),
+            endpoint_id,
+            cluster_id,
+            command_name,
+            payload
+        });
+    }
+
+    /**
+     * Write a value to a single cluster attribute on a Matter device.
+     *
+     * @param {string} cluster_cid  - Composite cluster ID
+     * @param {number} attribute_id - Attribute ID
+     * @param {*}      value        - Value to write
+     */
+    async writeClusterAttribute(cluster_cid, attribute_id, value) {
+        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+
+        log(this.app, 'DEBUG', 'Matter.writeClusterAttribute', `Writing attribute: cluster_cid=${cluster_cid}. attribute_id=${attribute_id}. value=${JSON.stringify(value)}`);
+
+        return await this.sendCommand('write_attribute', {
+            node_id: this._wireNodeId(node_id),
+            attribute_path: `${endpoint_id}/${cluster_id}/${attribute_id}`,
+            value
+        });
+    }
+
+    /**
+     * Verify that a node is reachable by reading a single lightweight attribute.
+     * Uses DataModelRevision (cluster 40, attribute 0) on endpoint 0 — present
+     * on every Matter node and readable without any device-specific knowledge.
+     *
+     * Returns true if the node responds, false on any error or timeout.
+     *
+     * @param {number} node_id
+     * @returns {Promise<boolean>}
+     */
+    async pingNode(node_id) {
+        try {
+            await this.sendCommand('read_attribute', {
+                node_id: this._wireNodeId(node_id),
+                attribute_path: `0/${Matter.CLUSTER.BASIC_INFO}/0`
+            });
+            return true;
+        } catch (error) {
+            log(this.app, 'WARN', 'Matter.pingNode',
+                `Node ${node_id} did not respond: ${error.message}`);
+            return false;
+        }
+    }
+
+    /**
+     * Read a single attribute value from a live Matter endpoint.
+     */
+    async readAttribute(node_id, endpoint_id, cluster_id, attribute_id) {
+        try {
+            const result = await this.sendCommand('read_attribute', {
+                node_id: this._wireNodeId(node_id),
+                attribute_path: `${endpoint_id}/${cluster_id}/${attribute_id}`
+            });
+            return result?.value ?? null;
+        } catch (error) {
+            log(this.app, 'ERROR', 'Matter.readAttribute',
+                `Failed to read ${node_id}/${endpoint_id}/${cluster_id}/${attribute_id}: ${error.message}`
+            );
+            return null;
+        }
+    }
+
+    // ========================================================================
+    // PROTOCOL ADAPTER - SYNC INTERFACE
+    // ========================================================================
+    // These three methods implement the ProtocolAdapter contract.
+    // They are called by SyncService during the hierarchy sync walk.
+    //
+    // All Matter-specific attribute paths and data structures are contained
+    // here. SyncService receives only clean, protocol-agnostic data objects
+    // and knows nothing about these paths.
+
+    /**
+     * Fetch all nodes from matterjs-server and return clean node info objects.
+     * Also primes _syncCache so getEndpointList() / getClusterList() need no
+     * additional server round-trips during the sync walk.
+     *
+     * @returns {Promise<object[]>} Clean node info objects (see ProtocolAdapter)
+     */
+    async getNodeList() {
+        // Clear stale cache from any previous sync cycle
+        this._SYNC_CACHE.clear();
+
+        const Raw_Nodes = await this.sendCommand('get_nodes');
+
+        return Raw_Nodes.map(Raw_Node => this._cacheAndBuildNodeInfo(Raw_Node));
+    }
+
+    /**
+     * Fetch a single node from matterjs-server and return a clean node info object.
+     * Also primes _syncCache for that node so getEndpointList() / getClusterList()
+     * need no additional server round-trips during the sync walk.
+     *
+     * Used by SyncService.syncNode() for incremental single-node sync.
+     *
+     * @param {number} node_id
+     * @returns {Promise<object|null>} Clean node info object, or null if not found.
+     */
+    async getNodeInfo(node_id) {
+        let Raw_Node;
+        try {
+            // quiet: a node removal emits node_updated immediately before
+            // node_removed. The node_updated lands us here, but by the time the
+            // request reaches matterjs-server the node is already gone and it
+            // replies "does not exist". That's the documented not-found case,
+            // not a fault — swallow it and return null.
+            Raw_Node = await this.sendCommand('get_node', { node_id: this._wireNodeId(node_id) }, { quiet: true });
+        } catch (error) {
+            log(this.app, 'INFO', 'Matter.getNodeInfo',
+                `Node ${node_id} no longer present: ${error.message}`);
+            return null;
+        }
+
+        if (!Raw_Node) return null;
+
+        return this._cacheAndBuildNodeInfo(Raw_Node);
+    }
+
+    /**
+     * Get all functional endpoints for a node, excluding the root endpoint (0).
+     * Reads from _syncCache -- must call getNodeList() first.
+     *
+     * @param {number} node_id
+     * @returns {Promise<object[]>} Clean endpoint info objects (see ProtocolAdapter)
+     */
+    async getEndpointList(node_id) {
+        const Raw_Node = this._SYNC_CACHE.get(node_id);
+
+        if (!Raw_Node) {
+            log(this.app, 'WARN', 'Matter.getEndpointList', `getEndpointList: node ${node_id} not in sync cache`);
+            return [];
+        }
+
+        // PartsList (Descriptor cluster, attr 3 on endpoint 0) lists all
+        // functional endpoint IDs. Root endpoint 0 is never in PartsList,
+        // so we always prepend it — it hosts diagnostic clusters (WiFi, Thread,
+        // Ethernet diagnostics, etc.) that contain useful data.
+        // Fall back to scanning attribute keys if PartsList is missing.
+        const Parts_List = this._getRawAttr(Raw_Node, 0,
+            Matter.CLUSTER.DESCRIPTOR,
+            Matter.ATTRIBUTE.DESCRIPTOR.PARTS_LIST
+        );
+
+        let endpoint_ids;
+        if (Array.isArray(Parts_List) && Parts_List.length > 0) {
+            endpoint_ids = Parts_List;
+        } else {
+            // Fallback: scan attribute map keys for all endpoint IDs
+            const found = new Set();
+            if (Raw_Node.attributes) {
+                for (const key of Object.keys(Raw_Node.attributes)) {
+                    const ep_id = parseInt(key.split('/')[0]);
+                    if (!isNaN(ep_id) && ep_id !== 0) found.add(ep_id);
+                }
+            }
+            endpoint_ids = Array.from(found).sort((a, b) => a - b);
+        }
+
+        // Always include root endpoint 0 first
+        endpoint_ids = [0, ...endpoint_ids];
+
+        const endpoint_list = [];
+        for (const ep_id of endpoint_ids) {
+            const Type_Info = this._parseEndpointType(Raw_Node, ep_id);
+            if (Type_Info) {
+                endpoint_list.push({
+                    endpoint_id:            ep_id,
+                    endpoint_type_id:       Type_Info.endpoint_type_id,
+                    endpoint_type_revision: Type_Info.revision
+                });
+            } else {
+                log(this.app, 'WARN', 'Matter.getEndpointList', `No endpoint type found for node ${node_id} endpoint ${ep_id}`);
+            }
+        }
+
+        return endpoint_list;
+    }
+
+    /**
+     * Get all server clusters and their attributes for one endpoint.
+     * Reads from _syncCache -- must call getNodeList() first.
+     *
+     * @param {number} node_id
+     * @param {number} endpoint_id
+     * @returns {Promise<object[]>} Clean cluster info objects (see ProtocolAdapter)
+     */
+    async getClusterList(node_id, endpoint_id) {
+        const Raw_Node = this._SYNC_CACHE.get(node_id);
+
+        if (!Raw_Node) {
+            log(this.app, 'WARN', 'Matter.getClusterList', `Node ${node_id} not in sync cache`);
+            return [];
+        }
+
+        // ServerList (Descriptor cluster, attr 1) lists cluster IDs implemented
+        // as servers on this endpoint.
+        const server_list = this._getRawAttr(Raw_Node, endpoint_id,
+            Matter.CLUSTER.DESCRIPTOR,
+            Matter.ATTRIBUTE.DESCRIPTOR.SERVER_LIST
+        );
+
+        if (!Array.isArray(server_list)) {
+            log(this.app, 'WARN', 'Matter.getClusterList', `No ServerList for node ${node_id} endpoint ${endpoint_id}`);
+            return [];
+        }
+
+        const cluster_list = [];
+        for (const cluster_id of server_list) {
+            // Cluster 5 (Scenes) is obsolete — dropped from the spec and absent
+            // from our cluster definitions, but some devices still advertise it.
+            if (cluster_id === 5) continue;
+
+            // ClusterRevision is attribute 65533 on every cluster
+            const revision = this._getRawAttr(Raw_Node, endpoint_id, cluster_id,
+                Matter.ATTRIBUTE.UNIVERSAL.CLUSTER_REVISION
+            ) ?? null;
+
+            // Collect all raw attribute values for this cluster into a Map.
+            // Keys are integer attribute IDs; values are the unmodified wire
+            // values from matterjs-server. SyncService.syncClusters() will
+            // pass each one through ValueResolver — keeping resolution in the
+            // protocol-agnostic layer where it belongs.
+            const attributes = new Map();
+            const prefix = `${endpoint_id}/${cluster_id}/`;
+            if (Raw_Node.attributes) {
+                for (const [key, raw_value] of Object.entries(Raw_Node.attributes)) {
+                    if (!key.startsWith(prefix)) continue;
+                    const attr_id = parseInt(key.split('/')[2]);
+                    attributes.set(attr_id, raw_value);
+                }
+            }
+
+            cluster_list.push({
+                cluster_id,
+                revision,
+                is_server: 1,
+                attributes
+            });
+        }
+
+        return cluster_list;
+    }
+
+    // ========================================================================
+    // PROTOCOL ADAPTER - RUNTIME INTERFACE
+    // ========================================================================
+
+    /**
+     * Read current attribute values from a live endpoint.
+     * Used by EndpointManager.loadEndpoints() to populate initial state.
+     *
+     * @param {number}   node_id
+     * @param {number}   endpoint_id
+     * @param {object[]} Attribute_Mappings  [{ cluster_id, attribute_id, name }, ...]
+     * @returns {Promise<object>} attribute name -> current value
+     */
+    async readEndpointState(node_id, endpoint_id, Attribute_Mappings) {
+        const state = {};
+
+        for (const Mapping of Attribute_Mappings) {
+            const value = await this.readAttribute(
+                node_id, endpoint_id, Mapping.cluster_id, Mapping.attribute_id
+            );
+            if (value !== null) {
+                state[Mapping.name] = value;
+            }
+        }
+
+        return state;
+    }
+
+    // ========================================================================
+    // UI HELPER METHODS
+    // ========================================================================
+    // Used by Command.js to display live node info in response to client requests.
+    // These accept raw node objects from getNodes() and are intentionally
+    // Matter-specific -- they do not participate in the sync hierarchy.
+
+    /**
+     * Protocol-agnostic entry point for filtering enum options based on
+     * live device state. Called by Commands.js NODE_GET_CONTROL for every
+     * writable enum attribute — returns the unmodified array for any
+     * cluster/attribute combination that doesn't need filtering.
+     *
+     * @param {object}   Cluster      - In-memory Cluster object
+     * @param {number}   cluster_id
+     * @param {number}   attribute_id
+     * @param {object[]} options      - [{ value, label }, ...]
+     * @returns {object[]} Filtered (or unmodified) options
+     */
+    filterEnumOptions(Cluster, cluster_id, attribute_id, options) {
+        // Thermostat (513) SystemMode (28): constrain to modes the device supports
+        if (cluster_id === 513 && attribute_id === 28) {
+            return this._filterSystemModeOptions(Cluster, options);
+        }
+        return options;
+    }
+
+    /**
+     * Filter SystemMode options for a Thermostat endpoint based on the device's
+     * ControlSequenceOfOperation (attr 27) and AUTO feature flag.
+     *
+     * Matter spec Table 78: ControlSequenceOfOperation → valid SystemMode values.
+     *   0 CoolingOnly             → Off(0), Cool(3)
+     *   1 CoolingOnlyWithReheat   → Off(0), Cool(3)
+     *   2 HeatingOnly             → Off(0), Heat(4), EmergencyHeat(5)
+     *   3 HeatingOnlyWithReheat   → Off(0), Heat(4), EmergencyHeat(5)
+     *   4 CoolingAndHeating       → Off(0), Cool(3), Heat(4), EmergencyHeat(5), [Auto(1) if AUTO feature]
+     *   5 CoolingAndHeatingReheat → same as 4
+     *
+     * @param {object}   Cluster  - In-memory Cluster object for thermostat (cluster 513)
+     * @param {object[]} options  - [{ value, label }, ...] from cluster_type_value_dict
+     * @returns {object[]} Filtered options
+     */
+    _filterSystemModeOptions(Cluster, options) {
+        const CTRL_SEQ_ATTR  = 27;  // ControlSequenceOfOperation
+        const SYS_MODE_AUTO  = 1;   // SystemMode: Auto
+
+        const features = Cluster.active_features ?? [];
+
+        // Resolve ControlSequenceOfOperation from live attribute if present.
+        // getAttribute() returns the resolved new_value, which may be a non-numeric
+        // string if cluster_adapter_dict has an entry for this attribute.
+        // Coerce to integer; fall back to deriving from FeatureMap when absent or
+        // non-numeric (NaN).
+        const rawSeq = Cluster.getAttribute(CTRL_SEQ_ATTR);
+        let seq = (rawSeq != null) ? Number(rawSeq) : NaN;
+        if (isNaN(seq)) {
+            const hasHeat = features.includes('HEAT');
+            const hasCool = features.includes('COOL');
+            if      (hasCool && hasHeat) seq = 4;  // CoolingAndHeating
+            else if (hasCool)            seq = 0;  // CoolingOnly
+            else if (hasHeat)            seq = 2;  // HeatingOnly
+            else                         return options;  // No capability info — can't filter
+        }
+
+        // Valid SystemMode item_ids per ControlSequenceOfOperation value.
+        // Matter spec Table 78.
+        const VALID_BY_SEQ = {
+            0: new Set([0, 3]),              // CoolingOnly
+            1: new Set([0, 3]),              // CoolingOnlyWithReheat
+            2: new Set([0, 4, 5]),           // HeatingOnly
+            3: new Set([0, 4, 5]),           // HeatingOnlyWithReheat
+            4: new Set([0, 1, 3, 4, 5]),     // CoolingAndHeating (Auto gated below)
+            5: new Set([0, 1, 3, 4, 5]),     // CoolingAndHeatingWithReheat
+        };
+
+        const valid = VALID_BY_SEQ[seq];
+        if (!valid) return options;  // Unknown sequence value — return unmodified
+
+        // Auto(1) additionally requires the AUTO feature bit to be active
+        if (!features.includes('AUTO')) {
+            valid.delete(SYS_MODE_AUTO);
+        }
+
+        return options.filter(opt => valid.has(opt.value));
+    }
+
+    /**
+     * Maps Thermostat setpoint attributes to the sibling Abs-limit attributes
+     * that define their valid range. Values returned are already in Celsius
+     * (post-ValueResolver) so callers need no further scaling.
+     */
+    getAttrLimits(cluster_id, attribute_id) {
+        const THERMOSTAT = 513;
+        if (cluster_id !== THERMOSTAT) return null;
+        const LIMITS = {
+            17: { min_attr_id: 5, max_attr_id: 6 },  // OccupiedCoolingSetpoint
+            18: { min_attr_id: 3, max_attr_id: 4 },  // OccupiedHeatingSetpoint
+            19: { min_attr_id: 5, max_attr_id: 6 },  // UnoccupiedCoolingSetpoint
+            20: { min_attr_id: 3, max_attr_id: 4 },  // UnoccupiedHeatingSetpoint
+        };
+        return LIMITS[attribute_id] ?? null;
+    }
+
+    /**
+     * Short, human-readable hint for a command argument whose meaning isn't
+     * obvious from its name/type — units, scale, or value semantics. Returned
+     * to the client as arg.hint and shown beneath the input. Keeps Matter field
+     * semantics (LevelControl's 0–254 scale, the 1/10-second transition unit)
+     * in the adapter instead of leaking protocol knowledge into the UI.
+     *
+     * @param {number} cluster_id
+     * @param {string} arg_name
+     * @returns {string|null}
+     */
+    getArgHint(cluster_id, arg_name) {
+        const LEVEL_CONTROL = 8;
+        if (cluster_id === LEVEL_CONTROL) {
+            if (arg_name === 'Level')          return 'Raw level 0–254, not a percentage (254 = full, 127 ≈ 50%)';
+            if (arg_name === 'TransitionTime') return 'Tenths of a second: 10 = 1s, 50 = 5s (blank = device default)';
+        }
+        return null;
+    }
+
+    /**
+     * Get all nodes from matterjs-server (raw objects for Command.js display).
+     */
+    async getNodes() {
+        return await this.sendCommand('get_nodes');
+    }
+
+    /**
+     * Get a single node from matterjs-server.
+     */
+    async getNode(node_id) {
+        return await this.sendCommand('get_node', { node_id });
+    }
+
+    /**
+     * Remove a node from matterjs-server.
+     */
+    async removeNode(node_id) {
+        return await this.sendCommand('remove_node', { node_id });
+    }
+
+    /**
+     * Get a raw attribute value from a node's flat attribute map.
+     * Matter stores all attributes as "endpoint/cluster/attribute" string keys.
+     * Used by Command.js for node display.
+     *
+     * @param {object} Node  - Raw node object from getNodes()
+     * @param {string} path  - Attribute path "endpoint/cluster/attribute"
+     * @returns {*|null}
+     */
+    getNodeAttribute(Node, path) {
+        return Node.attributes?.[path] ?? null;
+    }
+
+    /**
+     * Get all functional endpoint IDs for a node.
+     * Reads PartsList from the Descriptor cluster; falls back to key scanning.
+     * Used by Command.js for node display.
+     *
+     * @param {object} Node - Raw node object from getNodes()
+     * @returns {number[]}
+     */
+    getNodeEndpoints(Node) {
+        const Parts_List = this.getNodeAttribute(Node, '0/29/3');
+
+        if (Array.isArray(Parts_List) && Parts_List.length > 0) {
+            return [0, ...Parts_List];
+        }
+
+        // Fallback: scan attribute keys
+        const endpoints = new Set([0]);
+        if (Node.attributes) {
+            for (const key of Object.keys(Node.attributes)) {
+                const endpoint_id = parseInt(key.split('/')[0]);
+                if (!isNaN(endpoint_id)) endpoints.add(endpoint_id);
+            }
+        }
+        return Array.from(endpoints).sort((a, b) => a - b);
+    }
+
+    /**
+     * Get endpoint type info for display purposes.
+     * Used by Command.js and the UI node listing command.
+     * Returns raw protocol IDs only — display name lookup belongs in the caller.
+     *
+     * @param {object} Node - Raw node object from getNodes()
+     * @param {number} endpoint_id
+     * @returns {object} { endpoint_id, endpoint_type_id, endpoint_type_revision }
+     */
+    getEndpointData(Node, endpoint_id) {
+        const Type_Info = this._parseEndpointType(Node, endpoint_id);
+
+        return {
+            endpoint_id,
+            endpoint_type_id:       Type_Info?.endpoint_type_id ?? null,
+            endpoint_type_revision: Type_Info?.revision         ?? null,
+        };
+    }
+
+    // ========================================================================
+    // VALUE CONVERSION (protocol-specific numeric encodings)
+    // ========================================================================
+    // These conversions encode Matter wire-format specifics that have no place
+    // in the protocol-agnostic ValueResolver. ValueResolver.resolveNumeric()
+    // delegates here for any conversion_type that is Matter-specific.
+    //
+    // Called by ValueResolver via the ProtocolAdapter interface; never called
+    // directly from protocol-agnostic code.
+
+    /**
+     * Resolve a protocol-specific numeric conversion.
+     * Dispatches on Attr_Def.conversion_type.
+     *
+     * @param {object} Attr_Def  - Row from attribute_dict
+     * @param {*}      raw_value - Raw value from the Matter wire
+     * @returns {{ new_value: *, display_name: string }}
+     */
+    resolveConversion(Attr_Def, raw_value) {
+        switch (Attr_Def.conversion_type) {
+            case 'illuminance': {
+                // Matter illuminance: lux = 10^((raw - 1) / 10000)
+                const precision = Attr_Def.precision ?? 1;
+                const new_value = raw_value === 0
+                    ? 0
+                    : parseFloat(Math.pow(10, (raw_value - 1) / 10000).toFixed(precision));
+                return { new_value, display_name: `${new_value} lux` };
+            }
+
+            case 'color_temp': {
+                // Matter color temp in mireds → Kelvin: K = 1,000,000 / mireds
+                const precision = Attr_Def.precision ?? 0;
+                const new_value = raw_value === 0
+                    ? 0
+                    : parseFloat((1000000 / raw_value).toFixed(precision));
+                return { new_value, display_name: `${new_value}K` };
+            }
+
+            case 'epoch': {
+                // Matter epoch is seconds since 2000-01-01, not Unix epoch (1970-01-01).
+                // Offset between the two: 946684800 seconds.
+                const MATTER_EPOCH_OFFSET_S = 946684800;
+                const unix_ms = (raw_value + MATTER_EPOCH_OFFSET_S) * 1000;
+                const new_value = new Date(unix_ms).toISOString();
+                return { new_value, display_name: new_value };
+            }
+
+            case 'level': {
+                // Level Control — CurrentLevel wire range is 0–254.
+                // 255 (0xFF) is the Matter null sentinel — value is unknown.
+                const raw = parseInt(raw_value, 10);
+                if (isNaN(raw) || raw === 255) return { new_value: null, display_name: 'Unknown' };
+                const pct = Math.round((Math.max(0, Math.min(254, raw)) / 254) * 100);
+                return { new_value: pct, display_name: `${pct}%` };
+            }
+
+            default:
+                log(this.app, 'WARN', 'Matter.resolveConversion',
+                    `No conversion for conversion_type="${Attr_Def.conversion_type}" — passing raw`);
+                return { new_value: raw_value, display_name: String(raw_value) };
+        }
+    }
+
+    // ========================================================================
+    // PRIVATE HELPERS
+    // ========================================================================
+
+    /**
+     * Read an attribute from a raw node's flat attribute map using
+     * numeric cluster and attribute IDs.
+     * Constructs the "endpoint/cluster/attribute" path internally.
+     */
+    _getRawAttr(Raw_Node, endpoint_id, cluster_id, attribute_id) {
+        return Raw_Node?.attributes?.[`${endpoint_id}/${cluster_id}/${attribute_id}`] ?? null;
+    }
+
+    /**
+     * Read an attribute from the Basic Information cluster (cluster 40) on
+     * endpoint 0, using a numeric attribute ID. Shorthand for device identity.
+     */
+    _getAttr(Raw_Node, attribute_id) {
+        return this._getRawAttr(Raw_Node, 0, Matter.CLUSTER.BASIC_INFO, attribute_id);
+    }
+
+    /**
+     * Parse the endpoint type (id + revision) from the Descriptor cluster's
+     * EndpointTypeList attribute on a given endpoint.
+     *
+     * Matter's EndpointTypeList is an array of objects. The spec uses numeric
+     * keys ('0', '1') but some implementations use named keys. Both are handled.
+     */
+    _parseEndpointType(Raw_Node, endpoint_id) {
+        const type_list = this._getRawAttr(
+            Raw_Node, endpoint_id,
+            Matter.CLUSTER.DESCRIPTOR,
+            Matter.ATTRIBUTE.DESCRIPTOR.ENDPOINT_TYPE_LIST
+        );
+
+        if (!Array.isArray(type_list) || type_list.length === 0) {
+            return null;
+        }
+
+        const entry = type_list[0];
+        if (typeof entry !== 'object' || entry === null) {
+            log(this.app, 'WARN', 'Matter._parseEndpointType', `Unexpected EndpointTypeList entry: ${JSON.stringify(entry)}`);
+            return null;
+        }
+
+        const endpoint_type_id = entry['0'] ?? entry.endpoint_type_id ?? null;
+        const revision         = entry['1'] ?? entry.revision         ?? 1;
+
+        return endpoint_type_id !== null ? { endpoint_type_id, revision } : null;
+    }
+
+    /**
+     * Prime the sync cache for a raw node and return a clean node info object.
+     * Shared by getNodeList() and getNodeInfo() to eliminate duplicate logic.
+     *
+     * @param {object} Raw_Node - Raw node object from matterjs-server
+     * @returns {object} Clean node info object
+     */
+    _cacheAndBuildNodeInfo(Raw_Node) {
+        this._SYNC_CACHE.set(Raw_Node.node_id, Raw_Node);
+
+        return {
+            node_id:           Raw_Node.node_id,
+            protocol:          this.protocol,
+            fabric_id:         this.Fabric.fabric_id,
+            vendor_name:       this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.VENDOR_NAME),
+            vendor_id:         this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.VENDOR_ID),
+            product_name:      this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.PRODUCT_NAME),
+            product_id:        this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.PRODUCT_ID),
+            part_number:       this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.PART_NUMBER),
+            serial_number:     this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.SERIAL_NUMBER),
+            is_bridge:         Raw_Node.is_bridge ? 1 : 0,
+            date_commissioned: Raw_Node.date_commissioned || null,
+            last_seen:         Raw_Node.last_interview    || null,
+            available:         Raw_Node.available ? 1 : 0
+        };
+    }
+
+    // ========================================================================
+    // CONVENIENCE / STATE
+    // ========================================================================
+
+    async getServerInfo() {
+        return await this.sendCommand('server_info');
+    }
+
+    async setWifiCredentials(ssid, password) {
+        return await this.sendCommand('set_wifi_credentials', {
+            ssid,
+            credentials: password
+        });
+    }
+
+    async setThreadDataset(dataset) {
+        return await this.sendCommand('set_thread_dataset', { dataset });
+    }
+
+    async commissionWithCode(setup_code) {
+        log(this.app, 'INFO', 'Matter.commissionWithCode', `Commissioning with code: ${setup_code}`);
+        return await this.sendCommand('commission_with_code', { code: setup_code });
+    }
+
+    isConnected() {
+        return this._connected;
+    }
+
+    /**
+     * Thread border-router reachability, via the OTBR systemd service state.
+     * The server runs unprivileged, so `ot-ctl` isn't available; `systemctl
+     * is-active` works without sudo and reflects the failure we care about
+     * (radio unplug → otbr-agent can't run).
+     *
+     * @returns {Promise<boolean|null>} true = reachable, false = down,
+     *   null = indeterminate (systemctl/unit absent, e.g. a non-Pi dev box) so
+     *   the health monitor can skip it rather than false-alarm.
+     */
+    async isBorderRouterReachable() {
+        try {
+            const { stdout } = await execAsync(`systemctl is-active ${Matter.OTBR_SERVICE}`);
+            return stdout.trim() === 'active';
+        } catch (err) {
+            // `is-active` exits non-zero when not active; the state is on stdout.
+            const state = (err.stdout || '').trim();
+            if (state === '' || state === 'unknown') return null;
+            return false;   // inactive | failed | activating | deactivating → down
+        }
+    }
+
+    getFabricId() {
+        return this.Fabric?.fabric_cid || null;
+    }
+
+    getFabric() {
+        return this.Fabric;
+    }
+}

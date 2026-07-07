@@ -1,0 +1,18 @@
+# Dev-only content excluded from release tarballs (git archive honors these).
+# The client source tree IS archived — make-release.sh builds it, then strips
+# everything but the built bundle.
+design/                    export-ignore
+docs/                      export-ignore
+import/                    export-ignore
+prompts/                   export-ignore
+mcp-bridge/                export-ignore
+scripts/                   export-ignore
+server/tools/              export-ignore
+server/data/sql/           export-ignore
+server/data/yolink/        export-ignore
+CLAUDE.md                  export-ignore
+MissingDictData.sql        export-ignore
+postgresql_setup.sh        export-ignore
+update_matter_dict_data.sh export-ignore
+.gitattributes             export-ignore
+.gitignore                 export-ignore

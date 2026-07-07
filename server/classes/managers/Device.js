@@ -1,0 +1,991 @@
+// ============================================================================
+// DEVICE
+// ============================================================================
+// Manages the user-facing device table and its child device_service table.
+//
+// A "device" is the unit a user sees on the home screen. It maps to either:
+//   - a single (non-bridge) node, with all of its non-root endpoints as services
+//   - a bridge node itself, with the aggregator endpoint as its representative service
+//   - one of a bridge's bridged-child endpoints, with that single endpoint as its service
+//
+// Responsibilities:
+//   - Rebuild device/device_service rows for a node when it commissions or re-syncs
+//     (preserving existing user_name / location_id by stable identity match)
+//   - Cascade-delete devices and services when a node is removed
+//   - Serve a single DEVICE_GET_ALL payload that the client renders without
+//     extra round trips
+//
+// Does NOT know about:
+//   - Protocol-specific anything (read endpoint info from DeviceService)
+//   - Automation execution or trigger evaluation
+//   - WebSocket transport
+// ============================================================================
+
+import { log, buildUUID } from '../../../shared/Utils.js';
+import { EVENTS } from '../../../shared/Shared.js';
+
+export class Device {
+    constructor(app) {
+        this.App = app;
+    }
+
+    // ========================================================================
+    // SYNC
+    // ========================================================================
+
+    /**
+     * Rebuild the device and device_service rows for one node.
+     * Existing user_name / location_id are preserved when a device's stable
+     * identity (node-level for the bridge/non-bridge "self" device, or the
+     * bridged-child endpoint_cid for each child device) matches.
+     *
+     * Must run after the node's endpoints are indexed in DeviceService and
+     *
+     * @param {Node} node
+     */
+    async syncNode(node) {
+        const allEndpoints = this.App.DeviceService.getAllEndpoints();
+        const endpoints    = Object.values(allEndpoints)
+            .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.'));
+
+        // ----------------------------------------------------------------
+        // Load existing device + device_service rows FIRST — needed so the
+        // bridge's device_cid can be pre-resolved before child groupings are
+        // built (child rows store the bridge's device_cid as bridge_cid).
+        // ----------------------------------------------------------------
+        const existing_rows = await this.App.Database.all(
+            `SELECT d.device_cid, d.serial_number, d.location_id, d.bridge_cid,
+                    ds.endpoint_cid, ds.name AS service_name, ds.sort AS service_sort
+             FROM device d
+             LEFT JOIN device_service ds ON ds.device_cid = d.device_cid
+             WHERE d.node_cid = ?`,
+            [node.node_cid]
+        );
+
+        let nodeLevelDevice = null;            // the bridge_cid IS NULL device for this node
+        const childByEndpoint = new Map();     // endpoint_cid   → device row (fallback identity)
+        const childBySerial   = new Map();     // serial_number  → device row (stable hardware identity)
+        const allExistingByCid = new Map();    // device_cid -> { location_id }
+        const serviceNameByEp = new Map();     // endpoint_cid → existing device_service.name (preserve on resync)
+        const serviceSortByEp = new Map();     // endpoint_cid → existing device_service.sort (preserve user reordering)
+
+        for (const row of existing_rows) {
+            allExistingByCid.set(row.device_cid, { location_id: row.location_id });
+            if (row.endpoint_cid) {
+                serviceNameByEp.set(row.endpoint_cid, row.service_name);
+                if (row.service_sort != null) serviceSortByEp.set(row.endpoint_cid, row.service_sort);
+            }
+            if (row.bridge_cid == null) {
+                nodeLevelDevice = nodeLevelDevice ?? { device_cid: row.device_cid };
+            } else if (row.endpoint_cid && !childByEndpoint.has(row.endpoint_cid)) {
+                const entry = { device_cid: row.device_cid };
+                childByEndpoint.set(row.endpoint_cid, entry);
+                if (row.serial_number) childBySerial.set(row.serial_number, entry);
+            }
+        }
+
+        // Pre-resolve the bridge's device_cid so child groupings can reference
+        // it even when the bridge is new and not yet in the DB.
+        let bridge_device_cid = null;
+        if (node.is_bridge) {
+            bridge_device_cid = nodeLevelDevice?.device_cid ?? buildUUID('Device');
+        }
+
+        // ----------------------------------------------------------------
+        // Determine the new device groupings for this node.
+        // Each grouping becomes one row in `device` plus N device_service rows.
+        // `key` is the stable identity used to preserve user_name / location_id
+        // across re-syncs:
+        //   'node:<node_cid>'        — the node-level device (non-bridge node, or
+        //                              the bridge node's representative device)
+        //   'ep:<endpoint_cid>'      — a single bridged-child endpoint as its own device
+        // `device_cid_override`      — forces a specific UUID on new bridge rows so the
+        //                              pre-resolved bridge_device_cid stays consistent.
+        // ----------------------------------------------------------------
+        const groupings = [];
+
+        if (node.is_bridge) {
+            const endpointTypeDict = this.App.Dictionaries?.ENDPOINT_TYPE_DICT;
+            const aggregatorTypeId = Object.values(endpointTypeDict?.[node.protocol] ?? {})
+                .find(e => e.system_name === 'Aggregator')?.endpoint_type_id ?? null;
+            const aggregator = aggregatorTypeId != null
+                ? endpoints.find(ep => ep.endpoint_type_id === aggregatorTypeId)
+                : null;
+
+            if (aggregator) {
+                groupings.push({
+                    key:                `node:${node.node_cid}`,
+                    device_cid_override: bridge_device_cid,
+                    bridge_cid:         null,
+                    endpoint_cids:      [aggregator.endpoint_cid],
+                });
+            }
+
+            for (const ep of endpoints) {
+                if (ep.endpoint_id <= 0) continue;
+                if (aggregator && ep.endpoint_cid === aggregator.endpoint_cid) continue;
+                groupings.push({
+                    key:          `ep:${ep.endpoint_cid}`,
+                    bridge_cid:   bridge_device_cid,
+                    endpoint_cids: [ep.endpoint_cid],
+                });
+            }
+        } else {
+            const serviceEps = endpoints.filter(ep => ep.endpoint_id > 0);
+            if (serviceEps.length > 0) {
+                groupings.push({
+                    key:          `node:${node.node_cid}`,
+                    bridge_cid:   null,
+                    endpoint_cids: serviceEps.map(ep => ep.endpoint_cid),
+                });
+            }
+        }
+
+        // ----------------------------------------------------------------
+        // Sort bridge-child groupings by endpoint_id so numbering is stable
+        // and predictable ("Contact Sensor 1" is always the lowest endpoint_id).
+        // The node-level device (key starts with 'node:') always sorts first.
+        // ----------------------------------------------------------------
+        groupings.sort((a, b) => {
+            const a_is_node = a.key.startsWith('node:');
+            const b_is_node = b.key.startsWith('node:');
+            if (a_is_node && b_is_node) return 0;
+            if (a_is_node) return -1;
+            if (b_is_node) return  1;
+            const ep_a = this.App.DeviceService.getEndpoint(a.endpoint_cids[0]);
+            const ep_b = this.App.DeviceService.getEndpoint(b.endpoint_cids[0]);
+            return (ep_a?.endpoint_id ?? 0) - (ep_b?.endpoint_id ?? 0);
+        });
+
+        // ----------------------------------------------------------------
+        // Pre-compute each grouping's serial number (used for stable device
+        // identity across bridge endpoint reshuffling). Services are never
+        // auto-named, so no name is derived here — device_service.name is left
+        // NULL on creation and the display layer derives a label from the
+        // endpoint type.
+        // ----------------------------------------------------------------
+        for (const g of groupings) {
+            if (g.key.startsWith('ep:')) {
+                // Bridged children expose BridgedDeviceBasicInformation (cluster 57),
+                // not the root-only BasicInformation (cluster 40). Attribute IDs match.
+                const basicInfo = this.App.DeviceService.getCluster(`${g.endpoint_cids[0]}.57`);
+                g.serial_number = basicInfo?.getAttribute(15) || null;
+            } else {
+                g.serial_number = null;
+            }
+        }
+
+        // ----------------------------------------------------------------
+        // Upsert each grouping. Preserves device_cid / user_name / location_id
+        // when an existing row matches by stable identity.
+        // ----------------------------------------------------------------
+        const keptDeviceCids = new Set();
+
+        for (const g of groupings) {
+            let existing = null;
+            if (g.key.startsWith('node:')) {
+                existing = nodeLevelDevice;
+            } else {
+                // Serial-first: stable across bridge endpoint reshuffling.
+                // Falls back to endpoint_cid for bridges that don't report SerialNumber.
+                existing = (g.serial_number ? childBySerial.get(g.serial_number) : null)
+                    ?? childByEndpoint.get(g.endpoint_cids[0]);
+            }
+
+            const is_bridge = (g.key.startsWith('node:') && node.is_bridge) ? 1 : 0;
+
+            let device_cid;
+            if (existing) {
+                device_cid = existing.device_cid;
+                await this.App.Database.run(
+                    `UPDATE device SET bridge_cid = ?, is_bridge = ?, serial_number = ? WHERE device_cid = ?`,
+                    [g.bridge_cid, is_bridge, g.serial_number ?? null, device_cid]
+                );
+            } else {
+                device_cid = g.device_cid_override ?? buildUUID('Device');
+                await this.App.Database.run(
+                    `INSERT INTO device (device_cid, serial_number, location_id, node_cid, bridge_cid, is_bridge)
+                     VALUES (?, ?, NULL, ?, ?, ?)`,
+                    [device_cid, g.serial_number ?? null, node.node_cid, g.bridge_cid, is_bridge]
+                );
+            }
+
+            keptDeviceCids.add(device_cid);
+
+            // Rebuild this device's services. Existing service names are preserved
+            // across the DELETE/INSERT pair so renames survive a re-sync.
+            await this.App.Database.transaction(async (tx) => {
+                await tx.run(`DELETE FROM device_service WHERE device_cid = ?`, [device_cid]);
+                const sorted_ep_cids = [...g.endpoint_cids].sort((a, b) => {
+                    const ea = this.App.DeviceService.getEndpoint(a);
+                    const eb = this.App.DeviceService.getEndpoint(b);
+                    return (ea?.endpoint_id ?? 0) - (eb?.endpoint_id ?? 0);
+                });
+
+                for (const ep_cid of sorted_ep_cids) {
+                    const ep   = this.App.DeviceService.getEndpoint(ep_cid);
+                    // Preserve any user-set sort from a prior reorder; default to endpoint_id.
+                    const sort = serviceSortByEp.get(ep_cid) ?? ep?.endpoint_id ?? 0;
+
+                    // Names live ONLY here and are USER data — the server NEVER
+                    // auto-names a service (any protocol). A newly created service
+                    // starts with a NULL name; the display layer derives a label
+                    // from the endpoint type. An existing service keeps its stored
+                    // name verbatim, INCLUDING a deliberate NULL (a user-cleared name).
+                    const svc_name = serviceNameByEp.has(ep_cid)
+                        ? (serviceNameByEp.get(ep_cid) ?? null)
+                        : null;
+
+                    await tx.run(
+                        `INSERT INTO device_service (device_cid, endpoint_cid, sort, name)
+                         VALUES (?, ?, ?, ?)`,
+                        [device_cid, ep_cid, sort, svc_name]
+                    );
+                }
+            });
+        }
+
+        // ----------------------------------------------------------------
+        // Delete any devices for this node that no longer have a grouping
+        // (e.g. a bridged child endpoint that has disappeared).
+        // ----------------------------------------------------------------
+        for (const device_cid of allExistingByCid.keys()) {
+            if (keptDeviceCids.has(device_cid)) continue;
+            await this.App.Database.run(
+                `DELETE FROM device_service WHERE device_cid = ?`, [device_cid]
+            );
+            await this.App.Database.run(
+                `DELETE FROM device WHERE device_cid = ?`, [device_cid]
+            );
+            log(this.App, 'INFO', 'Device', `Removed stale device ${device_cid} for node ${node.node_cid}`);
+        }
+
+        // Drop authored settings for services that no longer exist. service_settings
+        // is keyed by endpoint_cid and is never rewritten by the rebuild, so a
+        // removed endpoint leaves an orphan that only this reconcile can clear.
+        const purged = await this.App.Database.run(
+            `DELETE FROM service_settings
+             WHERE endpoint_cid NOT IN (SELECT endpoint_cid FROM device_service WHERE endpoint_cid IS NOT NULL)`
+        );
+        if (purged?.changes) {
+            log(this.App, 'INFO', 'Device', `Purged ${purged.changes} orphaned service_settings row(s)`);
+        }
+    }
+
+    // ========================================================================
+    // NAME — centralized read/write
+    // ========================================================================
+    // ALL code that needs a device or service name (server-side) MUST go
+    // through these functions — names live only in device_service, and a
+    // device's label is its primary service's name. One chokepoint = one fix.
+
+    /**
+     * Read a device's display name (its primary service's name). Pass exactly one of:
+     *   { device_cid }
+     *   { endpoint_cid }   — resolves to the owning device (handles bridged children)
+     *   { node_cid }       — returns names of every device on the node (array)
+     *
+     * Returns the primary service's name, or null if not found.
+     * For { node_cid } the return is an array of strings (may be empty).
+     */
+    async getName({ device_cid, endpoint_cid, node_cid } = {}) {
+        if (device_cid) {
+            const row = await this.App.Database.get(
+                `SELECT name FROM device_service WHERE device_cid = ? ORDER BY sort ASC LIMIT 1`,
+                [device_cid]
+            );
+            return row?.name ?? null;
+        }
+        if (endpoint_cid) {
+            const row = await this.App.Database.get(
+                `SELECT name FROM device_service
+                 WHERE device_cid = (SELECT device_cid FROM device_service WHERE endpoint_cid = ? LIMIT 1)
+                 ORDER BY sort ASC LIMIT 1`,
+                [endpoint_cid]
+            );
+            return row?.name ?? null;
+        }
+        if (node_cid) {
+            const rows = await this.App.Database.all(
+                `SELECT ds.name FROM device_service ds
+                 JOIN device d ON d.device_cid = ds.device_cid
+                 WHERE d.node_cid = ?
+                   AND ds.sort = (SELECT MIN(x.sort) FROM device_service x WHERE x.device_cid = ds.device_cid)`,
+                [node_cid]
+            );
+            return rows.map(r => r.name).filter(Boolean);
+        }
+        return null;
+    }
+
+    /**
+     * Build a human label for a node — its node-level device's primary service
+     * name plus that device's location, e.g. "Living Room Lamp (Living Room)".
+     * Used to make system error messages readable instead of dumping a raw cid.
+     * The node-level device (bridge_cid IS NULL) is the node's representative:
+     * the device itself for a plain node, the bridge for a bridge node.
+     * Returns null when the node has no device yet (caller leaves the cid as-is).
+     */
+    async describeNode(node_cid) {
+        const row = await this.App.Database.get(
+            `SELECT ds.name, d.location_id
+               FROM device d
+               JOIN device_service ds ON ds.device_cid = d.device_cid
+              WHERE d.node_cid = ? AND d.bridge_cid IS NULL
+              ORDER BY ds.sort ASC
+              LIMIT 1`,
+            [node_cid]
+        );
+        if (!row?.name) return null;
+        if (!row.location_id) return row.name;
+        const loc = await this.App.Location.getById(row.location_id);
+        return loc?.name ? `${row.name} (${loc.name})` : row.name;
+    }
+
+    /**
+     * Replace any protocol cid embedded in a free-form string with a human label
+     * (its node's primary service name + location). Unresolvable tokens are left
+     * untouched. Centralized so user-facing messages — system error alerts in
+     * particular — read in device terms, never raw cids.
+     */
+    async friendlyMessage(text) {
+        if (!text || typeof text !== 'string') return text;
+        // Protocol.fabric.node[.endpoint...] — match the whole cid, resolve by node.
+        const cids = [...new Set(text.match(/\b[A-Za-z][A-Za-z0-9]*\.\d+\.\d+(?:\.\d+)*\b/g) || [])];
+        if (cids.length === 0) return text;
+        // Longest first so a node cid never rewrites part of a longer endpoint cid.
+        cids.sort((a, b) => b.length - a.length);
+        let result = text;
+        for (const cid of cids) {
+            const node_cid = cid.split('.').slice(0, 3).join('.');
+            const label = await this.describeNode(node_cid);
+            if (label) result = result.split(cid).join(label);
+        }
+        return result;
+    }
+
+    /**
+     * Read a service's display name (device_service.name) — the single source
+     * of truth for a given endpoint's label.
+     */
+    async getServiceName(endpoint_cid) {
+        const row = await this.App.Database.get(
+            `SELECT name FROM device_service WHERE endpoint_cid = ? LIMIT 1`,
+            [endpoint_cid]
+        );
+        return row?.name ?? null;
+    }
+
+    /**
+     * Set a device's name.
+     *
+     * MULTI-service device: it has its own name, distinct from its services —
+     * stored on the device row (device.name). Single-service device: the device
+     * IS its one service, so its label is that service's name (device_service.name)
+     * and renaming the device renames that service.
+     *
+     * Broadcasts DEVICE_UPDATED (the device-label field) and, for the
+     * single-service case, SERVICE_UPDATED for the renamed endpoint (so the
+     * service's name updates everywhere it appears, including as a group member).
+     */
+    async setName(device_cid, name) {
+        const services = await this.App.Database.all(
+            `SELECT endpoint_cid FROM device_service WHERE device_cid = ? ORDER BY sort ASC`,
+            [device_cid]
+        );
+        if (services.length === 0) return;
+
+        if (services.length > 1) {
+            await this.App.Database.run(
+                `UPDATE device SET name = ? WHERE device_cid = ?`,
+                [name || null, device_cid]
+            );
+            this.App.broadcastEvent?.(EVENTS.DEVICE_UPDATED, { device_cid, name: name || null });
+            return;
+        }
+
+        const endpoint_cid = services[0].endpoint_cid;
+        await this.App.Database.run(
+            `UPDATE device_service SET name = ? WHERE endpoint_cid = ?`,
+            [name || null, endpoint_cid]
+        );
+        this.App.broadcastEvent?.(EVENTS.DEVICE_UPDATED, { device_cid, name: name || null });
+        this.App.broadcastEvent?.(EVENTS.SERVICE_UPDATED, {
+            device_cid,
+            endpoint_cid,
+            name: name || null,
+        });
+    }
+
+    /**
+     * Reorder the services on a device. `endpoint_cids` is the desired order;
+     * each endpoint gets sort = its index in the list. Broadcasts DEVICE_UPDATED
+     * with the new order so clients can re-sort in place without a refetch.
+     */
+    async setServiceOrder(device_cid, endpoint_cids) {
+        if (!Array.isArray(endpoint_cids) || endpoint_cids.length === 0) return;
+        await this.App.Database.transaction(async (tx) => {
+            for (let i = 0; i < endpoint_cids.length; i++) {
+                await tx.run(
+                    `UPDATE device_service SET sort = ? WHERE device_cid = ? AND endpoint_cid = ?`,
+                    [i, device_cid, endpoint_cids[i]]
+                );
+            }
+        });
+        this.App.broadcastEvent?.(EVENTS.DEVICE_UPDATED, {
+            device_cid,
+            service_order: endpoint_cids,
+        });
+    }
+
+    /**
+     * Set a service's name. Broadcasts SERVICE_UPDATED for live UI patching.
+     * Pass `null` to clear (UI then falls back to the device name).
+     */
+    async setServiceName(endpoint_cid, name) {
+        await this.App.Database.run(
+            `UPDATE device_service SET name = ? WHERE endpoint_cid = ?`,
+            [name || null, endpoint_cid]
+        );
+        const row = await this.App.Database.get(
+            `SELECT device_cid FROM device_service WHERE endpoint_cid = ?`,
+            [endpoint_cid]
+        );
+        if (row) {
+            this.App.broadcastEvent?.(EVENTS.SERVICE_UPDATED, {
+                device_cid:   row.device_cid,
+                endpoint_cid,
+                name:         name || null,
+            });
+        }
+    }
+
+    // ========================================================================
+    // DELETE
+    // ========================================================================
+
+    /**
+     * Cascade-delete every device and device_service row for a node.
+     * Called from SyncService.removeNode() before the node row itself is deleted.
+     *
+     * @param {string} node_cid
+     */
+    async deleteByNode(node_cid) {
+        const rows = await this.App.Database.all(
+            `SELECT device_cid FROM device WHERE node_cid = ?`, [node_cid]
+        );
+        const device_cids = rows.map(r => r.device_cid);
+
+        for (const device_cid of device_cids) {
+            await this.App.Database.run(
+                `DELETE FROM device_service WHERE device_cid = ?`, [device_cid]
+            );
+        }
+        await this.App.Database.run(
+            `DELETE FROM device WHERE node_cid = ?`, [node_cid]
+        );
+
+        if (device_cids.length > 0) {
+            log(this.App, 'INFO', 'Device', `Deleted ${device_cids.length} device(s) for node ${node_cid}`);
+        }
+    }
+
+    // ========================================================================
+    // QUERY — DEVICE_GET_ALL payload
+    // ========================================================================
+
+    /**
+     * Build the primary_attrs array for one endpoint.
+     * Used by both getAll() and the ENDPOINT_GET_ALL command handler so the
+     * shape stays consistent across the initial load and reconnect paths.
+     *
+     * @param {Endpoint} ep           - Endpoint domain object
+     * @param {object}   allClusters  - DeviceService cluster index (cluster_cid → Cluster)
+     * @param {object}   attrDict     - Dictionaries.ATTRIBUTE_DICT
+     * @returns {object[]}
+     */
+    buildPrimaryAttrs(ep, allClusters, attrDict) {
+        const epTypeEntry = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id];
+        if (epTypeEntry?.suppress_all) return [];
+
+        // Explicit primary-cluster mapping per endpoint type (from endpoint_type_dict).
+        // null when the type hasn't been seeded yet — client falls back to the
+        // legacy "first non-utility" heuristic via pickPrimaryAttr().
+        const primary_cluster_id = epTypeEntry?.primary_cluster_id ?? null;
+
+        const result = [];
+
+        for (const cl of Object.values(allClusters)) {
+            if (!cl.cluster_cid.startsWith(ep.endpoint_cid + '.')) continue;
+            if (!cl.hasPrimaryAttribute()) continue;
+
+            const clusterAttrs      = attrDict?.[ep.protocol]?.[cl.cluster_id] ?? {};
+            const clusterDictEntry  = this.App.Dictionaries?.CLUSTER_DICT?.[ep.protocol]?.[cl.cluster_id];
+            const cluster_system_name = clusterDictEntry?.system_name ?? null;
+            const is_utility        = !!clusterDictEntry?.is_utility;
+            const is_primary        = primary_cluster_id != null && cl.cluster_id === primary_cluster_id;
+            const primaryAttrDef    = clusterAttrs[0] ?? null;  // attribute_id 0 = primary
+
+            if (!primaryAttrDef?.system_name) continue;
+
+            // Primary attribute entry
+            result.push({
+                cluster_cid:         cl.cluster_cid,
+                cluster_id:          cl.cluster_id,
+                cluster_system_name,
+                endpoint_id:         ep.endpoint_id,
+                attribute_id:        primaryAttrDef.attribute_id ?? 0,
+                system_name:         primaryAttrDef.system_name,
+                is_utility,
+                is_primary,
+                is_telemetry:        this.App.TelemetryLog.isTelemetry(primaryAttrDef),
+                type:                primaryAttrDef.type ?? null,
+                precision:           primaryAttrDef.precision ?? null,
+                value:               cl.getPrimaryAttribute(),
+                display_value:       cl.getPrimaryDisplayName() ?? String(cl.getPrimaryAttribute() ?? ''),
+                hot_value:           cl.getPrimaryHotValue(),
+            });
+
+            // Extra attributes flagged on attribute_dict (e.g. thermostat setpoints).
+            // Inherit is_utility / is_primary from the parent cluster so the extras
+            // group naturally with their cluster's primary entry.
+            const extraDefs = Object.values(clusterAttrs).filter(a => a.include_with_primary);
+            for (const attrDef of extraDefs) {
+                const value = cl.getAttribute(attrDef.attribute_id);
+                if (value == null) continue;
+                result.push({
+                    cluster_cid:         cl.cluster_cid,
+                    cluster_id:          cl.cluster_id,
+                    cluster_system_name,
+                    endpoint_id:         ep.endpoint_id,
+                    attribute_id:        attrDef.attribute_id,
+                    system_name:         attrDef.system_name,
+                    is_utility,
+                    is_primary,
+                    is_telemetry:        this.App.TelemetryLog.isTelemetry(attrDef),
+                    type:                attrDef.type ?? null,
+                    precision:           attrDef.precision ?? null,
+                    value,
+                    display_value:       cl.getDisplayName(attrDef.attribute_id) ?? String(value),
+                    hot_value:           null,
+                });
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * Whether an endpoint exposes at least one trigger-eligible attribute (one
+     * not flagged suppress_trigger). Drives watch-source eligibility. Shared by
+     * buildServicePojo and the ENDPOINT_GET_ALL endpoint list so the rule can't
+     * drift between the two.
+     *
+     * @param {Endpoint} ep
+     * @param {object}   allClusters - DeviceService cluster index
+     * @param {object}   attrDict    - Dictionaries.ATTRIBUTE_DICT
+     * @returns {boolean}
+     */
+    hasTriggerAttrs(ep, allClusters, attrDict) {
+        return ep.endpoint_id > 0 && Object.values(allClusters)
+            .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
+            .some(cl => cl.getAttributeIds().some(attr_id =>
+                !attrDict?.[ep.protocol]?.[cl.cluster_id]?.[attr_id]?.suppress_trigger));
+    }
+
+    /**
+     * Build the canonical per-service POJO. Single source of truth for the
+     * service shape so the full device list (getAll) and the single-device
+     * assembly (Commands._assembleDevice) can never drift — the drift that
+     * previously left on_off_cluster_cid off the getAll() services.
+     *
+     * The row `s` must carry the override columns (user_override_seconds,
+     * override_indicator_cid, override_indicator_type); both callers select them.
+     *
+     * @param {object} s           - device_service row
+     * @param {object} allClusters - DeviceService.getAllClusters() snapshot
+     * @param {object} attrDict    - Dictionaries.ATTRIBUTE_DICT
+     * @returns {object} service POJO
+     */
+    buildServicePojo(s, allClusters, attrDict) {
+        const ep = this.App.DeviceService.getEndpoint(s.endpoint_cid);
+
+        // Per-service config, present on every service POJO. level_curve_cid is a
+        // reference into the reusable App.Curve library ("brightness by time of
+        // day"); the resolved name rides along for display.
+        const level_curve_cid  = s.level_curve_cid ?? null;
+        const level_curve_name = level_curve_cid
+            ? (this.App.Curve?.getById(level_curve_cid)?.name ?? null)
+            : null;
+        const override = {
+            user_override_seconds:   s.user_override_seconds ?? null,
+            // Resolved server-side (null → global default) so the client can gate the
+            // hold-indicator row without re-deriving the default: true for the toggle
+            // latch and every timed window, false only for Off.
+            override_engages_hold:   this.App.DeviceService.overrideEngagesHold(s.user_override_seconds ?? null),
+            override_indicator_cid:  s.override_indicator_cid ?? null,
+            override_indicator_type: s.override_indicator_type ?? 'cluster',
+            level_curve_cid,
+            level_curve_name,
+        };
+
+        // Endpoint not yet in the in-memory index (mid-sync / removed) — return
+        // the minimal shape the clients tolerate.
+        if (!ep) {
+            return {
+                endpoint_cid:       s.endpoint_cid,
+                endpoint_id:        null,
+                endpoint_type_name: null,
+                name:               s.name ?? null,
+                primary_attrs:      [],
+                has_trigger_attrs:  false,
+                on_off_cluster_cid: null,
+                ...override,
+            };
+        }
+
+        const has_trigger_attrs = this.hasTriggerAttrs(ep, allClusters, attrDict);
+
+        const dict_type_name = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id]?.name ?? null;
+
+        return {
+            endpoint_cid:           ep.endpoint_cid,
+            endpoint_id:            ep.endpoint_id,
+            endpoint_type_id:       ep.endpoint_type_id,
+            endpoint_type_name:     ep.endpoint_type_name,
+            endpoint_type_category: ep.endpoint_type_category,
+            name:                   s.name ?? null,
+            icon_name:              dict_type_name,  // canonical type key for CONTROL_REGISTRY/icon lookup
+            primary_attrs:          this.buildPrimaryAttrs(ep, allClusters, attrDict),
+            has_trigger_attrs,
+            on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
+            ...override,
+        };
+    }
+
+    /**
+     * Order a device's service rows by sort and identify the representative row.
+     * There is no primary flag anymore: services come out in sort order and the
+     * representative ("primary") is simply the first (lowest sort). Its name is
+     * the device's display label, and the client treats services[0] as the hero.
+     * Shared by getAll() and the single-device assembler in Commands.js.
+     *
+     * @param {object[]} rows - device_service rows (need endpoint_cid, sort)
+     * @returns {{ services: object[], primary: object|null }}
+     */
+    orderServicesPrimaryFirst(rows) {
+        const list = (rows ?? []).slice().sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+        return { services: list, primary: list[0] ?? null };
+    }
+
+    /**
+     * Return every device with its services and all per-service fields the
+     * home-screen card needs (no further server calls required from the client).
+     *
+     * Joins the live DeviceService indexes for protocol/runtime info — DB only
+     * holds the persistent user-facing fields (location_id, grouping). A device's
+     * name + primary_endpoint_cid are derived from its primary service.
+     */
+    async getAll() {
+        const device_rows = await this.App.Database.all(
+            `SELECT device_cid, name, serial_number, location_id, node_cid, bridge_cid, is_bridge FROM device`
+        );
+        const service_rows = await this.App.Database.all(
+            `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name,
+                    ss.user_override_seconds, ss.override_indicator_cid,
+                    ss.override_indicator_type, ss.level_curve_cid
+             FROM device_service ds
+             LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid`
+        );
+
+        // offline_tier is an admin-set node flag that drives offline alerting and
+        // card colour. Batch-loaded so the list stays one query, not one per node.
+        const node_rows  = await this.App.Database.all(`SELECT node_cid, offline_tier FROM node`);
+        const tierByNode = new Map(node_rows.map(r => [r.node_cid, r.offline_tier ?? 'non_critical']));
+
+        const servicesByDevice = new Map();
+        for (const r of service_rows) {
+            if (!servicesByDevice.has(r.device_cid)) servicesByDevice.set(r.device_cid, []);
+            servicesByDevice.get(r.device_cid).push(r);
+        }
+
+        const allClusters = this.App.DeviceService.getAllClusters();
+        const attrDict    = this.App.Dictionaries?.ATTRIBUTE_DICT;
+
+        const devices = [];
+        for (const dev of device_rows) {
+            const node = this.App.DeviceService.getNode(dev.node_cid);
+
+            // Status / connectivity comes from the underlying node.
+            const status    = node?.status    ?? 2;
+            const protocol  = node?.protocol  ?? null;
+            const wifi_rssi = node ? this.App.DeviceService.getWifiRssi(dev.node_cid, protocol) : null;
+            const is_thread = node ? this.App.DeviceService.isThread(dev.node_cid, protocol)   : false;
+            const battery   = node ? this.App.DeviceService.getBatteryLevel(dev.node_cid, protocol) : null;
+
+            const is_bridge = dev.is_bridge;
+
+            const { services: rawServices, primary } =
+                this.orderServicesPrimaryFirst(servicesByDevice.get(dev.device_cid));
+
+            const services = rawServices.map(s => this.buildServicePojo(s, allClusters, attrDict));
+
+            devices.push({
+                device_cid:           dev.device_cid,
+                // Multi-service devices carry their own name (device.name);
+                // single-service devices self-label from their one service.
+                name:                 (services.length > 1 ? dev.name : primary?.name) ?? null,
+                serial_number:        dev.serial_number,
+                location_id:          dev.location_id,
+                node_cid:             dev.node_cid,
+                bridge_cid:           dev.bridge_cid,
+                // Product/vendor identity → the multi-service container's label
+                // (single-service devices self-label from their one service).
+                vendor_name:          node?.vendor_name  ?? null,
+                product_name:         node?.product_name ?? null,
+                primary_endpoint_cid: primary?.endpoint_cid ?? null,
+                protocol,
+                status,
+                is_bridge,
+                offline_tier:         tierByNode.get(dev.node_cid) ?? 'non_critical',
+                wifi_rssi,
+                is_thread,
+                battery,
+                services,
+            });
+        }
+
+        // Attach the most recent attribute_change timestamp to each service.
+        const allEpCids = devices.flatMap(d =>
+            d.services.filter(s => s.endpoint_id > 0 && s.endpoint_cid).map(s => s.endpoint_cid)
+        );
+        const tsMap = await this.getLastChangedMap(allEpCids);
+        for (const dev of devices) {
+            for (const svc of dev.services) {
+                svc.last_changed = tsMap.get(svc.endpoint_cid) ?? null;
+            }
+        }
+
+        // Time-offline for currently-offline devices, from the node_status event
+        // log (last_seen is unreliable). Online devices carry null.
+        const offlineNodeCids = [...new Set(devices.filter(d => d.status !== 1).map(d => d.node_cid))];
+        const sinceByNode = new Map();
+        if (offlineNodeCids.length > 0) {
+            const placeholders = offlineNodeCids.map(() => '?').join(',');
+            const rows = await this.App.Database.all(
+                `SELECT target_cid, MAX(timestamp) AS ts FROM event_log
+                  WHERE event_type = 'node_status' AND new_value = 'offline'
+                    AND target_cid IN (${placeholders})
+                  GROUP BY target_cid`,
+                offlineNodeCids
+            );
+            for (const r of rows) sinceByNode.set(r.target_cid, r.ts);
+        }
+        for (const dev of devices) {
+            dev.offline_since = dev.status !== 1 ? (sinceByNode.get(dev.node_cid) ?? null) : null;
+        }
+
+        return devices;
+    }
+
+    /**
+     * Build a device-shaped POJO for a group of services (cluster_group).
+     *
+     * A group's members are individual clusters spread across real devices.
+     * We surface the group to the client as a synthetic "device" whose services
+     * are those members, so the existing multi-service device card and detail
+     * page render it with no group-specific layout. Member services are pulled
+     * straight from the already-assembled `devices` list (getAll output) so live
+     * values, icons and last_changed flow through with zero re-query.
+     *
+     * Each member service is annotated with the member's own cluster_cid (needed
+     * to remove it) plus its owning device's name and location_id (so the detail
+     * page can label each row and show its location on the line below).
+     *
+     * @param {object}   group   - { cluster_group_cid, name, members: [cluster_cid] }
+     * @param {object[]} devices - assembled device list from getAll()
+     * @returns {object} device-shaped POJO with is_group: true
+     */
+    buildGroupDevice(group, devices) {
+        // endpoint_cid → { svc, dev } from the live device list.
+        const byEndpoint = new Map();
+        for (const dev of devices) {
+            for (const svc of (dev.services || [])) {
+                if (svc.endpoint_cid) byEndpoint.set(svc.endpoint_cid, { svc, dev });
+            }
+        }
+
+        const services = [];
+        let anyOnline = false;
+        let cluster_system_name = null;
+
+        for (const cluster_cid of (group.members || [])) {
+            const endpoint_cid = cluster_cid.split('.').slice(0, -1).join('.');
+            const found = byEndpoint.get(endpoint_cid);
+            if (!found) continue;
+            const { svc, dev } = found;
+            if (dev.status === 1) anyOnline = true;
+
+            // The shared cluster type drives the watch editor's Turn On / Turn
+            // Off availability — same field GROUP_GET_ALL annotates.
+            if (!cluster_system_name) {
+                cluster_system_name = (svc.primary_attrs || [])
+                    .find(a => a.cluster_cid === cluster_cid)?.cluster_system_name ?? null;
+            }
+
+            services.push({
+                ...svc,
+                member_cluster_cid: cluster_cid,
+                device_name:        dev.name ?? null,
+                location_id:        dev.location_id ?? null,
+                // Per-member chrome: a group is NOT the member's native device
+                // card, so each member renders as a standalone single-service
+                // card and needs its own parent-device status / badges.
+                status:             dev.status,
+                protocol:           dev.protocol ?? null,
+                is_thread:          dev.is_thread ?? null,
+                battery:            dev.battery ?? null,
+                wifi_rssi:          dev.wifi_rssi ?? null,
+                offline_since:      dev.offline_since ?? null,
+                offline_tier:       dev.offline_tier ?? 'non_critical',
+            });
+        }
+
+        return {
+            device_cid:          group.cluster_group_cid,
+            name:                group.name,
+            is_group:            true,
+            cluster_system_name,
+            node_cid:            null,
+            bridge_cid:          null,
+            primary_endpoint_cid: null,
+            protocol:            null,
+            location_id:         null,
+            status:              anyOnline ? 1 : 2,
+            services,
+        };
+    }
+
+    /**
+     * Build a synthetic device-shaped POJO for a Kit so the client renders it
+     * through the same container-card path as a multi-service device / group.
+     *
+     * A Kit is a "dumb" co-location of DISSIMILAR services (a viewport, not a
+     * controllable unit): unlike a Group it has NO shared cluster type and NO
+     * collective control. Members are ENDPOINTS (whole service leaves), keyed by
+     * endpoint_cid. Each member service is annotated with its owning device's
+     * status / location / badges so it renders as a standalone single-service
+     * card (same per-member chrome buildGroupDevice produces).
+     *
+     * @param {object}   kit     - { kit_cid, name, members: [endpoint_cid] }
+     * @param {object[]} devices - assembled device list from getAll()
+     * @returns {object} device-shaped POJO with is_kit: true
+     */
+    buildKitDevice(kit, devices) {
+        // endpoint_cid → { svc, dev } from the live device list.
+        const byEndpoint = new Map();
+        for (const dev of devices) {
+            for (const svc of (dev.services || [])) {
+                if (svc.endpoint_cid) byEndpoint.set(svc.endpoint_cid, { svc, dev });
+            }
+        }
+
+        const services = [];
+        let anyOnline = false;
+
+        for (const endpoint_cid of (kit.members || [])) {
+            const found = byEndpoint.get(endpoint_cid);
+            if (!found) continue;
+            const { svc, dev } = found;
+            if (dev.status === 1) anyOnline = true;
+
+            services.push({
+                ...svc,
+                device_name:   dev.name ?? null,
+                location_id:   dev.location_id ?? null,
+                // Per-member chrome: a kit is NOT the member's native device card,
+                // so each member renders as a standalone single-service card and
+                // needs its own parent-device status / badges.
+                status:        dev.status,
+                protocol:      dev.protocol ?? null,
+                is_thread:     dev.is_thread ?? null,
+                battery:       dev.battery ?? null,
+                wifi_rssi:     dev.wifi_rssi ?? null,
+                offline_since: dev.offline_since ?? null,
+                offline_tier:  dev.offline_tier ?? 'non_critical',
+            });
+        }
+
+        return {
+            device_cid:          kit.kit_cid,
+            name:                kit.name,
+            is_kit:              true,
+            node_cid:            null,
+            bridge_cid:          null,
+            primary_endpoint_cid: null,
+            protocol:            null,
+            location_id:         null,
+            status:              anyOnline ? 1 : 2,
+            services,
+        };
+    }
+
+    /**
+     * Build a Map of endpoint_cid → most-recent attribute_change timestamp.
+     * One batch query covers every endpoint; results are aggregated in JS.
+     * Centralised so getAll(), the DEVICE_GET single-device assembler, and
+     * DEVICE_SYNC_STATE all derive last_changed identically.
+     *
+     * @param {string[]} endpoint_cids
+     * @returns {Promise<Map<string,string>>}
+     */
+    async getLastChangedMap(endpoint_cids) {
+        const tsMap = new Map();
+        const epCids = [...new Set((endpoint_cids || []).filter(Boolean))];
+        if (epCids.length === 0) return tsMap;
+
+        const patterns    = epCids.map(ep => `${ep}.%`);
+        const whereClause = patterns.map(() => 'target_cid LIKE ?').join(' OR ');
+
+        // Fold a result set's per-target_cid timestamps into the per-endpoint map,
+        // keeping the most recent. ISO timestamps compare correctly as strings.
+        const merge = (rows) => {
+            for (const row of rows) {
+                if (!row.last_changed) continue;
+                const parts  = row.target_cid.split('.');
+                if (parts.length < 4) continue;
+                const ep_cid = parts.slice(0, 4).join('.');
+                const cur    = tsMap.get(ep_cid);
+                if (!cur || row.last_changed > cur) tsMap.set(ep_cid, row.last_changed);
+            }
+        };
+
+        try {
+            // "Last updated" must span BOTH stores: discrete attribute changes live
+            // in event_log, but continuous sensor readings (is_telemetry=1:
+            // temperature, humidity, illuminance, …) live in the telemetry table.
+            // Considering only event_log left telemetry-only services (e.g. a
+            // humidity sensor) with no timestamp at all.
+            const [eventRows, telemetryRows] = await Promise.all([
+                this.App.Database.all(
+                    `SELECT target_cid, MAX(timestamp) AS last_changed
+                     FROM event_log
+                     WHERE event_type = 'attribute_change' AND (${whereClause})
+                     GROUP BY target_cid`,
+                    patterns
+                ),
+                this.App.Database.all(
+                    `SELECT target_cid, MAX(recorded_at) AS last_changed
+                     FROM telemetry
+                     WHERE ${whereClause}
+                     GROUP BY target_cid`,
+                    patterns
+                ),
+            ]);
+            merge(eventRows);
+            merge(telemetryRows);
+        } catch { /* non-fatal — callers default last_changed to null */ }
+
+        return tsMap;
+    }
+}

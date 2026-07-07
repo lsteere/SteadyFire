@@ -1,0 +1,148 @@
+// ============================================================================
+// _serviceCard.jsx
+// ============================================================================
+// The reusable service card — status + control for ONE service (endpoint).
+// It renders in two modes:
+//
+//   • EMBEDDED (default) — a compact leaf inside a device / group / set
+//     container or the device page's service list. No device-level chrome
+//     (no battery / thread / wifi / protocol badges, no location), because the
+//     surrounding container already supplies the device identity.
+//
+//   • STANDALONE — pass the `standalone` prop when this service appears on its
+//     OWN, outside its native device container (a single-service device card,
+//     a per-service favorite, a SET member …). It then adopts the full
+//     single-service-device-card format: ⚠/label + badges, location line,
+//     offline treatment, and a favorite/drag-top + power-bottom right column.
+//     The chrome (label, location, badges, drag) belongs to the parent device
+//     and is supplied by the caller via `standalone`.
+//
+//   The favorite star is a first-class `favorite` prop ({cid, favorites,
+//   onToggle, exclusiveWith}) that works in BOTH modes — favoriting is
+//   per-service, so an embedded leaf in a multi-service device gets its own
+//   star keyed by its endpoint_cid.
+//
+//   <ServiceCard svc primaryAttr onOffAttr levelAttr online send onOpen favorite />
+//   <ServiceCard … standalone={{ label, locationName, protocol, isThread,
+//       wifiRssi, battery, offlineSince, dragHandle }} />
+
+import { formatDateTime, formatElapsedSince, serviceLabel, offlineWarns, cardStatusFor } from '../utils/helpers.js';
+import { useUser } from '../context/UserContext.js';
+import { COMMANDS } from '../../../shared/Shared.js';
+import { PowerIcon, FavoriteButton } from '../utils/Icons.jsx';
+import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
+import { CONTROL_REGISTRY } from './controls/index.js';
+import { useT } from '../context/I18nContext.jsx';
+
+export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelAttr = null, online = true, send, onOpen = null, standalone = null, favorite = null, dragHandle = null }) {
+    const { settings } = useUser();
+    const { t } = useT();
+
+    const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
+    const isOn = onOffAttr?.hot_value === 1 || onOffAttr?.value === 1;
+
+    // Value line — identical in both modes: brightness % (for dimmables) +
+    // last-changed time, coloured by on/off. (A sensor's reading is shown on
+    // its icon via the custom control.)
+    const levelPct = (() => {
+        if (!levelAttr || primaryAttr?.cluster_system_name === 'LevelControl' || levelAttr.value == null) return null;
+        const dv = levelAttr.display_value;
+        return (dv && String(dv).endsWith('%')) ? dv : null;
+    })();
+    const lastChanged = formatDateTime(svc.last_changed, settings);
+
+    // Standalone carries the parent device's chrome; embedded shows the bare
+    // service name only.
+    const sa = standalone;
+    const name = sa?.label ?? serviceLabel(svc);
+
+    // In STANDALONE mode the card is on its own, so it owns its offline tint
+    // (embedded leaves inherit the tint from their container instead). Same
+    // (online, tier) → data-status mapping as a device card wrapper.
+    const cardStatus = sa ? cardStatusFor(online, sa.tier) : undefined;
+
+    return (
+        <div className="card-layout" data-status={cardStatus} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={onOpen ? () => onOpen(svc) : undefined}>
+
+            <div
+                className="card-right"
+                style={{ position: 'relative', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', width: 60 }}
+                onClick={e => e.stopPropagation()}
+            >
+                {CustomControl
+                    ? <CustomControl service={svc} online={online} iconHeight={45} />
+                    : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} />}
+            </div>
+
+            <div className="card-left" style={{ flexDirection: 'row', gap: 8, alignItems: 'stretch' }}>
+
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                    <div className="name font-lg">
+                        {sa && !online && offlineWarns(sa.tier) && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
+                        {name}
+                    </div>
+
+                    {sa?.locationName && <div className="dim font-md" style={{ textAlign: 'left' }}>{sa.locationName}</div>}
+
+                    {sa && !online ? (
+                        <div className="device-values-group" style={{ marginTop: 0 }}>
+                            {/* Benign offline is normal — style it like the muted
+                                timestamp line. Only warning/critical tiers stand out. */}
+                            <span className={offlineWarns(sa.tier) ? 'primary-value font-lg' : 'dim font-md'}>
+                                Offline{sa.offlineSince && <span> · {formatElapsedSince(sa.offlineSince)}</span>}
+                            </span>
+                        </div>
+                    ) : (levelPct || lastChanged) && (
+                        <div className="device-values-group" style={{ marginTop: 0 }}>
+                            <span className={`${isOn ? 'primary-value' : 'dim'} font-md`}>
+                                {levelPct && <span>{levelPct}</span>}
+                                {lastChanged && <span className="dim">{levelPct ? ' | ' : ''}{lastChanged}</span>}
+                            </span>
+                        </div>
+                    )}
+                </div>
+
+                {/* Right column: badges + favorite/drag pinned top, power pinned
+                    bottom (whichever are present). Badges live here — on the top
+                    row inline with the favorite — so a wrapping title can't drag
+                    them onto a second line. The drag handle can come in as a
+                    top-level prop (embedded member rows) or via standalone. */}
+                {(() => {
+                    const handle = dragHandle ?? sa?.dragHandle;
+                    const hasBadges = !!(sa && (sa.protocol || sa.isThread || (online && sa.wifiRssi != null) || (online && sa.battery != null)));
+                    const hasTop = hasBadges || favorite || handle;
+                    return (
+                    <div
+                        style={{ display: 'flex', flexDirection: 'column', justifyContent: hasTop ? 'space-between' : 'flex-end', alignItems: 'flex-end', flexShrink: 0 }}
+                        onPointerDown={e => e.stopPropagation()}
+                    >
+                    {hasTop && (
+                        <div className="row-actions">
+                            {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} wifiRssi={sa.wifiRssi} battery={sa.battery} online={online} />}
+                            {favorite && (
+                                <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
+                                    <FavoriteButton cid={favorite.cid} favorites={favorite.favorites} onToggle={() => favorite.onToggle(favorite.cid, { exclusiveWith: favorite.exclusiveWith })} />
+                                </span>
+                            )}
+                            {handle && (
+                                <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>{handle}</span>
+                            )}
+                        </div>
+                    )}
+                    {online && onOffAttr && (
+                        <button
+                            style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
+                            title={isOn ? t('device.turn_off') : t('device.turn_on')}
+                            onClick={e => { e.stopPropagation(); send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: onOffAttr.cluster_cid, command: 'Toggle' }).catch(() => {}); }}
+                        >
+                            <PowerIcon tone={isOn ? 'accent-amber' : 'muted'} />
+                        </button>
+                    )}
+                </div>
+                ); })()}
+
+            </div>
+
+        </div>
+    );
+}

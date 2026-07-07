@@ -1,0 +1,50 @@
+// ============================================================================
+// pageHeader.jsx
+// ============================================================================
+// Home header:    <Header connected onAdd modes activeModeCid onModeActivate onModeDeactivate />
+// Sub-screen:     <Header title onClose onAdd={optional} actions={optional} />
+
+import { useRef, useLayoutEffect } from 'react';
+import MenuHamburger from './_menuHamburger.jsx';
+import { AddIcon, BackIcon, HomeIcon, NotesIcon }  from '../utils/Icons.jsx';
+import { useNav } from '../context/NavContext.js';
+import { useT } from '../context/I18nContext.jsx';
+
+export default function Header({ title, onClose, actions, onAdd }) {
+    const { onFavorites, onNotes } = useNav();
+    const { t } = useT();
+
+    // Publish the header's real height as --sticky-card-top so sticky card
+    // headers (.card-header--sticky) pin exactly below this bar. Measured, not
+    // hardcoded: the bar is rem-sized, so its height follows the browser font
+    // size. Set on :root once per mount (all header variants are ~equal).
+    const barRef = useRef(null);
+    useLayoutEffect(() => {
+        if (barRef.current) {
+            document.documentElement.style.setProperty('--sticky-card-top', `${barRef.current.offsetHeight}px`);
+        }
+    }, []);
+
+    if (onClose) {
+        return (
+            <div className="page-header" ref={barRef}>
+                <button className="btn btn-icon" onClick={onFavorites} title={t('common.home')}><HomeIcon /></button>
+                <button className="btn btn-icon" onClick={onClose} title={t('common.back')}><BackIcon /></button>
+                <h2 className="font-lg">{title}</h2>
+                {actions}
+                {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('common.add')}><AddIcon/></button>}
+                <MenuHamburger />
+            </div>
+        );
+    }
+
+    return (
+        <header ref={barRef}>
+            <div className="header-center">
+                <h1 className="font-xl">RapidFyer</h1>
+            </div>
+            <button className="btn btn-icon" onClick={onNotes} title={t('menu.notes')}><NotesIcon/></button>
+            <MenuHamburger />
+        </header>
+    );
+}

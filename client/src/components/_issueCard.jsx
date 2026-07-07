@@ -1,0 +1,25 @@
+// ============================================================================
+// _issueCard.jsx
+// ============================================================================
+// Card wrapper for an editable routine/watch row. Centralizes the "broken"
+// tint so every list (Routines, Triggers, device-page Watches) behaves the
+// same: the card colours by the offending device's offline tier, and the tint
+// is suppressed while the card is expanded for editing (the editor body must
+// not inherit a warning/error background).
+//
+// Props:
+//   record   — the routine or trigger
+//   devices  — full device list (needed to resolve the offending tier colour)
+//   routines — full routine list (lets a watch resolve a broken routine it runs)
+//   expanded — true while this card's editor is open → no tint
+//   children — the CardRoutine / CardWatch content
+
+import { brokenCardStatus } from '../utils/helpers.js';
+
+export default function IssueCard({ record, devices, routines, expanded, children }) {
+    return (
+        <div className="card" data-status={expanded ? undefined : brokenCardStatus(record, devices, routines)}>
+            {children}
+        </div>
+    );
+}

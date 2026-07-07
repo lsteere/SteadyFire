@@ -1,0 +1,46 @@
+.tabBar { display: flex; border-bottom: 1px solid var(--border); }
+
+.tab {
+    flex: 1;
+    padding: 10px;
+    text-align: center;
+    cursor: pointer;
+    color: var(--text-muted);
+    border-bottom: 2px solid transparent;
+    transition: color var(--t), border-color var(--t);
+}
+
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+.tabPanel        { display: none; flex-direction: column; gap: 12px; }
+.tabPanel.active { display: flex; }
+
+.videoContainer {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    background: var(--video-bg);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.videoContainer video { width: 100%; height: 100%; object-fit: cover; }
+
+.scanFrame {
+    position: absolute;
+    inset: 20%;
+    border: 2px solid var(--accent);
+    border-radius: 6px;
+    pointer-events: none;
+}
+
+.scanHint { text-align: center; color: var(--text-muted); }
+
+.statusMsg         { text-align: center; min-height: 1.2em; color: var(--text-muted); }
+.statusMsg.error   { color: var(--offline); }
+.statusMsg.success { color: var(--online); }
+
+.namingPanel { display: flex; flex-direction: column; gap: 10px; }
+.nameRow     { display: flex; flex-direction: column; gap: 4px; }
+.nameRowLabel { color: var(--text-muted); font-size: 0.85em; }
+.nameRow input { width: 100%; }

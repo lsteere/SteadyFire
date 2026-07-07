@@ -1,0 +1,909 @@
+// ============================================================================
+// YOLINK PROTOCOL ADAPTER
+// ============================================================================
+// All YoLink-specific logic lives here (the analogue of Matter.js).
+// Extends ProtocolAdapter -- implements the standard adapter interface so
+// SyncService/DeviceService drive it without knowing anything about YoLink's
+// cloud API or MQTT wire format.
+//
+// YoLink is the architecture's second protocol and is deliberately UNLIKE
+// Matter, to test the protocol-neutral seams:
+//   - Transport is CLOUD: REST (BDDP/BUDP over HTTPS) for control + an MQTT
+//     subscription for asynchronous device reports. No local mesh, no
+//     commissioning, no Thread.
+//   - Identity is an account (UAC credentials) + a "home"; there is no fabric
+//     in the Matter sense, so the YoLink home id stands in as the fabric_id.
+//   - Devices are FLAT and typed (Outlet, MotionSensor, ...) with a single
+//     state blob -- there is no endpoint/cluster/attribute tree on the wire.
+//     This adapter SYNTHESIZES that tree from the device type using DATABASE-
+//     DRIVEN definitions (the yolink_*_map tables, loaded into _MODEL at
+//     connect() by _loadCatalog; the successor to the old hardcoded _DEVICE_MAP),
+//     emitting the SAME canonical cluster ids + raw value shapes as Matter
+//     (On/Off -> boolean, Occupancy -> 0/1, battery -> Matter 0-200 scale) so
+//     the domain + client layers treat YoLink and Matter devices identically.
+//     The one bit of per-value code that remains is the closed _TRANSFORMS
+//     registry the map rows reference; new device types are just new rows.
+//
+// node_id is the YoLink device id (a hex string) used verbatim -- the cid
+// contract treats node_id as an opaque string (see shared/cid.js), so no
+// numeric coercion is needed anywhere in this adapter.
+//
+// Sync cache (_SYNC_CACHE): getNodeList() fetches the device list + each
+// device's live state and stores them by node_id (deviceId). getEndpointList()
+// and getClusterList() read from this cache -- no extra round-trips during a
+// sync cycle. Raw YoLink objects never leave this file.
+//
+// This is the ONLY file that knows about YoLink's data structures.
+// ============================================================================
+
+import mqtt from 'mqtt';
+import { ProtocolAdapter } from './ProtocolAdapter.js';
+import { EVENTS }          from '../../../shared/Shared.js';
+import { log }             from '../../../shared/Utils.js';
+import { buildId, parseId } from '../../../shared/cid.js';
+import { Fabric }          from '../domain/Fabric.js';
+import { Node }            from '../domain/Node.js';
+
+// YoLink puts a device's readings under `data.state` when getState returns a full
+// object, but MQTT reports frequently send `data.state` as a bare STATUS STRING
+// (e.g. "normal"/"alert") with the readings hoisted to the `data` root. Return
+// whichever object actually holds the readings so extractors don't silently miss
+// them (reading `"normal".temperature` yields undefined → the value is dropped).
+function _stateObj(data) {
+    return (data?.state && typeof data.state === 'object') ? data.state : (data ?? {});
+}
+
+// Coerce to a finite Number, or null when absent/non-numeric. Lets an extractor
+// declare an attribute's STRUCTURE unconditionally while leaving its VALUE
+// unknown (null) — structure must never depend on a value being present, or the
+// cluster would go un-indexed and a later live report would have nowhere to land.
+function _num(v) {
+    if (v == null) return null;
+    const n = Number(v);
+    return Number.isNaN(n) ? null : n;
+}
+
+export class YoLink extends ProtocolAdapter {
+    static TOKEN_REFRESH_MARGIN_MS = 60_000;   // refresh this long before expiry
+    static REQUEST_TIMEOUT_MS      = 15_000;
+    static PING_TIMEOUT_MS         = 8_000;
+    static RECONNECT_DELAY_MS      = 5_000;
+    // YoLink returns "Device is busy" (code 020104) when a command lands while the
+    // device is mid-operation; brief backoff + a couple retries clears it.
+    static BUSY_RETRY_MS           = 1_200;
+    static BUSY_MAX_ATTEMPTS       = 3;
+    // Brightness sends are coalesced to the latest value and throttled to this
+    // interval (first send immediate), keeping under YoLink's ~6 req/device/min
+    // cap and giving the dimmer time to finish each level. Each level's busy
+    // retries are bounded so a stuck device doesn't loop forever.
+    static LEVEL_MIN_INTERVAL_MS   = 3_000;
+    static LEVEL_MAX_BUSY          = 5;
+
+    // ── Value transforms ────────────────────────────────────────────────────
+    // Device-type synthesis is DATABASE-DRIVEN (yolink_endpoint_map /
+    // _attribute_map / _command_map, loaded into _MODEL at connect()). The map
+    // rows name a transform here to convert a native YoLink field value into a
+    // canonical value that MATCHES Matter's raw wire form, so the shared
+    // (protocol='YoLink') dictionary rows resolve YoLink and Matter identically.
+    // This closed registry is the ONLY per-value code left; a new device type is
+    // just new map rows unless it needs a genuinely new primitive.
+    // Signature: (raw, arg, blob) -> canonical value | null. Structure never
+    // depends on a value being present — null just means "unknown right now".
+    static _TRANSFORMS = {
+        // status token -> boolean (On/Off cluster 6, BooleanState cluster 69).
+        // arg.true = the token that means true; arg.default (optional) is the
+        // value when the field is absent — used by the state-less garage
+        // controller so its OnOff attribute is always present (defaults closed).
+        bool_token:    (v, a) => v == null ? (a && 'default' in a ? a.default : null) : (v === a.true),
+        // status token -> 1/0 (Occupancy cluster 1030 expects a numeric bit).
+        bool_num:      (v, a) => v == null ? null : (v === a.true ? 1 : 0),
+        // ambient/onboard temperature -> Matter raw °C × 100 (multiplier 0.01).
+        temp_c100:     (v)    => { const n = _num(v); return n == null ? null : Math.round(n * 100); },
+        // relative humidity -> Matter raw %RH × 100 (unit "0.01% RH").
+        humidity_c100: (v)    => { const n = _num(v); return n == null ? null : Math.round(n * 100); },
+        // YoLink battery 0-4 level -> Matter BatPercentRemaining 0-200 (level×50).
+        battery_50:    (v)    => { const n = _num(v); return n == null ? null : Math.max(0, Math.min(200, n * 50)); },
+        // YoLink brightness 0-100 -> Matter CurrentLevel raw 0-254.
+        level:         (v)    => { const n = _num(v); return n == null ? null : Math.round((n / 100) * 254); },
+        // RF signal: read loraInfo.signal (RSSI dBm) straight off the blob — it's
+        // per-node and rides MQTT reports only, so getState-derived tuples are
+        // null (later backfilled from the persisted value in _backfillRssi).
+        signal:        (_v, _a, blob) => _num(blob?.loraInfo?.signal),
+    };
+
+    // ── Command param builders ──────────────────────────────────────────────
+    // For commands whose YoLink params are COMPUTED from the command value
+    // (can't be a static template). Named by yolink_command_map.param_transform.
+    static _PARAM_BUILDERS = {
+        // MoveToLevel(WithOnOff): Matter Level 0-254 -> YoLink Dimmer.setState.
+        // Level 0 = off (YoLink brightness is 1-100, so express it as a plain
+        // close; the dimmer remembers its brightness for the next on). A non-zero
+        // level implies on, so state is pinned open (brightness alone closes it).
+        level_params: (value) => {
+            const raw = (value && typeof value === 'object') ? (value.level ?? value.Level) : value;
+            const n   = Number(raw);
+            if (Number.isNaN(n)) return null;   // no usable level — caller won't send
+            const pct = Math.max(0, Math.min(100, Math.round((n / 254) * 100)));
+            return pct <= 0 ? { state: 'close' } : { state: 'open', brightness: pct };
+        },
+    };
+
+    constructor(app, config = {}) {
+        super();
+        this.app      = app;
+        this.protocol = 'YoLink';
+
+        this._uacId     = config.uac_id     || '';
+        this._uacSecret = config.uac_secret || '';
+        this._apiUrl    = config.api_url    || 'https://api.yosmart.com/open/yolink/v2/api';
+        this._tokenUrl  = config.token_url  || 'https://api.yosmart.com/open/yolink/token';
+        this._mqttUrl   = config.mqtt_url   || 'mqtt://api.yosmart.com:8003';
+
+        this._onConnected = config.onConnected || null;
+
+        this.Fabric = null;           // populated by connect()
+        this._homeId = null;          // YoLink home id == fabric_id
+
+        this._token        = null;
+        this._refreshTimer = null;
+        this._mqtt         = null;
+        this._disconnecting = 0;
+
+        // node_id (deviceId) -> { deviceId, token, type, name }
+        this._DEVICES = new Map();
+        // node_id (deviceId) -> last raw state blob (primed by getNodeList)
+        this._SYNC_CACHE = new Map();
+        // `${deviceId}.${cluster_id}.${attr_id}` -> last emitted canonical value.
+        // YoLink reports FULL state every message (Matter sends only deltas), so
+        // the adapter diffs here and emits attribute_updated only on real change —
+        // honoring the "attribute_updated == a change" contract the rest of the
+        // system assumes. Primed during sync (getClusterList) so the first report
+        // after startup doesn't re-announce unchanged values.
+        this._LAST_VALUES = new Map();
+        // deviceId -> { target, running, lastSentAt, busy } — per-device brightness
+        // send queue (coalesce to latest + throttle, see _enqueueLevel).
+        this._levelSenders = new Map();
+        // node_id -> last-known RSSI (dBm). YoLink delivers signal ONLY on async
+        // MQTT reports (loraInfo) and can't re-read it via getState, so after a
+        // reboot the signal would be blank until a device next reports. Persisted
+        // to node.last_wifi_rssi on each change and preloaded at sync so the
+        // synthesized signal cluster is backfilled immediately (see _backfillRssi).
+        this._LAST_RSSI = new Map();
+        // yolink_type -> { endpoints:[{ endpoint_id, endpoint_type_id,
+        //   attrs:[{ source_field, cluster_id, attribute_id, transform, transform_arg }] }],
+        //   commands: Map<"cluster command", { method, params_template, param_transform, echo }> }.
+        // The database-driven successor to the old hardcoded _DEVICE_MAP; built
+        // once at connect() by _loadCatalog from the yolink_*_map tables.
+        this._MODEL = new Map();
+    }
+
+    // ========================================================================
+    // LIFECYCLE
+    // ========================================================================
+
+    async connect() {
+        this._disconnecting = 0;
+
+        await this._loadCatalog();
+        await this._authenticate();
+
+        const general = await this._api('Home.getGeneralInfo');
+        this._homeId  = general?.id;
+        if (!this._homeId) throw new Error('YoLink: Home.getGeneralInfo returned no home id');
+
+        const fabric_id = String(this._homeId);
+        this.Fabric = new Fabric({
+            fabric_cid: buildId(this.protocol, fabric_id),
+            protocol:   this.protocol,
+            fabric_id,
+        });
+        log(this.app, 'INFO', 'YoLink.connect', `Fabric CID: ${this.Fabric.fabric_cid}`);
+
+        await this._connectMqtt();
+
+        if (this._onConnected) await this._onConnected();
+
+        return this.Fabric.fabric_cid;
+    }
+
+    async disconnect() {
+        this._disconnecting = 1;
+        if (this._refreshTimer) { clearTimeout(this._refreshTimer); this._refreshTimer = null; }
+        if (this._mqtt) {
+            await new Promise(resolve => this._mqtt.end(false, {}, resolve));
+            this._mqtt = null;
+        }
+        this._token = null;
+    }
+
+    isConnected() {
+        return !!(this._token && this._mqtt?.connected);
+    }
+
+    getFabric() {
+        return this.Fabric;
+    }
+
+    getFabricId() {
+        return this.Fabric?.fabric_id ?? null;
+    }
+
+    // ========================================================================
+    // AUTH (UAC client-credentials) + token refresh
+    // ========================================================================
+
+    async _authenticate() {
+        const body = new URLSearchParams({
+            grant_type:    'client_credentials',
+            client_id:     this._uacId,
+            client_secret: this._uacSecret,
+        });
+
+        const res = await this._fetchJson(this._tokenUrl, {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body:    body.toString(),
+        });
+
+        if (!res?.access_token) {
+            throw new Error(`YoLink auth failed: ${res?.error ?? 'no access_token'}`);
+        }
+
+        this._token = res.access_token;
+        log(this.app, 'INFO', 'YoLink.authenticate', 'Access token acquired');
+
+        // Refresh ahead of expiry. expires_in is in seconds.
+        const ttlMs = Math.max(30_000, (Number(res.expires_in) || 7200) * 1000);
+        this._scheduleRefresh(ttlMs - YoLink.TOKEN_REFRESH_MARGIN_MS);
+    }
+
+    _scheduleRefresh(delayMs) {
+        if (this._refreshTimer) clearTimeout(this._refreshTimer);
+        this._refreshTimer = setTimeout(async () => {
+            this._refreshTimer = null;
+            if (this._disconnecting) return;
+            try {
+                await this._authenticate();
+                // The MQTT username IS the access token, so a new token means a
+                // new MQTT session — reconnect with the refreshed credential.
+                await this._connectMqtt();
+            } catch (err) {
+                log(this.app, 'ERROR', 'YoLink.refresh', `Token refresh failed: ${err.message}`);
+                this._scheduleRefresh(YoLink.RECONNECT_DELAY_MS);
+            }
+        }, Math.max(1_000, delayMs));
+    }
+
+    // ========================================================================
+    // MQTT (asynchronous device reports)
+    // ========================================================================
+
+    async _connectMqtt() {
+        // Replace any existing session (e.g. on token refresh).
+        if (this._mqtt) {
+            await new Promise(resolve => this._mqtt.end(true, {}, resolve));
+            this._mqtt = null;
+        }
+
+        const topic = `yl-home/${this._homeId}/+/report`;
+
+        await new Promise((resolve, reject) => {
+            const client = mqtt.connect(this._mqttUrl, {
+                username:        this._token,   // YoLink uses the access token as the username
+                password:        '',
+                reconnectPeriod: YoLink.RECONNECT_DELAY_MS,
+                connectTimeout:  YoLink.REQUEST_TIMEOUT_MS,
+                clean:           true,
+            });
+
+            let settled = 0;
+            client.on('connect', () => {
+                client.subscribe(topic, (err) => {
+                    if (err) { if (!settled) { settled = 1; reject(err); } return; }
+                    log(this.app, 'INFO', 'YoLink.mqtt', `Subscribed to ${topic}`);
+                    if (!settled) { settled = 1; resolve(); }
+                });
+            });
+            client.on('message', (t, payload) => this._handleMqttMessage(t, payload));
+            client.on('error', (err) => {
+                log(this.app, 'ERROR', 'YoLink.mqtt', `MQTT error: ${err.message}`);
+                if (!settled) { settled = 1; reject(err); }
+            });
+            client.on('close', () => {
+                if (!this._disconnecting) {
+                    this.app.Client?.broadcastEvent(EVENTS.ADAPTER_DISCONNECTED, { protocol: this.protocol });
+                }
+            });
+
+            this._mqtt = client;
+        });
+    }
+
+    /**
+     * Inbound MQTT report -> canonical attribute_updated events.
+     * A single YoLink report can change several attributes (state + battery);
+     * each becomes its own normalized attribute_updated, dispatched through the
+     * inherited ProtocolAdapter.dispatchEvent().
+     */
+    _handleMqttMessage(topic, payload) {
+        let msg;
+        try { msg = JSON.parse(payload.toString()); }
+        catch (e) {
+            log(this.app, 'WARN', 'YoLink.mqtt', `Unparseable report on ${topic}`);
+            return;
+        }
+
+        const deviceId = msg.deviceId || topic.split('/')[2];
+        const Device   = this._DEVICES.get(deviceId);
+        if (!Device) {
+            // Report for a device we haven't synced yet — ignore; the next sync
+            // will pick it up.
+            log(this.app, 'DEBUG', 'YoLink.mqtt', `Report for unknown device ${deviceId}`);
+            return;
+        }
+
+        this._emitState(deviceId, msg.data);
+    }
+
+    // ========================================================================
+    // DEVICE-TYPE CATALOG (database-driven synthesis — replaces _DEVICE_MAP)
+    // ========================================================================
+
+    /**
+     * Load the yolink_*_map tables into _MODEL once at connect(). Joins the
+     * endpoint spine with its attribute mappings and command mappings, and
+     * validates each mapped source_field against the imported catalog
+     * (yolink_attribute_dict) — a warning, not a failure, flags a stale or
+     * mistyped mapping without breaking startup. This is the one place the DB
+     * device definitions become the in-memory model the interpreter walks.
+     */
+    async _loadCatalog() {
+        const [eps, attrs, cmds, catRows] = await Promise.all([
+            this.app.Database.all('SELECT yolink_type, endpoint_id, endpoint_type_id FROM yolink_endpoint_map ORDER BY yolink_type, endpoint_id'),
+            this.app.Database.all('SELECT yolink_type, endpoint_id, source_field, cluster_id, attribute_id, transform, transform_arg FROM yolink_attribute_map'),
+            this.app.Database.all('SELECT yolink_type, cluster_id, command_name, method, params_template, param_transform, echo FROM yolink_command_map'),
+            this.app.Database.all('SELECT yolink_type, field FROM yolink_attribute_dict'),
+        ]);
+
+        const documented = new Set(catRows.map(r => `${r.yolink_type} ${r.field}`));
+        const MODEL = new Map();
+
+        for (const e of eps) {
+            if (!MODEL.has(e.yolink_type)) MODEL.set(e.yolink_type, { endpoints: [], commands: new Map() });
+            MODEL.get(e.yolink_type).endpoints.push({
+                endpoint_id: e.endpoint_id, endpoint_type_id: e.endpoint_type_id, attrs: [],
+            });
+        }
+
+        for (const a of attrs) {
+            const ep = MODEL.get(a.yolink_type)?.endpoints.find(x => x.endpoint_id === a.endpoint_id);
+            if (!ep) {
+                log(this.app, 'WARN', 'YoLink.catalog', `attribute_map references unknown endpoint ${a.yolink_type}.${a.endpoint_id}`);
+                continue;
+            }
+            // loraInfo.* is the MQTT-report envelope (never in a per-type getState
+            // response table), so it's legitimately absent from the catalog.
+            if (!a.source_field.startsWith('loraInfo') && !documented.has(`${a.yolink_type} ${a.source_field}`)) {
+                log(this.app, 'WARN', 'YoLink.catalog', `${a.yolink_type}: mapped field '${a.source_field}' not in imported catalog`);
+            }
+            ep.attrs.push({
+                source_field: a.source_field, cluster_id: a.cluster_id, attribute_id: a.attribute_id,
+                transform: a.transform, transform_arg: a.transform_arg ? JSON.parse(a.transform_arg) : null,
+            });
+        }
+
+        for (const c of cmds) {
+            const model = MODEL.get(c.yolink_type);
+            if (!model) continue;
+            model.commands.set(`${c.cluster_id} ${c.command_name}`, {
+                method: c.method,
+                params_template: c.params_template ? JSON.parse(c.params_template) : null,
+                param_transform: c.param_transform || null,
+                echo: c.echo ? JSON.parse(c.echo) : null,
+            });
+        }
+
+        this._MODEL = MODEL;
+        log(this.app, 'INFO', 'YoLink.catalog', `Loaded device definitions for ${MODEL.size} type(s)`);
+    }
+
+    /**
+     * The status enum ("open"/"closed"/"alert"/...) that YoLink delivers as a
+     * bare data.state STRING on some types (Outlet, Dimmer) but nested at
+     * data.state.state on others (THSensor, sensors). Returns it from either shape.
+     */
+    _statusStr(blob) {
+        return (typeof blob?.state === 'string') ? blob.state : blob?.state?.state;
+    }
+
+    /**
+     * Resolve a map's documented source_field against a raw blob. The one rule
+     * that reproduces every old per-extractor string/object check:
+     *   - 'state' | 'state.state'  -> the status enum (either wire shape)
+     *   - any other 'state.x.y'    -> read x.y from _stateObj (the object that
+     *                                 holds readings: data.state, or data root
+     *                                 when reports hoist readings out of state)
+     *   - a non-state path         -> read it from _stateObj as well (so root-
+     *                                 level readings like Dimmer 'brightness' work)
+     */
+    _resolveField(blob, source_field) {
+        if (source_field === 'state' || source_field === 'state.state') return this._statusStr(blob);
+        const leaf = source_field.startsWith('state.') ? source_field.slice('state.'.length) : source_field;
+        return leaf.split('.').reduce((o, k) => (o == null ? undefined : o[k]), _stateObj(blob));
+    }
+
+    /**
+     * Generic extractor for ANY type: declare an endpoint's FULL canonical
+     * attribute topology from its map rows, running each field through its named
+     * transform. A tuple's value is null when unknown (never omit it) so cluster
+     * structure stays independent of which values a given blob happens to carry —
+     * every cluster is indexed at sync time and a later live report has a home.
+     */
+    _extract(type, endpoint_id, blob) {
+        const ep = this._MODEL.get(type)?.endpoints.find(e => e.endpoint_id === endpoint_id);
+        if (!ep) return [];
+        return ep.attrs.map(a => {
+            const fn  = YoLink._TRANSFORMS[a.transform];
+            const raw = this._resolveField(blob, a.source_field);
+            return {
+                cluster_id: a.cluster_id, attribute_id: a.attribute_id,
+                value: fn ? fn(raw, a.transform_arg, blob) : null,
+            };
+        });
+    }
+
+    /**
+     * Translate a YoLink state blob — from an MQTT report OR a setState reply —
+     * into canonical attribute_updated events and refresh the sync cache.
+     * Shared so an actuator command's own response can satisfy the write
+     * confirmation without waiting on a (possibly delayed) MQTT report.
+     */
+    _emitState(deviceId, data) {
+        const Device = this._DEVICES.get(deviceId);
+        const model  = Device && this._MODEL.get(Device.type);
+        if (!model || data == null) return;
+
+        // Keep the sync cache fresh so a follow-up read sees current state.
+        this._SYNC_CACHE.set(deviceId, data);
+
+        // A report updates every synthesized endpoint of the device.
+        for (const ep of model.endpoints) {
+            for (const attr of this._extract(Device.type, ep.endpoint_id, data)) {
+                if (attr.value == null) continue;   // unknown value — nothing to report
+                const key = `${deviceId}.${ep.endpoint_id}.${attr.cluster_id}.${attr.attribute_id}`;
+                // Suppress unchanged attributes — YoLink resends full state on
+                // every report, so only true deltas become events (matches Matter).
+                if (this._LAST_VALUES.get(key) === attr.value) continue;
+                this._LAST_VALUES.set(key, attr.value);
+
+                // Persist a changed RSSI so it survives a reboot (YoLink only
+                // ever delivers signal here, on async reports — see _backfillRssi).
+                if (attr.cluster_id === 54 && attr.attribute_id === 4) {
+                    this._persistWifiRssi(deviceId, attr.value);
+                }
+
+                const event_cid = buildId(
+                    this.Fabric.fabric_cid, deviceId, ep.endpoint_id,
+                    attr.cluster_id, attr.attribute_id, attr.value
+                );
+                this.dispatchEvent({ event: 'attribute_updated', event_cid });
+            }
+        }
+    }
+
+    // ========================================================================
+    // PROTOCOL ADAPTER - SYNC INTERFACE
+    // ========================================================================
+
+    async getNodeList() {
+        this._SYNC_CACHE.clear();
+        this._DEVICES.clear();
+        this._LAST_VALUES.clear();
+
+        // Preload last-known RSSI persisted from prior reports. YoLink can't
+        // re-read signal on demand, so this seeds the signal indicator right
+        // after a reboot until each device next reports (see _backfillRssi).
+        this._LAST_RSSI.clear();
+        try {
+            const rows = await this.app.Database.all(
+                `SELECT node_id, last_wifi_rssi FROM node WHERE protocol = ? AND last_wifi_rssi IS NOT NULL`,
+                [this.protocol]
+            );
+            for (const r of rows) this._LAST_RSSI.set(r.node_id, r.last_wifi_rssi);
+        } catch (err) {
+            log(this.app, 'WARN', 'YoLink.getNodeList', `Preload of last RSSI failed: ${err.message}`);
+        }
+
+        const list    = await this._api('Home.getDeviceList');
+        const devices = list?.devices ?? [];
+
+        const node_list = [];
+        for (const d of devices) {
+            // Only surface types with a mapping defined; others are skipped for
+            // now (a catalog row without map rows is documented-but-unimplemented).
+            if (!this._MODEL.has(d.type)) {
+                log(this.app, 'DEBUG', 'YoLink.getNodeList', `Skipping unmapped type ${d.type} (${d.deviceId})`);
+                continue;
+            }
+            // Register the device FIRST so it's always known to pingNode and
+            // commands, even if its initial state read fails below — otherwise a
+            // single getState hiccup leaves it "unknown device" and the
+            // verification pass marks it offline.
+            this._DEVICES.set(d.deviceId, {
+                deviceId: d.deviceId,
+                token:    d.token,
+                type:     d.type,
+                name:     d.name,
+            });
+            // A failed state read for ONE device must not abort the whole node
+            // list — that would drop every YoLink device from the sync and mark
+            // them all offline. Cache an empty blob (clusters still get declared
+            // via the extractors' full-topology contract) and let the value
+            // populate on the next report or ping.
+            try {
+                this._SYNC_CACHE.set(d.deviceId, await this._readRawState(d.deviceId));
+            } catch (err) {
+                log(this.app, 'WARN', 'YoLink.getNodeList',
+                    `Initial state read failed for ${d.deviceId} (${d.type}): ${err.message}`);
+                this._SYNC_CACHE.set(d.deviceId, {});
+            }
+            node_list.push(this._buildNodeInfo(d));
+        }
+        return node_list;
+    }
+
+    async getNodeInfo(node_id) {
+        const list   = await this._api('Home.getDeviceList');
+        const device = (list?.devices ?? []).find(d => d.deviceId === node_id);
+        if (!device || !this._MODEL.has(device.type)) return null;
+
+        this._DEVICES.set(device.deviceId, {
+            deviceId: device.deviceId, token: device.token, type: device.type, name: device.name,
+        });
+        this._SYNC_CACHE.set(device.deviceId, await this._readRawState(device.deviceId));
+        return this._buildNodeInfo(device);
+    }
+
+    async getEndpointList(node_id) {
+        const Device = this._DEVICES.get(node_id);
+        if (!Device) {
+            log(this.app, 'WARN', 'YoLink.getEndpointList', `Device ${node_id} not in sync cache`);
+            return [];
+        }
+        const model = this._MODEL.get(Device.type);
+        if (!model) return [];
+        return model.endpoints.map(ep => ({
+            endpoint_id:            ep.endpoint_id,
+            endpoint_type_id:       ep.endpoint_type_id,
+            endpoint_type_revision: 1,
+        }));
+    }
+
+    async getClusterList(node_id, endpoint_id) {
+        const Device = this._DEVICES.get(node_id);
+        const state  = this._SYNC_CACHE.get(node_id);
+        if (!Device || state === undefined) {
+            log(this.app, 'WARN', 'YoLink.getClusterList', `No cached state for ${node_id}`);
+            return [];
+        }
+        if (!this._MODEL.get(Device.type)?.endpoints.some(e => e.endpoint_id === endpoint_id)) return [];
+
+        // Group THIS endpoint's extracted attribute tuples by cluster into the
+        // cluster-info shape SyncService expects (attributes: Map<attr_id, value>).
+        const byCluster = new Map();
+        for (const attr of this._backfillRssi(node_id, this._extract(Device.type, endpoint_id, state))) {
+            // Register the cluster from the declared topology even when its value
+            // is unknown — that's what guarantees a home for later live reports.
+            if (!byCluster.has(attr.cluster_id)) byCluster.set(attr.cluster_id, new Map());
+            if (attr.value == null) continue;
+            byCluster.get(attr.cluster_id).set(attr.attribute_id, attr.value);
+            // Prime the change-detection baseline so the first live report after
+            // sync doesn't re-emit these already-known values.
+            this._LAST_VALUES.set(`${node_id}.${endpoint_id}.${attr.cluster_id}.${attr.attribute_id}`, attr.value);
+        }
+
+        const cluster_list = [];
+        for (const [cluster_id, attributes] of byCluster) {
+            cluster_list.push({ cluster_id, revision: 1, is_server: 1, attributes });
+        }
+        return cluster_list;
+    }
+
+    // ========================================================================
+    // PROTOCOL ADAPTER - RUNTIME INTERFACE
+    // ========================================================================
+
+    async readEndpointState(node_id, endpoint_id, Attribute_Mappings) {
+        const Device = this._DEVICES.get(node_id);
+        if (!Device) return {};
+        if (!this._MODEL.get(Device.type)?.endpoints.some(e => e.endpoint_id === endpoint_id)) return {};
+
+        const raw  = await this._readRawState(node_id);
+        this._SYNC_CACHE.set(node_id, raw);
+
+        // Index THIS endpoint's freshly extracted canonical values by
+        // "cluster/attr" so we can answer each requested mapping.
+        const values = new Map();
+        for (const a of this._backfillRssi(node_id, this._extract(Device.type, endpoint_id, raw))) {
+            if (a.value != null) values.set(`${a.cluster_id}/${a.attribute_id}`, a.value);
+        }
+
+        const state = {};
+        for (const m of Attribute_Mappings) {
+            const v = values.get(`${m.cluster_id}/${m.attribute_id}`);
+            if (v !== undefined) state[m.name] = v;
+        }
+        return state;
+    }
+
+    async sendClusterCommand(cluster_cid, command_name, value = null) {
+        const { node_id, cluster_id } = parseId(cluster_cid);   // node_id is the deviceId string
+        const Device = this._DEVICES.get(node_id);
+        if (!Device) throw new Error(`YoLink: unknown device ${node_id}`);
+
+        const command = this._commandToYoLink(Device.type, cluster_id, command_name, value);
+        if (!command) {
+            throw new Error(`YoLink: unsupported command ${command_name} on cluster ${cluster_id} for ${Device.type}`);
+        }
+
+        log(this.app, 'DEBUG', 'YoLink.sendClusterCommand',
+            `${cluster_cid} ${command_name} -> ${command.method} ${JSON.stringify(command.params)}`);
+
+        // Brightness (LevelControl): a slider produces a stream of MoveToLevel
+        // commands and YoLink caps ~6 req/device/min. Coalesce to the latest level
+        // and send it in the BACKGROUND, throttled — so only the final position is
+        // sent and the slider never surfaces a "busy" error. On/Off and other
+        // commands send inline (a single meaningful action; a real failure should
+        // surface), with a short busy-retry.
+        if (cluster_id === 8) {
+            this._enqueueLevel(Device, command);
+            return {};
+        }
+        return this._sendCommand(Device, command);
+    }
+
+    /** Send one command with bounded "Device is busy" retry. Used for inline
+     *  (On/Off) sends where a genuine failure should propagate to the caller. */
+    async _sendCommand(Device, command) {
+        for (let attempt = 1; ; attempt++) {
+            try {
+                return await this._sendCommandOnce(Device, command);
+            } catch (err) {
+                if (/busy/i.test(err.message) && attempt < YoLink.BUSY_MAX_ATTEMPTS) {
+                    await new Promise(r => setTimeout(r, YoLink.BUSY_RETRY_MS));
+                    continue;
+                }
+                throw err;
+            }
+        }
+    }
+
+    /** One YoLink API call; emit the echoed state so the write confirmation
+     *  resolves from the command response instead of waiting on an MQTT report. */
+    async _sendCommandOnce(Device, command) {
+        const result = await this._api(command.method, {
+            targetDevice: Device.deviceId,
+            token:        Device.token,
+            params:       command.params,
+        });
+        // Emit the echoed state if the reply carries one; otherwise fall back to
+        // the commanded state (optimistic) so devices that don't echo — e.g. the
+        // momentary garage-door controller — still resolve the write confirmation.
+        const echo = (result?.state !== undefined) ? result
+                   : (command.echo ?? (command.params?.state !== undefined ? command.params : null));
+        if (echo) this._emitState(Device.deviceId, echo);
+        return result;
+    }
+
+    /**
+     * Queue a brightness command: keep only the LATEST target per device and let
+     * the background sender deliver it, throttled (first send immediate). A fresh
+     * slider move resets the busy budget. Coalescing collapses a slider sweep to
+     * one send; throttling keeps repeated moves under YoLink's command rate.
+     */
+    _enqueueLevel(Device, command) {
+        let sender = this._levelSenders.get(Device.deviceId);
+        if (!sender) {
+            sender = { target: null, running: false, lastSentAt: 0, busy: 0 };
+            this._levelSenders.set(Device.deviceId, sender);
+        }
+        sender.target = command;   // latest wins
+        sender.busy   = 0;         // fresh user intent — reset the busy budget
+        if (!sender.running) this._runLevelSender(Device, sender);
+    }
+
+    async _runLevelSender(Device, sender) {
+        sender.running = true;
+        try {
+            while (sender.target) {
+                const wait = YoLink.LEVEL_MIN_INTERVAL_MS - (Date.now() - sender.lastSentAt);
+                if (wait > 0) await new Promise(r => setTimeout(r, wait));
+
+                const command = sender.target;
+                sender.lastSentAt = Date.now();
+                try {
+                    await this._sendCommandOnce(Device, command);
+                    if (sender.target === command) sender.target = null;   // delivered (unless superseded)
+                } catch (err) {
+                    const busy = /busy/i.test(err.message);
+                    if (busy && ++sender.busy < YoLink.LEVEL_MAX_BUSY) {
+                        // Keep the target — the throttle interval doubles as the
+                        // busy backoff; the latest level is retried next cycle.
+                        log(this.app, 'DEBUG', 'YoLink.level', `${Device.deviceId} busy — retry latest (${sender.busy})`);
+                    } else {
+                        log(this.app, 'WARN', 'YoLink.level',
+                            `Brightness set failed for ${Device.deviceId}: ${err.message}`);
+                        if (sender.target === command) sender.target = null;   // give up on this one
+                    }
+                }
+            }
+        } finally {
+            sender.running = false;
+        }
+    }
+
+    /**
+     * YoLink has no native Toggle command. Resolve a cluster-6 Toggle to a
+     * concrete On/Off from the current state up front — protocol-specific
+     * normalization only — so the write-confirmation tracks the command that
+     * actually goes on the wire (a static On/Off result) instead of an inverted
+     * Toggle YoLink can't perform. Unknown state defaults to On. The protocol-
+     * neutral level-curve swap is applied by DeviceService after this returns.
+     */
+    resolveCommand(cluster_cid, command_name, value = null, initiated_by = null) {
+        const { cluster_id } = parseId(cluster_cid);
+        if (cluster_id === 6 && command_name === 'Toggle') {
+            const Cluster = this.app.DeviceService.getCluster?.(cluster_cid);
+            const isOn    = Cluster?.getPrimaryHotValue?.() === 1;
+            return { cluster_cid, command_name: isOn ? 'Off' : 'On', value: null };
+        }
+        return { cluster_cid, command_name, value };
+    }
+
+    async pingNode(node_id) {
+        try {
+            await this._readRawState(node_id, YoLink.PING_TIMEOUT_MS);
+            return true;
+        } catch (err) {
+            log(this.app, 'WARN', 'YoLink.pingNode', `Device ${node_id} did not respond: ${err.message}`);
+            return false;
+        }
+    }
+
+    // ========================================================================
+    // YOLINK INTERNALS
+    // ========================================================================
+
+    /**
+     * Translate a canonical cluster command to a YoLink { method, params, echo }
+     * from the type's yolink_command_map rows (in _MODEL). params come from a
+     * static params_template, or — when the command carries a runtime value like
+     * a brightness level — from a named param builder. echo is an optimistic
+     * result for state-less devices (the garage controller) so the write
+     * confirmation still resolves. Returns null for an unmapped command or when a
+     * builder can't produce usable params (e.g. a non-numeric level).
+     */
+    _commandToYoLink(type, cluster_id, command_name, value) {
+        const cmd = this._MODEL.get(type)?.commands.get(`${cluster_id} ${command_name}`);
+        if (!cmd) return null;
+
+        let params = cmd.params_template ?? {};
+        if (cmd.param_transform) {
+            const build = YoLink._PARAM_BUILDERS[cmd.param_transform];
+            params = build ? build(value) : null;
+            if (params == null) return null;   // no usable params — don't send a bad command
+        }
+        return {
+            // Every YoLink device command is "<DeviceType>.<action>", always the
+            // device's own type — so the map stores just the action and we prefix
+            // it here (the type is the row's own yolink_type).
+            method: `${type}.${cmd.method}`,
+            params,
+            ...(cmd.echo ? { echo: cmd.echo } : {}),
+        };
+    }
+
+    /**
+     * Numeric conversions ValueResolver delegates to the adapter (conversion_type
+     * attributes). YoLink reuses Matter's canonical scales, so 'level' is the
+     * same raw 0-254 -> percent mapping. Other types pass through unchanged.
+     */
+    resolveConversion(Attr_Def, raw_value) {
+        if (Attr_Def.conversion_type === 'level') {
+            const raw = parseInt(raw_value, 10);
+            if (Number.isNaN(raw)) return { new_value: null, display_name: 'Unknown' };
+            const pct = Math.round((Math.max(0, Math.min(254, raw)) / 254) * 100);
+            return { new_value: pct, display_name: `${pct}%` };
+        }
+        return { new_value: raw_value, display_name: String(raw_value) };
+    }
+
+    /**
+     * Backfill a null RSSI tuple with the persisted last-known value. YoLink
+     * never returns loraInfo synchronously, so getState-derived tuples carry a
+     * null signal — after a reboot that would leave the indicator blank until the
+     * device next reports. Fill it from _LAST_RSSI (seeded from the DB at sync);
+     * a live report, which DOES carry RSSI, overwrites it via _emitState. Mutates
+     * and returns the tuple array so callers can iterate the result inline.
+     */
+    _backfillRssi(node_id, tuples) {
+        const known = this._LAST_RSSI.get(node_id);
+        if (known == null) return tuples;
+        for (const t of tuples) {
+            if (t.cluster_id === 54 && t.attribute_id === 4 && t.value == null) t.value = known;
+        }
+        return tuples;
+    }
+
+    /**
+     * Persist a device's last-known RSSI so it survives a reboot (YoLink can't
+     * re-read signal on demand). Updates the in-memory cache and writes through
+     * to node.last_wifi_rssi. Fire-and-forget: a failed write just means the
+     * indicator is blank until the next report after a restart.
+     */
+    _persistWifiRssi(node_id, rssi) {
+        this._LAST_RSSI.set(node_id, rssi);
+        const node_cid = buildId(this.Fabric.fabric_cid, node_id);
+        Node.setWifiRssi(this.app.Database, node_cid, rssi)
+            .catch(err => log(this.app, 'WARN', 'YoLink.rssi', `Persist RSSI failed for ${node_id}: ${err.message}`));
+    }
+
+    /** Fetch a device's live raw state blob via {Type}.getState. */
+    async _readRawState(node_id, timeoutMs = YoLink.REQUEST_TIMEOUT_MS) {
+        const Device = this._DEVICES.get(node_id);
+        if (!Device) throw new Error(`unknown device ${node_id}`);
+        return await this._api(`${Device.type}.getState`, {
+            targetDevice: Device.deviceId,
+            token:        Device.token,
+        }, timeoutMs);
+    }
+
+    /** Build the clean node-info object SyncService consumes. */
+    _buildNodeInfo(device) {
+        return {
+            node_id:           device.deviceId,            // opaque string id
+            protocol:          this.protocol,
+            fabric_id:         this.Fabric.fabric_id,
+            vendor_name:       'YoLink',
+            vendor_id:         null,
+            product_name:      device.name || device.type,
+            product_id:        device.modelName || device.type,
+            part_number:       null,
+            serial_number:     device.deviceId,
+            is_bridge:         false,
+            date_commissioned: null,
+            last_seen:         new Date().toISOString(),
+            available:         true,
+        };
+    }
+
+    /** POST a BDDP request to the YoLink API and return the BUDP data block. */
+    async _api(method, body = {}, timeoutMs = YoLink.REQUEST_TIMEOUT_MS) {
+        const payload = { time: Date.now(), method, ...body };
+        const res = await this._fetchJson(this._apiUrl, {
+            method:  'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization:  `Bearer ${this._token}`,
+            },
+            body: JSON.stringify(payload),
+        }, timeoutMs);
+
+        if (res?.code !== '000000') {
+            throw new Error(`YoLink ${method} failed: ${res?.code ?? '?'} ${res?.desc ?? ''}`.trim());
+        }
+        return res.data;
+    }
+
+    /** fetch() with a timeout, returning parsed JSON. */
+    async _fetchJson(url, options, timeoutMs = YoLink.REQUEST_TIMEOUT_MS) {
+        const ctrl = new AbortController();
+        const t    = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+            const res = await fetch(url, { ...options, signal: ctrl.signal });
+            return await res.json();
+        } finally {
+            clearTimeout(t);
+        }
+    }
+}

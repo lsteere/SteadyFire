@@ -1,0 +1,395 @@
+// ============================================================================
+// Icons.jsx
+// ============================================================================
+// Single source of truth for all icons in the app. The app owns its icon
+// artwork — no third-party icon package is imported.
+//
+// Four categories:
+//   1. Action/UI icons  — local inline-SVG components (currentColor, sizable)
+//   2. Protocol icons   — getProtocolIcon(name) / ProtoBadge for Matter etc.
+//   3. Mode icons       — getModeIcon(name) resolves an SVG URL from images/icons/
+//   4. Endpoint icons   — getEndpointIcon(systemName, hotValue) resolves hot/cold SVG
+//
+// Glyph artwork lives in images/icons/system/*.svg — one cleaned file per glyph,
+// loaded at build time and resolved by name through _FILE_MAP + _d(). To add or
+// swap an icon: drop its .svg in system/, run scripts/normalize-icons.mjs, add a
+// _FILE_MAP entry, and wire a named export. Brand logos (Matter/Thread) and
+// data-driven sets (mode, endpoint/service) stay file-based via <img>.
+//
+// ICON ARTWORK CREDIT: the glyphs are from several icon sets (Lucide/Feather,
+// Bootstrap, Microsoft, Iconscout, zkreations). Full per-source license text and
+// required notices are in ../../THIRD_PARTY_LICENSES.md — keep it in sync when
+// adding or removing vendored artwork.
+
+import matterLogoSvg from '../../images/icons/system/matter-logo.svg';
+import threadLogoSvg from '../../images/icons/system/thread-logo.svg';
+import yolinkLogoSvg from '../../images/icons/system/yolink-logo.svg';
+
+// The app's two icon sizes — THE single source of truth for every icon size in
+// the app. Every icon renders at one of these, whether it's an inline <svg>
+// (via Glyph's `size` prop, defaulting here) or an <img>/masked logo sized by
+// CSS. CSS can't read a JS constant, so applyIconSizeVars() mirrors these into
+// the matching --icon-size / --icon-size-sm custom properties at boot — that is
+// the ONLY definition of those CSS vars, so the two can never drift apart.
+//   • ICON_SIZE    — the default: standalone/tappable icons, identity-row
+//                    badges (protocol / thread / wifi / battery), buttons.
+//   • ICON_SIZE_SM — icons sitting inline with text: count pills, corner
+//                    badges, disclosure carets, dense event-log glyphs.
+// Only the service/device-type artwork (getServiceIcon / getEndpointIcon) sits
+// outside this pair — those are photographic-style images, not UI glyphs.
+export const ICON_SIZE    = 23;
+export const ICON_SIZE_SM = 16;
+const _STROKE = 1.5;
+
+// Mirror the two size constants into CSS custom properties so CSS-sized icons
+// (.card-icon, .btn-icon--small, .mode-btn-icon, .mode-card-icon) resolve to
+// the exact same values as the JS `size` prop. Called once at boot from
+// main.jsx — no CSS-side literal exists, so there's nothing to keep in sync.
+export function applyIconSizeVars(root = document.documentElement) {
+    root.style.setProperty('--icon-size', `${ICON_SIZE}px`);
+    root.style.setProperty('--icon-size-sm', `${ICON_SIZE_SM}px`);
+}
+
+// Base inline-SVG renderer. Every glyph carries the `.icon` class, so its colour
+// comes from the centralized icon-colour system in index.css (default brand
+// colour, --icon-color container overrides, or a `tone` modifier here). props
+// spread last so callers can still override size, strokeWidth, fill, style, etc.
+function Glyph({ d, size = ICON_SIZE, strokeWidth = _STROKE, tone, className, ...props }) {
+    const cls = ['icon', tone && `icon--${tone}`, className].filter(Boolean).join(' ');
+    return (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width={size}
+            height={size}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={cls}
+            dangerouslySetInnerHTML={{ __html: d }}
+            {...props}
+        />
+    );
+}
+
+// ── File-backed glyphs ────────────────────────────────────────────────────────
+// Every glyph's artwork lives in images/icons/system/*.svg, loaded as raw
+// strings at build time (no runtime fetch, no new dep). _d(key) resolves the
+// inner markup by name; <Glyph> owns viewBox, size, stroke-width and
+// currentColor, so the files stay bare geometry.
+const _SYSTEM_SVGS = import.meta.glob('../../images/icons/system/*.svg', { eager: true, query: '?raw', import: 'default' });
+
+// Icon key → system filename (no extension). Comments flag the few where the
+// file is a deliberate variant of the glyph the key name implies.
+const _FILE_MAP = {
+    // Action / UI glyphs
+    EllipsisVertical:    'ellipsis-vertical',
+    ArrowRight:          'arrow-right',
+    ArrowLeft:           'arrow-left',
+    ArrowLeftToLine:     'arrow-left-to-line',
+    ArrowDownNarrowWide: 'arrow-down-narrow-wide',
+    ArrowUpDown:         'arrow-down-up',       // variant: down-up in place of up-down
+    ChevronRightIcon:    'chevron-right',
+    ChevronUpIcon:       'chevron-up',
+    CirclePlus:          'circle-plus',
+    Check:               'check',
+    X:                   'x',
+    Pencil:              'pencil',
+    Trash2:              'trash-2',
+    Copy:                'copy',
+    CornerDownRight:     'corner-down-right',
+    Play:                'play',
+    Power:               'power',
+    Zap:                 'zap',
+    Eye:                 'eye',
+    EyeOff:              'eye-closed',           // variant: closed-lid in place of eye-off
+    Lock:                'lock',
+    Hand:                'hand',
+    Timer:               'timer',
+    Braces:              'braces',
+    NotebookPen:         'notebook-pen',
+    Reply:               'reply',
+    Bot:                 'bot',
+    Archive:             'archive',
+    ArchiveRestore:      'archive-restore',
+    Funnel:              'filter',               // Lucide renamed filter -> funnel; same glyph
+    Settings2:           'settings-2',
+    ServerCog:           'server-cog',
+    Share2:              'share-2',
+    Group:               'group',
+    LayoutGrid:          'layout-grid',
+    Clapperboard:        'clapperboard',
+    CalendarClock:       'calendar-clock',
+    Curve:               'spline',
+    BellElectric:        'bell-electric',
+    MapPin:              'map-pin',
+    RectangleHorizontal: 'rectangle-horizontal',
+    ListTodo:            'list-todo',
+    Home:                'home',
+    User:                'user-round',           // variant: rounded single user
+    Users:               'users-round',          // variant: rounded users
+    shieldCheck:         'shield-check',
+    // Toggle / state pairs
+    Heart:               'heart',
+    Star:                'star',
+    Flag:                'flag',
+    Circle:              'circle',
+    CircleCheck:         'circle-check-big',     // variant: only the "big" file present
+    Square:              'square',
+    SquareCheck:         'square-check-big',     // variant: only the "big" file present
+    Cloud:               'cloud',
+    CloudOff:            'cloud-off',
+    // Battery / wifi indicators (value-driven)
+    BatteryFull:         'battery-full',
+    BatteryMedium:       'battery-medium',
+    BatteryLow:          'battery-low',
+    BatteryWarning:      'battery-warning',
+    Wifi:                'wifi',
+    WifiHigh:            'wifi-high',
+    WifiLow:             'wifi-low',
+    WifiZero:            'wifi-zero',
+    NodeHardwareOutline: 'node-hardware-outline',
+};
+
+// Pulls the inner markup out of a raw <svg> string. The files are pre-cleaned
+// by scripts/normalize-icons.mjs to one canonical form (24×24 viewBox, bare
+// geometry, no per-element fill/stroke), so <Glyph>'s svg attributes and caller
+// props own colour and stroke — nothing to sanitize here. Cached per key.
+const _glyphCache = {};
+function _fileGlyph(key) {
+    if (key in _glyphCache) return _glyphCache[key];
+    const file = _FILE_MAP[key];
+    const raw  = file && _SYSTEM_SVGS[`../../images/icons/system/${file}.svg`];
+    _glyphCache[key] = raw
+        ? raw.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').trim()
+        : null;
+    return _glyphCache[key];
+}
+
+// Resolves a glyph's inner markup by key, from its system/*.svg file.
+function _d(key) {
+    return _fileGlyph(key);
+}
+
+// ── Action / UI icons ─────────────────────────────────────────────────────────
+export const MenuIcon             = (props) => <Glyph d={_d('EllipsisVertical')} {...props} />;
+export const ForwardIcon          = (props) => <Glyph d={_d('ArrowRight')} {...props} />;
+export const BackIcon             = (props) => <Glyph d={_d('ArrowLeft')} {...props} />;
+export const AddIcon              = (props) => <Glyph d={_d('CirclePlus')} {...props} />;
+export const EditIcon             = (props) => <Glyph d={_d('Pencil')} {...props} />;
+export const SaveIcon             = (props) => <Glyph d={_d('Check')} {...props} />;
+export const CancelIcon           = (props) => <Glyph d={_d('X')} {...props} />;
+export const DeleteIcon           = (props) => <Glyph d={_d('Trash2')} {...props} />;
+export const CopyIcon             = (props) => <Glyph d={_d('Copy')} {...props} />;
+export const MoveIcon             = (props) => <Glyph d={_d('CornerDownRight')} {...props} />;
+export const CornerDownRightIcon  = (props) => <Glyph d={_d('CornerDownRight')} {...props} />;
+export const DragIcon             = (props) => <Glyph d={_d('ArrowUpDown')} {...props} />;
+export const RunIcon              = (props) => <Glyph d={_d('Play')} {...props} />;
+export const FavoriteIcon         = (props) => <Glyph d={_d('Heart')} fill="none" {...props} />;
+export const FavoriteFilledIcon   = (props) => <Glyph d={_d('Heart')} fill="currentColor" {...props} />;
+export const LocationIcon         = (props) => <Glyph d={_d('MapPin')} {...props} />;
+export const PowerIcon            = (props) => <Glyph d={_d('Power')} {...props} />;
+export const EnabledIcon          = (props) => <Glyph d={_d('Zap')} {...props} />;
+export const ChevyRightIcon       = (props) => <Glyph d={_d('ChevronRightIcon')} {...props} />;
+export const ChevyUpIcon          = (props) => <Glyph d={_d('ChevronUpIcon')} {...props} />;
+export const BeginningIcon        = (props) => <Glyph d={_d('ArrowLeftToLine')} {...props} />;
+export const DeviceIcon           = (props) => <Glyph d={_d('NodeHardwareOutline')} {...props} />;
+export const GroupIcon            = (props) => <Glyph d={_d('LayoutGrid')} {...props} />;
+export const KitIcon              = (props) => <Glyph d={_d('Group')} {...props} />;
+export const ActionIcon           = (props) => <Glyph d={_d('Clapperboard')} {...props} />;
+export const TriggerIcon          = (props) => <Glyph d={_d('Eye')} {...props} />;
+export const ScheduleIcon         = (props) => <Glyph d={_d('CalendarClock')} {...props} />;
+export const CurveIcon            = (props) => <Glyph d={_d('Curve')} {...props} />;
+export const AlertIcon            = (props) => <Glyph d={_d('BellElectric')} {...props} />;
+export const SettingsIcon         = (props) => <Glyph d={_d('Settings2')} {...props} />;
+export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;
+export const UserAdminIcon        = (props) => <Glyph d={_d('Users')} {...props} />;
+export const UserActionIcon       = (props) => <Glyph d={_d('User')} {...props} />;
+export const HandIcon             = (props) => <Glyph d={_d('Hand')} {...props} />;
+export const TimerIcon            = (props) => <Glyph d={_d('Timer')} {...props} />;
+export const TokenIcon            = (props) => <Glyph d={_d('Braces')} {...props} />;
+export const NotesIcon            = (props) => <Glyph d={_d('NotebookPen')} {...props} />;
+export const LockIcon             = (props) => <Glyph d={_d('Lock')} {...props} />;
+export const EyeIcon              = (props) => <Glyph d={_d('Eye')} {...props} />;
+export const EyeOffIcon           = (props) => <Glyph d={_d('EyeOff')} {...props} />;
+export const ShareIcon            = (props) => <Glyph d={_d('Share2')} {...props} />;
+export const CheckboxIcon         = (props) => <Glyph d={_d('Square')} {...props} />;
+export const CheckboxCheckedIcon  = (props) => <Glyph d={_d('SquareCheck')} {...props} />;
+export const CircleIcon           = (props) => <Glyph d={_d('Circle')} {...props} />;
+export const CircleCheckIcon      = (props) => <Glyph d={_d('CircleCheck')} {...props} />;
+export const SyncedIcon           = (props) => <Glyph d={_d('Cloud')} {...props} />;
+export const UnsyncedIcon         = (props) => <Glyph d={_d('CloudOff')} {...props} />;
+export const TodoListIcon         = (props) => <Glyph d={_d('ListTodo')} {...props} />;
+export const FlagIcon             = (props) => <Glyph d={_d('Flag')} fill="none" {...props} />;
+export const FlagFilledIcon       = (props) => <Glyph d={_d('Flag')} fill="currentColor" {...props} />;
+export const StarIcon             = (props) => <Glyph d={_d('Star')} fill="none" {...props} />;
+export const StarFilledIcon       = (props) => <Glyph d={_d('Star')} fill="currentColor" {...props} />;
+export const FilterIcon           = (props) => <Glyph d={_d('Funnel')} {...props} />;
+export const SortIcon             = (props) => <Glyph d={_d('ArrowDownNarrowWide')} {...props} />;
+export const ReplyIcon            = (props) => <Glyph d={_d('Reply')} {...props} />;
+export const AiStatusIcon         = (props) => <Glyph d={_d('Bot')} {...props} />;
+export const ArchiveIcon          = (props) => <Glyph d={_d('Archive')} {...props} />;
+export const UnarchiveIcon        = (props) => <Glyph d={_d('ArchiveRestore')} {...props} />;
+export const HomeIcon             = (props) => <Glyph d={_d('Home')} {...props} />;
+export const ModeIcon             = (props) => <Glyph d={_d('shieldCheck')} {...props} />;
+
+// FavoriteButton — single source of truth for the favorite toggle button.
+// Renders nothing when onToggle is not provided.
+// Filled heart uses the amber accent tone; empty heart uses the icon default.
+export function FavoriteButton({ cid, favorites, onToggle }) {
+    if (!onToggle) return null;
+    const isFav = favorites?.has(cid);
+    return (
+        <button
+            className="btn btn-icon"
+            title={isFav ? 'Remove from Favourites' : 'Add to Favourites'}
+            onClick={e => { e.stopPropagation(); onToggle(cid); }}
+        >
+            {isFav
+                ? <FavoriteFilledIcon tone="accent-amber" />
+                : <FavoriteIcon />}
+        </button>
+    );
+}
+
+// ── Semantic / domain icons ───────────────────────────────────────────────────
+
+// StatusIndicator — read-only Zap icon showing enabled/disabled/broken state.
+export function StatusIndicator({ enabled, broken = false, title }) {
+    const tone        = broken ? 'accent-amber' : enabled ? 'accent' : 'muted';
+    const fill        = enabled && !broken ? 'currentColor' : 'none';
+    const defaultTitle = broken  ? 'Broken' : enabled ? 'Enabled' : 'Disabled';
+    return (
+        <span title={title ?? defaultTitle} style={{ flexShrink: 0, alignSelf: 'center', display: 'flex' }}>
+            <EnabledIcon tone={tone} fill={fill} />
+        </span>
+    );
+}
+
+// BatteryIndicator — battery level icon for devices that report it. Sits in the
+// device identity row, so it defaults to ICON_SIZE like its ProtoBadge /
+// ThreadBadge / WifiIcon siblings. Low and critical levels stroke the danger tone.
+export function BatteryIndicator({ percent, size = ICON_SIZE }) {
+    if (percent == null) return null;
+    const n = Number(percent);
+    const { d, tone } =
+        n <= 10 ? { d: _d('BatteryWarning'), tone: 'danger' } :
+        n <= 30 ? { d: _d('BatteryLow'),     tone: 'danger' } :
+        n <= 60 ? { d: _d('BatteryMedium'),  tone: undefined } :
+                  { d: _d('BatteryFull'),    tone: undefined };
+    return (
+        <span title={`Battery: ${n}%`} style={{ display: 'flex' }}>
+            <Glyph d={d} size={size} strokeWidth={_STROKE} tone={tone} />
+        </span>
+    );
+}
+
+// Signal-strength bands per radio technology. RSSI (dBm) is negative; higher
+// (closer to 0) is stronger. Each entry is [floor, glyph, color?]; the first
+// floor the value meets wins, otherwise the WifiZero fallback. WiFi bottoms out
+// around -90, but LoRa (YoLink) carries much further — down to about -110 — so
+// it gets its own, wider band spread instead of being squeezed into the WiFi
+// thresholds. The weakest band strokes red like a low battery.
+const _RSSI_BANDS = {
+    WiFi: [[-50, 'Wifi'], [-65, 'WifiHigh'], [-75, 'WifiLow', 'danger']],
+    LoRa: [[-70, 'Wifi'], [-90, 'WifiHigh'], [-105, 'WifiLow', 'danger']],
+};
+
+// The radios that report RSSI. Anything not listed here maps to WiFi bands.
+const _PROTOCOL_RADIO = { YoLink: 'LoRa' };
+
+// WifiIcon — signal-strength indicator mapping RSSI (dBm) to one of four glyphs.
+// The band table is chosen by protocol so LoRa isn't judged on WiFi thresholds.
+// Identity-row sibling of BatteryIndicator; defaults to ICON_SIZE.
+export function WifiIcon({ rssi, protocol, size = ICON_SIZE }) {
+    if (rssi == null) return null;
+    const n = Number(rssi);
+    const radio = _PROTOCOL_RADIO[protocol] ?? 'WiFi';
+    const band = _RSSI_BANDS[radio].find(([floor]) => n >= floor);
+    const glyph = band?.[1] ?? 'WifiZero';    // below the weakest band → no signal
+    const tone = band ? band[2] : 'danger';   // weakest band and no-signal stroke danger
+    return (
+        <span title={`${radio} RSSI: ${n} dBm`} style={{ display: 'flex' }}>
+            <Glyph d={_d(glyph)} size={size} strokeWidth={_STROKE} tone={tone} />
+        </span>
+    );
+}
+
+// ── Protocol icons ────────────────────────────────────────────────────────────
+// getProtocolIcon(protocol) returns an image URL for known protocols, or null.
+// ProtoBadge renders the icon as an <img>, or falls back to a text <span>.
+
+const _PROTOCOL_ICONS = {
+    Matter: matterLogoSvg,
+    YoLink: yolinkLogoSvg,
+};
+
+export function getProtocolIcon(protocol) {
+    return _PROTOCOL_ICONS[protocol] ?? null;
+}
+
+export function ProtoBadge({ protocol, className = 'card-icon' }) {
+    const src = getProtocolIcon(protocol);
+    if (src) return <img src={src} className={className} alt={protocol} />;
+    return <span className={className}>{protocol}</span>;
+}
+
+// ThreadBadge renders the Thread logo for devices on a Thread network.
+export function ThreadBadge({ isThread, className = 'card-icon' }) {
+    if (!isThread) return null;
+    return <img src={threadLogoSvg} className={className} alt="Thread" title="Thread" />;
+}
+
+// ── Mode icons ────────────────────────────────────────────────────────────────
+// Resolves the mode-bar icon URL for a mode by name (case-insensitive): a
+// curated user/ icon first (the user's own picks win on a name clash), then any
+// system/ icon, and finally the generic shield-check default so every mode
+// button keeps a uniform size even when no specific icon resolves.
+const _modeIconModules = import.meta.glob(
+    ['../../images/icons/user/*.svg', '../../images/icons/system/*.svg'],
+    { eager: true, query: '?url', import: 'default' },
+);
+const _MODE_ICON_DEFAULT = '../../images/icons/system/shield-check.svg';
+
+export function getModeIcon(name) {
+    const key = (name || '').toLowerCase();
+    return _modeIconModules[`../../images/icons/user/${key}.svg`]
+        ?? _modeIconModules[`../../images/icons/system/${key}.svg`]
+        ?? _modeIconModules[_MODE_ICON_DEFAULT]
+        ?? null;
+}
+
+// Renders a specific mode's chosen glyph (data-driven, masked in currentColor) —
+// the same artwork the mode bar shows, minus the bar's dim/active opacity states.
+// For picklists and list rows that need a mode's icon next to its name.
+export function ModeGlyph({ mode, style }) {
+    const url = getModeIcon(mode?.icon || mode?.name);
+    if (!url) return null;
+    return <span className="mode-btn-icon" aria-hidden="true"
+        style={{ '--mode-icon-url': `url("${url}")`, opacity: 1, ...style }} />;
+}
+
+// Curated user/ icons offered in the mode icon picker → [{ name, url }] sorted.
+export function getModeIconChoices() {
+    const prefix = '../../images/icons/user/';
+    return Object.entries(_modeIconModules)
+        .filter(([p]) => p.startsWith(prefix))
+        .map(([p, url]) => ({ name: p.slice(prefix.length).replace('.svg', ''), url }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ── Endpoint icons ────────────────────────────────────────────────────────────
+// getEndpointIcon — resolves a hot/cold SVG URL from a raw type key.
+// getServiceIcon — service-aware entry point: use this at all call sites.
+
+export function getEndpointIcon(typeKey, hotValue) {
+    const suffix   = hotValue === 1 ? 'hot' : 'cold';
+    const safeName = typeKey?.replace(/[/ ]/g, '') ?? typeKey;
+    return new URL(`../../images/service_images/${safeName}-${suffix}.svg`, import.meta.url).href;
+}
+
+export function getServiceIcon(svc, hotValue) {
+    return getEndpointIcon(svc?.icon_name, hotValue);
+}

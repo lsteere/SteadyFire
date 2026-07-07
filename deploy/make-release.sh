@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# ============================================================================
+# deploy/make-release.sh — package a git ref into a release tarball
+# ============================================================================
+# Usage:
+#   deploy/make-release.sh [ref] [-o outdir]
+#
+#   ref     git ref to package (default: HEAD). For real releases use a tag,
+#           e.g. deploy/make-release.sh v0.2.0
+#
+# Produces rapidfyer-<version>.tar.gz where <version> comes from
+# server/package.json at the packaged ref. The tarball contains only runtime
+# files: server/, shared/, client/dist/ (built here, so users never need the
+# client toolchain), deploy/, config.example.json, authz.json, README.md,
+# LICENSE (when present).
+#
+# Dev-only directories are excluded via export-ignore rules in .gitattributes
+# (git archive honors them); the client source tree is removed after the
+# production build below.
+# ============================================================================
+set -euo pipefail
+
+REF="HEAD"
+OUTDIR="."
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -o) OUTDIR="$2"; shift 2 ;;
+        *)  REF="$1";    shift   ;;
+    esac
+done
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+say()  { echo "[make-release] $*"; }
+fail() { echo "[make-release] ERROR: $*" >&2; exit 1; }
+
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+
+say "Staging git archive of $REF"
+git -C "$ROOT" archive --format=tar "$REF" | tar -x -C "$STAGE"
+
+VERSION=$(node -p "require('$STAGE/server/package.json').version")
+say "Packaging version $VERSION"
+
+# --- Build the client (ships pre-built; testers never run vite) -------------
+say "Building client..."
+(cd "$STAGE/client" && npm ci --no-audit --no-fund --loglevel=error && npm run build)
+
+# --- Strip the client down to the built bundle ------------------------------
+find "$STAGE/client" -mindepth 1 -maxdepth 1 \
+    ! -name dist ! -name images ! -name licenses ! -name THIRD_PARTY_LICENSES.md \
+    -exec rm -rf {} +
+
+# --- Root-level dev files that survive export-ignore ------------------------
+rm -rf "$STAGE/package.json" "$STAGE/package-lock.json"
+
+# --- Manifest check: refuse to ship a broken artifact ------------------------
+for f in server/Server.js server/package.json server/data/migrations/0001_baseline.sqlite.sql \
+         shared/Shared.js client/dist/index.html config.example.json authz.json \
+         deploy/install.sh deploy/update.sh deploy/_lib.sh \
+         deploy/systemd/rapidfyer-server.service.template; do
+    [ -e "$STAGE/$f" ] || fail "Manifest check failed: $f missing from release."
+done
+node --check "$STAGE/server/Server.js" || fail "server/Server.js does not parse."
+
+# --- Pack --------------------------------------------------------------------
+OUT="$OUTDIR/rapidfyer-$VERSION.tar.gz"
+tar -czf "$OUT" -C "$STAGE" .
+say "Wrote $OUT ($(du -h "$OUT" | cut -f1))"
+
+# --- Standalone install.sh (second release asset) ----------------------------
+# Users download install.sh by itself, so inline _lib.sh in place of the
+# 'source' line. bash -n guards against a broken splice.
+awk -v lib="$STAGE/deploy/_lib.sh" '
+    /^\. "\$SCRIPT_DIR\/_lib.sh"$/ { while ((getline line < lib) > 0) print line; next }
+    { print }
+' "$STAGE/deploy/install.sh" > "$OUTDIR/install.sh"
+bash -n "$OUTDIR/install.sh" || fail "Standalone install.sh failed syntax check."
+say "Wrote $OUTDIR/install.sh (standalone)"
+say ""
+say "Publish with: gh release create v$VERSION $OUT $OUTDIR/install.sh --title v$VERSION --notes '<changelog>'"

@@ -1,0 +1,1308 @@
+// ============================================================================
+// pageServerConfig.jsx
+// ============================================================================
+// Admin-only full-screen page for editing config.json and .env settings.
+// Access control is enforced in App.jsx — no role check needed here.
+//
+// Props:
+//   open      — whether the page is visible
+//   send      — WebSocket send function
+//   onClose    — called when the page is dismissed
+//   connStatus — connection status enum (drives the connection notice)
+
+import { useState, useEffect } from 'react';
+import { COMMANDS }            from '../../../shared/Shared.js';
+import { OFFLINE_TIERS }       from '../utils/helpers.js';
+import { useUser }             from '../context/UserContext.js';
+import Page                    from './_page.jsx';
+import ConnectionNotice        from './_connectionNotice.jsx';
+import BottomSheet             from './_bottomSheet.jsx';
+import SwipeToDelete           from './_swipeToDelete.jsx';
+import CollapseCard            from './_collapseCard.jsx';
+import PasswordInput           from './_passwordInput.jsx';
+import { useT }                from '../context/I18nContext.jsx';
+
+// ---- Helpers ----------------------------------------------------------------
+
+function RestartBadge() {
+    const { t } = useT();
+    return (
+        <span style={{
+            fontSize: '0.75rem', fontWeight: 600,
+            color: '#b45309', background: '#fef3c7',
+            border: '1px solid #fcd34d',
+            borderRadius: 4, padding: '1px 6px', marginLeft: 8,
+        }}>
+            {t('matter.restart_required')}
+        </span>
+    );
+}
+
+function SectionError({ msg }) {
+    if (!msg) return null;
+    return (
+        <div style={{ color: 'var(--danger)', fontSize: '0.85rem', padding: '4px 0' }}>
+            {msg}
+        </div>
+    );
+}
+
+function SaveRow({ dirty, saving, onSave, restarting }) {
+    const { t } = useT();
+    if (!dirty && !restarting) return null;
+    return (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4 }}>
+            {dirty && (
+                <button
+                    className="btn btn-primary"
+                    style={{ padding: '5px 18px', fontSize: '0.875rem' }}
+                    onClick={onSave}
+                    disabled={saving}
+                >
+                    {saving ? t('common.saving') : t('common.save')}
+                </button>
+            )}
+            {restarting && (
+                <span style={{ color: '#b45309', fontSize: '0.875rem' }}>
+                    {t('matter.restarting')}
+                </span>
+            )}
+        </div>
+    );
+}
+
+// Write-only password field — shows masked placeholder or "Not set"
+// with a Change/Set button that reveals a live input.
+function PasswordField({ isSet, envKey, send, onSaved }) {
+    const { t } = useT();
+    const [changing, setChanging]   = useState(false);
+    const [draft,    setDraft]      = useState('');
+    const [saving,   setSaving]     = useState(false);
+    const [error,    setError]      = useState('');
+
+    async function handleSave() {
+        if (!draft) return;
+        setSaving(true);
+        setError('');
+        try {
+            await send(COMMANDS.SYSTEM_ENV_SET, { key: envKey, value: draft });
+            setChanging(false);
+            setDraft('');
+            onSaved?.();
+        } catch (e) {
+            setError(e.message || t('common.save_failed'));
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    if (!changing) {
+        return (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem', flex: 1 }}>
+                    {isSet ? t('matter.set_masked') : t('matter.not_set')}
+                </span>
+                <button
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                    onClick={() => { setDraft(''); setError(''); setChanging(true); }}
+                >
+                    {isSet ? t('matter.change') : t('matter.set')}
+                </button>
+            </div>
+        );
+    }
+
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+                <PasswordInput
+                    value={draft}
+                    onChange={e => setDraft(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && draft) handleSave(); }}
+                    autoFocus
+                    style={{ flex: 1 }}
+                />
+                <button
+                    className="btn btn-primary"
+                    style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                    onClick={handleSave}
+                    disabled={saving || !draft}
+                >
+                    {saving ? '…' : t('common.save')}
+                </button>
+                <button
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                    onClick={() => { setChanging(false); setDraft(''); setError(''); }}
+                    disabled={saving}
+                >
+                    {t('common.cancel')}
+                </button>
+            </div>
+            <SectionError msg={error} />
+        </div>
+    );
+}
+
+function modelDisplayName(filePath) {
+    if (!filePath) return null;
+    const filename = filePath.split('/').pop();
+    return filename.replace(/\.onnx$/, '').replace(/[_-]/g, ' ').trim();
+}
+
+// Coerce a raw config.offline_policy into a fully-populated, editable shape so
+// the grid never reads through undefined. Tier keys come from OFFLINE_TIERS.
+function normalizePolicy(raw) {
+    const out = {};
+    for (const { key } of OFFLINE_TIERS) {
+        const t = raw?.[key] ?? {};
+        out[key] = {
+            offline:   { email: !!t.offline?.email,   audio: !!t.offline?.audio },
+            recovered: { email: !!t.recovered?.email, audio: !!t.recovered?.audio },
+        };
+        if (key === 'critical') out[key].bypass_quiet_hours = t.bypass_quiet_hours !== false;
+    }
+    return out;
+}
+
+// ---- Main component ---------------------------------------------------------
+
+export default function ServerConfigPage({ open, send, onClose, connStatus, onOpenMatter, onOpenYoLink, onOpenSpecialDates }) {
+    const { user } = useUser();
+    const { t } = useT();
+
+    const [loading,   setLoading]   = useState(true);
+    const [loadError, setLoadError] = useState(null);
+    const [configRef, setConfigRef] = useState(null);
+    const [envFlags,  setEnvFlags]  = useState({ email_password_is_set: false, db_password_is_set: false });
+
+    // Draft state — one object per section
+    const [dbDraft,      setDbDraft]      = useState({});
+    const [emailDraft,   setEmailDraft]   = useState({});
+    const [ttsDraft,     setTtsDraft]     = useState({});
+    const [audioDevices,    setAudioDevices]    = useState([]);
+    const [defaultDeviceId, setDefaultDeviceId] = useState(null);
+    const [volume,          setVolume]          = useState(80);
+    const [sessionDraft, setSessionDraft] = useState({});
+    const [networkDraft, setNetworkDraft] = useState({});
+    const [inviteDraft,  setInviteDraft]  = useState({});
+    const [policyDraft,  setPolicyDraft]  = useState(null);   // offline_policy
+    const [locationDraft, setLocationDraft] = useState({ latitude: '', longitude: '' });
+    const [overrideDraft, setOverrideDraft] = useState('');   // user_override default, minutes
+    const [watchModeDraft, setWatchModeDraft] = useState('serial');   // watches.execution_mode
+
+    // Saving + error state per section
+    const [dbSaving,      setDbSaving]      = useState(false);
+    const [emailSaving,   setEmailSaving]   = useState(false);
+    const [ttsSaving,     setTtsSaving]     = useState(false);
+    const [audioSaving,   setAudioSaving]   = useState(false);
+    const [sessionSaving, setSessionSaving] = useState(false);
+    const [networkSaving, setNetworkSaving] = useState(false);
+    const [inviteSaving,  setInviteSaving]  = useState(false);
+    const [policySaving,  setPolicySaving]  = useState(false);
+    const [locationSaving, setLocationSaving] = useState(false);
+    const [overrideSaving, setOverrideSaving] = useState(false);
+    const [watchModeSaving, setWatchModeSaving] = useState(false);
+
+    const [dbError,      setDbError]      = useState('');
+    const [emailError,   setEmailError]   = useState('');
+    const [ttsError,     setTtsError]     = useState('');
+    const [audioError,   setAudioError]   = useState('');
+    const [sessionError, setSessionError] = useState('');
+    const [networkError, setNetworkError] = useState('');
+    const [inviteError,  setInviteError]  = useState('');
+    const [policyError,  setPolicyError]  = useState('');
+    const [locationError, setLocationError] = useState('');
+    const [overrideError, setOverrideError] = useState('');
+    const [watchModeError, setWatchModeError] = useState('');
+    const [locating,      setLocating]      = useState(false);  // browser geolocation in progress
+    const [citySearch,    setCitySearch]    = useState('');     // free-text place query
+    const [cityResults,   setCityResults]   = useState(null);   // null = not searched; [] = no matches
+    const [citySearching, setCitySearching] = useState(false);  // server geocode in progress
+
+    // Restart-in-progress messages
+    const [dbRestarting,      setDbRestarting]      = useState(false);
+    const [networkRestarting, setNetworkRestarting] = useState(false);
+
+    // Email test
+    const [emailTestStatus, setEmailTestStatus] = useState(null); // null | 'sending' | 'ok' | 'error'
+    const [emailTestError,  setEmailTestError]  = useState(null);
+    const [emailTestSentTo, setEmailTestSentTo] = useState(null);
+
+    // TTS test
+    const [ttsTestText,   setTtsTestText]   = useState(() =>
+        localStorage.getItem('tts_test_phrase') ?? 'Rapidfyer notification system is working.'
+    );
+    const [ttsTestStatus, setTtsTestStatus] = useState(null); // null | 'sending' | 'ok' | 'error'
+    const [ttsTestError,  setTtsTestError]  = useState(null);
+
+    // Audio device test
+    const [audioTestingId, setAudioTestingId] = useState(null); // alsa_device string | null
+    const [audioTestError, setAudioTestError] = useState(null);
+
+    // Piper model picker
+    const [selectedModel,      setSelectedModel]      = useState(null); // { name, path }
+    const [piperModels,        setPiperModels]        = useState([]);
+    const [piperModelsLoading, setPiperModelsLoading] = useState(false);
+    const [modelSheetOpen,     setModelSheetOpen]     = useState(false);
+
+    // Audio scan
+    const [scanning,      setScanning]      = useState(false);
+    const [scanResults,   setScanResults]   = useState([]);
+    const [scanSheetOpen, setScanSheetOpen] = useState(false);
+
+    // Load config each time the page opens
+    useEffect(() => {
+        if (!open) return;
+
+        setLoading(true);
+        setLoadError(null);
+        setDbRestarting(false);
+        setNetworkRestarting(false);
+
+        send(COMMANDS.SYSTEM_CONFIG_GET)
+            .then(result => {
+                const c = result.config;
+
+                // Deep-clone for dirty comparison
+                setConfigRef(JSON.parse(JSON.stringify(c)));
+                setEnvFlags({
+                    email_password_is_set: result.email_password_is_set,
+                    db_password_is_set:    result.db_password_is_set,
+                });
+                setDbDraft     ({
+                    host:     c.db?.host     ?? '',
+                    port:     c.db?.port     ?? 5432,
+                    user:     c.db?.user     ?? '',
+                    database: c.db?.database ?? '',
+                });
+                setEmailDraft  ({
+                    host:   c.email?.host   ?? '',
+                    port:   c.email?.port   ?? 587,
+                    secure: c.email?.secure ?? false,
+                    user:   c.email?.user   ?? '',
+                    from:   c.email?.from   ?? '',
+                });
+                setTtsDraft({ sounds_dir: c.sounds_dir ?? '' });
+                setSelectedModel(c.piper_model
+                    ? { name: modelDisplayName(c.piper_model), path: c.piper_model }
+                    : null
+                );
+                setPiperModels([]);
+                setAudioDevices(c.audio_devices ?? []);
+                setDefaultDeviceId(c.default_audio_device ?? null);
+                setVolume(c.default_volume ?? 80);
+                setSessionDraft({ token_expiry_days: String(c.session?.token_expiry_days ?? 90) });
+                setOverrideDraft(String(Math.round((c.user_override_default_seconds ?? 0) / 60)));
+                setWatchModeDraft(c.watches?.execution_mode ?? 'serial');
+                setNetworkDraft({ port: c.port ?? 8080, pwaPort: c.pwaPort ?? 8443 });
+                setInviteDraft({
+                    public_url:         c.invite?.public_url         ?? '',
+                    invite_expiry_days: String(c.invite?.invite_expiry_days ?? 7),
+                    reset_expiry_hours: String(c.invite?.reset_expiry_hours ?? 24),
+                });
+                setPolicyDraft(normalizePolicy(c.offline_policy));
+                setLocationDraft({
+                    latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
+                    longitude: c.location?.longitude != null ? String(c.location.longitude) : '',
+                });
+                setLoading(false);
+            })
+            .catch(e => {
+                setLoadError(e.message || t('serverconfig.load_failed'));
+                setLoading(false);
+            });
+    }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // ---- isDirty per section ------------------------------------------------
+
+
+    const dbDirty = configRef !== null && JSON.stringify(dbDraft) !== JSON.stringify({
+        host:     configRef.db?.host     ?? '',
+        port:     configRef.db?.port     ?? 5432,
+        user:     configRef.db?.user     ?? '',
+        database: configRef.db?.database ?? '',
+    });
+
+
+    const emailDirty = configRef !== null && JSON.stringify(emailDraft) !== JSON.stringify({
+        host:   configRef.email?.host   ?? '',
+        port:   configRef.email?.port   ?? 587,
+        secure: configRef.email?.secure ?? false,
+        user:   configRef.email?.user   ?? '',
+        from:   configRef.email?.from   ?? '',
+    });
+
+    const ttsDirty = configRef !== null && (
+        (selectedModel?.path ?? null) !== (configRef.piper_model ?? null) ||
+        (ttsDraft.sounds_dir ?? '') !== (configRef.sounds_dir ?? '')
+    );
+
+    const audioDirty = configRef !== null && (
+        JSON.stringify(audioDevices) !== JSON.stringify(configRef.audio_devices ?? []) ||
+        defaultDeviceId !== (configRef.default_audio_device ?? null) ||
+        volume !== (configRef.default_volume ?? 80)
+    );
+
+    const sessionDirty = configRef !== null &&
+        parseInt(sessionDraft.token_expiry_days, 10) !== (configRef.session?.token_expiry_days ?? 90);
+
+    const overrideDirty = configRef !== null &&
+        (parseInt(overrideDraft, 10) || 0) * 60 !== (configRef.user_override_default_seconds ?? 0);
+
+    const watchModeDirty = configRef !== null &&
+        watchModeDraft !== (configRef.watches?.execution_mode ?? 'serial');
+
+    const networkDirty = configRef !== null && JSON.stringify(networkDraft) !== JSON.stringify({
+        port:    configRef.port    ?? 8080,
+        pwaPort: configRef.pwaPort ?? 8443,
+    });
+
+    const inviteDirty = configRef !== null && (
+        (inviteDraft.public_url ?? '') !== (configRef.invite?.public_url ?? '') ||
+        parseInt(inviteDraft.invite_expiry_days, 10) !== (configRef.invite?.invite_expiry_days ?? 7) ||
+        parseInt(inviteDraft.reset_expiry_hours, 10) !== (configRef.invite?.reset_expiry_hours ?? 24)
+    );
+
+
+    const policyDirty = configRef !== null && policyDraft !== null
+        && JSON.stringify(policyDraft) !== JSON.stringify(normalizePolicy(configRef.offline_policy));
+
+    const locationDirty = configRef !== null && (
+        (locationDraft.latitude  ?? '') !== (configRef.location?.latitude  != null ? String(configRef.location.latitude)  : '') ||
+        (locationDraft.longitude ?? '') !== (configRef.location?.longitude != null ? String(configRef.location.longitude) : '')
+    );
+
+    // ---- Save handlers ------------------------------------------------------
+
+    async function saveDb() {
+        setDbSaving(true); setDbError('');
+        try {
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { db: dbDraft } });
+            setConfigRef(prev => ({ ...prev, db: { ...prev.db, ...dbDraft } }));
+            setDbRestarting(true);
+        } catch (e) { setDbError(e.message || t('common.save_failed')); }
+        finally { setDbSaving(false); }
+    }
+
+
+    async function saveEmail() {
+        setEmailSaving(true); setEmailError('');
+        try {
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { email: emailDraft } });
+            setConfigRef(prev => ({ ...prev, email: { ...prev.email, ...emailDraft } }));
+        } catch (e) { setEmailError(e.message || t('common.save_failed')); }
+        finally { setEmailSaving(false); }
+    }
+
+    async function saveTts() {
+        setTtsSaving(true); setTtsError('');
+        try {
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: {
+                piper_model: selectedModel?.path ?? null,
+                sounds_dir:  ttsDraft.sounds_dir,
+            }});
+            setConfigRef(prev => ({
+                ...prev,
+                piper_model: selectedModel?.path ?? null,
+                sounds_dir:  ttsDraft.sounds_dir,
+            }));
+        } catch (e) { setTtsError(e.message || t('common.save_failed')); }
+        finally { setTtsSaving(false); }
+    }
+
+    async function saveAudio() {
+        setAudioSaving(true); setAudioError('');
+        try {
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: {
+                audio_devices:        audioDevices,
+                default_audio_device: defaultDeviceId,
+                default_volume:       volume,
+            }});
+            setConfigRef(prev => ({
+                ...prev,
+                audio_devices:        JSON.parse(JSON.stringify(audioDevices)),
+                default_audio_device: defaultDeviceId,
+                default_volume:       volume,
+            }));
+        } catch (e) { setAudioError(e.message || t('common.save_failed')); }
+        finally { setAudioSaving(false); }
+    }
+
+    async function savePolicy() {
+        setPolicySaving(true); setPolicyError('');
+        try {
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { offline_policy: policyDraft } });
+            setConfigRef(prev => ({ ...prev, offline_policy: JSON.parse(JSON.stringify(policyDraft)) }));
+        } catch (e) { setPolicyError(e.message || t('common.save_failed')); }
+        finally { setPolicySaving(false); }
+    }
+
+    async function saveLocation() {
+        setLocationSaving(true); setLocationError('');
+        try {
+            const lat = locationDraft.latitude  === '' ? null : parseFloat(locationDraft.latitude);
+            const lon = locationDraft.longitude === '' ? null : parseFloat(locationDraft.longitude);
+            if ((lat == null) !== (lon == null)) throw new Error('Set both latitude and longitude, or neither');
+            if (lat != null && (Number.isNaN(lat) || Number.isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)) {
+                throw new Error('Latitude must be -90…90 and longitude -180…180');
+            }
+            const location_patch = { latitude: lat, longitude: lon };
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { location: location_patch } });
+            setConfigRef(prev => ({ ...prev, location: { ...prev.location, ...location_patch } }));
+        } catch (e) { setLocationError(e.message || t('common.save_failed')); }
+        finally { setLocationSaving(false); }
+    }
+
+    // Fill the location fields from the browser's geolocation (still needs Save).
+    function handleUseMyLocation() {
+        if (!navigator.geolocation) {
+            setLocationError(t('serverconfig.geo_unavailable'));
+            return;
+        }
+        setLocating(true); setLocationError('');
+        navigator.geolocation.getCurrentPosition(
+            pos => {
+                setLocationDraft({
+                    latitude:  pos.coords.latitude.toFixed(4),
+                    longitude: pos.coords.longitude.toFixed(4),
+                });
+                setLocating(false);
+            },
+            err => {
+                setLocationError(err.message || t('serverconfig.location_failed'));
+                setLocating(false);
+            },
+            { enableHighAccuracy: false, timeout: 10000 }
+        );
+    }
+
+    // Geocode a typed place (city / ZIP / address) via the server, since the
+    // browser cannot use GPS over plain HTTP. Shows candidates to pick from.
+    async function handleCitySearch() {
+        const query = citySearch.trim();
+        if (!query) return;
+        setCitySearching(true); setLocationError(''); setCityResults(null);
+        try {
+            const { results } = await send(COMMANDS.SYSTEM_GEOCODE, { query });
+            setCityResults(results || []);
+        } catch (e) {
+            setLocationError(e.message || t('serverconfig.location_failed'));
+        } finally {
+            setCitySearching(false);
+        }
+    }
+
+    // Pick a geocoded candidate — fill the lat/lon draft (still needs Save).
+    function handlePickCity(result) {
+        setLocationDraft({
+            latitude:  String(result.latitude),
+            longitude: String(result.longitude),
+        });
+        setCityResults(null);
+        setCitySearch('');
+    }
+
+    // Toggle one channel cell in the offline_policy grid.
+    function setPolicyCell(tier, phase, channel, val) {
+        setPolicyDraft(prev => ({
+            ...prev,
+            [tier]: { ...prev[tier], [phase]: { ...prev[tier][phase], [channel]: val } },
+        }));
+    }
+
+    async function saveSession() {
+        setSessionSaving(true); setSessionError('');
+        try {
+            const session_patch = { token_expiry_days: parseInt(sessionDraft.token_expiry_days, 10) };
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { session: session_patch } });
+            setConfigRef(prev => ({ ...prev, session: { ...prev.session, ...session_patch } }));
+        } catch (e) { setSessionError(e.message || t('common.save_failed')); }
+        finally { setSessionSaving(false); }
+    }
+
+    async function saveOverride() {
+        setOverrideSaving(true); setOverrideError('');
+        try {
+            const seconds = (parseInt(overrideDraft, 10) || 0) * 60;
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { user_override_default_seconds: seconds } });
+            setConfigRef(prev => ({ ...prev, user_override_default_seconds: seconds }));
+        } catch (e) { setOverrideError(e.message || t('common.save_failed')); }
+        finally { setOverrideSaving(false); }
+    }
+
+    async function saveWatchMode() {
+        setWatchModeSaving(true); setWatchModeError('');
+        try {
+            const watches = { execution_mode: watchModeDraft };
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { watches } });
+            setConfigRef(prev => ({ ...prev, watches: { ...prev.watches, ...watches } }));
+        } catch (e) { setWatchModeError(e.message || t('common.save_failed')); }
+        finally { setWatchModeSaving(false); }
+    }
+
+    async function saveNetwork() {
+        setNetworkSaving(true); setNetworkError('');
+        try {
+            const network_patch = {
+                port:    Number(networkDraft.port),
+                pwaPort: Number(networkDraft.pwaPort),
+            };
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: network_patch });
+            setConfigRef(prev => ({ ...prev, ...network_patch }));
+            setNetworkRestarting(true);
+        } catch (e) { setNetworkError(e.message || t('common.save_failed')); }
+        finally { setNetworkSaving(false); }
+    }
+
+    async function saveInvite() {
+        setInviteSaving(true); setInviteError('');
+        try {
+            const invite_patch = {
+                public_url:         inviteDraft.public_url.trim(),
+                invite_expiry_days: parseInt(inviteDraft.invite_expiry_days, 10),
+                reset_expiry_hours: parseInt(inviteDraft.reset_expiry_hours, 10),
+            };
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { invite: invite_patch } });
+            setConfigRef(prev => ({ ...prev, invite: { ...prev.invite, ...invite_patch } }));
+        } catch (e) { setInviteError(e.message || t('common.save_failed')); }
+        finally { setInviteSaving(false); }
+    }
+
+    async function handleEmailTest() {
+        if (!user) return;
+        setEmailTestStatus('sending');
+        setEmailTestError(null);
+        try {
+            await send(COMMANDS.NOTIFICATION_TEST, {
+                channel_type: 'email',
+                user_id:      user.user_id,
+                force:        true,
+            });
+            setEmailTestStatus('ok');
+        } catch (e) {
+            setEmailTestStatus('error');
+            setEmailTestError(e.message);
+        }
+    }
+
+    async function handleOpenModelPicker() {
+        setModelSheetOpen(true);
+        setPiperModelsLoading(true);
+        try {
+            const result = await send(COMMANDS.SYSTEM_PIPER_MODEL_LIST);
+            setPiperModels(result.models || []);
+        } catch { /* show empty sheet */ }
+        finally { setPiperModelsLoading(false); }
+    }
+
+    async function handleTtsTest() {
+        setTtsTestStatus('sending');
+        setTtsTestError(null);
+        const defaultDevice = audioDevices.find(d => d.id === defaultDeviceId);
+        try {
+            await send(COMMANDS.NOTIFICATION_TEST, {
+                channel_type: 'audio',
+                sound_type:   'tts',
+                text:         ttsTestText,
+                ...(defaultDevice    ? { alsa_device:  defaultDevice.alsa_device } : {}),
+                ...(selectedModel    ? { piper_model:  selectedModel.path }         : {}),
+            });
+            setTtsTestStatus('ok');
+        } catch (e) {
+            setTtsTestStatus('error');
+            setTtsTestError(e.message);
+        }
+    }
+
+    async function handleAudioDeviceTest(alsa_device) {
+        setAudioTestingId(alsa_device ?? 'default');
+        setAudioTestError(null);
+        try {
+            await send(COMMANDS.NOTIFICATION_TEST, {
+                channel_type: 'audio',
+                sound_type:   'chime',
+                volume,
+                ...(alsa_device ? { alsa_device } : {}),
+            });
+        } catch (e) {
+            setAudioTestError(`${alsa_device ?? 'default'}: ${e.message}`);
+        } finally {
+            setAudioTestingId(null);
+        }
+    }
+
+    async function handleScan() {
+        setScanning(true);
+        try {
+            const result = await send(COMMANDS.SYSTEM_APLAY_ENUMERATE);
+            setScanResults(result.devices || []);
+            setScanSheetOpen(true);
+        } catch (e) { setAudioError(e.message || t('serverconfig.scan_failed')); }
+        finally { setScanning(false); }
+    }
+
+    function addScannedDevice(alsa_device) {
+        const found = scanResults.find(d => d.alsa_device === alsa_device);
+        if (!found) return;
+        setAudioDevices(prev => [...prev, {
+            id:          alsa_device,
+            name:        found.name,
+            user_name:   found.name,
+            alsa_device: found.alsa_device,
+        }]);
+        setScanSheetOpen(false);
+    }
+
+    // ---- Render -------------------------------------------------------------
+
+    return (
+        <Page open={open} title={t('serverconfig.title')} onClose={onClose}>
+            <ConnectionNotice status={connStatus} />
+
+            <main className="card-grid">
+
+                {loading && (
+                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                        {t('common.loading')}
+                    </div>
+                )}
+
+                {loadError && (
+                    <div className="card" style={{ color: 'var(--danger)', fontSize: '0.875rem' }}>
+                        {loadError}
+                    </div>
+                )}
+
+                {!loading && !loadError && (
+                <>
+
+
+                {/* ── Protocol Adapters ───────────────────────────────────── */}
+                <CollapseCard title={t('serverconfig.protocol_adapters')} persistKey="serverconfig.protocol">
+                    <div
+                        className="drawer-item drawer-item--spread"
+                        onClick={onOpenMatter}
+                        style={{ cursor: 'pointer' }}
+                    >
+                        <span>Matter</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
+                    </div>
+                    <div
+                        className="drawer-item drawer-item--spread"
+                        onClick={onOpenYoLink}
+                        style={{ cursor: 'pointer' }}
+                    >
+                        <span>YoLink</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
+                    </div>
+                </CollapseCard>
+
+                {/* ── Database ─────────────────────────────────────────────── */}
+                <CollapseCard title={<>{t('serverconfig.database')} {dbDirty && <RestartBadge />}</>} persistKey="serverconfig.database">
+
+                    {[
+                        { key: 'host',     label: t('serverconfig.host'),     type: 'text'   },
+                        { key: 'port',     label: t('serverconfig.port'),     type: 'number' },
+                        { key: 'user',     label: t('serverconfig.user'),     type: 'text'   },
+                        { key: 'database', label: t('serverconfig.database'), type: 'text'   },
+                    ].map(({ key, label, type }) => (
+                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                            <span className="dim font-sm">{label}</span>
+                            <input
+                                type={type}
+                                value={dbDraft[key] ?? ''}
+                                onChange={e => setDbDraft(prev => ({
+                                    ...prev,
+                                    [key]: type === 'number' ? Number(e.target.value) : e.target.value,
+                                }))}
+                            />
+                        </div>
+                    ))}
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.db_password')}</span>
+                        <PasswordField
+                            isSet={envFlags.db_password_is_set}
+                            envKey="DB_PASSWORD"
+                            send={send}
+                            onSaved={() => setEnvFlags(prev => ({ ...prev, db_password_is_set: true }))}
+                        />
+                    </div>
+
+                    <div className="drawer-item">
+                        <button className="btn btn-secondary" disabled style={{ opacity: 0.5 }}>
+                            {t('serverconfig.test_soon')}
+                        </button>
+                    </div>
+
+                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <SectionError msg={dbError} />
+                        <SaveRow dirty={dbDirty} saving={dbSaving} onSave={saveDb} restarting={dbRestarting} />
+                    </div>
+                </CollapseCard>
+
+
+                {/* ── Network / Ports ─────────────────────────────────────── */}
+                <CollapseCard title={<>{t('serverconfig.network_ports')} {networkDirty && <RestartBadge />}</>} persistKey="serverconfig.network">
+
+                    {[
+                        { key: 'port',    label: t('serverconfig.client_port') },
+                        { key: 'pwaPort', label: t('serverconfig.pwa_port')    },
+                    ].map(({ key, label }) => (
+                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                            <span className="dim font-sm">{label}</span>
+                            <input
+                                type="number"
+                                value={networkDraft[key] ?? ''}
+                                onChange={e => setNetworkDraft(prev => ({ ...prev, [key]: Number(e.target.value) }))}
+                            />
+                        </div>
+                    ))}
+
+                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <SectionError msg={networkError} />
+                        <SaveRow dirty={networkDirty} saving={networkSaving} onSave={saveNetwork} restarting={networkRestarting} />
+                    </div>
+                </CollapseCard>
+
+                {/* ── Email (SMTP) ─────────────────────────────────────────── */}
+                <CollapseCard title={t('serverconfig.email_smtp')} persistKey="serverconfig.email">
+
+                    {[
+                        { key: 'host', label: t('serverconfig.host'), type: 'text'   },
+                        { key: 'port', label: t('serverconfig.port'), type: 'number' },
+                        { key: 'user', label: t('serverconfig.user'), type: 'text'   },
+                        { key: 'from', label: t('serverconfig.from'), type: 'text'   },
+                    ].map(({ key, label, type }) => (
+                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                            <span className="dim font-sm">{label}</span>
+                            <input
+                                type={type}
+                                value={emailDraft[key] ?? ''}
+                                onChange={e => setEmailDraft(prev => ({
+                                    ...prev,
+                                    [key]: type === 'number' ? Number(e.target.value) : e.target.value,
+                                }))}
+                            />
+                        </div>
+                    ))}
+
+                    <label className="drawer-item drawer-item--spread">
+                        <span>{t('serverconfig.secure_tls')}</span>
+                        <span className="toggle-switch">
+                            <input
+                                type="checkbox"
+                                checked={!!emailDraft.secure}
+                                onChange={e => setEmailDraft(prev => ({ ...prev, secure: e.target.checked }))}
+                            />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.email_password')}</span>
+                        <PasswordField
+                            isSet={envFlags.email_password_is_set}
+                            envKey="EMAIL_PASSWORD"
+                            send={send}
+                            onSaved={() => setEnvFlags(prev => ({ ...prev, email_password_is_set: true }))}
+                        />
+                    </div>
+
+                    <div className="drawer-divider" />
+                    <div className="drawer-item" style={{ paddingTop: '0.75rem', paddingBottom: '0.75rem', gap: 12 }}>
+                        <button
+                            className="btn btn-primary"
+                            onClick={handleEmailTest}
+                            disabled={emailTestStatus === 'sending'}
+                        >
+                            {emailTestStatus === 'sending' ? '…' : t('serverconfig.send_test_email')}
+                        </button>
+                        {emailTestStatus === 'ok' && (
+                            <span className="dim font-sm">{t('serverconfig.sent')}</span>
+                        )}
+                        {emailTestStatus === 'error' && (
+                            <span style={{ color: 'var(--danger)', fontSize: '0.875rem' }}>{emailTestError}</span>
+                        )}
+                    </div>
+
+                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <SectionError msg={emailError} />
+                        <SaveRow dirty={emailDirty} saving={emailSaving} onSave={saveEmail} />
+                    </div>
+                </CollapseCard>
+
+                {/* ── Voice / TTS ──────────────────────────────────────────── */}
+                <CollapseCard title={t('serverconfig.voice_tts')} persistKey="serverconfig.tts">
+
+                    <div className="drawer-item drawer-item--spread">
+                        <span style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 0 }}>
+                            <span className="dim font-sm">{t('serverconfig.voice_model')}</span>
+                            <span style={{
+                                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                                fontSize: '0.95rem',
+                            }}>
+                                {selectedModel?.name ?? t('serverconfig.none_selected')}
+                            </span>
+                        </span>
+                        <button
+                            className="btn btn-secondary"
+                            style={{ flexShrink: 0, padding: '4px 12px', fontSize: '0.85rem' }}
+                            onClick={handleOpenModelPicker}
+                            disabled={piperModelsLoading}
+                        >
+                            {piperModelsLoading ? '…' : t('matter.change')}
+                        </button>
+                    </div>
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.sounds_dir')}</span>
+                        <input
+                            type="text"
+                            value={ttsDraft.sounds_dir ?? ''}
+                            placeholder="./sounds"
+                            onChange={e => setTtsDraft(prev => ({ ...prev, sounds_dir: e.target.value }))}
+                        />
+                    </div>
+
+                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <SectionError msg={ttsError} />
+                        <SaveRow dirty={ttsDirty} saving={ttsSaving} onSave={saveTts} />
+                    </div>
+
+                    <div className="drawer-divider" />
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8, paddingTop: '0.75rem', paddingBottom: '0.75rem' }}>
+                        <span className="dim font-sm">
+                            {(() => {
+                                const d = audioDevices.find(d => d.id === defaultDeviceId);
+                                return d ? t('serverconfig.test_phrase', { device: d.user_name ?? d.name }) : t('serverconfig.test_phrase_default');
+                            })()}
+                        </span>
+                        <input
+                            type="text"
+                            value={ttsTestText}
+                            onChange={e => {
+                                setTtsTestText(e.target.value);
+                                setTtsTestStatus(null);
+                                localStorage.setItem('tts_test_phrase', e.target.value);
+                            }}
+                            style={{ width: '100%' }}
+                        />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                            <button
+                                className="btn btn-primary"
+                                onClick={handleTtsTest}
+                                disabled={ttsTestStatus === 'sending' || !ttsTestText.trim()}
+                            >
+                                {ttsTestStatus === 'sending' ? '…' : t('serverconfig.test_tts')}
+                            </button>
+                            {ttsTestStatus === 'ok' && (
+                                <span className="dim font-sm">{t('common.done')}</span>
+                            )}
+                            {ttsTestStatus === 'error' && (
+                                <span style={{ color: 'var(--danger)', fontSize: '0.875rem' }}>{ttsTestError}</span>
+                            )}
+                        </div>
+                    </div>
+                </CollapseCard>
+
+                {/* ── Audio Devices ────────────────────────────────────────── */}
+                <CollapseCard title={t('serverconfig.audio_devices')} persistKey="serverconfig.audio">
+
+                    {audioDevices.length === 0 && (
+                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                            {t('serverconfig.no_devices')}
+                        </div>
+                    )}
+
+                    {audioDevices.map((device, idx) => {
+                        const is_default = defaultDeviceId === device.id;
+                        return (
+                            <SwipeToDelete key={device.id ?? idx} className="drawer-item" style={{ gap: 8, alignItems: 'center' }}
+                                onDelete={() => {
+                                    setAudioDevices(prev => prev.filter((_, i) => i !== idx));
+                                    if (defaultDeviceId === device.id) setDefaultDeviceId(null);
+                                }}>
+                                {/* Default radio */}
+                                <button
+                                    title={is_default ? t('serverconfig.default_device') : t('serverconfig.set_default')}
+                                    onClick={() => setDefaultDeviceId(prev => prev === device.id ? null : device.id)}
+                                    style={{
+                                        width: 18, height: 18, borderRadius: '50%', flexShrink: 0,
+                                        border: `2px solid ${is_default ? 'var(--primary-value)' : 'var(--border)'}`,
+                                        background: is_default ? 'var(--primary-value)' : 'transparent',
+                                        cursor: 'pointer', padding: 0,
+                                    }}
+                                />
+                                {/* Name input + alsa id */}
+                                <span style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, minWidth: 0 }}>
+                                    <input
+                                        type="text"
+                                        value={device.user_name ?? device.name ?? ''}
+                                        onChange={e => setAudioDevices(prev => prev.map((d, i) =>
+                                            i === idx ? { ...d, user_name: e.target.value } : d
+                                        ))}
+                                        style={{ width: '100%' }}
+                                    />
+                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>{device.alsa_device}</span>
+                                </span>
+                                {/* Test (remove is now swipe-left) */}
+                                <span style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                                    <button
+                                        className="btn"
+                                        style={{ padding: '3px 10px', fontSize: '0.8rem' }}
+                                        onClick={() => handleAudioDeviceTest(device.alsa_device)}
+                                        disabled={!!audioTestingId}
+                                    >
+                                        {audioTestingId === device.alsa_device ? '…' : t('serverconfig.test')}
+                                    </button>
+                                </span>
+                            </SwipeToDelete>
+                        );
+                    })}
+
+                    {audioTestError && (
+                        <div style={{ padding: '0 1rem 0.5rem', color: 'var(--danger)', fontSize: '0.85rem' }}>
+                            {audioTestError}
+                        </div>
+                    )}
+
+                    <div className="drawer-item">
+                        <button
+                            className="btn btn-secondary"
+                            onClick={handleScan}
+                            disabled={scanning}
+                        >
+                            {scanning ? t('serverconfig.scanning') : t('serverconfig.scan')}
+                        </button>
+                    </div>
+
+                    <div className="drawer-divider" />
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+                        <span className="dim font-sm">{t('serverconfig.default_volume')}</span>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%' }}>
+                            <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                step={1}
+                                value={volume}
+                                onChange={e => setVolume(Number(e.target.value))}
+                                style={{ flex: 1 }}
+                            />
+                            <span style={{ minWidth: 28, textAlign: 'right', fontSize: '0.9rem' }}>{volume}</span>
+                        </span>
+                        <button
+                            className="btn btn-secondary"
+                            style={{ padding: '3px 10px', fontSize: '0.8rem' }}
+                            disabled={!!audioTestingId}
+                            onClick={() => {
+                                const defaultDevice = audioDevices.find(d => d.id === defaultDeviceId);
+                                handleAudioDeviceTest(defaultDevice?.alsa_device ?? null);
+                            }}
+                        >
+                            {audioTestingId ? '…' : t('serverconfig.test')}
+                        </button>
+                    </div>
+
+                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <SectionError msg={audioError} />
+                        <SaveRow dirty={audioDirty} saving={audioSaving} onSave={saveAudio} />
+                    </div>
+                </CollapseCard>
+
+                {/* ── Session ──────────────────────────────────────────────── */}
+                <CollapseCard title={t('serverconfig.session')} persistKey="serverconfig.session">
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.token_expiry')}</span>
+                        <input
+                            type="number"
+                            value={sessionDraft.token_expiry_days ?? ''}
+                            min={1}
+                            onChange={e => setSessionDraft(prev => ({ ...prev, token_expiry_days: e.target.value }))}
+                        />
+                    </div>
+
+                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <SectionError msg={sessionError} />
+                        <SaveRow dirty={sessionDirty} saving={sessionSaving} onSave={saveSession} />
+                    </div>
+                </CollapseCard>
+
+                {/* ── User Override ────────────────────────────────────────── */}
+                <CollapseCard title={t('serverconfig.user_override')} persistKey="serverconfig.user_override">
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.override_default')}</span>
+                        <input
+                            type="number"
+                            value={overrideDraft}
+                            min={0}
+                            onChange={e => setOverrideDraft(e.target.value)}
+                        />
+                        <span className="dim font-sm" style={{ whiteSpace: 'normal' }}>{t('serverconfig.override_default_hint')}</span>
+                    </div>
+
+                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <SectionError msg={overrideError} />
+                        <SaveRow dirty={overrideDirty} saving={overrideSaving} onSave={saveOverride} />
+                    </div>
+                </CollapseCard>
+
+                {/* ── Watch Execution ──────────────────────────────────────── */}
+                <CollapseCard title={t('serverconfig.watch_execution')} persistKey="serverconfig.watch_execution">
+
+                    <label className="drawer-item drawer-item--spread">
+                        <span>{t('serverconfig.watch_parallel')}</span>
+                        <span className="toggle-switch">
+                            <input
+                                type="checkbox"
+                                checked={watchModeDraft === 'parallel'}
+                                onChange={e => setWatchModeDraft(e.target.checked ? 'parallel' : 'serial')}
+                            />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+
+                    <div className="drawer-item" style={{ color: 'var(--warning)', fontSize: '0.85rem', fontWeight: 600, whiteSpace: 'normal' }}>
+                        {t('serverconfig.watch_execution_warning')}
+                    </div>
+
+                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <SectionError msg={watchModeError} />
+                        <SaveRow dirty={watchModeDirty} saving={watchModeSaving} onSave={saveWatchMode} />
+                    </div>
+                </CollapseCard>
+
+                {/* ── Home Location ────────────────────────────────────────── */}
+                <CollapseCard title={t('serverconfig.home_location')} persistKey="serverconfig.location">
+
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                        {t('serverconfig.location_hint')}
+                    </div>
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.find_by_place')}</span>
+                        <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                            <input
+                                type="text"
+                                style={{ flex: 1 }}
+                                value={citySearch}
+                                placeholder={t('serverconfig.place_placeholder')}
+                                onChange={e => setCitySearch(e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Enter') handleCitySearch(); }}
+                            />
+                            <button
+                                className="btn btn-secondary"
+                                onClick={handleCitySearch}
+                                disabled={citySearching || !citySearch.trim()}
+                            >
+                                {citySearching ? t('serverconfig.searching') : t('common.search')}
+                            </button>
+                        </div>
+                    </div>
+
+                    {cityResults != null && (
+                        <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
+                            {cityResults.length === 0 ? (
+                                <span className="dim font-sm">{t('serverconfig.no_places_found')}</span>
+                            ) : cityResults.map((r, i) => (
+                                <button
+                                    key={i}
+                                    className="btn btn-secondary"
+                                    style={{ textAlign: 'left', whiteSpace: 'normal', justifyContent: 'flex-start' }}
+                                    onClick={() => handlePickCity(r)}
+                                >
+                                    {r.label}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.latitude')}</span>
+                        <input
+                            type="number"
+                            step="0.0001"
+                            value={locationDraft.latitude}
+                            placeholder={t('serverconfig.lat_placeholder')}
+                            onChange={e => setLocationDraft(prev => ({ ...prev, latitude: e.target.value }))}
+                        />
+                    </div>
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.longitude')}</span>
+                        <input
+                            type="number"
+                            step="0.0001"
+                            value={locationDraft.longitude}
+                            placeholder={t('serverconfig.lng_placeholder')}
+                            onChange={e => setLocationDraft(prev => ({ ...prev, longitude: e.target.value }))}
+                        />
+                    </div>
+
+                    <div className="drawer-item">
+                        <button className="btn btn-secondary" onClick={handleUseMyLocation} disabled={locating}>
+                            {locating ? t('serverconfig.locating') : t('serverconfig.use_my_location')}
+                        </button>
+                    </div>
+
+                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <SectionError msg={locationError} />
+                        <SaveRow dirty={locationDirty} saving={locationSaving} onSave={saveLocation} />
+                    </div>
+
+                    {onOpenSpecialDates && (
+                        <div className="drawer-item">
+                            <button className="btn btn-secondary" onClick={onOpenSpecialDates}>
+                                {t('serverconfig.special_dates_link')}
+                            </button>
+                        </div>
+                    )}
+                </CollapseCard>
+
+                {/* ── Invites & Links ──────────────────────────────────────── */}
+                <CollapseCard title={t('serverconfig.invites')} persistKey="serverconfig.invites">
+
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                        {t('serverconfig.invites_hint')}
+                    </div>
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.public_url')}</span>
+                        <input
+                            type="text"
+                            value={inviteDraft.public_url ?? ''}
+                            placeholder="http://192.168.1.99:8443"
+                            onChange={e => setInviteDraft(prev => ({ ...prev, public_url: e.target.value }))}
+                            style={{ width: '100%' }}
+                        />
+                    </div>
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.invite_expiry')}</span>
+                        <input
+                            type="number"
+                            min={1}
+                            value={inviteDraft.invite_expiry_days ?? ''}
+                            onChange={e => setInviteDraft(prev => ({ ...prev, invite_expiry_days: e.target.value }))}
+                        />
+                    </div>
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('serverconfig.reset_expiry')}</span>
+                        <input
+                            type="number"
+                            min={1}
+                            value={inviteDraft.reset_expiry_hours ?? ''}
+                            onChange={e => setInviteDraft(prev => ({ ...prev, reset_expiry_hours: e.target.value }))}
+                        />
+                    </div>
+
+                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <SectionError msg={inviteError} />
+                        <SaveRow dirty={inviteDirty} saving={inviteSaving} onSave={saveInvite} />
+                    </div>
+                </CollapseCard>
+
+                {/* ── Offline Device Alerts ────────────────────────────────── */}
+                {policyDraft && (
+                <CollapseCard title={t('serverconfig.offline_alerts')} persistKey="serverconfig.offline">
+
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                        {t('serverconfig.offline_hint')}
+                    </div>
+
+                    {OFFLINE_TIERS.map(tier => (
+                        <div key={tier.key}>
+                            <div className="drawer-divider" />
+                            <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+                                <span className="font-md" style={{ color: tier.color }}>{t(tier.labelKey)}</span>
+                                {['offline', 'recovered'].map(phase => (
+                                    <div key={phase} style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                                        <span className="dim font-sm" style={{ width: 90 }}>{t(`serverconfig.phase_${phase}`)}</span>
+                                        {['email', 'audio'].map(channel => (
+                                            <label key={channel} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={!!policyDraft[tier.key][phase][channel]}
+                                                    onChange={e => setPolicyCell(tier.key, phase, channel, e.target.checked)}
+                                                />
+                                                <span className="font-sm">{t(`serverconfig.ch_${channel}`)}</span>
+                                            </label>
+                                        ))}
+                                    </div>
+                                ))}
+                                {tier.key === 'critical' && (
+                                    <label className="drawer-item drawer-item--spread" style={{ padding: 0 }}>
+                                        <span className="font-sm">{t('serverconfig.override_quiet')}</span>
+                                        <span className="toggle-switch">
+                                            <input
+                                                type="checkbox"
+                                                checked={!!policyDraft.critical.bypass_quiet_hours}
+                                                onChange={e => setPolicyDraft(prev => ({
+                                                    ...prev,
+                                                    critical: { ...prev.critical, bypass_quiet_hours: e.target.checked },
+                                                }))}
+                                            />
+                                            <span className="toggle-slider" />
+                                        </span>
+                                    </label>
+                                )}
+                            </div>
+                        </div>
+                    ))}
+
+                    <div style={{ padding: '0.75rem 1rem' }}>
+                        <SectionError msg={policyError} />
+                        <SaveRow dirty={policyDirty} saving={policySaving} onSave={savePolicy} />
+                    </div>
+                </CollapseCard>
+                )}
+
+                </>
+                )}
+
+            </main>
+
+            <BottomSheet
+                open={modelSheetOpen}
+                title={t('serverconfig.select_voice_model')}
+                options={piperModels.length > 0
+                    ? piperModels.map(m => ({ value: m.path, label: m.name }))
+                    : piperModelsLoading
+                        ? [{ value: '__loading__', label: t('common.loading') }]
+                        : [{ value: '__empty__', label: t('serverconfig.no_voice_models') }]
+                }
+                value={selectedModel?.path ?? null}
+                onSelect={path => {
+                    const m = piperModels.find(m => m.path === path);
+                    if (m) setSelectedModel(m);
+                    setModelSheetOpen(false);
+                }}
+                onClose={() => setModelSheetOpen(false)}
+                showCancel
+            />
+
+            <BottomSheet
+                open={scanSheetOpen}
+                title={t('serverconfig.select_audio_device')}
+                options={scanResults
+                    .filter(d => !audioDevices.some(existing => existing.alsa_device === d.alsa_device))
+                    .map(d => ({
+                        value: d.alsa_device,
+                        label: `${d.name}  (${d.alsa_device})`,
+                    }))
+                }
+                value={null}
+                onSelect={addScannedDevice}
+                onClose={() => setScanSheetOpen(false)}
+                showCancel
+            />
+        </Page>
+    );
+}

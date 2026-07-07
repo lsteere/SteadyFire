@@ -1,0 +1,275 @@
+# Home Automation System — Claude Code Guide
+
+## Project Overview
+
+A protocol-agnostic home automation platform, designed to be scalable. Built on Node.js running on a Raspberry Pi 5 (native Raspberry Pi OS) but capable of running on any linux device.
+
+The first protocols that are being implemented are Matter and YoLink, 
+
+Other protocols will likely be added in the future.
+
+********
+### EXTREMELY IMPORTANT: All Protocol-specific code goes in it's own source file. e.g. `Matter.js`. Don't let it leak into any other code. DO NOT FORGET THIS!!
+********
+---
+
+## Design Goals
+
+- Platform neutral — works with any SQL database, and any automation protocol, starting with Matter.
+
+- Solid core that gracefully handles all real-world situations.
+- Secure.
+- Future proof.
+- Designed for unlimited expansion and flexibility.
+- Send and receive messages to all types of devices.
+- Client UI that is easy to understand for novices.
+
+---
+
+## Coding Principles
+
+- Logical OOP design
+- **PascalCase** for class objects and class instances.
+- **camelCase** for functions.
+- **snake_case** for data elements.
+- **Pojo_Case** for POJO objects. If one word then add an underscore at end. **Pojo_**
+- **UPPERCASE** for memory maps.
+- **_** leading underscore added to all private functions, private variables and private constants in addition to the above rules.
+- Simple, readable code — avoid obscure or hard-to-understand coding gymnastics.
+- Use as few third-party packages as possible.
+- Protocol agnotic code throughout, with a dedicated "AdapterType".js file for each protocol that handles differences.
+- Database-driven configuration — no hardcoded values.
+- Database neutral by using generic SQL commands throughout and thin database specific adapters to handle differences between sql servers.
+- Each database adapter has its own `.js` file. 
+
+## - Develop for YoLink & Matter to start with, and put all Matter-specific logic in our own `Matter.js` file - not to be confused with the matter.js server sdk.
+
+---
+
+## App Context Pattern
+
+All classes that need it, receive a reference to the root `AutoServer` instance as `this.App`. Components access each other through `this.App`:
+
+```js
+this.App.Database
+this.App.DeviceService
+this.App.Matter
+this.App.Trigger
+// etc.
+```
+
+This avoids complex parameter passing while keeping dependencies clear.
+
+---
+
+## Architecture
+
+### Components (all on `App`)
+
+| Property | Class | Role |
+|---|---|---|
+| `App.Database` | Database | SQLite abstraction layer |
+| `App.Dictionaries` | Dictionaries | Loads/queries lookup tables |
+| `App.Matter` | Matter | Matter protocol adapter (all Matter-specific logic) |
+| `App.SyncService` | SyncService | Syncs protocol data to DB and memory indexes |
+| `App.DeviceService` | DeviceService | Flat in-memory index; device commands and state |
+| `App.Event` | Event | Protocol-agnostic event routing |
+| `App.Trigger` | Trigger | Trigger matching and modifier evaluation |
+| `App.Routine` | Routine | Routine execution engine |
+| `App.Client` | ClientConnector | WebSocket transport for remote clients |
+| `App.Commands` | Commands | All command handlers and routing |
+| `App.Group` | Group | Endpoint group management |
+| `App.Mode` | Mode | Mode management |
+
+### Domain Objects (in-memory, flat structure)
+
+- `Fabric` — represents a protocol fabric
+- `Node` — represents a physical device
+- `Endpoint` — represents a single device capability (service)
+- `Cluster` — represents a cluster on an endpoint, owns attributes
+
+**Important:** The Protocol Domain Objects are flat and independent. No object hierarchy. Linking is done through composite IDs (cid).
+
+### Storage Rules
+
+- **Memory (DeviceService indexes) and Database:** fabric, node, endpoint only, with a limited set of values that need a database to remain persistent.
+- **Memory only (DeviceService indexes):** cluster, attribute, state
+- Lookup/dictionary tables are loaded into memory at startup via Dictonaries.js
+
+---
+
+## Composite IDs (cid)
+
+Hierarchical composite string IDs link everything together:
+
+Format: `Protocol.fabric_id.node_id.endpoint_id.cluster_id.attribute_id.state`
+
+```
+fabric_cid:    "Matter.12870094331232977000"
+node_cid:      "Matter.12870094331232977000.12345"
+endpoint_cid:  "Matter.12870094331232977000.12345.1"
+cluster_cid:   "Matter.12870094331232977000.12345.1.6"
+attribute_cid: "Matter.12870094331232977000.12345.1.6.1"
+
+```
+These are self-documenting and enable traversal of the device hierarchy without object references.
+
+---
+
+## Naming Conventions — User vs Developer
+
+| Context | Node | Endpoint |
+| User-facing UI / mobile app | "Device" | "Service" |
+| Code, database, developer environments | "Node" | "Endpoint" |
+
+The word "device" is NOT used in code or database contexts wherever it can be avoided.
+
+---
+
+## Key Decisions
+
+- For the domain, only fabric, node, and endpoint data that needs to persist is stored in database tables
+- Clusters and attributes are stored in memory only
+- No domain object hierarchy — flat structure linked by cid
+- Clusters of like kind can be grouped; groups can be assigned to watches
+- Multiple watches can fire per service event
+- Multiple routines can be executed by a watch
+- Routines can execute other Routines (via a "Run Routine" Action)
+- Echo suppression must be maintained to prevent cascade loops
+
+### Trigger Modifiers
+- Mode
+- Time of day (range)
+- Day(s) of week
+- Sunrise/sunset with offset
+- State of another device
+- More to be added in the future
+
+### Modes
+- **Modes** are mutually exclusive; watches can be tied to modes. Modes can execute routines on select and deselect
+
+---
+
+## Protocol Adapter Pattern
+
+Matter and YoLink are the only protocols currently implemented. Future protocols (Zigbee, Z-Wave) will snap in through the same adapter pattern:
+
+```js
+// Current
+this.matter = new Matter(this, { url: ... });
+
+// Future (pattern already established)
+// this.zigbee = new Zigbee(this, { ... });
+// this.zwave  = new ZWave(this, { ... });
+```
+
+---
+
+## File Structure
+
+```
+server/
+  Server.js                          — Application orchestrator
+  Utils.js                           — Logging and utility functions
+  classes/
+    protocol/
+      Matter.js                      — ALL Matter-specific logic
+      ProtocolAdapter.js             — Base class for protocol adapters
+    domain/
+      SyncService.js                 — Sync orchestration
+      DeviceService.js               — Flat index + device control
+      ValueResolver.js               — Attribute value resolution and conversion
+      Fabric.js                      — Fabric domain object
+      Node.js                        — Node domain object
+      Endpoint.js                    — Endpoint domain object
+      Cluster.js                     — Cluster domain object
+    routine/
+      Event.js                       — Event routing
+      Trigger.js                     — Trigger matching
+      Routine.js                     — Routine execution
+    client/
+      ClientConnector.js             — WebSocket server (Console.js)
+      Commands.js                    — All command handlers
+      PwaServer.js                   — HTTPS/WSS server for PWA
+    storage/
+      Postgresql.js                  — PostgreSQL database adapter
+      SQLite.js                      — SQLite database adapter
+      Migrator.js                    — Versioned schema migration runner (auto-applied at startup)
+      Dictionaries.js                — Lookup table loading
+    managers/
+      Group.js                       — Group management
+      Mode.js                        — Mode management
+      Scene.js                       — Scene management
+      Location.js                    — Location management
+
+shared/
+  Shared.js                          — Commands, events, errors, and message builders (server + client)
+
+client/
+  Console.js                         — Terminal console client
+  pwa/
+    index.html                       — PWA shell
+    app.js                           — PWA application logic
+    style.css                        — PWA dark theme styles
+    sw.js                            — Service worker (offline caching)
+    manifest.json                    — PWA manifest
+```
+
+---
+
+## Environment
+
+- **Hardware:** Raspberry Pi 5
+- **OS:** Native Raspberry Pi OS / Linux
+- **Runtime:** Node.js
+- **WebSocket:** socket.io
+- **Default Database:** SQLite
+- **Process management:** systemd
+- **Matter middleware:** matterjs-server (node.js, runs as systemd service)
+
+---
+
+## Development Status
+
+### Completed
+- Matter protocol adapter
+- SQLite database with custom abstraction layer
+- Postgresql database with custom abstraction layer
+- Fabric/Node/Endpoint sync from Matter devices
+- Incremental node add/update/remove (not just full syncs)
+- DeviceService flat index for fast lookups
+- Live device state queries
+- Real-time event handling
+- WebSocket client/server communication
+- Echo suppression
+- Architectural refactoring: cleaner separation between data storage and service operations
+- Database-driven cluster/attribute/command dictionaries
+- Versioned schema migrations, auto-applied at startup (Migrator.js) — replaces hand-run SQL
+- Mode management
+- Routine execution engine (was "Automation execution engine" — renamed)
+- Mode changes create an event which can be used to trip a trigger. Or maybe they just trigger Routines directly?
+- Progressive Web App client using javascript and react.
+- Trigger matching using modifiers (mode, time, day, device state)
+- Group management
+- Sunrise/sunset calculations with location data
+
+### In Progress
+- Re-Commissioning. 
+
+### Upcoming
+- Commission via device broadcast.
+- Routine and trigger conflict detection logic
+- Zigbee/Z-Wave protocol adapters
+
+---
+
+## Things to Never Do
+
+- Do not use the word "automation" anywhere — in code, database, UI, or comments. Use Routine (series of Actions) and Watch (what fires the Routine).
+- Do not put Matter-specific logic outside of `Matter.js`
+- Do not hardcode values — use database tables or config files to store data that needs to persist.
+- Do not create duplicate logic. Each function should have a unique purpose. 
+- Do not query *_dict tables after initialization. They are loaded into memory at start-up, and they should never be queried directly again until the next start-up. 
+- Do not create object hierarchies between Fabric/Node/Endpoint/Cluster — keep them flat.
+- Do not use Docker.
+- Do not assume Ubuntu only — this should run on any mainstream Linux OS including the Raspberry Pi OS.

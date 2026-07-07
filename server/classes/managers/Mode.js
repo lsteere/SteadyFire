@@ -1,0 +1,216 @@
+// ============================================================================
+// MODE
+// ============================================================================
+// Manages system modes (Home, Away, Sleep, etc.)
+// Modes are a global system state — mutually exclusive, only one active
+// at a time. Many components reference the active mode: triggers check it,
+// the UI displays it, routines condition on it.
+//
+// Responsibilities:
+// - Mode CRUD operations
+// - Active mode tracking (enforces mutual exclusivity)
+// - Broadcasting mode changes to clients
+// - Running linked routines on mode select/deselect
+//
+// Does NOT know about:
+// - Routine execution logic
+// - Trigger evaluation
+// - Protocol-specific anything
+// ============================================================================
+
+import { EVENTS }          from '../../../shared/Shared.js';
+import { log, buildUUID }    from '../../../shared/Utils.js';
+
+export class Mode {
+    constructor(app) {
+        this.app = app;
+    }
+
+    // ========================================================================
+    // QUERIES
+    // ========================================================================
+
+    async getActiveMode() {
+        return await this.app.Database.get(`SELECT * FROM mode WHERE is_active = 1`);
+    }
+
+    async getAllModes() {
+        return await this.app.Database.all(`SELECT * FROM mode ORDER BY COALESCE(sort, 9999), name`);
+    }
+
+    async getModeById(mode_cid) {
+        return await this.app.Database.get(
+            `SELECT * FROM mode WHERE mode_cid = ?`, [mode_cid]
+        );
+    }
+
+    // ========================================================================
+    // STATE MANAGEMENT
+    // ========================================================================
+
+    /**
+     * Set the active mode. Deactivates all other modes first
+     * (mutually exclusive).
+     *
+     * @param {string} mode_cid - Mode composite ID
+     * @returns {object|null} The activated mode
+     */
+    async setActiveMode(mode_cid) {
+        const mode = await this.getModeById(mode_cid);
+        if (!mode) throw new Error(`Mode not found: ${mode_cid}`);
+
+        // Run deselect routines for the outgoing mode before making any changes.
+        const outgoing = await this.getActiveMode();
+        if (outgoing) {
+            await this._runModeActions(outgoing.mode_cid, 'deselect');
+        }
+
+        // Deactivate all modes (mutually exclusive)
+        await this.app.Database.run(`UPDATE mode SET is_active = 0`);
+
+        // Activate the specified mode
+        await this.app.Database.run(
+            `UPDATE mode SET is_active = 1 WHERE mode_cid = ?`, [mode_cid]
+        );
+
+        // Run select routines for the newly activated mode.
+        await this._runModeActions(mode_cid, 'select');
+
+        log(this.app, 'INFO', 'Mode', `Mode changed to: ${mode?.name}`);
+
+        this.app.Client?.broadcastEvent(EVENTS.MODE_CHANGED, { mode });
+
+        return mode;
+    }
+
+    /**
+     * Clear the active mode (no mode active).
+     */
+    async clearActiveMode() {
+        const outgoing = await this.getActiveMode();
+        if (outgoing) {
+            await this._runModeActions(outgoing.mode_cid, 'deselect');
+        }
+
+        await this.app.Database.run(`UPDATE mode SET is_active = 0`);
+
+        log(this.app, 'INFO', 'Mode', 'Active mode cleared');
+
+        this.app.Client?.broadcastEvent(EVENTS.MODE_CHANGED, { mode: null });
+    }
+
+    // ── Private helpers ──────────────────────────────────────────────────────
+
+    async _runModeActions(mode_cid, on_event) {
+        // Routines AND alerts linked to this mode/event, dispatched through the
+        // single shared path (same one the Trigger engine uses).
+        await this.app.Routine?.runActions(mode_cid, on_event, { origin: 'mode', triggered_by: 'mode', depth: 0 });
+    }
+
+    // ========================================================================
+    // CRUD
+    // ========================================================================
+
+    async createMode(name, description = null, icon = null) {
+        const mode_cid  = buildUUID('Mode');
+        const created_at = new Date().toISOString();
+        await this.app.Database.run(
+            `INSERT INTO mode (mode_cid, name, description, icon, is_active, created_at) VALUES (?, ?, ?, ?, 0, ?)`,
+            [mode_cid, name, description, icon, created_at]
+        );
+        log(this.app, 'INFO', 'Mode', `Mode created: ${name}`);
+        return { mode_cid, name, description, icon, is_active: 0, created_at };
+    }
+
+    async updateMode(mode_cid, name, description = null, icon = null) {
+        const mode = await this.getModeById(mode_cid);
+        if (!mode) throw new Error(`Mode not found: ${mode_cid}`);
+        await this.app.Database.run(
+            `UPDATE mode SET name = ?, description = ?, icon = ? WHERE mode_cid = ?`,
+            [name, description, icon, mode_cid]
+        );
+        log(this.app, 'INFO', 'Mode', `Mode updated: ${name}`);
+        return { ...mode, name, description, icon };
+    }
+
+    async saveSortOrder(orders) {
+        for (const { mode_cid, sort } of orders) {
+            await this.app.Database.run(
+                `UPDATE mode SET sort = ? WHERE mode_cid = ?`, [sort, mode_cid]
+            );
+        }
+        log(this.app, 'INFO', 'Mode', 'Sort order saved');
+    }
+
+    async deleteMode(mode_cid) {
+        const mode = await this.getModeById(mode_cid);
+        if (!mode) throw new Error(`Mode not found: ${mode_cid}`);
+        await this.app.Database.run(`DELETE FROM action WHERE owner_cid = ?`, [mode_cid]);
+        await this.app.Database.run(`DELETE FROM mode WHERE mode_cid = ?`, [mode_cid]);
+        log(this.app, 'INFO', 'Mode', `Mode deleted: ${mode.name}`);
+        if (mode.is_active) {
+            this.app.Client?.broadcastEvent(EVENTS.MODE_CHANGED, { mode: null });
+        }
+    }
+
+    // ========================================================================
+    // MODE ACTIONS  (linked routines AND alerts, via the unified `action` table)
+    // ========================================================================
+    // A mode owns actions keyed by on_event ('select' / 'deselect'). The action
+    // kind (routine vs alert) is carried in the action_cid prefix, so there is
+    // no kind column or argument — the name resolves polymorphically against
+    // both target tables.
+
+    async getModeActions(mode_cid) {
+        return await this.app.Database.all(
+            `SELECT a.owner_cid AS mode_cid, a.action_cid, a.on_event,
+                    a.execution_order, a.enabled,
+                    COALESCE(r.name, al.name) AS name
+             FROM action a
+             LEFT JOIN routine r  ON r.routine_cid = a.action_cid
+             LEFT JOIN alert_  al ON al.alert_id   = a.action_cid
+             WHERE a.owner_cid = ?
+             ORDER BY a.on_event, a.execution_order`,
+            [mode_cid]
+        );
+    }
+
+    async addModeAction(mode_cid, action_cid, on_event, execution_order) {
+        if (on_event !== 'select' && on_event !== 'deselect') {
+            throw new Error(`Invalid on_event: ${on_event}`);
+        }
+        await this.app.Database.run(
+            `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled)
+             VALUES (?, ?, ?, ?, 1)`,
+            [mode_cid, action_cid, on_event, execution_order]
+        );
+        return await this.app.Database.get(
+            `SELECT a.owner_cid AS mode_cid, a.action_cid, a.on_event,
+                    a.execution_order, a.enabled,
+                    COALESCE(r.name, al.name) AS name
+             FROM action a
+             LEFT JOIN routine r  ON r.routine_cid = a.action_cid
+             LEFT JOIN alert_  al ON al.alert_id   = a.action_cid
+             WHERE a.owner_cid = ? AND a.action_cid = ? AND a.on_event = ?`,
+            [mode_cid, action_cid, on_event]
+        );
+    }
+
+    async removeModeAction(mode_cid, action_cid, on_event) {
+        await this.app.Database.run(
+            `DELETE FROM action
+             WHERE owner_cid = ? AND action_cid = ? AND on_event = ?`,
+            [mode_cid, action_cid, on_event]
+        );
+    }
+
+    async reorderModeActions(items) {
+        for (const { mode_cid, action_cid, on_event, execution_order } of items) {
+            await this.app.Database.run(
+                `UPDATE action SET execution_order = ?
+                 WHERE owner_cid = ? AND action_cid = ? AND on_event = ?`,
+                [execution_order, mode_cid, action_cid, on_event]
+            );
+        }
+    }
+}

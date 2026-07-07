@@ -1,0 +1,349 @@
+// ============================================================================
+// useWebSocket.js
+// ============================================================================
+// Manages the WebSocket connection lifecycle:
+//   • Connects on mount, auto-reconnects after 250 ms (first try) on close.
+//   • send(command, params) returns a Promise that resolves/rejects when the
+//     server sends a matching response (matched by numeric id). If the socket
+//     isn't open yet, the request is queued and flushed on the next open —
+//     callers don't have to wait for `connected` to be true.
+//   • Progress updates (success === null) are silently ignored.
+//   • Server-push events (no id field) are routed to the onEvent callback.
+//   • On visibilitychange→visible, actively probes the socket with a ping;
+//     if it doesn't respond within PROBE_TIMEOUT_MS, force-closes so a zombie
+//     socket reconnects immediately (browsers often keep readyState=OPEN after
+//     the OS has silently killed the underlying TCP connection while backgrounded).
+//
+// Callbacks (onConnected, onDisconnected, onEvent) are stored in a ref so the
+// effect never needs to re-run when they change — avoids reconnect churn.
+
+import { useEffect, useRef, useCallback } from 'react';
+import CONFIG from '../config.js';
+
+// const WS_URL = `wss://${location.hostname}:${CONFIG.wsPort}`;
+const WS_URL = `ws://${location.hostname}:${CONFIG.wsPort}`;
+
+const PROBE_TIMEOUT_MS    = 2000;  // ping must respond within this on focus
+const FAST_RECONNECT_MS   = 250;   // first reconnect attempts
+const SLOW_RECONNECT_MS   = 1000;  // backoff after repeated failures
+const HEARTBEAT_MS        = 10_000;// active liveness probe while OPEN + tab visible
+const CONNECT_TIMEOUT_MS  = 4000;  // give up on a stalled connect attempt
+
+// If the page was hidden for longer than this, the server's heartbeat has
+// almost certainly killed the socket — skip the probe and just reconnect.
+// (Server heartbeat fires every 30 s; one missed pong = termination.)
+const LONG_HIDE_MS        = 25_000;
+
+// Number of consecutive failed connect attempts before we stop saying
+// "connecting" and declare the server unreachable. Combined with the fast
+// reconnect delay this is a ~0.75 s grace period, so a normal quick reconnect
+// (server restart, brief blip) never flashes an error.
+const UNREACHABLE_AFTER = 2;
+
+export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus } = {}) {
+    const wsRef      = useRef(null);
+    const msgIdRef   = useRef(0);
+    const pendingRef = useRef(new Map()); // id -> { resolve, reject, timer }
+    const queueRef   = useRef([]);        // sends made before the socket is open
+    const tokenRef   = useRef(localStorage.getItem('auto_token') ?? null);
+
+    // Keep callbacks current without re-running the connection effect.
+    const cbRef = useRef({ onConnected, onDisconnected, onEvent, onStatus });
+    useEffect(() => { cbRef.current = { onConnected, onDisconnected, onEvent, onStatus }; });
+
+    // Dispatch a single request on an open socket. Caller must guarantee OPEN.
+    function dispatch(command, params, resolve, reject) {
+        const id    = String(++msgIdRef.current);
+        const timer = setTimeout(() => {
+            pendingRef.current.delete(id);
+            reject(new Error('Request timed out'));
+        }, 60_000);
+        pendingRef.current.set(id, { resolve, reject, timer });
+        wsRef.current.send(JSON.stringify({ id, command, params, token: tokenRef.current }));
+    }
+
+    // send — public API returned to the caller. If the socket isn't open yet
+    // (or is mid-reconnect), the request is queued and flushed on the next open.
+    const send = useCallback((command, params = {}) => {
+        return new Promise((resolve, reject) => {
+            if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                dispatch(command, params, resolve, reject);
+            } else {
+                const entry = { command, params, resolve, reject, timer: null };
+                entry.timer = setTimeout(() => {
+                    const i = queueRef.current.indexOf(entry);
+                    if (i >= 0) queueRef.current.splice(i, 1);
+                    reject(new Error('Request timed out'));
+                }, 60_000);
+                queueRef.current.push(entry);
+            }
+        });
+    }, []);
+
+    // Connection lifecycle — runs once on mount
+    useEffect(() => {
+        let reconnectTimer     = null;
+        let probeTimer         = null;
+        let closed             = false; // set true on cleanup to suppress reconnects
+        let immediateReconnect = false; // skip the reconnect delay on next onclose
+        let consecutiveFails   = 0;     // for backoff
+        let hiddenSince        = null;  // timestamp the page last became hidden
+        let lastStatus         = null;  // de-dupe repeated status emissions
+        let heartbeatTimer     = null;  // periodic liveness probe while OPEN
+        let connectTimer       = null;  // bounds a single connect attempt
+
+        function startHeartbeat() {
+            stopHeartbeat();
+            heartbeatTimer = setInterval(() => {
+                if (wsRef.current?.readyState === WebSocket.OPEN) probeAlive();
+            }, HEARTBEAT_MS);
+        }
+        function stopHeartbeat() {
+            if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+        }
+
+        // Surface a coarse connection status to the UI:
+        //   'connecting'         — attempting / reconnecting, no verdict yet
+        //   'online'             — socket open
+        //   'no-network'         — the device has no network connection
+        //   'server-unreachable' — network is up but the server won't answer
+        function emitStatus(s) {
+            if (s === lastStatus) return;
+            lastStatus = s;
+            cbRef.current.onStatus?.(s);
+        }
+
+        function connect() {
+            if (closed) return;
+            // Only announce "connecting" on a fresh attempt — once we've started
+            // failing we keep the failure reason on screen while retrying.
+            if (consecutiveFails === 0) emitStatus('connecting');
+            const ws    = new WebSocket(WS_URL);
+            wsRef.current = ws;
+
+            // Bound the attempt — a connect to an unreachable host can otherwise
+            // hang on the browser's (long) default timeout, leaving us stuck on
+            // "connecting" with no escalation. Force-close so onclose fires and
+            // counts it as a failure.
+            clearTimeout(connectTimer);
+            connectTimer = setTimeout(() => {
+                if (ws.readyState === WebSocket.CONNECTING) {
+                    try { ws.close(); } catch { /* noop */ }
+                }
+            }, CONNECT_TIMEOUT_MS);
+
+            ws.onopen = () => {
+                clearTimeout(connectTimer); connectTimer = null;
+                consecutiveFails = 0;
+                emitStatus('online');
+                // A backgrounded tab doesn't need the active probe — the
+                // visibilitychange handler restarts it on return to foreground.
+                if (!document.hidden) startHeartbeat();
+                // Flush any sends that were queued before the socket opened.
+                const queued = queueRef.current;
+                queueRef.current = [];
+                for (const q of queued) {
+                    clearTimeout(q.timer);
+                    dispatch(q.command, q.params, q.resolve, q.reject);
+                }
+                cbRef.current.onConnected?.();
+            };
+
+            ws.onclose = () => {
+                clearTimeout(connectTimer); connectTimer = null;
+                stopHeartbeat();
+                cbRef.current.onDisconnected?.();
+                // Reject all in-flight requests
+                for (const [, p] of pendingRef.current) {
+                    clearTimeout(p.timer);
+                    p.reject(new Error('Connection closed'));
+                }
+                pendingRef.current.clear();
+                clearTimeout(probeTimer); probeTimer = null;
+                if (!closed) {
+                    // Decide what to tell the user about this drop.
+                    if (!navigator.onLine)                          emitStatus('no-network');
+                    else if (consecutiveFails >= UNREACHABLE_AFTER) emitStatus('server-unreachable');
+                    else                                            emitStatus('connecting');
+
+                    let delay;
+                    if (immediateReconnect) {
+                        delay = 0;
+                    } else {
+                        // Fast reconnect on the first failure; back off if we're
+                        // failing repeatedly (e.g. server is actually down).
+                        delay = consecutiveFails < 3 ? FAST_RECONNECT_MS : SLOW_RECONNECT_MS;
+                        consecutiveFails++;
+                    }
+                    immediateReconnect = false;
+                    reconnectTimer = setTimeout(connect, delay);
+                }
+            };
+
+            ws.onerror = () => {};
+
+            ws.onmessage = (e) => {
+                let msg;
+                try { msg = JSON.parse(e.data); } catch { return; }
+
+                if (msg.id !== undefined) {
+                    // Response to a send() call
+                    if (msg.success === null) return; // progress update — ignore
+                    const p = pendingRef.current.get(msg.id);
+                    if (!p) return;
+                    pendingRef.current.delete(msg.id);
+                    clearTimeout(p.timer);
+                    if (msg.success) p.resolve(msg.data);
+                    else {
+                        // Preserve the server's error CODE so the UI can render
+                        // a localized message (see I18nContext.tError).
+                        const e = new Error(msg.error?.message || 'Unknown error');
+                        e.code = msg.error?.code;
+                        p.reject(e);
+                    }
+                } else if (msg.event) {
+                    // Server-push event
+                    cbRef.current.onEvent?.(msg.event, msg.data);
+                }
+            };
+        }
+
+        // Probe the socket by sending a ping. If the response doesn't arrive
+        // within PROBE_TIMEOUT_MS, the socket is a zombie — force-close to
+        // trigger an immediate reconnect.
+        function probeAlive() {
+            if (probeTimer) return;
+            const ws = wsRef.current;
+            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+            const id    = String(++msgIdRef.current);
+            const entry = {
+                resolve: () => { clearTimeout(probeTimer); probeTimer = null; },
+                reject:  () => { clearTimeout(probeTimer); probeTimer = null; },
+                timer:   setTimeout(() => pendingRef.current.delete(id), 60_000),
+            };
+            pendingRef.current.set(id, entry);
+
+            try {
+                ws.send(JSON.stringify({ id, command: 'system.ping', params: {} }));
+            } catch {
+                pendingRef.current.delete(id);
+                clearTimeout(entry.timer);
+                immediateReconnect = true;
+                try { ws.close(); } catch { /* noop */ }
+                return;
+            }
+
+            probeTimer = setTimeout(() => {
+                // Ping didn't return in time — the socket is a zombie.
+                if (pendingRef.current.has(id)) {
+                    pendingRef.current.delete(id);
+                    clearTimeout(entry.timer);
+                }
+                probeTimer = null;
+                immediateReconnect = true;
+                try { wsRef.current?.close(); } catch { /* noop */ }
+            }, PROBE_TIMEOUT_MS);
+        }
+
+        function onVisibilityChange() {
+            if (document.hidden) {
+                hiddenSince = Date.now();
+                stopHeartbeat();   // pause the active probe while backgrounded
+                return;
+            }
+
+            const hiddenFor = hiddenSince ? Date.now() - hiddenSince : 0;
+            hiddenSince     = null;
+
+            const state = wsRef.current?.readyState;
+
+            // Long hide → server heartbeat has already terminated the socket.
+            // Don't waste 2 s probing a known-dead connection; force-reconnect
+            // immediately. consecutiveFails reset so we start at FAST delay.
+            if (hiddenFor > LONG_HIDE_MS) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer   = null;
+                consecutiveFails = 0;
+                if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) {
+                    immediateReconnect = true;
+                    try { wsRef.current?.close(); } catch { /* noop */ }
+                } else {
+                    connect();
+                }
+                return;
+            }
+
+            if (state === WebSocket.CLOSED) {
+                // Socket is already dead — skip the pending reconnect timer and connect now.
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+                connect();
+                return;
+            }
+
+            if (state === WebSocket.CLOSING) {
+                immediateReconnect = true;
+                return;
+            }
+
+            if (state === WebSocket.OPEN) {
+                // Short hide and socket still claims OPEN — could be a zombie.
+                // Probe to confirm liveness; if the server doesn't reply in
+                // PROBE_TIMEOUT_MS, force-reconnect. Resume the periodic probe
+                // that was paused while the tab was hidden.
+                probeAlive();
+                startHeartbeat();
+            }
+        }
+
+        function onOnline() {
+            // Network came back online — kick a probe / reconnect immediately.
+            const state = wsRef.current?.readyState;
+            if (state === WebSocket.CLOSED) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+                consecutiveFails = 0;       // fresh attempt → show "connecting" again
+                connect();
+            } else if (state === WebSocket.OPEN) {
+                probeAlive();
+            }
+        }
+
+        function onOffline() {
+            // The device lost its network connection — say so immediately rather
+            // than waiting for the socket to notice and time out.
+            emitStatus('no-network');
+        }
+
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        window.addEventListener('online', onOnline);
+        window.addEventListener('offline', onOffline);
+        connect();
+
+        return () => {
+            closed = true;
+            clearTimeout(reconnectTimer);
+            clearTimeout(probeTimer);
+            clearTimeout(connectTimer);
+            stopHeartbeat();
+            for (const q of queueRef.current) clearTimeout(q.timer);
+            queueRef.current = [];
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            window.removeEventListener('online', onOnline);
+            window.removeEventListener('offline', onOffline);
+            wsRef.current?.close();
+        };
+    }, []); // empty deps — connect only once on mount
+
+    function setToken(token) {
+        tokenRef.current = token;
+        if (token) {
+            localStorage.setItem('auto_token', token);
+        } else {
+            localStorage.removeItem('auto_token');
+        }
+    }
+
+    return { send, setToken };
+}

@@ -1,0 +1,187 @@
+// ============================================================================
+// _bottomSheet.jsx
+// ============================================================================
+// A bottom sheet that slides up from the bottom of the screen.
+// Used as a mobile-friendly alternative to <select> dropdowns.
+//
+// By default every sheet shows a top-right Cancel (dismiss without committing);
+// tapping the overlay does the same. Pass showCancel={false} to hide it (the
+// overlay/Done still dismiss). Multi-select sheets additionally show a Done
+// button that confirms the current selection.
+//
+// Options may be:
+//   { value, label, icon? }   — a selectable row (icon is a ReactNode before the label)
+//   { header: true, label }   — a non-selectable category label
+//   { value, label, action: true } — a tappable action row with no checkmark
+//
+// Props (single-select mode — default):
+//   open            — whether the sheet is visible
+//   title           — optional header label
+//   options         — array of option entries (see above)
+//   value           — currently selected value (highlights active item)
+//   onSelect(value) — called when an option is tapped; sheet closes automatically
+//   onClose         — called when the sheet is dismissed
+//   onCancel        — optional; called instead of onClose for Cancel/overlay dismissals
+//
+// Props (multi-select mode):
+//   multiSelect     — enable multi-select mode
+//   values          — array of currently selected values
+//   onSelect(value) — called when an option is tapped; sheet stays open
+//   onClose         — called when Done is tapped (commit)
+//   onCancel        — optional; called for Cancel/overlay (discard)
+
+import { useState, useEffect, useRef } from 'react';
+import { flushSync, createPortal } from 'react-dom';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
+import { useT } from '../context/I18nContext.jsx';
+
+// Shared "Clear Filters" action row for filter sheets. Prepend it to the
+// options list so it sits at the top; `active` = whether any filter is set
+// (the row is omitted when nothing is filtered). Compare a tapped value against
+// CLEAR_FILTERS_VALUE in the sheet's onSelect to route it.
+export const CLEAR_FILTERS_VALUE = '__clear__';
+// These helpers are module-level (not components) so they can't call useT().
+// Instead they carry a labelKey (+ optional labelVars) that BottomSheet
+// resolves with t() at render time.
+export const clearFiltersOption = (active) =>
+    active ? [{ value: CLEAR_FILTERS_VALUE, labelKey: 'common.clear_filters', action: true }] : [];
+
+// Shared "＋ New <noun>…" creation row for pickers that can spawn a new item.
+// Drop it into an options list (anywhere — `atTop` hoists it to the front and
+// draws a divider below it). `noun` should already be translated by the caller
+// (e.g. t('noun.schedule')). Spread the conditional form so the row only shows
+// when the host wires a create callback:
+//   ...newItemOption(ADD_SCHEDULE, t('noun.schedule'), !!onCreateSchedule)
+export const newItemOption = (value, noun, enabled = true) =>
+    enabled ? [{ value, labelKey: 'picker.new_item', labelVars: { noun }, action: true, atTop: true }] : [];
+
+export default function BottomSheet({ open, title, options, value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, scrollToActive = false }) {
+    const { t } = useT();
+    // Resolve an option's display label: labelKey (+ labelVars) wins over a
+    // literal label so module-level helpers can defer translation to here.
+    const optLabel = (o) => (o.labelKey ? t(o.labelKey, o.labelVars) : o.label);
+    const [show,     setShow]     = useState(false);
+    const [animOpen, setAnimOpen] = useState(false);
+    const [search,   setSearch]   = useState('');
+    const bodyRef = useRef(null);
+
+    // Hold the body scroll lock while mounted (like every other overlay). The
+    // sheet is a portaled position:fixed layer; without the lock, a scroll that
+    // chains past the list moves the document's root scroller, which visually
+    // drags the fixed sheet away from the bottom edge on mobile.
+    useBodyScrollLock(show);
+
+    useEffect(() => {
+        if (open) {
+            // flushSync forces React to commit setShow(true) to the DOM synchronously
+            // before the rAF fires. Without this, React 18's automatic batching can
+            // merge both state updates into one render — the element arrives already
+            // open with no starting state to transition from, causing an instant pop.
+            flushSync(() => setShow(true));
+            requestAnimationFrame(() => {
+                setAnimOpen(true);
+                // Bring the selected row into view (the list otherwise opens
+                // scrolled to the top, hiding a selection far down). Done here,
+                // a frame after mount, so the body is laid out and measurable.
+                // Manual scrollTop (not scrollIntoView): the panel is mid-open
+                // transform, which scrollIntoView mishandles but rect deltas don't.
+                if (scrollToActive) {
+                    const body = bodyRef.current;
+                    const el   = body?.querySelector('.bottom-sheet-item.active');
+                    if (body && el) {
+                        const bodyRect = body.getBoundingClientRect();
+                        const elRect   = el.getBoundingClientRect();
+                        body.scrollTop += (elRect.top - bodyRect.top)
+                            - (body.clientHeight - el.clientHeight) / 2;
+                    }
+                }
+            });
+        } else {
+            setAnimOpen(false);
+        }
+    }, [open]);
+
+    if (!show) return null;
+
+    function handleTransitionEnd() {
+        if (!animOpen) { setShow(false); setSearch(''); }
+    }
+
+    // Cancel / overlay dismissals discard; fall back to onClose when no onCancel.
+    const dismiss = onCancel ?? onClose;
+
+    const matchedOptions = searchable && search.trim()
+        ? options.filter(o => o.action || (!o.header && optLabel(o).toLowerCase().includes(search.toLowerCase())))
+        : options;
+
+    // Hoist "atTop" rows (e.g. "＋ New …") to the front so creation is always
+    // reachable without scrolling; relative order is otherwise preserved.
+    const visibleOptions = matchedOptions.some(o => o.atTop)
+        ? [...matchedOptions.filter(o => o.atTop), ...matchedOptions.filter(o => !o.atTop)]
+        : matchedOptions;
+
+    // Portal to <body> so a CSS transform on any ancestor (e.g. the Sheet panel)
+    // can't become the containing block for our position:fixed overlay and trap it.
+    return createPortal(
+        <div
+            className={`bottom-sheet-overlay${animOpen ? ' open' : ''}`}
+            onClick={dismiss}
+        >
+            <div
+                className="bottom-sheet"
+                onTransitionEnd={handleTransitionEnd}
+                onClick={e => e.stopPropagation()}
+            >
+                <div className="bottom-sheet-title bottom-sheet-title--multi">
+                    <span>{title}</span>
+                    <span className="bottom-sheet-header-actions">
+                        {multiSelect && <button className="bottom-sheet-done" onClick={onClose}>{t('common.done')}</button>}
+                        {showCancel && <button className="bottom-sheet-cancel" onClick={dismiss}>{t('common.cancel')}</button>}
+                    </span>
+                </div>
+                {searchable && (
+                    <div style={{ padding: '6px 12px 4px' }}>
+                        <input
+                            className="row-name-input"
+                            style={{ width: '100%', boxSizing: 'border-box' }}
+                            placeholder={`${t('common.search')}…`}
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                        />
+                    </div>
+                )}
+                <div className="bottom-sheet-body" ref={bodyRef}>
+                    {visibleOptions.map((opt, i) => {
+                        if (opt.header) {
+                            return <div key={`header-${opt.label}-${i}`} className="filter-category">{optLabel(opt)}</div>;
+                        }
+                        const isActive = multiSelect
+                            ? (values || []).includes(opt.value)
+                            : value === opt.value;
+                        return (
+                            <button
+                                key={opt.value ?? '__null__'}
+                                className={`bottom-sheet-item${isActive ? ' active' : ''}${opt.action ? ' bottom-sheet-item--action' : ''}${opt.atTop ? ' bottom-sheet-item--top' : ''}`}
+                                onClick={() => {
+                                    onSelect(opt.value);
+                                    if (!multiSelect && !opt.action) onClose();
+                                }}
+                            >
+                                {multiSelect && !opt.action && (
+                                    <span className="bottom-sheet-check">{isActive ? '✓' : ''}</span>
+                                )}
+                                {opt.icon && (
+                                    <span className="bottom-sheet-icon" style={{ display: 'inline-flex', alignItems: 'center', marginRight: 8 }}>
+                                        {opt.icon}
+                                    </span>
+                                )}
+                                {optLabel(opt)}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+        </div>,
+        document.body
+    );
+}

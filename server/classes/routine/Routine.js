@@ -1,0 +1,744 @@
+// ============================================================================
+// ROUTINE ENGINE
+// ============================================================================
+// Owns routine execution — everything that happens AFTER a trigger fires.
+//
+// Responsibilities:
+//   - Concurrency guard (prevents the same routine running over itself)
+//   - Loading and sequencing actions from the database
+//   - Dispatching each action type to its handler
+//   - Context threading through the full action chain
+//   - Depth-guarded recursion for run_routine actions
+//   - dry_run support (validates the full chain without sending commands)
+//   - Per-action on_error policy (continue | abort)
+//   - Template resolution for notification and log messages
+//
+// Call chain:
+//   Event → Trigger.evaluateTrigger() → Routine.executeRoutine()
+//   Commands (manual / dry_run)       → Routine.executeRoutine()
+//
+// Does NOT know about:
+//   - How triggers are matched or modifiers evaluated (that's Trigger)
+//   - Protocol wire formats (that's the protocol adapter)
+//   - WebSocket clients directly (uses app.Client.broadcastEvent)
+// ============================================================================
+
+import { log, buildUUID } from '../../../shared/Utils.js';
+import { parseId }        from '../../../shared/cid.js';
+
+const MAX_DEPTH = 10;
+
+export class Routine {
+    constructor(app) {
+        this.app = app;
+
+        // Tracks routine_cids currently executing to prevent re-entrant runs.
+        // Catches direct cycles (A → A). Indirect cycles (A → B → A) are caught
+        // by the depth guard.
+        this._runningRoutines = new Set();
+    }
+
+    // ========================================================================
+    // EXECUTION ENTRY POINT
+    // ========================================================================
+
+    /**
+     * Execute a single routine by ID.
+     *
+     * Context is built by Trigger and passed through the entire chain.
+     * When called manually (e.g. from Commands), context may be omitted
+     * and a default is built here.
+     *
+     * Guards against:
+     *   - Concurrent re-entrant execution of the same routine_cid
+     *   - Recursion deeper than MAX_DEPTH levels
+     *   - Disabled routines
+     *   - Missing routine records
+     *
+     * @param {string} routine_cid
+     * @param {object} [context]        Built by Trigger._buildContext(); optional
+     *                                  for manual invocation.
+     */
+    async executeRoutine(routine_cid, context = null) {
+        context = context ?? this._buildDefaultContext(routine_cid);
+
+        if (context.depth > MAX_DEPTH) {
+            log(this.app, 'ERROR', 'Routine',
+                `Max recursion depth (${MAX_DEPTH}) exceeded — aborting at ${routine_cid}`);
+            return;
+        }
+
+        if (this._runningRoutines.has(routine_cid)) {
+            log(this.app, 'WARN', 'Routine',
+                `${routine_cid} already running — skipping to prevent re-entrant execution`);
+            return;
+        }
+
+        this._runningRoutines.add(routine_cid);
+
+        try {
+            const routine = await this.app.Database.get(
+                `SELECT * FROM routine WHERE routine_cid = ?`,
+                [routine_cid]
+            );
+
+            if (!routine) {
+                log(this.app, 'ERROR', 'Routine', `Routine not found: ${routine_cid}`);
+                return;
+            }
+
+            if (!routine.enabled) {
+                log(this.app, 'INFO', 'Routine',
+                    `Routine "${routine.name}" is disabled — skipping`);
+                return;
+            }
+
+            const actions = await this.app.Database.all(
+                `SELECT * FROM routine_action
+                 WHERE routine_cid = ?
+                 ORDER BY execution_order`,
+                [routine_cid]
+            );
+
+            this.app.EventLog.record({
+                event_id:        context.event_id,
+                parent_event_id: context.parent_event_id,
+                event_type:      'routine',
+                source:          context.triggered_by === 'manual' ? 'user' : 'routine',
+                initiated_by:    context.origin ?? 'routine',
+                target_cid:      routine_cid,
+                metadata:        {
+                    routine_name: routine.name,
+                    depth:        context.depth,
+                    dry_run:      context.dry_run,
+                },
+            });
+
+            log(this.app, 'INFO', 'Routine',
+                `${context.dry_run ? '[DRY RUN] ' : ''}Starting "${routine.name}" ` +
+                `(${actions.length} action(s), depth=${context.depth}, ` +
+                `triggered_by=${context.triggered_by})`);
+
+            let actionsRun = 0;
+            let actionsSkipped = 0;
+            for (const action of actions) {
+                if (action.is_broken) {
+                    log(this.app, 'WARN', 'Routine',
+                        `Skipping broken action [order ${action.execution_order}] ` +
+                        `in ${routine_cid} (broken_cid: ${action.broken_cid})`);
+                    actionsSkipped++;
+                    continue;
+                }
+
+                try {
+                    const ran = await this._executeAction(action, context);
+                    if (ran === false) {
+                        actionsSkipped++;
+                    } else {
+                        actionsRun++;
+                    }
+                } catch (error) {
+                    if (error.code === 'NODE_OFFLINE' && error.offline_tier === 'benign') {
+                        // Benign tier = offline is normal. Expected skip, no alert.
+                        log(this.app, 'WARN', 'Routine',
+                            `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
+                            `skipped in "${routine.name}" — target offline (benign)`);
+                    } else {
+                        // Offline-caused failures already alerted at the device
+                        // layer (tier-gated) — suppress the duplicate here.
+                        log(this.app, 'ERROR', 'Routine',
+                            `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
+                            `failed in ${routine_cid}: ${error.message}`,
+                            null, { suppress_alert: error.code === 'NODE_OFFLINE' });
+                    }
+                    actionsSkipped++;
+
+                    if (action.on_error === 'abort') {
+                        log(this.app, 'WARN', 'Routine',
+                            `on_error=abort — stopping "${routine.name}" ` +
+                            `at action [order ${action.execution_order}]`);
+                        return;
+                    }
+                    // on_error = 'continue' (default): log and move to the next action
+                }
+            }
+
+            const allSkipped = actions.length > 0 && actionsRun === 0;
+            const prefix = context.dry_run ? '[DRY RUN] ' : '';
+            const suffix = actionsSkipped > 0 ? ` (${actionsSkipped} skipped)` : '';
+            log(this.app, allSkipped ? 'WARN' : 'INFO', 'Routine',
+                `${prefix}${allSkipped ? 'No actions succeeded' : 'Completed'} "${routine.name}"${suffix}`);
+
+        } finally {
+            this._runningRoutines.delete(routine_cid);
+        }
+    }
+
+    /**
+     * Run all linked actions for an owner — routines AND alerts — in the single
+     * shared execution_order the user arranged them. The one dispatch path for
+     * both the Trigger engine (owner_cid 'Trig.…', on_event '') and Mode
+     * select/deselect (owner_cid 'Mode.…', on_event 'select'/'deselect').
+     *
+     * The action's kind is read from its cid prefix (parseId().type_id): a
+     * 'Routine.…' runs through executeRoutine (each with its own event_id, all
+     * sharing the caller's parent_event_id); an 'Alert.…' fires the notification
+     * directly. No kind column — the cid is self-describing.
+     *
+     * @param {string} owner_cid    'Trig.…' or 'Mode.…'
+     * @param {string} [on_event]   '' for triggers; 'select'/'deselect' for modes
+     * @param {object} [context]    execution context passed to each action
+     * @returns {Promise<number>}   number of actions dispatched
+     */
+    async runActions(owner_cid, on_event = '', context = {}) {
+        const rows = await this.app.Database.all(
+            `SELECT a.action_cid, a.execution_order, r.enabled AS routine_enabled
+             FROM action a
+             LEFT JOIN routine r ON r.routine_cid = a.action_cid
+             WHERE a.owner_cid = ? AND a.on_event = ? AND a.enabled = 1
+             ORDER BY a.execution_order`,
+            [owner_cid, on_event]
+        );
+
+        let dispatched = 0;
+        for (const row of rows) {
+            if (parseId(row.action_cid).type_id === 'Alert') {
+                await this.app.Notification.trigger(row.action_cid, context).catch(err =>
+                    log(this.app, 'ERROR', 'Routine', `Alert ${row.action_cid} failed: ${err.message}`));
+            } else {
+                // Routine: skip if disabled or missing (routine_enabled is NULL
+                // when the routine row no longer exists).
+                if (!row.routine_enabled) continue;
+                await this.executeRoutine(row.action_cid, { ...context, event_id: buildUUID('Event') });
+            }
+            dispatched++;
+        }
+        return dispatched;
+    }
+
+    // ========================================================================
+    // CONTEXT
+    // ========================================================================
+
+    /**
+     * Build a minimal context for manual (non-trigger) execution.
+     * Trigger._buildContext() is used for all trigger-driven execution.
+     *
+     * @param {string}  routine_cid
+     * @param {boolean} [dry_run=false]
+     * @returns {object}
+     */
+    _buildDefaultContext(routine_cid, dry_run = false) {
+        return {
+            routine_cid,
+            origin:                  'routine',
+            triggered_by:            'manual',
+            triggering_cluster_cid:  null,
+            triggering_attribute_id: null,
+            triggering_value:        null,
+            triggering_device_name:  null,
+            triggering_group_cid:    null,
+            triggering_group_name:   null,
+            depth:                   0,
+            dry_run,
+            started_at:              new Date().toISOString(),
+            event_id:                buildUUID('Event'),
+            parent_event_id:         null,
+            user_initiated:          1,
+        };
+    }
+
+    // ========================================================================
+    // ACTION DISPATCH
+    // ========================================================================
+
+    /**
+     * Dispatch a single action row to its handler based on action_type.
+     *
+     * @param {object} action  - routine_action row
+     * @param {object} context - Execution context
+     */
+    async _executeAction(action, context) {
+        switch (action.action_type) {
+            case 'command':
+                await this._executeCommand(action, context);
+                break;
+
+            case 'write_attribute':
+                await this._executeWriteAttribute(action, context);
+                break;
+
+            case 'delay':
+                await this._executeDelay(action, context);
+                break;
+
+            case 'run_routine':
+                await this._executeRunRoutine(action, context);
+                break;
+
+            case 'set_mode':
+                await this._executeSetMode(action, context);
+                break;
+
+            case 'clear_mode':
+                await this._executeClearMode(action, context);
+                break;
+
+            case 'alert':
+                await this._executeAlert(action, context);
+                break;
+
+            default:
+                log(this.app, 'WARN', 'Routine',
+                    `Unknown action type: "${action.action_type}" — skipping`);
+                return false;
+        }
+    }
+
+    // ========================================================================
+    // ACTION HANDLERS
+    // ========================================================================
+
+    /**
+     * Resolve an action's effective target_cid, expanding the '@trigger'
+     * sentinel to the device that triggered this execution.
+     *
+     * '@trigger' lets a single routine act on "the device that triggered" rather
+     * than a fixed device — e.g. a hold watch "if a light is left on, turn IT
+     * off" works for every member of a group, scoping to whichever member held
+     * the condition (Trigger sets context.triggering_cluster_cid per member).
+     *
+     * Returns the literal target_cid for normal actions, the triggering cluster
+     * for '@trigger', or null when '@trigger' can't resolve (e.g. a manual run
+     * with no triggering device) so the caller can skip cleanly.
+     *
+     * @param {object} action
+     * @param {object} context
+     * @returns {string|null}
+     */
+    _resolveActionTarget(action, context) {
+        if (action.target_cid === '@trigger') {
+            return context?.triggering_cluster_cid ?? null;
+        }
+        return action.target_cid;
+    }
+
+    /**
+     * Send a cluster command to a device (or every member of a group) via
+     * the protocol adapter.
+     *
+     * target_cid may be either:
+     *   - a cluster_cid  (e.g. "Matter.fabric.node.ep.cluster")
+     *   - a cluster_group_cid (e.g. "Group.<uuid>")
+     *   - the '@trigger' sentinel (resolved to the triggering device)
+     *
+     * Group targets fan-out in parallel via Promise.allSettled().
+     * params JSON contains named arguments per cluster_command_arg_dict.
+     * Example: { "level": 128, "transitionTime": 10 }
+     */
+    async _executeCommand(action, context) {
+        const target_cid = this._resolveActionTarget(action, context);
+        if (target_cid == null) {
+            log(this.app, 'WARN', 'Routine',
+                `Command action targets '@trigger' but context has no triggering device — skipping`);
+            return;
+        }
+        action = { ...action, target_cid };
+
+        let args = {};
+        if (action.params) {
+            try {
+                args = JSON.parse(action.params);
+            } catch {
+                throw new Error(`Invalid params JSON in command action: ${action.params}`);
+            }
+        }
+
+        // processClusterCommand expects null (not {}) when there are no args,
+        // because sendClusterCommand checks `value !== null` to build the payload.
+        const value = Object.keys(args).length > 0 ? args : null;
+
+        if (action.target_cid.startsWith('Group.')) {
+            return await this._executeCommandOnGroup(action, context, value);
+        }
+
+        if (context.dry_run) {
+            log(this.app, 'INFO', 'Routine',
+                `[DRY RUN] Would send command "${action.command}" ` +
+                `to ${action.target_cid} with args: ${JSON.stringify(args)}`);
+            return;
+        }
+
+        const cmdResult = await this.app.DeviceService.processClusterCommand(
+            action.target_cid, action.command, value, 'routine', context
+        );
+        if (cmdResult?.status === 'already_in_state') {
+            log(this.app, 'INFO', 'Routine',
+                `Command "${action.command}" skipped — already in state on ${action.target_cid}`);
+        }
+    }
+
+
+    /**
+     * Fan-out a command to all members of a group in parallel.
+     * Logs individual member failures, then throws if any member failed
+     * so the action-level on_error policy is respected by the caller.
+     *
+     * @param {object} action
+     * @param {object} context
+     * @param {object|null} value  - Pre-parsed args (or null)
+     */
+    async _executeCommandOnGroup(action, context, value) {
+        const group = this.app.Group.getGroup(action.target_cid);
+        if (!group) {
+            throw new Error(`Group not found: ${action.target_cid}`);
+        }
+
+        if (group.members.length === 0) {
+            log(this.app, 'WARN', 'Routine',
+                `Group "${group.name}" has no members — skipping command "${action.command}"`);
+            return false;
+        }
+
+        if (context.dry_run) {
+            log(this.app, 'INFO', 'Routine',
+                `[DRY RUN] Would send command "${action.command}" to ` +
+                `${group.members.length} member(s) of group "${group.name}"`);
+            return;
+        }
+
+        const results = await Promise.allSettled(
+            group.members.map(cluster_cid =>
+                this.app.DeviceService.processClusterCommand(
+                    cluster_cid, action.command, value, 'routine', context
+                )
+            )
+        );
+
+        this._settleGroupResults(results, group, `Command "${action.command}"`);
+    }
+
+    /**
+     * Tally a group fan-out's settled results, shared by the command and
+     * write_attribute group paths.
+     *
+     * Members that failed because their node is offline at the BENIGN tier are
+     * expected skips ("offline is normal" — a bulb behind a wall switch), not
+     * failures: they log WARN and don't fail the action. All other rejections
+     * count; if any exist an aggregate error is thrown, tagged NODE_OFFLINE
+     * when every real failure was an offline rejection — the offline tier
+     * alert already covered those, so the action-level catch can skip the
+     * generic system.error.
+     *
+     * @param {Array}  results  Promise.allSettled results, parallel to group.members
+     * @param {object} group
+     * @param {string} what     operation description for log/error messages
+     */
+    _settleGroupResults(results, group, what) {
+        let failCount    = 0;
+        let offlineFails = 0;
+        let benignSkips  = 0;
+
+        for (let i = 0; i < results.length; i++) {
+            if (results[i].status !== 'rejected') continue;
+            const reason = results[i].reason;
+
+            if (reason?.code === 'NODE_OFFLINE' && reason.offline_tier === 'benign') {
+                benignSkips++;
+                log(this.app, 'WARN', 'Routine',
+                    `${what} skipped on group member ${group.members[i]} — ` +
+                    `offline (benign, expected)`);
+                continue;
+            }
+
+            failCount++;
+            if (reason?.code === 'NODE_OFFLINE') offlineFails++;
+            log(this.app, 'WARN', 'Routine',
+                `${what} failed on group member ` +
+                `${group.members[i]}: ${reason?.message ?? reason}`);
+        }
+
+        if (failCount > 0) {
+            const err = new Error(
+                `${what} failed on ${failCount}/${group.members.length} ` +
+                `member(s) of group "${group.name}"`
+            );
+            if (offlineFails === failCount) err.code = 'NODE_OFFLINE';
+            throw err;
+        }
+
+        const reached = group.members.length - benignSkips;
+        const skipped = benignSkips > 0 ? ` (${benignSkips} benign-offline skipped)` : '';
+        log(this.app, 'INFO', 'Routine',
+            `${what} sent to ${reached}/${group.members.length} ` +
+            `member(s) of group "${group.name}"${skipped}`);
+    }
+
+    /**
+     * Write a value directly to a writable cluster attribute.
+     * target_cid may be a cluster_cid, a cluster_group_cid (fan-out), or the
+     * '@trigger' sentinel (resolved to the triggering device).
+     * params JSON: { "attribute_id": <int>, "value": <any> }
+     */
+    async _executeWriteAttribute(action, context) {
+        const target_cid = this._resolveActionTarget(action, context);
+        if (target_cid == null) {
+            log(this.app, 'WARN', 'Routine',
+                `write_attribute action targets '@trigger' but context has no triggering device — skipping`);
+            return;
+        }
+        action = { ...action, target_cid };
+
+        let parsed = {};
+        try {
+            parsed = JSON.parse(action.params || '{}');
+        } catch {
+            throw new Error(`Invalid params JSON in write_attribute action: ${action.params}`);
+        }
+
+        const { attribute_id, value } = parsed;
+        if (attribute_id === undefined || value === undefined) {
+            throw new Error(`write_attribute action requires attribute_id and value in params`);
+        }
+
+        if (action.target_cid.startsWith('Group.')) {
+            return await this._executeWriteAttributeOnGroup(action, context, attribute_id, value);
+        }
+
+        if (context.dry_run) {
+            log(this.app, 'INFO', 'Routine',
+                `[DRY RUN] Would write attribute ${attribute_id}=${value} ` +
+                `to ${action.target_cid}`);
+            return;
+        }
+
+        const writeResult = await this.app.DeviceService.writeClusterAttribute(
+            action.target_cid, attribute_id, value, 'routine', context
+        );
+        if (writeResult?.status === 'already_in_state') {
+            log(this.app, 'INFO', 'Routine',
+                `Write attribute ${attribute_id}=${value} skipped — already in state on ${action.target_cid}`);
+        }
+    }
+
+    /**
+     * Fan-out a write_attribute to all members of a group in parallel.
+     * Follows the same error-aggregation pattern as _executeCommandOnGroup.
+     *
+     * @param {object} action
+     * @param {object} context
+     * @param {number} attribute_id
+     * @param {*}      value
+     */
+    async _executeWriteAttributeOnGroup(action, context, attribute_id, value) {
+        const group = this.app.Group.getGroup(action.target_cid);
+        if (!group) {
+            throw new Error(`Group not found: ${action.target_cid}`);
+        }
+
+        if (group.members.length === 0) {
+            log(this.app, 'WARN', 'Routine',
+                `Group "${group.name}" has no members — skipping write_attribute ${attribute_id}=${value}`);
+            return false;
+        }
+
+        if (context.dry_run) {
+            log(this.app, 'INFO', 'Routine',
+                `[DRY RUN] Would write attribute ${attribute_id}=${value} to ` +
+                `${group.members.length} member(s) of group "${group.name}"`);
+            return;
+        }
+
+        const results = await Promise.allSettled(
+            group.members.map(cluster_cid =>
+                this.app.DeviceService.writeClusterAttribute(
+                    cluster_cid, attribute_id, value, 'routine', context
+                )
+            )
+        );
+
+        this._settleGroupResults(results, group, `Write attribute ${attribute_id}=${value}`);
+    }
+
+    /**
+     * Pause execution for the specified number of milliseconds.
+     * Skipped entirely in dry_run to keep validation fast.
+     */
+    async _executeDelay(action, context) {
+        const ms = action.delay_ms ?? 0;
+
+        if (context.dry_run) {
+            log(this.app, 'INFO', 'Routine', `[DRY RUN] Would delay ${ms}ms`);
+            return;
+        }
+
+        log(this.app, 'INFO', 'Routine', `Delay ${ms}ms`);
+        await new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    /**
+     * Invoke another routine recursively.
+     * Passes a new context with incremented depth and updated triggered_by.
+     * The depth guard in executeRoutine catches runaway chains.
+     */
+    async _executeRunRoutine(action, context) {
+        const target_cid = action.target_routine_cid;
+        if (!target_cid) {
+            throw new Error(`run_routine action is missing target_routine_cid`);
+        }
+
+        log(this.app, 'INFO', 'Routine',
+            `${context.dry_run ? '[DRY RUN] ' : ''}` +
+            `Invoking nested routine ${target_cid} at depth ${context.depth + 1}`);
+
+        const nested_context = {
+            ...context,
+            routine_cid:     target_cid,
+            triggered_by:    context.routine_cid,
+            depth:           context.depth + 1,
+            event_id:        buildUUID('Event'),
+            parent_event_id: context.event_id,
+        };
+
+        await this.executeRoutine(target_cid, nested_context);
+    }
+
+    /**
+     * Activate a mode (deactivates all others — enforced by Mode service).
+     * params JSON: { "mode_cid": "mode.3" }
+     */
+    async _executeSetMode(action, context) {
+        const { mode_cid } = this._parseParams(action, 'set_mode');
+        if (!mode_cid) throw new Error(`set_mode action requires mode_cid in params`);
+
+        if (context.dry_run) {
+            log(this.app, 'INFO', 'Routine', `[DRY RUN] Would set mode ${mode_cid}`);
+            return;
+        }
+
+        await this.app.Mode.setActiveMode(mode_cid);
+    }
+
+    /**
+     * Deactivate the current mode with no replacement.
+     */
+    async _executeClearMode(action, context) {
+        if (context.dry_run) {
+            log(this.app, 'INFO', 'Routine', `[DRY RUN] Would clear active mode`);
+            return;
+        }
+
+        await this.app.Mode.clearActiveMode();
+    }
+
+    /**
+     * Trigger a named alert through the Notification system.
+     * params JSON: { "alert_id": "<uuid>" }
+     */
+    async _executeAlert(action, context) {
+        const { alert_id } = this._parseParams(action, 'alert');
+
+        if (!alert_id) throw new Error(`alert action requires alert_id in params`);
+
+        if (context.dry_run) {
+            log(this.app, 'INFO', 'Routine', `[DRY RUN] Would trigger alert ${alert_id}`);
+            return;
+        }
+
+        await this.app.Notification.trigger(alert_id, { ...context, event_type: 'routine' });
+    }
+
+
+    // ========================================================================
+    // BROKEN FLAG MANAGEMENT
+    // ========================================================================
+
+    /**
+     * Set is_broken = 1 on all routine_action records whose target_cid
+     * references a cluster belonging to this node.
+     * Group targets (target_cid starting with "Group.") are not affected —
+     * a group is only broken if the group record itself is deleted.
+     *
+     * @param {object} db       - Database or transaction object
+     * @param {string} node_cid
+     */
+    async flagActionsBrokenByNode(db, node_cid) {
+        await db.run(
+            `UPDATE routine_action
+             SET is_broken = 1, broken_cid = target_cid
+             WHERE target_cid LIKE ?`,
+            [`${node_cid}.%`]
+        );
+    }
+
+    /**
+     * Clear is_broken on all routine_action records that were flagged
+     * because a node's cluster appeared in target_cid and the node was offline/removed.
+     *
+     * @param {object} db       - Database or transaction object
+     * @param {string} node_cid
+     */
+    async clearActionsBrokenByNode(db, node_cid) {
+        await db.run(
+            `UPDATE routine_action
+             SET is_broken = 0, broken_cid = NULL
+             WHERE broken_cid LIKE ?`,
+            [`${node_cid}.%`]
+        );
+    }
+
+    /**
+     * Set is_broken = 1 on all routine_action records whose
+     * target_routine_cid references the given routine.
+     * Called when a routine is deleted.
+     *
+     * @param {object} db           - Database or transaction object
+     * @param {string} routine_cid  - The deleted routine
+     */
+    async flagActionsBrokenByRoutine(db, routine_cid) {
+        await db.run(
+            `UPDATE routine_action
+             SET is_broken = 1, broken_cid = target_routine_cid
+             WHERE target_routine_cid = ?`,
+            [routine_cid]
+        );
+    }
+
+    /**
+     * Clear is_broken on all routine_action records that were flagged
+     * due to a missing target routine (e.g. after the routine is restored).
+     *
+     * @param {object} db           - Database or transaction object
+     * @param {string} routine_cid
+     */
+    async clearActionsBrokenByRoutine(db, routine_cid) {
+        await db.run(
+            `UPDATE routine_action
+             SET is_broken = 0, broken_cid = NULL
+             WHERE broken_cid = ?`,
+            [routine_cid]
+        );
+    }
+
+    // ========================================================================
+    // UTILITIES
+    // ========================================================================
+
+    /**
+     * Parse action.params as JSON.
+     * Throws a descriptive error if the JSON is invalid rather than silently
+     * returning an empty object — caller receives a clear error message.
+     *
+     * @param {object} action
+     * @param {string} action_type - Used in the error message
+     * @returns {object}
+     */
+    _parseParams(action, action_type) {
+        if (!action.params) return {};
+        try {
+            return JSON.parse(action.params);
+        } catch {
+            throw new Error(`Invalid params JSON in ${action_type} action: ${action.params}`);
+        }
+    }
+}

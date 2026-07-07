@@ -1,0 +1,160 @@
+// ============================================================================
+// SUN
+// ============================================================================
+// Local sunrise/sunset calculation — the NOAA "Almanac for Computers"
+// algorithm, accurate to ±2 minutes — plus the shared time-spec resolver used
+// by the Schedule predicate's segment windows (managers/Schedule.js). Pure
+// math: no network calls, no third-party packages.
+//
+// Home coordinates come from config.location.{latitude,longitude}, set on the
+// Server Config page. Until they are set, sun-relative specs resolve to null
+// and callers skip them (fixed-time specs always work).
+//
+// Time spec — the shared vocabulary between client and server:
+//   "HH:MM"                                    — fixed time (legacy string form)
+//   { type: 'fixed',   time: 'HH:MM' }         — fixed wall-clock time
+//   { type: 'sunrise', offset_minutes: -30 }   — 30 min before sunrise
+//   { type: 'sunset',  offset_minutes: 15 }    — 15 min after sunset
+//
+// Mounted on App.Sun. No initialize() — methods are called on demand.
+// ============================================================================
+
+import { log } from '../../../shared/Utils.js';
+
+// Official sunrise/sunset zenith: sun center 50 arcmin below the horizon.
+const _ZENITH = 90.833;
+const _RAD    = Math.PI / 180;
+
+export class Sun {
+    constructor(App) {
+        this.App = App;
+        // True once the "not configured" warning has been logged, so a year-long
+        // edge scan emits it once rather than once per day. Reset when a sun time
+        // resolves successfully (i.e. the location was configured again).
+        this._warnedUnconfigured = false;
+    }
+
+    // ========================================================================
+    // PUBLIC API
+    // ========================================================================
+
+    /** True when home coordinates are configured. */
+    isConfigured() {
+        const loc = this.App.config?.location;
+        return Number.isFinite(loc?.latitude) && Number.isFinite(loc?.longitude);
+    }
+
+    /**
+     * Sunrise and sunset for the given local calendar day.
+     *
+     * @param {Date} [date]  any time on the wanted local day
+     * @returns {{sunrise: Date|null, sunset: Date|null}}  null when coordinates
+     *          are not configured or the sun never rises/sets (polar edge case)
+     */
+    getSunTimes(date = new Date()) {
+        return {
+            sunrise: this._sunEvent(date, true),
+            sunset:  this._sunEvent(date, false),
+        };
+    }
+
+    /**
+     * Resolve a time spec to an absolute Date on the given local calendar day.
+     *
+     * @param {string|object} spec   "HH:MM" or { type, time?, offset_minutes? }
+     * @param {Date}          [date] any time on the wanted local day
+     * @returns {Date|null}  null for malformed specs or unresolvable sun times
+     */
+    resolveSpecToDate(spec, date = new Date()) {
+        if (!spec) return null;
+        if (typeof spec === 'string') spec = { type: 'fixed', time: spec };
+
+        if (spec.type === 'sunrise' || spec.type === 'sunset') {
+            const base = this._sunEvent(date, spec.type === 'sunrise');
+            if (!base) {
+                if (!this.isConfigured() && !this._warnedUnconfigured) {
+                    this._warnedUnconfigured = true;
+                    log(this.App, 'WARN', 'Sun',
+                        `Cannot resolve "${spec.type}" — home location not configured`);
+                }
+                return null;
+            }
+            this._warnedUnconfigured = false;
+            return new Date(base.getTime() + (spec.offset_minutes ?? 0) * 60000);
+        }
+
+        // Fixed time ('fixed' or legacy bare { time })
+        const match = /^(\d{1,2}):(\d{2})$/.exec(spec.time ?? '');
+        if (!match) return null;
+        return new Date(date.getFullYear(), date.getMonth(), date.getDate(),
+            Number(match[1]), Number(match[2]), 0, 0);
+    }
+
+    // ========================================================================
+    // PRIVATE: NOAA SUNRISE/SUNSET
+    // ========================================================================
+
+    /**
+     * Compute the sunrise (rising=true) or sunset Date for the local calendar
+     * day of `date`, or null when unconfigured / polar day / polar night.
+     *
+     * @param {Date}    date
+     * @param {boolean} rising
+     * @returns {Date|null}
+     */
+    _sunEvent(date, rising) {
+        if (!this.isConfigured()) return null;
+        const { latitude: lat, longitude: lng } = this.App.config.location;
+
+        const year  = date.getFullYear();
+        const month = date.getMonth();
+        const day   = date.getDate();
+
+        // Day of the year (local calendar)
+        const N = Math.floor((Date.UTC(year, month, day) - Date.UTC(year, 0, 0)) / 86400000);
+
+        // Approximate event time and the sun's mean anomaly
+        const lngHour = lng / 15;
+        const t = N + (((rising ? 6 : 18) - lngHour) / 24);
+        const M = (0.9856 * t) - 3.289;
+
+        // Sun's true longitude
+        let L = M + (1.916 * Math.sin(M * _RAD)) + (0.020 * Math.sin(2 * M * _RAD)) + 282.634;
+        L = ((L % 360) + 360) % 360;
+
+        // Right ascension, adjusted into the same quadrant as L, in hours
+        let RA = Math.atan(0.91764 * Math.tan(L * _RAD)) / _RAD;
+        RA = ((RA % 360) + 360) % 360;
+        RA = (RA + (Math.floor(L / 90) * 90) - (Math.floor(RA / 90) * 90)) / 15;
+
+        // Declination and local hour angle
+        const sinDec = 0.39782 * Math.sin(L * _RAD);
+        const cosDec = Math.cos(Math.asin(sinDec));
+        const cosH   = (Math.cos(_ZENITH * _RAD) - (sinDec * Math.sin(lat * _RAD)))
+                     / (cosDec * Math.cos(lat * _RAD));
+
+        // Sun never rises (polar night) or never sets (polar day) on this date
+        if (cosH > 1 || cosH < -1) return null;
+
+        let H = rising
+            ? 360 - (Math.acos(cosH) / _RAD)
+            : Math.acos(cosH) / _RAD;
+        H = H / 15;
+
+        // Local mean time → UTC hours
+        const T = H + RA - (0.06571 * t) - 6.622;
+        const UT = (((T - lngHour) % 24) + 24) % 24;
+
+        // The mod-24 wrap can land the instant on the wrong local calendar day
+        // (e.g. a US-east sunset is past midnight UTC). Snap to the requested
+        // local day; a ±24h shift moves the true sun time by under 2 minutes,
+        // within this algorithm's tolerance.
+        const when = new Date(Date.UTC(year, month, day) + UT * 3600000);
+        for (const shift of [-1, 0, 1]) {
+            const candidate = new Date(when.getTime() + shift * 86400000);
+            if (candidate.getFullYear() === year && candidate.getMonth() === month
+                && candidate.getDate() === day) return candidate;
+        }
+        return when;
+    }
+}

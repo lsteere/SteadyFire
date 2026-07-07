@@ -1,0 +1,12 @@
+{
+    "_comment": "Display name overrides for boolean attributes keyed by endpoint_type_id and cluster_id.",
+    "_comment2": "Source: Matter Device Library Specification (latest revision).",
+    "_comment3": "Key format: 'endpoint_type_id.cluster_id.attribute_id' using decimal integers.",
+    "_comment4": "Only add entries where the display name differs meaningfully from the generic On/Off default.",
+
+    "21.69.0":  { "true": "Closed",   "false": "Open"  },
+    "65.69.0":  { "true": "Frozen", "false": "Normal"  },
+    "67.69.0":  { "true": "Leak Detected",   "false": "No Leak" },
+    "68.69.0":  { "true": "Rain",   "false": "No Rain" },
+    "263.1030.0": { "1": "Occupied", "0": "Clear" }
+}

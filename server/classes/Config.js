@@ -1,0 +1,164 @@
+// ============================================================================
+// CONFIG
+// ============================================================================
+// Runtime accessor for config.json and .env. Persists patches to disk,
+// updates the live this.App.config object, reinitializes affected components
+// (email transporter, etc.), and triggers a process exit when a setting
+// requires a full restart.
+//
+// Mounted on App.Config. No initialize() — methods are called on demand.
+// ============================================================================
+
+import fs              from 'fs/promises';
+import path            from 'path';
+import { fileURLToPath } from 'url';
+
+import { log }    from '../../shared/Utils.js';
+import { EVENTS } from '../../shared/Shared.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname  = path.dirname(__filename);
+
+const CONFIG_PATH = path.join(__dirname, '..', '..', 'config.json');
+const ENV_PATH    = path.join(__dirname, '..', '..', '.env');
+
+const ALLOWED_ENV_KEYS = ['EMAIL_PASSWORD', 'DB_PASSWORD'];
+const RESTART_KEYS     = ['port', 'pwaPort', 'matterServerUrl', 'db', 'yolink'];
+
+export class Config {
+    constructor(App) {
+        this.App = App;
+    }
+
+    // ========================================================================
+    // PUBLIC API
+    // ========================================================================
+
+    async write(patch) {
+        this._deepMerge(this.App.config, patch);
+
+        // Strip runtime secrets before writing — passwords live in .env only.
+        const disk_config = JSON.parse(JSON.stringify(this.App.config));
+        if (disk_config.db)    delete disk_config.db.password;
+        if (disk_config.email) delete disk_config.email.password;
+
+        await fs.writeFile(
+            CONFIG_PATH,
+            JSON.stringify(disk_config, null, 4),
+            'utf8'
+        );
+
+        log(this.App, 'INFO', 'Config', `Updated config keys: ${Object.keys(patch).join(', ')}`);
+
+        await this._reloadLiveSettings(patch);
+
+        const needsRestart = RESTART_KEYS.some(k => Object.prototype.hasOwnProperty.call(patch, k));
+        if (needsRestart) {
+            await this.restart();
+        }
+    }
+
+    async writeEnv(key, value) {
+        if (!ALLOWED_ENV_KEYS.includes(key)) {
+            throw new Error(`Refusing to write disallowed env key: ${key}`);
+        }
+
+        let content = '';
+        try {
+            content = await fs.readFile(ENV_PATH, 'utf8');
+        } catch (err) {
+            if (err.code !== 'ENOENT') throw err;
+        }
+
+        const lines  = content.split('\n');
+        const prefix = `${key}=`;
+        let found    = false;
+
+        for (let i = 0; i < lines.length; i++) {
+            if (lines[i].startsWith(prefix)) {
+                lines[i] = `${key}=${value}`;
+                found = true;
+                break;
+            }
+        }
+
+        if (!found) {
+            // Append, keeping a single trailing newline at end of file.
+            if (lines.length > 0 && lines[lines.length - 1] === '') {
+                lines[lines.length - 1] = `${key}=${value}`;
+                lines.push('');
+            } else {
+                lines.push(`${key}=${value}`);
+            }
+        }
+
+        await fs.writeFile(ENV_PATH, lines.join('\n'), 'utf8');
+
+        // Reflect immediately in the running process.
+        process.env[key] = value;
+
+        log(this.App, 'INFO', 'Config', `Updated env key: ${key}`);
+    }
+
+    async restart() {
+        this.App.Client?.broadcastEvent(EVENTS.SYSTEM_RESTARTING, {});
+        log(this.App, 'INFO', 'Config', 'Restarting server...');
+        setTimeout(() => process.exit(0), 500);
+    }
+
+    // ========================================================================
+    // PRIVATE
+    // ========================================================================
+
+    async _reloadLiveSettings(patch) {
+        const reloaded = [];
+
+        if (patch.email) {
+            this.App.Notification?._initEmailTransporter();
+            reloaded.push('email');
+        }
+
+        if (patch.location) {
+            // Armed sun-relative schedule fire times were computed with the
+            // old coordinates — recompute them all.
+            await this.App.ScheduleEngine?.reloadAll();
+            reloaded.push('location');
+        }
+
+        if (Object.prototype.hasOwnProperty.call(patch, 'region')) {
+            // Regional holiday set changed — drop the computed cache so the new
+            // region's dates resolve, then re-arm holiday-relative schedule fires.
+            await this.App.Calendar?.reload();
+            await this.App.ScheduleEngine?.reloadAll();
+            reloaded.push('region');
+        }
+
+        // piper_model, sounds_dir, audio_devices, session — read at call
+        // time, no reinit needed.
+
+        if (reloaded.length > 0) {
+            log(this.App, 'INFO', 'Config', `Reloaded live settings: ${reloaded.join(', ')}`);
+        }
+    }
+
+    _isPlainObject(value) {
+        return value !== null
+            && typeof value === 'object'
+            && !Array.isArray(value)
+            && Object.getPrototypeOf(value) === Object.prototype;
+    }
+
+    _deepMerge(target, source) {
+        for (const key of Object.keys(source)) {
+            const src_val = source[key];
+            const tgt_val = target[key];
+
+            if (this._isPlainObject(src_val) && this._isPlainObject(tgt_val)) {
+                this._deepMerge(tgt_val, src_val);
+            } else {
+                target[key] = src_val;
+            }
+        }
+        return target;
+    }
+}

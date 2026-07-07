@@ -1,0 +1,302 @@
+// ============================================================================
+// PROTOCOL ADAPTER - Base Class
+// ============================================================================
+// Defines the interface contract every protocol adapter must implement.
+//
+// Domain objects (Fabric, Node, Endpoint) call these methods during the sync
+// hierarchy walk. The key invariant: raw protocol wire objects never leave an
+// adapter. Only clean, protocol-agnostic data objects cross the boundary.
+//
+// Implementing a new protocol (Zigbee, Z-Wave, etc.):
+//   1. Create a new adapter class that extends ProtocolAdapter
+//   2. Implement every method below
+//   3. Register the adapter on AutoServer (e.g. this.zigbee = new Zigbee(...))
+//   4. Assign it to the fabric_cid prefix so event routing works automatically
+//
+// Sync interface -- called by SyncService during hierarchy sync:
+//   getNodeList()                    full sync: fetches all nodes, primes cache
+//   getNodeInfo(node_id)             incremental sync: fetches one node, primes cache
+//   getEndpointList(node_id)         reads from sync cache
+//   getClusterList(node_id, ep_id)   reads from sync cache
+//
+// Calling getNodeList() OR getNodeInfo() before getEndpointList/getClusterList
+// is mandatory — they populate the internal cache. The cache is an
+// implementation detail of the concrete adapter.
+//
+// Runtime interface -- called during normal operation:
+//   readEndpointState(node_id, endpoint_id, attr_mappings)
+//   sendClusterCommand(cluster_cid, command_name, value)
+//
+// Lifecycle interface:
+//   connect() / disconnect() / isConnected() / getFabric()
+//
+// All unimplemented methods throw immediately so integration gaps surface at
+// startup rather than silently producing wrong results at runtime.
+// ============================================================================
+
+import { EVENTS } from '../../../shared/Shared.js';
+import { log }   from '../../../shared/Utils.js';
+
+export class ProtocolAdapter {
+
+    // ========================================================================
+    // EVENT DISPATCH (concrete — inherited by all adapters)
+    // ========================================================================
+
+    /**
+     * Route a normalized event to the protocol-agnostic Event handler.
+     * Called by every adapter after normalizeEvent() returns a clean object.
+     * normalizeEvent() guarantees full translation — no protocol knowledge
+     * is needed here or anywhere downstream.
+     *
+     * Normalized event shapes (discriminated by event field):
+     *   attribute_updated: {
+     *     event, event_cid, value_category, raw_value,
+     *     resolved_value, display_name, attr_def
+     *   }
+     *   node_added/updated/removed: { event, node_id }
+     *   unknown: { event, raw }
+     *
+     * @param {object} Normalized - Clean typed event from normalizeEvent()
+     */
+    dispatchEvent(Normalized) {
+        // Helper: attach a catch so async event handlers can't leak unhandled
+        // rejections into the process. Common case: a stray attribute event
+        // fires for a node that's mid-removal and the follow-up sendCommand
+        // rejects with "peer not initialized".
+        const safe = (label, promise) => {
+            if (promise && typeof promise.catch === 'function') {
+                promise.catch(err => log(this.app, 'ERROR', 'ProtocolAdapter.dispatchEvent',
+                    `${label} failed: ${err?.message ?? err}`));
+            }
+        };
+
+        switch (Normalized.event) {
+            case 'attribute_updated':
+                // Pass the full normalized object — Event and DeviceService
+                // need value_category, raw_value, and attr_def downstream.
+                safe('onEndpointAttributeChange',
+                    this.app.Event?.onEndpointAttributeChange(Normalized.event_cid));
+                break;
+
+            case 'node_added':
+            case 'node_updated':
+            case 'node_removed':
+                safe('onNodeChange',
+                    this.app.Event?.onNodeChange(
+                        Normalized.event,
+                        this.protocol,
+                        Normalized.node_id
+                    ));
+                break;
+
+            case 'node_event':
+                // One-shot cluster events — acknowledged, no action yet.
+                log(this.app, 'INFO', 'ProtocolAdapter.dispatchEvent',
+                    `Node event: node_id=${Normalized.node_id} cluster_id=${Normalized.cluster_id}`, Normalized.data);
+                break;
+
+            case 'server_info_updated':
+                this.app.Client?.broadcastEvent(EVENTS.ADAPTER_INFO_UPDATED, {
+                    wifi_credentials_set:   Normalized.wifi_credentials_set,
+                    thread_credentials_set: Normalized.thread_credentials_set,
+                    bluetooth_enabled:      Normalized.bluetooth_enabled,
+                });
+                break;
+
+            default:
+                log(this.app, 'WARN', "ProtocolAdapter.dispatchEvent",
+                    `Unhandled event: ${Normalized.event}`
+                );
+        }
+    }
+
+    // ========================================================================
+    // LIFECYCLE
+    // ========================================================================
+
+    /**
+     * Connect to the protocol server and initialize the Fabric domain object.
+     * Must be called before any other method.
+     * @returns {Promise<string>} fabric_cid of the connected fabric
+     */
+    async connect() {
+        throw new Error(`${this.constructor.name}.connect() not implemented`);
+    }
+
+    /**
+     * Disconnect from the protocol server and clean up all resources.
+     */
+    async disconnect() {
+        throw new Error(`${this.constructor.name}.disconnect() not implemented`);
+    }
+
+    /**
+     * Whether the adapter is currently connected to its protocol server.
+     * @returns {boolean}
+     */
+    isConnected() {
+        throw new Error(`${this.constructor.name}.isConnected() not implemented`);
+    }
+
+    /**
+     * The Fabric domain object owned by this adapter.
+     * Available after connect() resolves.
+     * @returns {Fabric}
+     */
+    getFabric() {
+        throw new Error(`${this.constructor.name}.getFabric() not implemented`);
+    }
+
+    // ========================================================================
+    // SYNC INTERFACE
+    // ========================================================================
+
+    /**
+     * Fetch ALL nodes from the protocol server and return clean node info
+     * objects. MUST also prime the internal sync cache so subsequent calls
+     * to getEndpointList() and getClusterList() need no extra server round-trips.
+     *
+     * Used by SyncService.syncNodes() for a full hierarchy sync.
+     *
+     * @returns {Promise<object[]>} Array of node info objects:
+     *   {
+     *     node_id:           number,
+     *     protocol:          string,
+     *     fabric_id:         string,
+     *     vendor_id:         string|null,
+     *     product_name:      string|null,
+     *     product_id:        string|null,
+     *     serial_number:     string|null,
+     *     is_bridge:         boolean,
+     *     date_commissioned: string|null,
+     *     last_seen:         string|null,
+     *     available:         boolean
+     *   }
+     */
+    async getNodeList() {
+        throw new Error(`${this.constructor.name}.getNodeList() not implemented`);
+    }
+
+    /**
+     * Fetch a SINGLE node from the protocol server and return a clean node info
+     * object. MUST also prime the internal sync cache for that node so subsequent
+     * calls to getEndpointList() and getClusterList() need no extra round-trips.
+     *
+     * Used by SyncService.syncNodeById() for incremental single-node sync
+     * (e.g. after node_added or node_updated events).
+     *
+     * @param {number} node_id
+     * @returns {Promise<object|null>} Clean node info object (same shape as
+     *   getNodeList() entries), or null if the node was not found.
+     */
+    async getNodeInfo(node_id) {
+        throw new Error(`${this.constructor.name}.getNodeInfo() not implemented`);
+    }
+
+    /**
+     * Get all functional endpoints for a node (root endpoint 0 excluded).
+     * Reads from the sync cache primed by getNodeList() or getNodeInfo().
+     *
+     * @param {number} node_id
+     * @returns {Promise<object[]>} Array of endpoint info objects:
+     *   {
+     *     endpoint_id:            number,
+     *     endpoint_type_id:       number,
+     *     endpoint_type_revision: number
+     *   }
+     */
+    async getEndpointList(node_id) {
+        throw new Error(`${this.constructor.name}.getEndpointList() not implemented`);
+    }
+
+    /**
+     * Get all server clusters and their attributes for one endpoint.
+     * Reads from the sync cache primed by getNodeList() or getNodeInfo().
+     *
+     * @param {number} node_id
+     * @param {number} endpoint_id
+     * @returns {Promise<object[]>} Array of cluster info objects:
+     *   {
+     *     cluster_id: number,
+     *     revision:   number|null,
+     *     is_server:  number,           // always 1 from this method
+     *     attributes: Map<number, *>    // attribute_id -> raw value
+     *   }
+     */
+    async getClusterList(node_id, endpoint_id) {
+        throw new Error(`${this.constructor.name}.getClusterList() not implemented`);
+    }
+
+    // ========================================================================
+    // RUNTIME INTERFACE
+    // ========================================================================
+
+    /**
+     * Read current attribute values from a live endpoint.
+     * Used by DeviceService.loadEndpointState() to populate initial state.
+     *
+     * @param {number}   node_id
+     * @param {number}   endpoint_id
+     * @param {object[]} attribute_mappings  [{ cluster_id, attribute_id, name }, ...]
+     * @returns {Promise<object>} attribute name -> current value
+     */
+    async readEndpointState(node_id, endpoint_id, attribute_mappings) {
+        throw new Error(`${this.constructor.name}.readEndpointState() not implemented`);
+    }
+
+    /**
+     * Send a cluster command to a device.
+     *
+     * @param {string}  cluster_cid  - Composite cluster ID
+     * @param {string}  command_name - Protocol command name (e.g. 'Toggle', 'On')
+     * @param {*|null}  value        - Optional value parameter
+     */
+    async sendClusterCommand(cluster_cid, command_name, value) {
+        throw new Error(`${this.constructor.name}.sendClusterCommand() not implemented`);
+    }
+
+    /**
+     * Normalize an outbound command before DeviceService registers its write
+     * confirmation and sends it. Adapters may rewrite the command here (e.g. a
+     * value/command substitution) so the confirmation tracks the command that
+     * actually goes on the wire. Default: pass through unchanged.
+     *
+     * @param {string}  cluster_cid  - Composite cluster ID
+     * @param {string}  command_name - Protocol command name
+     * @param {*|null}  value        - Optional value parameter
+     * @param {string}  initiated_by - Origin of the command (e.g. 'ui', 'trigger')
+     * @returns {{cluster_cid:string, command_name:string, value:*}} normalized command
+     */
+    resolveCommand(cluster_cid, command_name, value = null, initiated_by = null) {
+        return { cluster_cid, command_name, value };
+    }
+
+    /**
+     * Return { min_attr_id, max_attr_id } for writable attributes whose valid
+     * range is defined by live sibling attributes rather than the static dict.
+     * Returns null if no live limits apply for this cluster/attribute.
+     * Concrete adapters override this for protocol-specific cluster knowledge.
+     *
+     * @param {number} cluster_id
+     * @param {number} attribute_id
+     * @returns {{ min_attr_id: number, max_attr_id: number } | null}
+     */
+    getAttrLimits(cluster_id, attribute_id) {
+        return null;
+    }
+
+    /**
+     * Verify that a node is reachable by performing a lightweight attribute read.
+     * Returns true if the node responds, false if the read fails or times out.
+     *
+     * Called by SyncService.verifyOnlineNodes() on every startup to detect
+     * broken sessions (e.g. after a power outage or protocol server restart).
+     *
+     * @param {number} node_id
+     * @returns {Promise<boolean>}
+     */
+    async pingNode(node_id) {
+        throw new Error(`${this.constructor.name}.pingNode() not implemented`);
+    }
+}

@@ -1,0 +1,347 @@
+// ============================================================================
+// DATA FUNCTIONS
+// ============================================================================
+// Application-level data access for protocol adapters.
+// Handles dictionary loading and lookup queries.
+//
+// Dictionary loading will eventually move to a DictionaryCache class.
+// ============================================================================
+
+import { log } from '../../../shared/Utils.js';
+
+export class Dictionaries {
+    constructor(app) {
+        this.app = app;
+    }
+
+    // ========================================================================
+    // DICTIONARY LOADING
+    // ========================================================================
+
+    async loadAllDictionaries() {
+        await this.loadDictionary('endpoint_type_dict',
+            ['protocol', 'endpoint_type_id']);
+
+        await this.loadDictionary('cluster_dict',
+            ['protocol', 'cluster_id']);
+
+        await this.loadDictionary('attribute_dict',
+            ['protocol', 'cluster_id', 'attribute_id']);
+
+        // ====================================================================
+        // RUNTIME RESOLUTION DICTIONARIES
+        // ====================================================================
+        // These two dictionaries are loaded so that all attribute value
+        // resolution in ValueResolver is fully synchronous at runtime —
+        // no live DB queries are made during event processing.
+        //
+        // CLUSTER_ADAPTER_DICT key structure:
+        //   [protocol][cluster_id][attribute_id][inbound_value]
+        //   → { full row }   (access .internal_value, .hot_value, etc.)
+        //
+        // CLUSTER_TYPE_DICT key structure:
+        //   [protocol][cluster_id][type]
+        //   → { full row }   (access .type_kind)
+        //
+        // CLUSTER_TYPE_DICT is needed to distinguish bitmap attributes from
+        // enum/boolean attributes inside resolveMapped() without a DB
+        // round-trip: bitmap decomposition requires a different code path than
+        // the direct single-row inbound_value lookup used for enums/booleans.
+        // ====================================================================
+
+        await this.loadClusterAdapterDict();
+
+        await this.loadDictionary('cluster_type_def_dict',
+            ['protocol', 'cluster_id', 'type']);
+
+        await this.loadDictionary('cluster_command_dict',
+            ['protocol', 'cluster_id', 'command_id']);
+
+        await this.loadClusterBitDict();
+
+        await this.loadNodeQuirkMap();
+
+//        await this.loadDictionary('cluster_event_dict',
+//            ['protocol', 'cluster_id', 'id']);
+    }
+
+    // ========================================================================
+    // LOOKUP HELPERS
+    // ========================================================================
+
+    /**
+     * Resolve an endpoint type display name from the loaded dictionary.
+     * Falls back to a formatted hex string when no entry is found.
+     *
+     * Centralises the lookup + callback so callers (e.g. Commands.js) never
+     * need to know the internal dictionary structure.
+     *
+     * @param {string} protocol
+     * @param {number} endpoint_type_id
+     * @returns {string}
+     */
+    getEndpointTypeName(protocol, endpoint_type_id) {
+        return this.ENDPOINT_TYPE_DICT?.[protocol]?.[endpoint_type_id]?.name
+            || `Unknown (0x${endpoint_type_id?.toString(16)})`;
+    }
+
+    /**
+     * Load a database table into a nested in-memory map and store it as an
+     * UPPERCASE property on this instance (e.g. attribute_dict →
+     * this.ATTRIBUTE_DICT).
+     *
+     * For attribute_dict specifically, this function also handles the
+     * "universal attribute" fan-out described below. All other tables use the
+     * simple SELECT * path.
+     *
+     * @param {string}   table_name - Table name, also becomes the UPPERCASE map key
+     * @param {string[]} keys       - Column names that form the nested key path
+     */
+    async loadDictionary(table_name, keys) {
+        let Rows;
+        try {
+            if (table_name === 'endpoint_type_dict') {
+                Rows = await this.app.Database.all(`
+                    SELECT etd.*
+                    FROM endpoint_type_dict etd
+                `);
+            } else if (table_name === 'attribute_dict') {
+                Rows = await this.app.Database.all(`
+                    SELECT cad.*
+                    FROM attribute_dict cad
+                `);
+            } else {
+                Rows = await this.app.Database.all(`SELECT * FROM ${table_name}`);
+            }
+
+            if (Rows.length === 0) {
+                log(this.app, 'WARN', 'Dictionaries', `Table is empty: ${table_name}`);
+                this[table_name.toUpperCase()] = {};
+                return;
+            }
+
+            // Build the nested map from the flat database rows.
+            // Each row is stored at the leaf formed by its key column values.
+            const map = {};
+            for (const Row of Rows) {
+                let level = map;
+                for (let i = 0; i < keys.length - 1; i++) {
+                    const key = Row[keys[i]];
+                    if (!level[key]) level[key] = {};
+                    level = level[key];
+                }
+                level[Row[keys[keys.length - 1]]] = Row;
+            }
+
+            // ================================================================
+            // UNIVERSAL ATTRIBUTE FAN-OUT (attribute_dict only)
+            // ================================================================
+            // The Matter specification defines five "global" attributes that are
+            // present on EVERY cluster server:
+            //
+            //   65528 - GeneratedCommandList
+            //   65529 - AcceptedCommandList
+            //   65531 - AttributeList
+            //   65532 - FeatureMap
+            //   65533 - ClusterRevision
+            //
+            // Rather than storing identical rows for every cluster in the
+            // database we store these attributes ONCE under the sentinel cluster_id=0. 
+            // No real Matter cluster
+            // uses cluster_id=0, so it is safe to use as a storage convention.
+            //
+            // At load time we fan those sentinel rows out into every real
+            // cluster that exists in the map. The result is that the in-memory
+            // ATTRIBUTE_DICT looks exactly the same as if the rows had
+            // been stored individually per cluster — runtime code in
+            // ValueResolver, Cluster.js, etc. sees no difference and requires
+            // no changes.
+            //
+            // If a specific cluster ever needs to override a universal attribute
+            // (extremely rare in practice), add a cluster-specific row
+            // to the database.
+            //
+            // cluster_dict is loaded before attribute_dict so that the fan-out
+            // can iterate all known clusters — including clusters that have no
+            // cluster-specific rows in attribute_dict.
+            // ================================================================
+            if (table_name === 'attribute_dict') {
+                // Universal attribute fan-out is Matter-specific.
+                // Other protocols do not use the cluster_id=0 sentinel convention.
+                const protocol = 'Matter';
+
+                // Sentinel bucket — rows stored under cluster_id=0
+                const universalAttrs = map[protocol]?.[0];
+
+                if (!universalAttrs || Object.keys(universalAttrs).length === 0) {
+                    log(this.app, 'WARN', 'Dictionaries',
+                        `No universal attributes found for protocol="${protocol}" ` +
+                        `(expected rows with cluster_id=0 in attribute_dict)`);
+                } else {
+                    // Fan out to every cluster in cluster_dict, not just those
+                    // that already have rows in attribute_dict. This ensures
+                    // clusters with only universal attributes are covered.
+                    for (const cluster_key of Object.keys(this.CLUSTER_DICT?.[protocol] ?? {})) {
+                        if (!map[protocol][cluster_key]) map[protocol][cluster_key] = {};
+                        const cluster_id = parseInt(cluster_key);
+
+                        for (const [attr_id, Sentinel_Row] of Object.entries(universalAttrs)) {
+
+                            // Never overwrite a cluster-specific row. If the
+                            // database contains an explicit row for this
+                            // cluster+attribute combination, that row takes
+                            // precedence over the universal sentinel.
+                            if (map[protocol][cluster_key][attr_id] !== undefined) continue;
+
+                            // Clone the sentinel row and stamp it with the
+                            // real cluster_id so consumers see consistent data.
+                            map[protocol][cluster_key][attr_id] = {
+                                ...Sentinel_Row,
+                                cluster_id
+                            };
+                        }
+                    }
+
+                    // Remove the sentinel bucket from the final map.
+                    // cluster_id=0 is a storage convention, not a real cluster,
+                    // and leaving it in the map could confuse downstream code
+                    // that iterates over all clusters.
+                    delete map[protocol][0];
+
+                    const clusterCount = Object.keys(this.CLUSTER_DICT?.[protocol] ?? {}).length;
+                    const fanOutCount  = Object.keys(universalAttrs).length * clusterCount;
+                    log(this.app, 'INFO', 'Dictionaries',
+                        `Fanned out ${Object.keys(universalAttrs).length} universal attributes ` +
+                        `across ${clusterCount} clusters ` +
+                        `for protocol="${protocol}" (${fanOutCount} virtual rows added)`);
+                }
+            }
+            // ================================================================
+            // END UNIVERSAL ATTRIBUTE FAN-OUT
+            // ================================================================
+
+            this[table_name.toUpperCase()] = map;
+            log(this.app, 'INFO', 'Dictionaries',
+                `Loaded ${Rows.length} rows from table: ${table_name}`);
+
+        } catch (error) {
+            log(this.app, 'ERROR', 'Dictionaries', `Failed to load ${table_name}`, error);
+            this[table_name.toUpperCase()] = {};
+        }
+    }
+
+    // ========================================================================
+    // CLUSTER ADAPTER DICT LOADING
+    // ========================================================================
+    // cluster_adapter_dict rows now carry an endpoint_type_id column.
+    // Rows with endpoint_type_id=0 are generic defaults; rows with a non-zero
+    // endpoint_type_id are device-type-specific value overrides
+    // (currently only for boolean attributes).
+    //
+    // Generic rows go into CLUSTER_ADAPTER_DICT using the existing key structure:
+    //   [protocol][cluster_id][attribute_id][inbound_value] → row
+    //
+    // Override rows go into CLUSTER_ADAPTER_OVERRIDE_DICT:
+    //   [protocol][endpoint_type_id][cluster_id][attribute_id][inbound_value] → row
+    //
+    // ValueResolver tries the override dict first (when endpoint_type_id is
+    // known) and falls back to CLUSTER_ADAPTER_DICT for all other cases.
+    // ========================================================================
+    async loadClusterAdapterDict() {
+        try {
+            const Rows = await this.app.Database.all(`SELECT * FROM cluster_adapter_dict`);
+
+            const generic_map  = {};
+            const override_map = {};
+
+            for (const Row of Rows) {
+                if (!Row.endpoint_type_id) {
+                    // Generic row — existing 4-key structure
+                    if (!generic_map[Row.protocol])                                  generic_map[Row.protocol]                                  = {};
+                    if (!generic_map[Row.protocol][Row.cluster_id])                  generic_map[Row.protocol][Row.cluster_id]                  = {};
+                    if (!generic_map[Row.protocol][Row.cluster_id][Row.attribute_id]) generic_map[Row.protocol][Row.cluster_id][Row.attribute_id] = {};
+                    generic_map[Row.protocol][Row.cluster_id][Row.attribute_id][Row.inbound_value] = Row;
+                } else {
+                    // Override row — endpoint_type_id added as a key level
+                    if (!override_map[Row.protocol])                                                                    override_map[Row.protocol]                                                                    = {};
+                    if (!override_map[Row.protocol][Row.endpoint_type_id])                                              override_map[Row.protocol][Row.endpoint_type_id]                                              = {};
+                    if (!override_map[Row.protocol][Row.endpoint_type_id][Row.cluster_id])                              override_map[Row.protocol][Row.endpoint_type_id][Row.cluster_id]                              = {};
+                    if (!override_map[Row.protocol][Row.endpoint_type_id][Row.cluster_id][Row.attribute_id])            override_map[Row.protocol][Row.endpoint_type_id][Row.cluster_id][Row.attribute_id]            = {};
+                    override_map[Row.protocol][Row.endpoint_type_id][Row.cluster_id][Row.attribute_id][Row.inbound_value] = Row;
+                }
+            }
+
+            this.CLUSTER_ADAPTER_DICT          = generic_map;
+            this.CLUSTER_ADAPTER_OVERRIDE_DICT = override_map;
+
+            const generic_count  = Rows.filter(r => !r.endpoint_type_id).length;
+            const override_count = Rows.length - generic_count;
+            log(this.app, 'INFO', 'Dictionaries',
+                `Loaded cluster_adapter_dict: ${generic_count} generic rows, ${override_count} override rows`);
+
+        } catch (error) {
+            log(this.app, 'ERROR', 'Dictionaries', `Failed to load cluster_adapter_dict`, error);
+            this.CLUSTER_ADAPTER_DICT          = {};
+            this.CLUSTER_ADAPTER_OVERRIDE_DICT = {};
+        }
+    }
+
+    // ========================================================================
+    // NODE QUIRK MAP LOADING
+    // ========================================================================
+    // Some manufacturers deliberately report incorrect endpoint type IDs.
+    // node_quirk provides a per-model correction keyed by protocol + vendor_id +
+    // product_id + endpoint_id. One row covers every physical unit of that model.
+    //
+    // Map structure: NODE_QUIRK_MAP[protocol][vendor_id][product_id][endpoint_id]
+    //   → correct_type_id (integer)
+    // ========================================================================
+    async loadNodeQuirkMap() {
+        try {
+            const Rows = await this.app.Database.all(`SELECT * FROM node_quirk`);
+
+            const map = {};
+            for (const Row of Rows) {
+                if (!map[Row.protocol])                                        map[Row.protocol]                                        = {};
+                if (!map[Row.protocol][Row.vendor_id])                         map[Row.protocol][Row.vendor_id]                         = {};
+                if (!map[Row.protocol][Row.vendor_id][Row.product_id])         map[Row.protocol][Row.vendor_id][Row.product_id]         = {};
+                map[Row.protocol][Row.vendor_id][Row.product_id][Row.endpoint_id] = Row.correct_type_id;
+            }
+
+            this.NODE_QUIRK_MAP = map;
+            log(this.app, 'INFO', 'Dictionaries', `Loaded node_quirk: ${Rows.length} row(s)`);
+
+        } catch (error) {
+            log(this.app, 'ERROR', 'Dictionaries', `Failed to load node_quirk`, error);
+            this.NODE_QUIRK_MAP = {};
+        }
+    }
+
+    // ========================================================================
+    // CLUSTER BIT DICT LOADING
+    // ========================================================================
+    // Loads cluster_bit_dict into a flat map keyed by "${protocol}_${cluster_id}"
+    // → array of bit rows. Used by SyncService to derive active_features from
+    // the FeatureMap attribute (65532) on each cluster during sync.
+    // ========================================================================
+    async loadClusterBitDict() {
+        try {
+            const Rows = await this.app.Database.all(`SELECT * FROM cluster_bit_dict`);
+
+            const map = {};
+            for (const Row of Rows) {
+                const key = `${Row.protocol}_${Row.cluster_id}`;
+                if (!map[key]) map[key] = [];
+                map[key].push(Row);
+            }
+
+            this.CLUSTER_BIT_DICT = map;
+            log(this.app, 'INFO', 'Dictionaries',
+                `Loaded cluster_bit_dict: ${Rows.length} rows`);
+
+        } catch (error) {
+            log(this.app, 'ERROR', 'Dictionaries', `Failed to load cluster_bit_dict`, error);
+            this.CLUSTER_BIT_DICT = {};
+        }
+    }
+}

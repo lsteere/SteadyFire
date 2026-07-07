@@ -1,0 +1,183 @@
+// ============================================================================
+// _deviceComponents.jsx
+// ============================================================================
+// Shared device-related components used across multiple pages.
+
+import { useState } from 'react';
+import { getServiceIcon, getEndpointIcon, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { formatPascalCase } from '../../../shared/Shared.js';
+import { deviceLabel, primaryAttrText, isHotValue, qualifyLabel } from '../utils/helpers.js';
+import { useUser } from '../context/UserContext.js';
+
+// ----------------------------------------------------------------------------
+// deviceOrGroupOption — single source of truth for "Device or Group" picklist
+// option shape used by the trigger and routine editors.
+// Input entry (normalised, single shape):
+//   { name, type?, location?, icon_name?, is_group?, cluster_group_cid?, node_cid?, endpoint_cid? }
+// Output: { value, label, icon } consumable by BottomSheet.
+//   • Group  → service image with a GroupIcon corner badge (falls back to plain
+//              GroupIcon), label = name
+//   • Device → service image (falls back to DeviceIcon), label = name [(location)]
+//     (name is the deviceLabel — for a single-service device that IS the service
+//     name, so appending the endpoint type as well just repeats it.) The
+//     qualified form goes through helpers.qualifyLabel for a consistent punctuation.
+// ----------------------------------------------------------------------------
+// Shared comparator so every "Device or Group" picklist lists entries by
+// name in ascending order (case-insensitive), with groups and devices
+// interleaved alphabetically.
+export const byDeviceName = (a, b) =>
+    (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+
+export function deviceOrGroupOption(entry) {
+    if (entry.is_group) {
+        return {
+            value: entry.cluster_group_cid,
+            label: entry.name,
+            icon:  <ServiceOptionIcon
+                       icon_name={entry.icon_name}
+                       fallback={<GroupIcon />}
+                       badge={<GroupIcon size={ICON_SIZE_SM} />}
+                   />,
+        };
+    }
+    return {
+        value: entry.endpoint_cid ?? entry.node_cid,
+        label: qualifyLabel(entry.name, entry.location),
+        icon:  <ServiceOptionIcon icon_name={entry.icon_name} />,
+    };
+}
+
+// Module-level set so it survives remounts — once an image 404s its URL is
+// remembered and future mounts skip straight to the text fallback. Keyed by the
+// fully-resolved image URL (NOT the bare icon_name): a service type has separate
+// -hot.svg / -cold.svg variants, so keying by icon_name let one missing variant
+// poison the other state too (a motion sensor lost its image entirely after a
+// single hot-state 404). Per-URL keying confines the fallback to the variant
+// that's actually missing.
+const _missingIcons = new Set();
+
+// ServiceOptionIcon — small picklist image of a service, mirroring the device
+// card's icon. Falls back to `fallback` when there's no image or it 404s
+// (remembered in _missingIcons so future mounts skip the broken fetch). An
+// optional `badge` is overlaid in the bottom-right corner (used to mark groups).
+export function ServiceOptionIcon({ icon_name, fallback = <DeviceIcon />, badge }) {
+    const src = icon_name ? getEndpointIcon(icon_name, 0) : null;
+    const [failed, setFailed] = useState(() => !!src && _missingIcons.has(src));
+    if (!src || failed) return fallback;
+    return (
+        <span style={{ position: 'relative', display: 'inline-flex' }}>
+            <img
+                src={src}
+                alt=""
+                style={{ width: 30, height: 30, objectFit: 'contain' }}
+                onError={() => { _missingIcons.add(src); setFailed(true); }}
+            />
+            {badge &&
+                <span style={{
+                    position: 'absolute', right: -3, bottom: -3,
+                    display: 'inline-flex', borderRadius: '50%',
+                    background: 'var(--surface)', padding: 1,
+                }}>{badge}</span>
+            }
+        </span>
+    );
+}
+
+// ServiceOptionLabel — the collapsed-row counterpart to a service picklist
+// option: the same cold service image (with a GroupIcon corner badge for
+// groups) to the left of the selected label. Drop it inside a `sheet-trigger`
+// so the closed picker mirrors the open list. Callers keep their own
+// placeholder branch for the empty state.
+export function ServiceOptionLabel({ icon_name, label, isGroup = false }) {
+    return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <ServiceOptionIcon
+                icon_name={icon_name}
+                fallback={isGroup ? <GroupIcon /> : <DeviceIcon />}
+                badge={isGroup ? <GroupIcon size={ICON_SIZE_SM} /> : undefined}
+            />
+            {label}
+        </span>
+    );
+}
+
+export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeight = 45, online }) {
+    const { settings } = useUser();
+    const [, bumpMissing] = useState(0);   // re-render when an image URL is marked missing
+
+    // Boolean attributes (contacts, lights, presence, etc.) carry hot_value 0 or 1
+    // and drive the icon themselves. Non-boolean attributes have hot_value = null;
+    // for those, show the hot icon whenever the device is online.
+    const rawHotValue       = primaryAttr?.hot_value ?? null;
+    const effectiveHotValue = rawHotValue !== null ? rawHotValue : (online ? 1 : null);
+
+    // Resolve the EXACT image URL for the current hot/cold state and key the
+    // missing-image cache by that URL, so a missing variant only falls back for
+    // its own state (see _missingIcons note).
+    const src      = svc.icon_name ? getServiceIcon(svc, effectiveHotValue) : null;
+    const showText = !src || _missingIcons.has(src);
+
+    function handleError() {
+        _missingIcons.add(src);
+        bumpMissing(n => n + 1);
+    }
+
+    const toggleable = !!onToggle && !showText;
+    const custom     = iconHeight !== 45;
+
+    // No device-type image available → show the service's attribute value(s) in
+    // place of the image (e.g. "72°", "45%", "Open"), coloured hot/cold like the
+    // rest of the card. Falls back to the endpoint-type label only when there is
+    // no value to show yet. primaryAttrText is the shared value-formatting helper.
+    const valueText = showText ? primaryAttrText(primaryAttr, settings) : '';
+
+    return (
+        <div
+            className={showText ? 'endpoint-text-wrap' : 'endpoint-icon-wrap'}
+            onClick={toggleable ? onToggle : undefined}
+            style={{
+                ...(toggleable ? { cursor: 'pointer' } : {}),
+                ...(custom && !showText ? { height: iconHeight + 16 } : {}),
+            }}
+        >
+            {showText
+                ? (valueText
+                    ? <span className={`${isHotValue(primaryAttr) ? 'primary-value' : 'dim'} font-md`}
+                            style={{ textAlign: 'center', wordBreak: 'break-word' }}>{valueText}</span>
+                    : <span className="font-sm dim" style={{ textAlign: 'right' }}>{formatPascalCase(svc.endpoint_type_name)}</span>)
+                : <img
+                    src={src}
+                    className="endpoint-icon"
+                    style={custom ? { height: iconHeight } : undefined}
+                    alt=""
+                    onError={handleError}
+                  />
+            }
+            {!showText && overlayText &&
+                <span className="endpoint-icon-overlay primary-value font-lg">{overlayText}</span>
+            }
+        </div>
+    );
+}
+
+// DeviceBadges — the device identity badge cluster (protocol · Thread · signal ·
+// battery). Kept as ONE component and placed on the card/header top row next to
+// the favorite/actions (not inside the title), so a long title that wraps can't
+// drag the badges onto a second line away from the favorite. Renders nothing
+// when there's nothing to show.
+export function DeviceBadges({ protocol, isThread = false, wifiRssi = null, battery = null, online = true }) {
+    const showWifi    = online && wifiRssi != null;
+    const showBattery = online && battery != null;
+    if (!protocol && !isThread && !showWifi && !showBattery) return null;
+    return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            {protocol && <ProtoBadge protocol={protocol} />}
+            <ThreadBadge isThread={isThread} />
+            {showWifi && <WifiIcon rssi={wifiRssi} protocol={protocol} />}
+            {showBattery && <BatteryIndicator percent={battery} />}
+        </span>
+    );
+}
+
+// Re-exported so existing importers (cardDevice, pageDevice) don't need to change.
+export { ProtoBadge, ThreadBadge };

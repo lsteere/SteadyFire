@@ -1,0 +1,306 @@
+// ============================================================================
+// pageYoLinkConfig.jsx
+// ============================================================================
+// YoLink protocol adapter configuration — enable toggle, User Access
+// Credentials (UAID + Secret Key), and the cloud API / MQTT endpoints.
+//
+// Reached from the Server Config page via the Protocol Adapters card, mirroring
+// pageMatterConfig.jsx. Every field lives under config.yolink, which is a
+// RESTART_KEY — saving any change restarts the server so the adapter reconnects.
+//
+// The Secret Key is write-only: the server redacts it from CONFIG_GET and sends
+// only a `yolink_secret_is_set` flag, so it is shown masked and only written
+// when the user enters a new value.
+//
+// Props:
+//   open       — whether the page is visible
+//   send       — WebSocket send function
+//   onClose    — called when the page is dismissed
+//   connStatus — connection status enum (drives the connection notice)
+
+import { useState, useEffect } from 'react';
+import { COMMANDS }            from '../../../shared/Shared.js';
+import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
+import Header                  from './_header.jsx';
+import ConnectionNotice        from './_connectionNotice.jsx';
+import PasswordInput           from './_passwordInput.jsx';
+import { useT }                from '../context/I18nContext.jsx';
+
+// ---- Helpers (same pattern as pageMatterConfig) -----------------------------
+
+function RestartBadge() {
+    const { t } = useT();
+    return (
+        <span style={{
+            fontSize: '0.75rem', fontWeight: 600,
+            color: '#b45309', background: '#fef3c7',
+            border: '1px solid #fcd34d',
+            borderRadius: 4, padding: '1px 6px', marginLeft: 8,
+        }}>
+            {t('matter.restart_required')}
+        </span>
+    );
+}
+
+function SectionError({ msg }) {
+    if (!msg) return null;
+    return (
+        <div style={{ color: 'var(--danger)', fontSize: '0.85rem', padding: '4px 0' }}>
+            {msg}
+        </div>
+    );
+}
+
+// ---- Main component ---------------------------------------------------------
+
+export default function YoLinkConfigPage({ open, send, onClose, connStatus }) {
+    const { t } = useT();
+    useBodyScrollLock(open);
+
+    const [loading,    setLoading]    = useState(true);
+    const [loadError,  setLoadError]  = useState(null);
+    const [configRef,  setConfigRef]  = useState(null);   // yolink block at load
+    const [secretIsSet, setSecretIsSet] = useState(false);
+
+    // Editable non-secret fields, one combined draft.
+    const [draft, setDraft] = useState({
+        enabled: false, uac_id: '', api_url: '', token_url: '', mqtt_url: '',
+    });
+
+    // Write-only secret: masked until the user opts to change it.
+    const [secretChanging, setSecretChanging] = useState(false);
+    const [secretDraft,    setSecretDraft]    = useState('');
+
+    const [saving,     setSaving]     = useState(false);
+    const [error,      setError]      = useState('');
+    const [restarting, setRestarting] = useState(false);
+
+    useEffect(() => {
+        if (!open) return;
+        setLoading(true);
+        setLoadError(null);
+        setRestarting(false);
+        setSecretChanging(false);
+        setSecretDraft('');
+
+        send(COMMANDS.SYSTEM_CONFIG_GET)
+            .then(result => {
+                const y = result.config?.yolink ?? {};
+                setConfigRef(JSON.parse(JSON.stringify(y)));
+                setSecretIsSet(!!result.yolink_secret_is_set);
+                setDraft({
+                    enabled:   !!y.enabled,
+                    uac_id:    y.uac_id    ?? '',
+                    api_url:   y.api_url   ?? '',
+                    token_url: y.token_url ?? '',
+                    mqtt_url:  y.mqtt_url  ?? '',
+                });
+                setLoading(false);
+            })
+            .catch(e => {
+                setLoadError(e.message || t('yolink.load_failed'));
+                setLoading(false);
+            });
+    }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    if (!open) return null;
+
+    // ---- Dirty check --------------------------------------------------------
+
+    const fieldsDirty = configRef !== null && JSON.stringify(draft) !== JSON.stringify({
+        enabled:   !!configRef.enabled,
+        uac_id:    configRef.uac_id    ?? '',
+        api_url:   configRef.api_url   ?? '',
+        token_url: configRef.token_url ?? '',
+        mqtt_url:  configRef.mqtt_url  ?? '',
+    });
+    const secretDirty = secretChanging && secretDraft.trim().length > 0;
+    const dirty = fieldsDirty || secretDirty;
+
+    // ---- Save ---------------------------------------------------------------
+
+    async function handleSave() {
+        setSaving(true); setError('');
+        try {
+            const yolink = { ...draft };
+            // Only write the secret when the user entered a new one; otherwise
+            // the deep-merge on the server preserves the existing value.
+            if (secretDirty) yolink.uac_secret = secretDraft.trim();
+
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { yolink } });
+
+            setConfigRef(prev => ({ ...prev, ...draft }));
+            if (secretDirty) { setSecretIsSet(true); setSecretChanging(false); setSecretDraft(''); }
+            setRestarting(true);   // yolink is a RESTART_KEY — server is restarting
+        } catch (e) {
+            setError(e.message || t('common.save_failed'));
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    const set = (key, value) => setDraft(prev => ({ ...prev, [key]: value }));
+
+    // ---- Render -------------------------------------------------------------
+
+    return (
+        <div className="drawer-container--fullscreen">
+            <Header title={t('yolink.title')} onClose={onClose} />
+
+            <ConnectionNotice status={connStatus} />
+
+            <main className="card-grid">
+
+                {loading && (
+                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                        {t('common.loading')}
+                    </div>
+                )}
+
+                {loadError && (
+                    <div className="card" style={{ color: 'var(--danger)', fontSize: '0.875rem' }}>
+                        {loadError}
+                    </div>
+                )}
+
+                {!loading && !loadError && (
+                <>
+
+                {/* ── Adapter (enable) ─────────────────────────────────────── */}
+                <div className="card">
+                    <div className="drawer-section-title" style={{ display: 'flex', alignItems: 'center' }}>
+                        {t('yolink.enable_section')} {dirty && <RestartBadge />}
+                    </div>
+
+                    <label className="drawer-item drawer-item--spread">
+                        <span>{t('yolink.enable_label')}</span>
+                        <span className="toggle-switch">
+                            <input
+                                type="checkbox"
+                                checked={draft.enabled}
+                                onChange={e => set('enabled', e.target.checked)}
+                            />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'normal' }}>
+                        {t('yolink.enable_hint')}
+                    </div>
+                </div>
+
+                {/* ── Account Credentials ──────────────────────────────────── */}
+                <div className="card">
+                    <div className="drawer-section-title">{t('yolink.credentials_section')}</div>
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('yolink.uac_id_label')}</span>
+                        <input
+                            type="text"
+                            value={draft.uac_id}
+                            placeholder={t('yolink.uac_id_placeholder')}
+                            onChange={e => set('uac_id', e.target.value)}
+                            style={{ width: '100%', fontFamily: 'monospace', fontSize: '0.85rem' }}
+                        />
+                    </div>
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <span className="dim font-sm">{t('yolink.uac_secret_label')}</span>
+                        {!secretChanging ? (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%' }}>
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem', flex: 1 }}>
+                                    {secretIsSet ? t('yolink.set_masked') : t('yolink.not_set')}
+                                </span>
+                                <button
+                                    className="btn btn-secondary"
+                                    style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                                    onClick={() => { setSecretDraft(''); setSecretChanging(true); }}
+                                >
+                                    {secretIsSet ? t('yolink.change') : t('yolink.set')}
+                                </button>
+                            </div>
+                        ) : (
+                            <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                                <PasswordInput
+                                    value={secretDraft}
+                                    onChange={e => setSecretDraft(e.target.value)}
+                                    placeholder={t('yolink.secret_placeholder')}
+                                    autoFocus
+                                    style={{ flex: 1 }}
+                                />
+                                <button
+                                    className="btn btn-secondary"
+                                    style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                                    onClick={() => { setSecretChanging(false); setSecretDraft(''); }}
+                                >
+                                    {t('common.cancel')}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'normal' }}>
+                        {t('yolink.credentials_hint')}
+                    </div>
+                </div>
+
+                {/* ── Endpoints ────────────────────────────────────────────── */}
+                <div className="card">
+                    <div className="drawer-section-title">{t('yolink.endpoints_section')}</div>
+
+                    {[
+                        { key: 'api_url',   label: t('yolink.api_url')   },
+                        { key: 'token_url', label: t('yolink.token_url') },
+                        { key: 'mqtt_url',  label: t('yolink.mqtt_url')  },
+                    ].map(({ key, label }) => (
+                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                            <span className="dim font-sm">{label}</span>
+                            <input
+                                type="text"
+                                value={draft[key]}
+                                onChange={e => set(key, e.target.value)}
+                                style={{ width: '100%', fontFamily: 'monospace', fontSize: '0.8rem' }}
+                            />
+                        </div>
+                    ))}
+
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'normal' }}>
+                        {t('yolink.endpoints_hint')}
+                    </div>
+                </div>
+
+                {/* ── Save ─────────────────────────────────────────────────── */}
+                {(dirty || restarting || error) && (
+                <div className="card">
+                    <div style={{ padding: '0.75rem 1rem' }}>
+                        <SectionError msg={error} />
+                        {(dirty || restarting) && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                {dirty && (
+                                    <button
+                                        className="btn btn-primary"
+                                        style={{ padding: '5px 18px', fontSize: '0.875rem' }}
+                                        onClick={handleSave}
+                                        disabled={saving}
+                                    >
+                                        {saving ? t('common.saving') : t('common.save')}
+                                    </button>
+                                )}
+                                {restarting && (
+                                    <span style={{ color: '#b45309', fontSize: '0.875rem' }}>
+                                        {t('matter.restarting')}
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </div>
+                )}
+
+                </>
+                )}
+
+            </main>
+        </div>
+    );
+}

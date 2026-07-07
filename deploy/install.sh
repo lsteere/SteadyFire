@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# ============================================================================
+# deploy/install.sh — install RapidFyer from a release tarball
+# ============================================================================
+# Typical use (fresh Raspberry Pi OS / Debian-family box):
+#
+#   sudo bash install.sh
+#
+# Downloads the latest GitHub release, installs to /opt/rapidfyer, sets up
+# the matterjs-server middleware, and creates + starts the systemd services.
+#
+# Options:
+#   --prefix DIR      install root (default /opt/rapidfyer)
+#   --tarball FILE    install from a local tarball instead of GitHub
+#   --repo OWNER/NAME GitHub repo to fetch releases from
+#   --user NAME       user the services run as (default: the invoking user)
+#   --matter-ref REF  matterjs-server git ref to install (default: main)
+#   --no-matter       skip matterjs-server setup
+#   --no-systemd      skip unit creation/start (also skips the root check)
+#   --no-start        create units but do not enable/start them
+#
+# Layout created:
+#   <prefix>/releases/<version>/   versioned code (from the tarball)
+#   <prefix>/current               symlink -> the active release
+#   <prefix>/config.json, .env     your configuration (survives updates)
+#   <prefix>/data/                 SQLite database + automatic backups
+#   <prefix>/certs/, logs/         shared runtime dirs
+#   <prefix>/matter_data/          matterjs-server storage
+#   <prefix>/matterjs-server/      Matter middleware checkout
+# ============================================================================
+set -euo pipefail
+
+REPO="lsteere/RapidFyer"
+PREFIX="/opt/rapidfyer"
+TARBALL=""
+SERVICE_USER="${SUDO_USER:-$USER}"
+MATTER_REPO="https://github.com/matter-js/matterjs-server.git"
+MATTER_REF="main"
+NO_MATTER=0
+NO_SYSTEMD=0
+NO_START=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --prefix)     PREFIX="$2";       shift 2 ;;
+        --tarball)    TARBALL="$2";      shift 2 ;;
+        --repo)       REPO="$2";         shift 2 ;;
+        --user)       SERVICE_USER="$2"; shift 2 ;;
+        --matter-ref) MATTER_REF="$2";   shift 2 ;;
+        --no-matter)  NO_MATTER=1;       shift ;;
+        --no-systemd) NO_SYSTEMD=1;      shift ;;
+        --no-start)   NO_START=1;        shift ;;
+        *) echo "Unknown option: $1" >&2; exit 1 ;;
+    esac
+done
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=deploy/_lib.sh
+. "$SCRIPT_DIR/_lib.sh"
+
+# ============================================================================
+# PREFLIGHT — fail loudly and early, with instructions
+# ============================================================================
+say "Preflight checks..."
+
+[ "$(uname -s)" = "Linux" ] || fail "RapidFyer runs on Linux (found $(uname -s))."
+case "$(uname -m)" in
+    aarch64|x86_64) ;;
+    *) fail "64-bit OS required (found $(uname -m)). On a Raspberry Pi, install the 64-bit Raspberry Pi OS." ;;
+esac
+
+if [ "$NO_SYSTEMD" -eq 0 ]; then
+    [ "$(id -u)" -eq 0 ] || fail "Run with sudo (needed for $PREFIX and systemd units)."
+    command -v systemctl >/dev/null 2>&1 || fail "systemd is required (systemctl not found). Use --no-systemd to install without services."
+fi
+
+need curl "Install it with: sudo apt install curl"
+need git  "Install it with: sudo apt install git"
+need tar
+check_node
+
+for port in 8080 8443; do
+    if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":$port "; then
+        say "WARNING: port $port is already in use — RapidFyer needs it. Continuing, but the server may fail to start."
+    fi
+done
+
+# ============================================================================
+# FETCH + UNPACK
+# ============================================================================
+if [ -z "$TARBALL" ]; then
+    say "Looking up the latest release of $REPO..."
+    read -r TAG URL <<< "$(github_latest_release)"
+    say "Latest release: $TAG"
+    TARBALL=$(mktemp /tmp/rapidfyer-release-XXXX.tar.gz)
+    trap 'rm -f "$TARBALL"' EXIT
+    say "Downloading $URL"
+    download_release_asset "$URL" "$TARBALL"
+fi
+
+mkdir -p "$PREFIX"
+VERSION=$(unpack_release "$TARBALL" | tail -n1)
+RELEASE_DIR="$PREFIX/releases/$VERSION"
+say "Unpacked release $VERSION"
+
+# ============================================================================
+# SHARED DIRS + CONFIG BOOTSTRAP (never overwrites an existing config)
+# ============================================================================
+mkdir -p "$PREFIX/data" "$PREFIX/logs" "$PREFIX/certs" "$PREFIX/matter_data"
+
+if [ ! -f "$PREFIX/.env" ]; then
+    cat > "$PREFIX/.env" <<'EOF'
+# RapidFyer secrets — referenced from config.json, never stored there.
+# EMAIL_PASSWORD=
+# YOLINK_UAC_SECRET=
+EOF
+fi
+
+if [ ! -f "$PREFIX/config.json" ]; then
+    say "Creating config.json from template (SQLite, data under $PREFIX/data)"
+    node -e '
+        const fs   = require("fs");
+        const conf = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+        conf.db = { type: "sqlite", path: process.argv[2] + "/data/auto.db" };
+        delete conf._db_sqlite_example;
+        fs.writeFileSync(process.argv[3], JSON.stringify(conf, null, 4));
+    ' "$RELEASE_DIR/config.example.json" "$PREFIX" "$PREFIX/config.json"
+fi
+
+wire_release "$RELEASE_DIR"
+activate_release "$VERSION"
+
+# ============================================================================
+# MATTERJS-SERVER (Matter middleware — its own service, its own upstream)
+# ============================================================================
+if [ "$NO_MATTER" -eq 0 ]; then
+    if [ ! -d "$PREFIX/matterjs-server" ]; then
+        say "Cloning matterjs-server ($MATTER_REF)..."
+        git clone --depth 1 --branch "$MATTER_REF" "$MATTER_REPO" "$PREFIX/matterjs-server" \
+            || git clone "$MATTER_REPO" "$PREFIX/matterjs-server"
+        say "Installing matterjs-server (this is the slow part — several minutes)..."
+        (cd "$PREFIX/matterjs-server" && npm install --no-audit --no-fund --loglevel=error)
+        if [ ! -f "$PREFIX/matterjs-server/packages/matter-server/dist/esm/MatterServer.js" ]; then
+            say "Building matterjs-server..."
+            (cd "$PREFIX/matterjs-server" && npm run build)
+        fi
+    else
+        say "matterjs-server already present — leaving it as-is."
+    fi
+fi
+
+# ============================================================================
+# OWNERSHIP + SYSTEMD
+# ============================================================================
+if [ "$(id -u)" -eq 0 ]; then
+    chown -R "$SERVICE_USER":"$(id -gn "$SERVICE_USER")" "$PREFIX"
+fi
+
+if [ "$NO_SYSTEMD" -eq 0 ]; then
+    NODE_BIN=$(command -v node)
+    render_unit() {
+        sed -e "s|__PREFIX__|$PREFIX|g" -e "s|__NODE__|$NODE_BIN|g" -e "s|__USER__|$SERVICE_USER|g" \
+            "$RELEASE_DIR/deploy/systemd/$1.template" > "/etc/systemd/system/$1"
+    }
+    render_unit rapidfyer-server.service
+    [ "$NO_MATTER" -eq 0 ] && render_unit matterjs-server.service
+    systemctl daemon-reload
+    if [ "$NO_START" -eq 0 ]; then
+        [ "$NO_MATTER" -eq 0 ] && systemctl enable --now matterjs-server.service
+        systemctl enable --now rapidfyer-server.service
+        say "Services started."
+    else
+        say "Units created (not started; --no-start)."
+    fi
+fi
+
+# ============================================================================
+# DONE
+# ============================================================================
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+say ""
+say "RapidFyer $VERSION installed at $PREFIX"
+say "Open http://${IP:-<this-machine>}:8443 in a browser."
+say "The first login creates the admin account — pick your email and password there."
+say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u rapidfyer-server -f"
+say "Thread devices need a border router — see INSTALL.md, section 'OpenThread Border Router'."

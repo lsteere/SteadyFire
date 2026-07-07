@@ -1,0 +1,786 @@
+// ============================================================================
+// helpers.js
+// ============================================================================
+// Non-UI constants and pure utility functions shared across components.
+
+import { formatPascalCase } from '../../../shared/Shared.js';
+
+// i18n key per node status — resolve with t() at the usage site
+// (helpers.js stays UI-framework-free, so it stores keys, not text).
+export const STATUS_LABELS = {
+    1: 'status.online',
+    2: 'status.offline',
+    3: 'status.removed',
+    4: 'status.pending',
+};
+
+// Offline tiers — how a device's offline/recovery events alert.
+//   cardStatus — value for a card's data-status attr (tints the whole card);
+//                null for benign, which is never shown in Current Issues.
+//   color      — CSS var for inline TEXT (use this, not data-status, when the
+//                colour must not tint the surrounding card).
+// Per-tier notification channels are house policy set in Server Config.
+// Order is benign → non_critical → critical (least to most severe).
+// labelKey/descKey resolve with t() at the usage site (see note on STATUS_LABELS).
+//   warns      — whether an offline device of this tier flags the ⚠ badge in
+//                front of its name. Benign devices go offline as a matter of
+//                course (e.g. a bulb on a wall switch), so they don't warn.
+export const OFFLINE_TIERS = [
+    { key: 'benign',       labelKey: 'tier.benign_label',       cardStatus: 'offline', color: 'var(--text-muted)',          descKey: 'tier.benign_desc', warns: false },
+    { key: 'non_critical', labelKey: 'tier.non_critical_label', cardStatus: 'warning', color: 'var(--palette-amber-border)', descKey: 'tier.non_critical_desc', warns: true },
+    { key: 'critical',     labelKey: 'tier.critical_label',     cardStatus: 'error',   color: 'var(--palette-red-bright)',   descKey: 'tier.critical_desc', warns: true },
+];
+
+// Small inline pill used as a card name-accessory tag (e.g. the Do/Allow badge
+// on the Schedules page). Matches the alert card's system-badge styling.
+export const CARD_TAG_STYLE = { fontSize: '0.72rem', fontWeight: 600, padding: '1px 7px', borderRadius: 10, background: 'var(--surface2)', color: 'var(--text-muted)' };
+
+export function offlineTier(key) {
+    return OFFLINE_TIERS.find(t => t.key === key) ?? OFFLINE_TIERS[1];
+}
+
+// Whether an offline device/service should show the ⚠ warning badge in front
+// of its name. Benign devices don't (going offline is expected for them).
+export function offlineWarns(tier) {
+    return offlineTier(tier).warns;
+}
+
+// data-status tint value from an online flag + offline tier: undefined while
+// online, otherwise the offline tier's tint. The single source of truth for
+// mapping (online, tier) → card tint, reused by device cards and standalone
+// service cards alike.
+export function cardStatusFor(online, tier) {
+    return online ? undefined : offlineTier(tier).cardStatus;
+}
+
+// data-status value for a device's card wrapper.
+export function deviceCardStatus(device) {
+    return cardStatusFor(device.status === 1, device.offline_tier);
+}
+
+// Compact elapsed-since label ("just now" / "5m" / "2h" / "3d") for an
+// offline_since timestamp. Returns null when no timestamp.
+export function formatElapsedSince(since) {
+    if (!since) return null;
+    const ms = Date.now() - new Date(since).getTime();
+    if (ms < 60000) return 'just now';
+    const m = Math.floor(ms / 60000);
+    if (m < 60) return `${m}m`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h}h`;
+    return `${Math.floor(h / 24)}d`;
+}
+
+// The node_cid (Protocol.fabric.node) embedded in any deeper cid.
+export function nodeCidOf(cid) {
+    return cid ? cid.split('.').slice(0, 3).join('.') : null;
+}
+
+// The endpoint_cid of a real device's first service — the landing target when a
+// device is opened without a specific service (device header tap, deep link).
+// The device page is retired, so a whole-device navigation resolves to a
+// concrete service page here. Returns null if the node/device isn't loaded yet.
+export function firstServiceEpFilter(devices, node_cid) {
+    const dev = (devices || []).find(d => d.node_cid === node_cid);
+    return (dev?.services || []).find(s => s.endpoint_type_name)?.endpoint_cid ?? null;
+}
+
+// The watch's overall "type" derived from its sources' per-source fire_mode.
+// (The server dissolved the watch-level trigger_type into per-source fire_mode;
+// this is the client's single point of truth for the legacy single-type view —
+// 'hold' if any source holds, 'schedule' if all sources are clock-driven, else
+// 'change'. Mixed watches read as their dominant device behaviour.)
+export function watchFireMode(trigger) {
+    const sources = trigger?.sources || [];
+    if (sources.some(s => s.fire_mode === 'hold')) return 'hold';
+    if (sources.length > 0 && sources.every(s => s.fire_mode === 'schedule')) return 'schedule';
+    return 'change';
+}
+
+// ── Device-page behavior lenses (SLICE 2C) ──────────────────────────────────
+// The two directions of a behavior-edge for a given service (its endpoint):
+//   • "When this changes" — the service is a SOURCE  (outbound edge)
+//   • "Control this"      — the service is a TARGET  (inbound edge)
+// Both are pure matchers over already-loaded triggers/routines/groups so the
+// device page and the manager page share one definition of each relationship.
+
+// True if `trigger` has a device-condition source (change/hold) reading an
+// attribute on any of `epCids`. Schedule sources have no device target, so they
+// never match here. This is the "When this changes" lens.
+export function watchWatchesEndpoint(trigger, epCids) {
+    return (trigger.sources || []).some(s =>
+        (s.fire_mode ?? 'change') !== 'schedule'
+        && (s.target_type ?? 'cluster') === 'cluster'
+        && epCids.some(ep => (s.target_cid || '').startsWith(ep + '.')));
+}
+
+// True if `trigger` has a group source covering `cluster_group_cid` (group
+// sources target `cluster_group_cid:attribute_id`).
+export function watchWatchesGroup(trigger, cluster_group_cid) {
+    return (trigger.sources || []).some(s =>
+        s.target_type === 'group' && (s.target_cid || '').startsWith(cluster_group_cid + ':'));
+}
+
+// The routine_cids a watch runs: its watch-default routines plus any per-source
+// run routines (the program-grid per-row Run). De-duped.
+export function watchRoutineCids(trigger) {
+    const cids = new Set(trigger.routine_cids || []);
+    for (const s of (trigger.sources || [])) {
+        for (const r of (s.run || [])) {
+            if (r.kind === 'routine' && r.action_cid) cids.add(r.action_cid);
+        }
+    }
+    return [...cids];
+}
+
+// The alert_ids a watch fires: its watch-default alerts plus any per-source run
+// alerts (the program-grid per-row Run). De-duped. Twin of watchRoutineCids.
+export function watchAlertIds(trigger) {
+    const ids = new Set(trigger.alert_ids || []);
+    for (const s of (trigger.sources || [])) {
+        for (const r of (s.run || [])) {
+            if (r.kind === 'alert' && r.action_cid) ids.add(r.action_cid);
+        }
+    }
+    return [...ids];
+}
+
+// True if ONE routine has an action that acts on a cluster of `epCids` —
+// directly, or via a group whose members include such a cluster. The '@trigger'
+// sentinel resolves to whatever fired (the source), not a fixed service, so it
+// is NOT a control of this service and is skipped.
+//   groups — group list ({cluster_group_cid, members:[cluster_cid]})
+export function routineControlsEndpoint(routine, epCids, groups) {
+    const onEp = (cid) => !!cid && cid !== '@trigger' && epCids.some(ep => cid.startsWith(ep + '.'));
+    const groupHitsEp = (cid) => {
+        const g = (groups || []).find(g => g.cluster_group_cid === cid);
+        return !!g && (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.')));
+    };
+    return (routine?.actions || []).some(a => onEp(a.target_cid) || groupHitsEp(a.target_cid));
+}
+
+// True if ONE routine has an action that targets the GROUP directly
+// (action target_cid === group_cid).
+export function routineControlsGroup(routine, cluster_group_cid) {
+    if (!cluster_group_cid) return false;
+    return (routine?.actions || []).some(a => a.target_cid === cluster_group_cid);
+}
+
+// True if any routine in `routineCids` acts on `epCids` (see routineControlsEndpoint).
+//   routineMap — Map(routine_cid → routine{actions})
+export function routinesControlEndpoint(routineCids, epCids, routineMap, groups) {
+    return (routineCids || []).some(rcid => routineControlsEndpoint(routineMap?.get?.(rcid), epCids, groups));
+}
+
+// "Control this" reverse lens for a WATCH: does any routine it runs act on the
+// service? (watch-default run + per-source program runs.)
+export function watchControlsEndpoint(trigger, epCids, routineMap, groups) {
+    return routinesControlEndpoint(watchRoutineCids(trigger), epCids, routineMap, groups);
+}
+
+// "Control this" reverse lens for a WATCH against a GROUP subject: does any
+// routine it runs act on the group directly (action target_cid === group_cid)?
+export function watchControlsGroup(trigger, cluster_group_cid, routineMap) {
+    return watchRoutineCids(trigger).some(rcid =>
+        routineControlsGroup(routineMap?.get?.(rcid), cluster_group_cid));
+}
+
+// Behavior counts for a SUBJECT — the SINGLE source of truth shared by the
+// device-page Behaviors card and the behaviors page (pageServiceBehaviors), so
+// the two can never drift. Returns the two lens counts as distinct object kinds:
+//   watches  — watches with this subject as a SOURCE (the "When changes" lens);
+//              a service also inherits source-watches on groups it belongs to.
+//   routines — distinct routines that CONTROL this subject (the "Control" lens);
+//              every subject-acting routine counts once, however it's invoked.
+// The two count different objects in opposite directions, so nothing is double-
+// counted between them.
+//   subject — { endpoint_cid } | { endpoint_cids:[...] } for a service (set), or
+//             { cluster_group_cid } for a group.
+export function subjectBehaviorCounts(subject, { triggers = [], routines = [], groups = [] } = {}) {
+    const isGroup  = !!subject?.cluster_group_cid;
+    const groupCid = subject?.cluster_group_cid ?? null;
+    const epCids   = subject?.endpoint_cids ?? (subject?.endpoint_cid ? [subject.endpoint_cid] : []);
+
+    // A service inherits source-watches on groups whose members live under it.
+    const memberGroupCids = isGroup ? [] : (groups || [])
+        .filter(g => (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.'))))
+        .map(g => g.cluster_group_cid);
+
+    const watches = (triggers || []).filter(tg => isGroup
+        ? watchWatchesGroup(tg, groupCid)
+        : (watchWatchesEndpoint(tg, epCids) || memberGroupCids.some(gc => watchWatchesGroup(tg, gc)))
+    ).length;
+
+    const hitsSubject = (r) => isGroup
+        ? routineControlsGroup(r, groupCid)
+        : routineControlsEndpoint(r, epCids, groups);
+
+    return { watches, routines: (routines || []).filter(hitsSubject).length };
+}
+
+// "Also affected by" for a MODE: does any routine it runs on select/deselect
+// act on the service? (mode.routine_cids comes from MODE_GET_ALL.)
+export function modeControlsEndpoint(mode, epCids, routineMap, groups) {
+    return routinesControlEndpoint(mode?.routine_cids, epCids, routineMap, groups);
+}
+
+// The cids that caused a routine/trigger to be flagged broken (its broken_cid
+// references), resolving to the offending device(s).
+//   Routine — its own broken_cid plus any broken action's broken_cid.
+//   Trigger — its own broken_cid PLUS, transitively, the causes of any broken
+//             routine it runs. A watch isn't flagged in the DB when only a
+//             routine it executes is broken (it still fires, the routine just
+//             skips the dead action), so we surface that dependency here.
+//             Pass `routines` (array or Map by routine_cid) to enable this.
+export function brokenCauseCids(record, routines) {
+    if (record.trigger_cid) {
+        const cids = record.broken_cid ? [record.broken_cid] : [];
+        if (routines && Array.isArray(record.routine_cids)) {
+            const byCid = routines instanceof Map
+                ? routines
+                : new Map((routines || []).map(r => [r.routine_cid, r]));
+            for (const rc of record.routine_cids) {
+                const r = byCid.get(rc);
+                if (r) cids.push(...brokenCauseCids(r));
+            }
+        }
+        return [...new Set(cids)];
+    }
+    const cids = (record.actions || []).filter(a => a.is_broken && a.broken_cid).map(a => a.broken_cid);
+    if (record.is_broken === 1 && record.broken_cid) cids.push(record.broken_cid);
+    return [...new Set(cids)];
+}
+
+// Card data-status for a broken routine/trigger, coloured by the OFFENDING
+// device's offline tier (benign→grey, non_critical→amber, critical→red).
+// Breakage not tied to a currently-offline device (removed node, deleted group,
+// a routine broken by another routine) is genuinely wrong → red. Returns
+// undefined when the record is not broken.
+const _STATUS_RANK = { offline: 1, warning: 2, error: 3 };
+export function brokenCardStatus(record, devices, routines) {
+    const cids = brokenCauseCids(record, routines);
+    // A trigger can be "affected" purely transitively (runs a broken routine)
+    // without its own is_broken flag, so affected = any resolved cause OR a
+    // direct flag. A direct flag with no resolvable cause still needs attention.
+    const directlyBroken = record.is_broken === 1 || (record.actions || []).some(a => a.is_broken);
+    if (cids.length === 0) return directlyBroken ? 'error' : undefined;
+
+    const byNode = devices instanceof Map
+        ? devices
+        : new Map((devices || []).filter(d => !d.is_group && !d.is_kit).map(d => [d.node_cid, d]));
+
+    let best = null;
+    for (const cid of cids) {
+        const d  = byNode.get(nodeCidOf(cid));
+        const st = (d && d.status !== 1) ? offlineTier(d.offline_tier).cardStatus : 'error';
+        if (!best || _STATUS_RANK[st] > _STATUS_RANK[best]) best = st;
+    }
+    return best;
+}
+
+// ----------------------------------------------------------------------------
+// Formatters
+// ----------------------------------------------------------------------------
+
+export function formatValue(value) {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'object') return JSON.stringify(value);
+    return String(value);
+}
+
+// Format a raw attribute value using semantic type metadata and user settings.
+// Returns a formatted string for known types, or null for unknown types
+// (caller should fall back to display_value in that case).
+//
+// type: value from attribute_dict.type (e.g. 'temperature'), or null
+// settings: user settings object, e.g. { temperature: 'C' | 'F' }
+// precision: decimal places to display (from attribute_dict.precision); the
+//   rounding is applied AFTER unit conversion so °F honors it too. Defaults to 1.
+export function formatAttributeValue(value, type, settings, precision = 1) {
+    if (type === 'temperature' && value != null) {
+        // value is already in Celsius — the server's linear multiplier (0.01) has
+        // already been applied before getAttribute() returns it. The server keeps
+        // temperature stored at ≥1 decimal °C, so rounding to `precision` here
+        // (even 0) yields smooth, correct values in either unit.
+        const decimals = Number.isInteger(precision) ? precision : 1;
+        const celsius  = parseFloat(value);
+        const shown    = settings?.temperature === 'F' ? (celsius * 9 / 5) + 32 : celsius;
+        return `${shown.toFixed(decimals)}°`;
+    }
+    return null;
+}
+
+// Resolve the display text for a primary state attribute. Applies semantic
+// formatting (e.g. temperature unit) first, then falls back to the
+// server-supplied display_value, then the raw value. Returns '' when there is
+// nothing to show. Single source of truth for primary AND secondary service
+// value text on the device card.
+export function primaryAttrText(primaryAttr, settings) {
+    if (!primaryAttr) return '';
+    const formatted = formatAttributeValue(primaryAttr.value, primaryAttr.type, settings, primaryAttr.precision);
+    return (formatted !== null
+        ? String(formatted)
+        : (primaryAttr.display_value ?? String(primaryAttr.value ?? ''))).trim();
+}
+
+// Should this attribute's value render in the active ("hot") color on a card?
+// True when the attribute is explicitly hot (hot_value === 1) OR when it has no
+// hot/cold concept at all (hot_value == null) — i.e. telemetry/measurement
+// readings such as temperature, humidity, and illuminance, which read as live
+// data and should stand out while the service is online. Only explicitly
+// "cold" states (hot_value === 0, e.g. Off / Closed / Unoccupied) stay dim.
+export function isHotValue(attr) {
+    return !!attr && attr.hot_value !== 0;
+}
+
+// Inverse of formatAttributeValue — converts a display-unit string back to
+// the raw integer value the server/device expects.
+// For temperature: display value (°C or °F) → raw Matter integer (hundredths of °C).
+// For all other types: parseFloat, or the original value if not numeric.
+export function parseAttributeValue(displayValue, type, settings) {
+    if (type === 'temperature') {
+        const val = parseFloat(displayValue);
+        if (isNaN(val)) return displayValue;
+        const celsius = settings?.temperature === 'F' ? (val - 32) * 5 / 9 : val;
+        return Math.round(celsius * 100);
+    }
+    const n = parseFloat(displayValue);
+    return isNaN(n) ? displayValue : n;
+}
+
+// Full date + time, honoring the user's time_format (12h/24h) + timezone.
+export function formatDate(value, settings) {
+    if (!value) return '';
+    const d = new Date(value);
+    if (isNaN(d)) return String(value);
+    const tz = settings?.timezone ? { timeZone: settings.timezone } : {};
+    return d.toLocaleString(undefined, {
+        year: 'numeric', month: 'short', day: 'numeric',
+        hour: '2-digit', minute: '2-digit',
+        hour12: settings?.time_format !== '24h',
+        ...tz,
+    });
+}
+
+// Time-of-day for a timestamp/Date, honoring time_format (12h/24h) + timezone.
+export function formatTime(value, settings) {
+    if (!value) return '';
+    const d = new Date(value);
+    if (isNaN(d)) return String(value);
+    const tz = settings?.timezone ? { timeZone: settings.timezone } : {};
+    return d.toLocaleTimeString(undefined, {
+        hour: 'numeric', minute: '2-digit',
+        hour12: settings?.time_format !== '24h',
+        ...tz,
+    });
+}
+
+// Format a wall-clock "HH:MM" string (a time-of-day, not an instant — so no
+// timezone) according to the user's time_format. Defaults to 12h when unset.
+export function formatClock(hhmm, settings) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm ?? '');
+    if (!m) return hhmm ?? '';
+    if (settings?.time_format === '24h') return `${m[1].padStart(2, '0')}:${m[2]}`;
+    let h = Number(m[1]);
+    const ap = h < 12 ? 'AM' : 'PM';
+    h = ((h + 11) % 12) + 1;
+    return `${h}:${m[2]} ${ap}`;
+}
+
+// Format a timestamp as "Today, 8:10 PM", "Yesterday, 8:10 PM", or "Apr 26, 8:10 PM".
+// Respects the user's time_format (12h/24h) and timezone settings.
+export function formatDateTime(timestamp, settings) {
+    if (!timestamp) return null;
+    const d      = new Date(timestamp);
+    const tzOpts = settings?.timezone ? { timeZone: settings.timezone } : {};
+    const is12h  = settings?.time_format !== '24h';
+
+    // Compare calendar dates in the user's timezone using a reliable ISO string
+    const todayStr = new Date().toLocaleDateString('en-CA', tzOpts);
+    const yestStr  = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', tzOpts);
+    const itemStr  = d.toLocaleDateString('en-CA', tzOpts);
+
+    const time = d.toLocaleTimeString(undefined, {
+        hour: 'numeric', minute: '2-digit', hour12: is12h, ...tzOpts,
+    });
+
+    if (itemStr === todayStr) return `Today, ${time}`;
+    if (itemStr === yestStr)  return `Yesterday, ${time}`;
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...tzOpts }) + `, ${time}`;
+}
+
+
+// ----------------------------------------------------------------------------
+// Device / service name helpers — single source of truth for display names.
+//
+// Identity = TYPE + LOCATION, not a hand-entered name. A name is an optional
+// override. The BASE label (deviceLabel/serviceLabel) is the type/name half;
+// the location half + collision handling live in resolveLabel(), surfaced to
+// components through the useLabel() hook (context/LabelContext.jsx).
+//   • serviceLabel(svc)   → name override, else the formatted endpoint type.
+//   • deviceLabel(device) → single-service: its one service's label;
+//                           multi-service: product/vendor identity, else the
+//                           generic "Multi-Service" marker; group: its name.
+//   • resolveLabel(...)   → { label, location, qualified } parsed parts, with
+//                           the minimal disambiguating location suffix + an
+//                           ordinal only when two peers are truly identical.
+// All UI goes through these — no labels are hand-assembled at call sites.
+// ----------------------------------------------------------------------------
+
+/**
+ * Base display label for a service (endpoint) — the type/name half only.
+ * The service's own name is an optional override; otherwise the endpoint type,
+ * formatted for humans ("OnOffLight" → "On Off Light").
+ *
+ * @param {object} svc - service object (from DEVICE_GET_ALL services array)
+ * @returns {string}
+ */
+export function serviceLabel(svc) {
+    return svc?.name
+        || (svc?.endpoint_type_name && formatPascalCase(svc.endpoint_type_name))
+        || 'Service';
+}
+
+// endpoint_cid → { name, icon_name } across every device's services. Node-detail
+// endpoints (NODE_GET_DETAILS) carry neither the user-assigned service name nor
+// the icon key; this recovers both from the already-loaded device list so
+// service pickers can show the same name + image as the device cards.
+export function serviceMetaByEndpoint(devices) {
+    const map = new Map();
+    for (const d of (devices || [])) {
+        for (const s of (d.services || [])) {
+            if (s.endpoint_cid) map.set(s.endpoint_cid, { name: s.name ?? null, icon_name: s.icon_name ?? null });
+        }
+    }
+    return map;
+}
+
+/**
+ * Pick the primary state attribute from a service's primary_attrs.
+ * Prefers the explicit is_primary flag (set when endpoint_type_dict has a
+ * primary_cluster_id seeded for this endpoint type). Falls back to the first
+ * non-utility entry for endpoint types whose primary_cluster_id is still null.
+ *
+ * @param {object[]} primary_attrs
+ * @returns {object|null}
+ */
+export function pickPrimaryAttr(primary_attrs) {
+    const list = primary_attrs || [];
+    return list.find(a => a.is_primary)
+        ?? list.find(a => !a.is_utility)
+        ?? null;
+}
+
+// Single source of truth for "is this target controllable via Turn On / Turn Off?".
+// Consumed by the device timer card and the watches editor (pageServiceDetail.jsx,
+// covering both individual services and groups) so the rule lives in one place.
+export const ONOFF_SYSTEM_NAME = 'OnOff';
+export function supportsOnOffActions(system_name) {
+    return system_name === ONOFF_SYSTEM_NAME;
+}
+
+/**
+ * Base display label for a device — the type/name half only (no location).
+ *
+ *   • group          → its own name (groups are abstract, so they keep a name).
+ *   • single service → that service's label (the card IS the service).
+ *   • multi-service  → product/vendor identity ("Eve Energy"), else the generic
+ *                      "Multi-Service" marker. No primary service is consulted.
+ *
+ * Location + collision handling are layered on by resolveLabel(); this stays the
+ * pure type/name half so non-UI callers (sort, search) can use it directly.
+ *
+ * @param {object} device  - device object (from DEVICE_GET_ALL)
+ * @returns {string}
+ */
+export function deviceLabel(device) {
+    if (!device) return 'Unnamed';
+    if (device.is_group) return device.name || 'Group';
+    if (device.is_kit) return device.name || 'Kit';
+    const services = (device.services || []).filter(s => s.endpoint_type_name);
+    if (services.length <= 1) return serviceLabel(services[0] ?? device.services?.[0] ?? {});
+    // Multi-service container: a user-set name overrides the product identity
+    // (matches the group/single-service branches); else product, else generic.
+    const product = [device.vendor_name, device.product_name].filter(Boolean).join(' ').trim();
+    return device.name || product || 'Multi-Service';
+}
+
+/**
+ * Resolve a location_id to its name parts, root → leaf. Single source for the
+ * location half of a label — replaces the per-component parent_id walkers that
+ * used to live in cardDevice / pageServiceDetail.
+ *
+ * @param {?number}  location_id
+ * @param {object[]} locations - flat list with { location_id, parent_id, name }
+ * @returns {string[]}
+ */
+export function locationPathParts(location_id, locations) {
+    if (location_id == null || !locations?.length) return [];
+    const parts = [];
+    let current = locations.find(l => l.location_id === location_id);
+    let guard = 0;
+    while (current && guard++ < 64) {
+        parts.unshift(current.name);
+        current = locations.find(l => l.location_id === current.parent_id);
+    }
+    return parts;
+}
+
+/** Full " › "-joined location path (the explicit "where exactly" form). */
+export function locationPathFull(location_id, locations) {
+    return locationPathParts(location_id, locations).join(' › ');
+}
+
+/**
+ * Compose the parsed, location-aware label for one target against a peer set.
+ * The location shown is the SHORTEST leaf-anchored suffix that keeps the target
+ * distinct from same-base-label peers (minimal disambiguating suffix); an
+ * ordinal is appended only when a peer is truly identical (same label + same
+ * full location path), which is the duplex-outlet case.
+ *
+ * Items are reduced to { baseLabel, location_id, key } so this stays generic
+ * over devices and services; useLabel() builds those entries.
+ *
+ * @param {{baseLabel:string, location_id:?number, key:string}} target
+ * @param {Array<{baseLabel:string, location_id:?number, key:string}>} peers
+ *        the disambiguation universe — MUST include target.
+ * @param {object[]} locations
+ * @returns {{label:string, location:string, qualified:string}}
+ */
+export function resolveLabel(target, peers, locations) {
+    const myParts   = locationPathParts(target.location_id, locations);
+    const myFull    = myParts.join(' › ');
+    const sameLabel = (peers || []).filter(p => p.baseLabel === target.baseLabel);
+
+    // Location: leaf by default, walk up only as far as needed to stay unique.
+    let location = '';
+    if (myParts.length) {
+        const otherParts = sameLabel
+            .filter(p => p.key !== target.key)
+            .map(p => locationPathParts(p.location_id, locations));
+        location = myFull; // fallback: full path (true twins fall back to ordinal)
+        for (let depth = 1; depth <= myParts.length; depth++) {
+            const suffix = myParts.slice(myParts.length - depth).join(' › ');
+            const clash  = otherParts.some(op => op.slice(op.length - depth).join(' › ') === suffix);
+            if (!clash) { location = suffix; break; }
+        }
+    }
+
+    // Ordinal: only when a peer shares the same base label AND the same full path.
+    let label = target.baseLabel;
+    const twins = sameLabel.filter(p => locationPathParts(p.location_id, locations).join(' › ') === myFull);
+    if (twins.length > 1) {
+        const ordered = twins.slice().sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+        const idx = ordered.findIndex(p => p.key === target.key);
+        if (idx >= 0) label = `${target.baseLabel} ${idx + 1}`;
+    }
+
+    return { label, location, qualified: qualifyLabel(label, location) };
+}
+
+/**
+ * The canonical "Name (Location)" display form. The ONE place the qualified-label
+ * punctuation lives, so every surface (cards, pickers, watch/routine summaries)
+ * renders it identically — change the format here and it changes everywhere.
+ *
+ * @param {string}  label
+ * @param {?string} location  - already-resolved location text (empty/null = none)
+ * @returns {string}
+ */
+export function qualifyLabel(label, location) {
+    return location ? `${label} (${location})` : (label ?? '');
+}
+
+/**
+ * Resolve the device that owns any composite CID (cluster, endpoint, attribute…).
+ *
+ * Extracts the endpoint_cid (first 4 segments) and matches against the device
+ * list. Bridged devices match by endpoint_cid through device.services (not by
+ * node_cid, which is shared with the bridge). Falls back to a non-bridge device
+ * on the same node, then null. Shared by deviceNameFromCid() and useLabel().fromCid().
+ *
+ * @param {string}   cid      - any composite CID
+ * @param {object[]} devices  - device list (from DEVICE_GET_ALL)
+ * @returns {object|null}
+ */
+export function deviceFromCid(cid, devices) {
+    if (!cid || !devices?.length) return null;
+    const parts = cid.split('.');
+    if (parts.length < 4) return null;
+    const endpoint_cid = parts.slice(0, 4).join('.');
+    const node_cid     = parts.slice(0, 3).join('.');
+    return devices.find(d => (d.services || []).some(s => s.endpoint_cid === endpoint_cid))
+        ?? devices.find(d => d.node_cid === node_cid && !d.bridge_cid)
+        ?? null;
+}
+
+/**
+ * Base (location-less) device name from any composite CID. For the
+ * location-aware form use useLabel().fromCid(cid).qualified.
+ *
+ * @param {string}   cid      - any composite CID
+ * @param {object[]} devices  - device list (from DEVICE_GET_ALL)
+ * @returns {string}
+ */
+export function deviceNameFromCid(cid, devices) {
+    const device = deviceFromCid(cid, devices);
+    return device ? deviceLabel(device) : (cid || '?');
+}
+
+// Strips URL wrappers from a raw QR scan value, returning just the MT: code.
+export function extractSetupCode(raw) {
+    const match = raw.match(/MT:[A-Z0-9.%-]+/i);
+    return match ? match[0] : raw;
+}
+
+// ----------------------------------------------------------------------------
+// Immutable state updaters for cluster.stateChange events
+// ----------------------------------------------------------------------------
+
+// Updates the nodes array when a cluster state change arrives.
+// Handles two cases:
+//   1. WiFi RSSI — identified by cluster/attribute system_name
+//   2. Primary attribute shown on the card — matched by cluster_cid and
+//      system_name to avoid overwriting the display value when a secondary
+//      attribute (e.g. FeatureMap) changes on the same cluster.
+export function applyClusterStateToNodes(nodes, data, parsed) {
+    const { display_name, new_value, hot_value, cluster_system_name, attribute_system_name } = data;
+    const { node_cid, cluster_cid, attribute_id } = parsed;
+
+    return nodes.map(node => {
+        if (node.node_cid !== node_cid) return node;
+
+        let updated = { ...node };
+
+        // Case 1: WiFi RSSI
+        if (cluster_system_name === 'WiFiNetworkDiagnostics' && attribute_system_name === 'Rssi') {
+            updated.wifi_rssi = new_value;
+        }
+
+        // Case 2: Primary attribute shown on the card
+        updated.endpoints = (updated.endpoints || []).map(ep => ({
+            ...ep,
+            primary_attrs: (ep.primary_attrs || []).map(attr => {
+                if (attr.cluster_cid !== cluster_cid) return attr;
+                // Skip if system_names are present and don't match — avoids overwriting the
+                // primary display value when a secondary attribute (e.g. FeatureMap) changes.
+                if (attr.system_name && attribute_system_name && attr.system_name !== attribute_system_name) return attr;
+                return {
+                    ...attr,
+                    value:         new_value,
+                    display_value: display_name ?? String(new_value ?? ''),
+                    hot_value:     hot_value ?? null,
+                };
+            }),
+        }));
+
+        // Case 3: Full attribute detail list used by the Properties page
+        updated.endpoints = (updated.endpoints || []).map(ep => ({
+            ...ep,
+            clusters: (ep.clusters || []).map(cl => {
+                if (cl.cluster_cid !== cluster_cid) return cl;
+                return {
+                    ...cl,
+                    attributes: (cl.attributes || []).map(attr => {
+                        if (attr.attribute_id !== attribute_id) return attr;
+                        return {
+                            ...attr,
+                            value:        new_value,
+                            display_name: display_name ?? attr.display_name,
+                        };
+                    }),
+                };
+            }),
+        }));
+
+        return updated;
+    });
+}
+
+// Updates the device list when a cluster state change arrives.
+// Handles two cases:
+//   1. WiFi RSSI — identified by cluster/attribute system_name
+//   2. Primary attribute on one of this device's services — matched by
+//      cluster_cid and system_name.
+export function applyClusterStateToDevices(devices, data, parsed) {
+    const { display_name, new_value, hot_value, cluster_system_name, attribute_system_name, last_changed } = data;
+    const { node_cid, cluster_cid, endpoint_cid, attribute_id } = parsed;
+
+    return devices.map(device => {
+        // Real devices match by node_cid; synthetic group "devices" have no
+        // node_cid, so they match when one of their member services owns the
+        // changed endpoint. Skip untouched devices to keep identity stable.
+        const nodeMatches = device.node_cid != null && device.node_cid === node_cid;
+        const hasEndpoint = (device.services || []).some(s => s.endpoint_cid === endpoint_cid);
+        if (!nodeMatches && !hasEndpoint) return device;
+
+        let updated = { ...device };
+
+        // Case 1: WiFi RSSI (device-level — only on the owning real device)
+        if (nodeMatches && cluster_system_name === 'WiFiNetworkDiagnostics' && attribute_system_name === 'Rssi') {
+            updated.wifi_rssi = new_value;
+        }
+
+        // Case 2: Primary attribute on one of this device's services
+        updated.services = (device.services || []).map(svc => {
+            if (svc.endpoint_cid !== endpoint_cid) return svc;
+            return {
+                ...svc,
+                last_changed: last_changed ?? svc.last_changed ?? null,
+                primary_attrs: (svc.primary_attrs || []).map(attr => {
+                    if (attr.cluster_cid !== cluster_cid) return attr;
+                    // Match on attribute_id when provided — multiple primary_attrs can share a
+                    // cluster_cid (e.g. thermostat setpoints alongside the primary).
+                    if (attribute_id != null && attr.attribute_id !== attribute_id) return attr;
+                    // Fallback filter for callers that pass system_name instead of attribute_id.
+                    if (attr.system_name && attribute_system_name && attr.system_name !== attribute_system_name) return attr;
+                    return {
+                        ...attr,
+                        value:         new_value,
+                        display_value: display_name ?? String(new_value ?? ''),
+                        hot_value:     hot_value ?? null,
+                    };
+                }),
+            };
+        });
+
+        return updated;
+    });
+}
+
+// Updates the flat endpoints array when a cluster state change arrives.
+// Handles two cases:
+//   1. WiFi RSSI — identified by cluster/attribute system_name
+//   2. Primary attribute — targets only the specific endpoint, matched by
+//      cluster_cid and system_name.
+export function applyClusterStateToEndpoints(endpoints, data, parsed) {
+    const { display_name, new_value, hot_value, cluster_system_name, attribute_system_name } = data;
+    const { node_cid, cluster_cid, endpoint_cid } = parsed;
+
+    return endpoints.map(ep => {
+        if (ep.node_cid !== node_cid) return ep;
+
+        // Case 1: WiFi RSSI — applies to all endpoints on this node
+        if (cluster_system_name === 'WiFiNetworkDiagnostics' && attribute_system_name === 'Rssi') {
+            return { ...ep, wifi_rssi: new_value };
+        }
+
+        // Case 2: Primary attribute — targets only the specific endpoint
+        if (ep.endpoint_cid !== endpoint_cid) return ep;
+        return {
+            ...ep,
+            primary_attrs: (ep.primary_attrs || []).map(attr => {
+                if (attr.cluster_cid !== cluster_cid) return attr;
+                // Skip if system_names are present and don't match — avoids overwriting the
+                // primary display value when a secondary attribute (e.g. FeatureMap) changes.
+                if (attr.system_name && attribute_system_name && attr.system_name !== attribute_system_name) return attr;
+                return {
+                    ...attr,
+                    value:         new_value,
+                    display_value: display_name ?? String(new_value ?? ''),
+                    hot_value:     hot_value ?? null,
+                };
+            }),
+        };
+    });
+}

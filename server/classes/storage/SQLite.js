@@ -1,0 +1,279 @@
+// ============================================================================
+// DATABASE ADAPTER — SQLite (node:sqlite, built-in)
+// ============================================================================
+// Async interface — drop-in peer of the PostgreSQL adapter. Implements the same
+// public API: connect, close, run, get, all, exec, transaction, insert, update,
+// delete, getById, count, tableExists, bucketExpr.
+//
+// Backed by node:sqlite (DatabaseSync), which is SYNCHRONOUS — no third-party
+// dependency, no native build. The public methods stay async so the rest of the
+// codebase keeps awaiting them unchanged.
+//
+// Concurrency: the driver is synchronous and single-connection, so each query
+// runs to completion when called. The only interleaving risk is across the
+// `await` points inside transaction(). A tiny write-serialization chain
+// (_serialize) keeps run/exec/transaction mutually exclusive so a transaction
+// stays atomic; reads (get/all) bypass it. This replaces the old write queue.
+//
+// node:sqlite is flagged experimental and emits an ExperimentalWarning the first
+// time it loads. The adapter is dynamically imported only when db.type=sqlite,
+// so PostgreSQL deployments never trigger it. Suppress in production with
+// `node --disable-warning=ExperimentalWarning` or NODE_NO_WARNINGS=1.
+// ============================================================================
+
+import { DatabaseSync } from 'node:sqlite';
+import { log }          from '../../../shared/Utils.js';
+
+export class Database {
+    constructor(app, config = {}) {
+        this.app = app;
+        this.config = {
+            path: config.path || './data/auto.db',
+            ...config
+        };
+        this.database  = null;
+        this.connected = false;
+
+        // Serializes writes (run/exec/transaction) so transactions stay atomic.
+        this._writeChain = Promise.resolve();
+    }
+
+    // Dialect tag used by the migration runner to pick dialect-specific files.
+    get dialect() { return 'sqlite'; }
+
+    // ========================================================================
+    // CONNECTION
+    // ========================================================================
+
+    async connect() {
+        if (this.connected) {
+            throw new Error('Database already connected');
+        }
+
+        try {
+            // Foreign key enforcement is ON by default in node:sqlite.
+            this.database  = new DatabaseSync(this.config.path);
+            this.connected = true;
+            this._applyPragmas();
+            log(this.app, 'INFO', 'Database', `Connected to SQLite: ${this.config.path}`);
+            return this;
+        } catch (err) {
+            this.database = null;
+            throw new Error(`Failed to connect to SQLite: ${err.message}`);
+        }
+    }
+
+    _applyPragmas() {
+        // WAL: concurrent readers alongside the single writer. FK: belt-and-braces
+        // (already default-on) so cascades/restrictions are enforced.
+        try {
+            this.database.exec('PRAGMA journal_mode = WAL');
+        } catch (err) {
+            log(this.app, 'WARN', 'Database', `WAL enable failed (this is okay): ${err.message}`);
+        }
+        try {
+            this.database.exec('PRAGMA foreign_keys = ON');
+        } catch (err) {
+            log(this.app, 'WARN', 'Database', `Failed to enable foreign keys: ${err.message}`);
+        }
+    }
+
+    async close() {
+        if (!this.connected) return;
+        this.database.close();
+        this.database  = null;
+        this.connected = false;
+        log(this.app, 'INFO', 'Database', 'SQLite connection closed');
+    }
+
+    isConnected() {
+        return this.connected && this.database !== null;
+    }
+
+    ensureConnected() {
+        if (!this.connected || !this.database) {
+            throw new Error('Database not connected. Call connect() first.');
+        }
+    }
+
+    // ========================================================================
+    // WRITE SERIALIZATION
+    // ========================================================================
+    // Chain write operations so a transaction's interleaved awaits can't admit
+    // another writer mid-transaction. One failure never breaks the chain.
+
+    _serialize(fn) {
+        const result = this._writeChain.then(fn, fn);
+        this._writeChain = result.then(() => {}, () => {});
+        return result;
+    }
+
+    // ========================================================================
+    // PARAMETER BINDING
+    // ========================================================================
+    // node:sqlite binds only null/number/bigint/string/Uint8Array. Normalize the
+    // looser values the codebase may pass: undefined -> null, boolean -> 1/0,
+    // Date -> ISO string.
+
+    _bind(params) {
+        return params.map(v => {
+            if (v === undefined)        return null;
+            if (typeof v === 'boolean') return v ? 1 : 0;
+            if (v instanceof Date)      return v.toISOString();
+            return v;
+        });
+    }
+
+    // ========================================================================
+    // RAW OPERATIONS (synchronous, no serialization)
+    // ========================================================================
+
+    _runRaw(sql, params = []) {
+        try {
+            const r = this.database.prepare(sql).run(...this._bind(params));
+            return {
+                lastID:  r.lastInsertRowid != null ? Number(r.lastInsertRowid) : null,
+                changes: Number(r.changes) || 0
+            };
+        } catch (err) {
+            throw new Error(`Database run error: ${err.message}\nSQL: ${sql}`);
+        }
+    }
+
+    _getRaw(sql, params = []) {
+        try {
+            return this.database.prepare(sql).get(...this._bind(params));
+        } catch (err) {
+            throw new Error(`Database get error: ${err.message}\nSQL: ${sql}`);
+        }
+    }
+
+    _allRaw(sql, params = []) {
+        try {
+            return this.database.prepare(sql).all(...this._bind(params)) || [];
+        } catch (err) {
+            throw new Error(`Database all error: ${err.message}\nSQL: ${sql}`);
+        }
+    }
+
+    _execRaw(sql) {
+        try {
+            this.database.exec(sql);
+        } catch (err) {
+            throw new Error(`Database exec error: ${err.message}\nSQL: ${sql}`);
+        }
+    }
+
+    // ========================================================================
+    // CORE OPERATIONS (public, async)
+    // ========================================================================
+
+    async run(sql, params = []) {
+        this.ensureConnected();
+        return this._serialize(() => this._runRaw(sql, params));
+    }
+
+    async exec(sql) {
+        this.ensureConnected();
+        return this._serialize(() => this._execRaw(sql));
+    }
+
+    async get(sql, params = []) {
+        this.ensureConnected();
+        return this._getRaw(sql, params);   // reads bypass the write chain
+    }
+
+    async all(sql, params = []) {
+        this.ensureConnected();
+        return this._allRaw(sql, params);   // reads bypass the write chain
+    }
+
+    // ========================================================================
+    // TRANSACTION SUPPORT
+    // ========================================================================
+
+    async transaction(callback) {
+        this.ensureConnected();
+        return this._serialize(async () => {
+            this._execRaw('BEGIN');
+            try {
+                const tx = {
+                    run:  (sql, params = []) => this._runRaw(sql, params),
+                    get:  (sql, params = []) => this._getRaw(sql, params),
+                    all:  (sql, params = []) => this._allRaw(sql, params),
+                    exec: (sql)              => this._execRaw(sql)
+                };
+                const result = await callback(tx);
+                this._execRaw('COMMIT');
+                return result;
+            } catch (error) {
+                try { this._execRaw('ROLLBACK'); } catch { /* already failed */ }
+                throw error;
+            }
+        });
+    }
+
+    // ========================================================================
+    // HELPER METHODS
+    // ========================================================================
+
+    async insert(table, data) {
+        const columns      = Object.keys(data);
+        const values       = Object.values(data);
+        const placeholders = columns.map(() => '?').join(', ');
+        const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`;
+        return this.run(sql, values);
+    }
+
+    async update(table, data, where, whereParams = []) {
+        const columns   = Object.keys(data);
+        const values    = Object.values(data);
+        const setClause = columns.map(col => `${col} = ?`).join(', ');
+        const sql = `UPDATE ${table} SET ${setClause} WHERE ${where}`;
+        return this.run(sql, [...values, ...whereParams]);
+    }
+
+    async delete(table, where, whereParams = []) {
+        return this.run(`DELETE FROM ${table} WHERE ${where}`, whereParams);
+    }
+
+    async getById(table, idColumn, id) {
+        return this.get(`SELECT * FROM ${table} WHERE ${idColumn} = ?`, [id]);
+    }
+
+    async count(table, where = null, whereParams = []) {
+        let sql = `SELECT COUNT(*) as count FROM ${table}`;
+        if (where) sql += ` WHERE ${where}`;
+        const result = await this.get(sql, whereParams);
+        return result ? Number(result.count) : 0;
+    }
+
+    async tableExists(table) {
+        const result = await this.get(
+            `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, [table]
+        );
+        return !!result;
+    }
+
+    // ========================================================================
+    // DIALECT HELPERS
+    // ========================================================================
+    // Mirror of the Postgres adapter's bucketExpr (same contract). Stored
+    // timestamps are ISO-8601 UTC text, so hour/day/month/year buckets are pure
+    // string truncation — no date parsing, immune to SQLite version differences
+    // in 'Z'/'T' handling. Only `week` needs real calendar math, done on the
+    // clean date portion (substr 1..10) which SQLite always parses. `unit` is
+    // whitelisted; `column` is a trusted identifier from the caller.
+
+    bucketExpr(unit, column) {
+        const c = column;
+        switch (unit) {
+            case 'hour':  return `(substr(${c}, 1, 13) || ':00:00Z')`;
+            case 'day':   return `(substr(${c}, 1, 10) || 'T00:00:00Z')`;
+            case 'week':  return `(strftime('%Y-%m-%d', substr(${c}, 1, 10), '-6 days', 'weekday 1') || 'T00:00:00Z')`;
+            case 'month': return `(substr(${c}, 1, 7)  || '-01T00:00:00Z')`;
+            case 'year':  return `(substr(${c}, 1, 4)  || '-01-01T00:00:00Z')`;
+            default: throw new Error(`bucketExpr: unsupported unit "${unit}"`);
+        }
+    }
+}

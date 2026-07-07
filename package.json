@@ -1,0 +1,7 @@
+{
+  "type": "module",
+  "dependencies": {
+    "fast-xml-parser": "^5.9.3",
+    "pg": "^8.19.0"
+  }
+}

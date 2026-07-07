@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="232 78 110.5 160.5"
+   width="110.5"
+   height="160.5"
+   version="1.1"
+   id="svg12"
+   sodipodi:docname="257-hot.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview12"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="4.8072289"
+     inkscape:cx="55.229323"
+     inkscape:cy="55.229323"
+     inkscape:window-width="2560"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg12" />
+  <defs
+     id="defs9">
+    <filter
+       id="glow"
+       x="-0.1875"
+       y="-0.24193548"
+       width="1.375"
+       height="1.483871">
+      <feGaussianBlur
+         stdDeviation="2.5"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
+    </filter>
+    <radialGradient
+       id="bulbG"
+       cx="0.5"
+       cy="0.5"
+       r="0.5">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.55"
+         id="stop2" />
+      <stop
+         offset="60%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.12"
+         id="stop3" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop4" />
+    </radialGradient>
+    <radialGradient
+       id="doorG"
+       cx="0.5"
+       cy="0.5"
+       r="0.5">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.9"
+         id="stop5" />
+      <stop
+         offset="55%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.35"
+         id="stop6" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop7" />
+    </radialGradient>
+    <radialGradient
+       id="plugG"
+       cx="0.5"
+       cy="0.5"
+       r="0.5">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.45"
+         id="stop8" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop9" />
+    </radialGradient>
+    <radialGradient
+       inkscape:collect="always"
+       xlink:href="#bulbG"
+       id="radialGradient12"
+       cx="273.41462"
+       cy="159.09903"
+       r="50.911688"
+       gradientTransform="matrix(1.0606602,0,0,0.94280904,-2.75,-2.75)"
+       fx="273.41462"
+       fy="159.09903"
+       gradientUnits="userSpaceOnUse" />
+    <radialGradient
+       inkscape:collect="always"
+       xlink:href="#bulbG"
+       id="radialGradient13"
+       cx="273.41462"
+       cy="159.09903"
+       r="50.911688"
+       gradientTransform="matrix(1.0606602,0,0,0.94280904,-2.75,-2.75)"
+       fx="273.41462"
+       fy="159.09903"
+       gradientUnits="userSpaceOnUse" />
+  </defs>
+  <ellipse
+     cx="287.25"
+     cy="147.25"
+     rx="54"
+     ry="48"
+     fill="url(#bulbG)"
+     id="ellipse9"
+     style="fill:url(#radialGradient12)" />
+  <path
+     d="m 287.25,79.25 c 32,0 54,24 54,56 0,22 -14,38 -24,48 v 16 h -60 v -16 c -10,-10 -24,-26 -24,-48 0,-32 22,-56 54,-56 z"
+     fill="none"
+     stroke="#5dc6b2"
+     stroke-width="2.5"
+     stroke-linejoin="round"
+     id="path9"
+     style="fill:#b3f9ce;fill-opacity:1" />
+  <ellipse
+     cx="287.25"
+     cy="147.25"
+     rx="54"
+     ry="48"
+     fill="url(#bulbG)"
+     id="ellipse10"
+     style="fill:url(#radialGradient13)" />
+  <g
+     fill="none"
+     stroke="#ef5a4a"
+     stroke-width="3"
+     stroke-linecap="round"
+     filter="url(#glow)"
+     id="g10"
+     transform="translate(-2.75,-2.75)">
+    <path
+       d="m 270,160 q 20,-26 40,0"
+       id="path10" />
+    <line
+       x1="290"
+       y1="160"
+       x2="290"
+       y2="178"
+       id="line10" />
+  </g>
+  <g
+     stroke="#5dc6b2"
+     stroke-width="2.5"
+     fill="none"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     id="g12"
+     transform="translate(-2.75,-2.75)">
+    <rect
+       x="260"
+       y="202"
+       width="60"
+       height="6"
+       rx="1"
+       id="rect10" />
+    <rect
+       x="264"
+       y="212"
+       width="52"
+       height="4"
+       rx="1"
+       id="rect11" />
+    <rect
+       x="268"
+       y="220"
+       width="44"
+       height="4"
+       rx="1"
+       id="rect12" />
+    <path
+       d="m 272,228 h 36 l -8,12 h -20 z"
+       id="path12" />
+  </g>
+</svg>

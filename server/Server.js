@@ -1,0 +1,593 @@
+/**
+ * Matter Automation Server
+ * Node.js middleware between protocol servers and routine system
+ *
+ * This is the application orchestrator — it initializes and connects
+ * all the components but delegates actual work to specialized classes:
+ *
+ * - Matter:            Protocol adapter for Matter endpoints (all Matter-specific logic)
+ * - SyncService:       Database sync orchestration (all protocol adapters)
+ * - ClientConnector:   WebSocket transport for remote client connections
+ * - Commands:          All command handlers and routing
+ * - Event:             Protocol-agnostic event routing
+ * - DeviceService:     Protocol-agnostic device service layer (commands, state, index)
+ * - Group:             Endpoint group management
+ * - Kit:               Co-location of dissimilar services (display viewport)
+ * - Trigger:           Trigger matching and modifier evaluation
+ * - Routine:           Routine execution
+ * - Notification:      Alert output — push notifications, audio, and future channels
+ * - Database:          Database abstraction
+ *
+ * Commands covers:
+ *   System      ping, status
+ *   Matter      commissioning, node management, sync
+ *   Endpoint    device control
+ *   Mode        mode management
+ *   Trigger     trigger queries
+ *   Routine     routine queries
+ *
+ * Domain objects:
+ *   Fabric:    Represents a protocol fabric, owns Nodes
+ *   Node:      Represents a physical device, owns Endpoints
+ *   Endpoint:  Represents a single device capability, owns Clusters and state
+ *   Cluster:   Represents a cluster on an endpoint, owns Attributes
+ *
+ * Protocol adapters (Matter, future Zigbee, ZWave) handle all
+ * protocol-specific logic. Everything above that layer is generic.
+ */
+
+import './env.js';
+
+import path from 'path';
+import fs   from 'fs';
+import { fileURLToPath } from 'url';
+
+import { log, setDebug }     from '../shared/Utils.js';
+import { Matter }            from './classes/protocol/Matter.js';
+import { YoLink }            from './classes/protocol/YoLink.js';
+import { DeviceService }     from './classes/domain/DeviceService.js';
+import { SyncService }       from './classes/domain/SyncService.js';
+import { Event }             from './classes/routine/Event.js';
+import { ValueResolver }     from './classes/domain/ValueResolver.js';
+import { Trigger }           from './classes/routine/Trigger.js';
+import { Routine }           from './classes/routine/Routine.js';
+import { Timer }             from './classes/routine/Timer.js';
+import { Schedule as ScheduleEngine } from './classes/routine/Schedule.js';
+import { EventLog }          from './classes/routine/EventLog.js';
+import { TelemetryLog }      from './classes/routine/TelemetryLog.js';
+import { ClientConnector }   from './classes/client/ClientConnector.js';
+import { PwaServer }        from './classes/client/PwaServer.js';
+import { Commands }          from './classes/client/Commands.js';
+import { Session }           from './classes/client/Session.js';
+// Database adapter is selected at runtime from config.db.type — see
+// initializeDatabase(). Do not import a concrete adapter statically here.
+import { Dictionaries }      from './classes/storage/Dictionaries.js';
+import { Migrator }          from './classes/storage/Migrator.js';
+import { Group }             from './classes/managers/Group.js';
+import { Kit }               from './classes/managers/Kit.js';
+import { Location }          from './classes/managers/Location.js';
+import { Mode }              from './classes/managers/Mode.js';
+import { Sun }               from './classes/managers/Sun.js';
+import { Calendar }          from './classes/managers/Calendar.js';
+import { Schedule }          from './classes/managers/Schedule.js';
+import { Curve }             from './classes/managers/Curve.js';
+import { Device }            from './classes/managers/Device.js';
+import { UserService }       from './classes/managers/UserService.js';
+import { HealthMonitor }      from './classes/managers/HealthMonitor.js';
+import { Maintenance }        from './classes/managers/Maintenance.js';
+import { FavoriteService }   from './classes/managers/FavoriteService.js';
+import { Authz }             from './classes/managers/Authz.js';
+import { Notification }      from './classes/notification/Notification.js';
+import { Config }            from './classes/Config.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname  = path.dirname(__filename);
+
+// ============================================================================
+// CONFIG FILE
+// ============================================================================
+
+const configPath = path.join(__dirname, '..', 'config.json');
+let fileConfig;
+try {
+    fileConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+} catch (err) {
+    console.error(`ERROR: Could not load config.json: ${err.message}`);
+    console.error(`       Copy config.example.json to config.json and fill in your credentials.`);
+    process.exit(1);
+}
+
+// Merge secrets from environment — never store these in config.json
+fileConfig.email          = fileConfig.email || {};
+fileConfig.email.password = process.env.EMAIL_PASSWORD;
+
+fileConfig.db             = fileConfig.db || {};
+
+// Postgres needs a password from the environment; SQLite is a local file and
+// has no credentials, so only require DB_PASSWORD for the Postgres adapter.
+const _dbType = String(fileConfig.db.type || 'postgres').toLowerCase();
+const _requiredEnv = [];
+if (!_dbType.startsWith('sqlite')) {
+    fileConfig.db.password = process.env.DB_PASSWORD;
+    _requiredEnv.push('DB_PASSWORD');
+}
+
+// Email is optional: Notification.js disables the email channel (with a
+// logged warning) when EMAIL_PASSWORD is absent, so a fresh install boots
+// without any secrets configured.
+if (!process.env.EMAIL_PASSWORD) {
+    console.warn('WARN: EMAIL_PASSWORD not set — email notifications and invites are disabled until it is added to .env');
+}
+
+// YoLink's account secret is only needed when the adapter is enabled.
+if (fileConfig.yolink?.enabled) {
+    fileConfig.yolink.uac_secret = process.env.YOLINK_UAC_SECRET;
+    _requiredEnv.push('YOLINK_UAC_SECRET');
+}
+
+const missing = _requiredEnv.filter(k => !process.env[k]);
+if (missing.length > 0) {
+    console.error(`FATAL: Missing required environment variables: ${missing.join(', ')}`);
+    console.error(`       Add them to ${path.join(__dirname, '..', '.env')}`);
+    process.exit(1);
+}
+
+// ============================================================================
+// DEBUG FLAG
+// ============================================================================
+// `node Server.js --debug` (or DEBUG=1 in the environment) turns on DEBUG-level
+// logging. Off by default so production logs stay clean.
+
+const DEBUG = process.argv.slice(2).includes('--debug')
+    || ['1', 'true', 'yes', 'on'].includes(String(process.env.DEBUG).toLowerCase());
+setDebug(DEBUG);
+if (DEBUG) console.log('[Server] Debug logging enabled (--debug)');
+
+// ============================================================================
+// AUTOMATION SERVER
+// ============================================================================
+
+class AutoServer {
+    constructor(config = {}) {
+        this.config = {
+            port:            8080,
+            pwaPort:         8443,
+            matterServerUrl: 'ws://localhost:5580/ws',
+            ...config
+        };
+
+        // Server (app) version — single source of truth is server/package.json.
+        // This is THE app version for versioning purposes (DB stamps, downgrade
+        // guard, server-info); the client carries its own UI version.
+        this.version = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
+
+        // ====================================================================
+        // Local variables
+        // ====================================================================
+        this._shuttingDown        = false;
+        this._pidFile             = path.join(__dirname, '..', 'auto-server.pid');
+        this._reconciliationTimer = null;
+
+        // ====================================================================
+        // Classes
+        // ====================================================================
+
+        // Data services
+        this.Database        = null;
+        this.Migrator        = null;
+        this.Dictionaries    = null;
+        this.SyncService     = null;
+
+        // Protocol adapter classes
+        this.Matter          = null;   // Protocol adapter: Matter
+        this.YoLink          = null;   // Protocol adapter: YoLink (cloud REST + MQTT)
+        // Future: this.Zigbee = null;
+        // Future: this.Zwave  = null;
+
+        // Event classes
+        this.Event           = null;
+        this.ValueResolver   = null;
+        this.DeviceService   = null;
+
+        // Routine classes
+        this.Trigger         = null;
+        this.Routine         = null;
+        this.Timer           = null;
+        this.Schedule        = null;   // schedule definitions + predicate (managers/Schedule.js)
+        this.Curve           = null;   // reusable time-curve definitions + lookup (managers/Curve.js)
+        this.ScheduleEngine  = null;   // legacy schedule-trigger arming (routine/Schedule.js) — retired in Phase 3
+        this.EventLog        = null;
+        this.TelemetryLog    = null;
+
+        // Feature classes
+        this.Group           = null;
+        this.Kit             = null;
+        this.Location        = null;
+        this.Mode            = null;
+        this.Sun             = null;
+        this.Calendar        = null;
+        this.Device          = null;
+        this.User            = null;
+        this.Favorites       = null;
+        this.Notification    = null;
+        this.Session         = null;
+        this.Config          = null;
+        this.Health          = null;
+        this.Maintenance     = null;
+
+        // Client classes;
+        this.Client          = null;   // ClientConnector instance
+        this.Commands        = null;   // Commands instance
+        this.Pwa             = null;   // PwaServer instance
+    }
+
+    // ========================================================================
+    // INITIALIZATION
+    // ========================================================================
+
+    async initialize() {
+        try {
+            this.log('INFO', 'Server', 'Initializing Matter Automation Server...');
+
+            // To prevent multiple instances of AutoServer
+            this._acquireInstanceLock();
+
+            // Initialize database first — everything else may need to log
+            await this.initializeDatabase();
+
+            // Initialize dictionaries layer
+            this.Dictionaries = new Dictionaries(this);
+
+            // Load lookup tables into memory
+            await this.Dictionaries.loadAllDictionaries();
+
+            // Initialize authorization policy (roles + command capabilities).
+            // Loaded from authz.json into memory, like the dictionaries.
+            this.Authz = new Authz(this);
+            await this.Authz.load();
+
+            // Initialize event handler (needed before protocol connections)
+            this.Event = new Event(this);
+
+            this.ValueResolver = new ValueResolver(this);
+
+            // Initialize sync service — used by all protocol adapters
+            this.SyncService = new SyncService(this);
+
+            // Initialize device service — protocol-agnostic service layer
+            this.DeviceService = new DeviceService(this);
+
+            // Initialize group manager and load groups
+            this.Group = new Group(this);
+            await this.Group.loadGroups();
+
+            // Initialize kit manager and load kits (co-location viewports)
+            this.Kit = new Kit(this);
+            await this.Kit.loadKits();
+
+            // Initialize location, mode, device, and user managers
+            this.Location = new Location(this);
+            this.Mode     = new Mode(this);
+            this.Sun      = new Sun(this);
+            this.Calendar = new Calendar(this);
+            await this.Calendar.load();
+            this.Schedule = new Schedule(this);   // definitions + predicate (no load — DB-backed, on demand)
+            this.Curve    = new Curve(this);      // reusable time-curve library (loaded into memory)
+            await this.Curve.load();
+            this.Device   = new Device(this);
+            this.User      = new UserService(this);
+            this.Favorites = new FavoriteService(this);
+
+            // Initialize notification system — loads user and alert data used
+            // by Trigger and Routine immediately once they are ready.
+            this.Notification = new Notification(this);
+            await this.Notification.initialize();
+
+            // Initialize session manager — prunes expired tokens at startup.
+            this.Session = new Session(this);
+            await this.Session.initialize();
+
+            // Runtime accessor for config.json / .env — no initialize() needed.
+            this.Config = new Config(this);
+
+            // Initialize trigger and routine engines before connecting to
+            // any protocol adapter — the startup sync may immediately detect
+            // offline nodes and call _flagBrokenRecords(), which needs both.
+            this.Trigger  = new Trigger(this);
+            this.Routine  = new Routine(this);
+            this.Timer    = new Timer(this);
+            this.EventLog = new EventLog(this);
+            this.TelemetryLog = new TelemetryLog(this);
+
+            // Restore active timers from DB. Runs before any client connects so
+            // clients always see the correct timer state on first connection.
+            await this.Timer.load();
+
+            // Arm schedule-type triggers (next future occurrence only — fires
+            // missed while the server was down are skipped).
+            this.ScheduleEngine = new ScheduleEngine(this);
+            await this.ScheduleEngine.load();
+
+            // Initialize the Matter protocol adapter and connect.
+            // connect() creates the Fabric domain object and calls start_listening.
+            // The onConnected callback runs after every successful connect (initial
+            // and reconnect) to sync fabric + nodes + endpoints via SyncService.
+            // Future: this.Zigbee = new Zigbee(this, { ... }); await this.Zigbee.connect();
+            this.Matter = new Matter(this, {
+                url:         this.config.matterServerUrl,
+                onConnected: () => this.SyncService.syncAdapter(this.Matter),
+            });
+            try {
+                await this.Matter.connect();
+            } catch (error) {
+                // matterjs-server being down must not take down the server —
+                // the adapter's close handler arms the reconnect loop, and
+                // onConnected syncs everything once it comes up.
+                this.log('ERROR', 'Server', `Matter adapter failed to connect (will keep retrying): ${error.message}`);
+            }
+
+            // Initialize the YoLink protocol adapter (cloud REST + MQTT) when
+            // configured. Same adapter contract as Matter — SyncService.syncAdapter
+            // and this.app[protocol] routing handle it generically. Opt-in via
+            // config.yolink.enabled so deployments without YoLink are unaffected.
+            if (this.config.yolink?.enabled) {
+                this.YoLink = new YoLink(this, {
+                    ...this.config.yolink,
+                    onConnected: () => this.SyncService.syncAdapter(this.YoLink),
+                });
+                try {
+                    await this.YoLink.connect();
+                } catch (error) {
+                    // A YoLink outage must not take down the server or Matter.
+                    this.log('ERROR', 'Server', `YoLink adapter failed to connect: ${error.message}`);
+                }
+            }
+
+            // Restore persisted user-override toggle holds now that the device
+            // index is populated (the on/off cluster of each held service must be
+            // resolvable). Runs before any client connects.
+            await this.DeviceService.loadOverrideHolds();
+            await this.DeviceService.loadLevelCurves();
+
+            // Initialize command router and register all domain handlers.
+            // To add a new command domain, add a handler section in Commands.js
+            // and register it in Commands.registerAll().
+            this.Commands = new Commands(this);
+            this.Commands.registerAll();
+
+            // Start the WebSocket transport for remote clients (PWA)
+            this.Client = new ClientConnector(this, { port: this.config.port });
+            await this.Client.start();
+
+            const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+            // Serve the built React app for all non-API routes
+//            app.use(express.static(path.join(__dirname, 'ui/dist')));
+//            app.get('*', (req, res) => {
+//                res.sendFile(path.join(__dirname, 'ui/dist/index.html'));
+//            });
+
+            // Start the HTTP/WS server for the Progressive Web App
+            this.Pwa = new PwaServer(this, {
+                port:    this.config.pwaPort,
+                pwaDir:  path.join(__dirname, '..', 'client', 'dist'),
+                certDir: path.join(__dirname, '..', 'certs'),
+            });
+            await this.Pwa.start();
+
+            // Run reconciliation once at startup (catches anything that failed
+            // before a previous shutdown), then on a periodic interval.
+            await this.SyncService.reconcilePendingNodes();
+            this._reconciliationTimer = setInterval(
+                () => this.SyncService.reconcilePendingNodes(),
+                5 * 60 * 1000
+            );
+
+            // Start connectivity health monitoring (border router + network).
+            this.Health = new HealthMonitor(this);
+            this.Health.start();
+
+            // Start self-maintaining log retention (data-driven purge sweep).
+            this.Maintenance = new Maintenance(this);
+            this.Maintenance.start();
+
+            this.log('INFO', 'Server', 'Initialization complete');
+
+            return true;
+        } catch (error) {
+            this.log('ERROR', 'Server', 'Initialization failed', error);
+            throw error;
+        }
+    }
+
+    // ========================================================================
+    // INSTANCE LOCK - Prevent the server from being run in multiple
+    // terminals at the same time.
+    // ========================================================================
+
+    _acquireInstanceLock() {
+        if (fs.existsSync(this._pidFile)) {
+            const existing_pid = parseInt(fs.readFileSync(this._pidFile, 'utf8').trim(), 10);
+            let still_running = false;
+
+            try {
+                process.kill(existing_pid, 0);  // signal 0 = existence check only
+                still_running = true;
+            } catch {
+                // ESRCH = no such process (stale PID file)
+            }
+
+            if (still_running) {
+                throw new Error(`Server is already running (PID ${existing_pid}). Exiting.`);
+            }
+
+            this.log('WARN', 'Server', `Removing stale PID file (PID ${existing_pid} is gone)`);
+        }
+
+        fs.writeFileSync(this._pidFile, String(process.pid), 'utf8');
+        this.log('INFO', 'Server', `Instance lock acquired (PID ${process.pid})`);
+    }
+
+    _releaseInstanceLock() {
+        try {
+            if (fs.existsSync(this._pidFile)) {
+                fs.unlinkSync(this._pidFile);
+            }
+        } catch (error) {
+            this.log('WARN', 'Server', `Could not remove PID file: ${error.message}`);
+        }
+    }
+
+    // ========================================================================
+    // DATABASE
+    // ========================================================================
+
+    // Database adapter modules, keyed by config.db.type. All implement the same
+    // public API, so the rest of the codebase is unaware which one is loaded.
+    static _DB_ADAPTERS = {
+        postgres:   './classes/storage/Postgresql.js',
+        postgresql: './classes/storage/Postgresql.js',
+        sqlite:     './classes/storage/SQLite.js',
+        sqlite3:    './classes/storage/SQLite.js',
+    };
+
+    async initializeDatabase() {
+        const db   = this.config.db;
+        const type = String(db.type || 'postgres').toLowerCase();
+
+        const adapterPath = AutoServer._DB_ADAPTERS[type];
+        if (!adapterPath) {
+            throw new Error(`Unknown db.type "${type}" — expected one of: ${Object.keys(AutoServer._DB_ADAPTERS).join(', ')}`);
+        }
+
+        const target = type.startsWith('sqlite')
+            ? (db.path || './data/auto.db')
+            : `${db.host}:${db.port}/${db.database}`;
+        this.log('INFO', 'Database', `Connecting (${type}) to: ${target}`);
+
+        try {
+            const { Database } = await import(adapterPath);
+            this.Database = new Database(this, db);
+            await this.Database.connect();
+            this.log('INFO', 'Database', 'Connected successfully');
+
+            // Bring the schema up to date before anything else touches a table.
+            // Fail-fast: a migration error aborts startup rather than serving a
+            // half-migrated database.
+            this.Migrator = new Migrator(this, this.Database, { appVersion: this.version });
+            await this.Migrator.migrate();
+            // DB-backed logging waits for this: on a fresh install system_log
+            // doesn't exist until the baseline migration above has run.
+            this.Database.schema_ready = true;
+            this.log('INFO', 'Server', `Rapidfyer server v${this.version} · schema v${this.Migrator.schemaVersion}`);
+        } catch (err) {
+            this.log('ERROR', 'Database', 'Failed to connect', err);
+            throw err;
+        }
+    }
+
+    // ========================================================================
+    // BROADCASTING
+    // ========================================================================
+
+    /**
+     * Broadcast a domain event to all connected clients across all transports.
+     * Called by Commands.js so it never needs to know about specific transports.
+     */
+    broadcastEvent(event, data = {}) {
+        this.Client?.broadcastEvent(event, data);
+        this.Pwa?.broadcastEvent(event, data);
+    }
+
+    // ========================================================================
+    // LOGGING
+    // ========================================================================
+
+    /**
+     * Central log method. Delegates to the standalone Logger function.
+     * All other classes import log() from Utils.js and call log(this.app, ...).
+     * AutoServer itself is the app, so it calls this.log() for convenience.
+     */
+    log(level, category, message, data = null) {
+        log(this, level, category, message, data);
+    }
+
+    // ========================================================================
+    // SHUTDOWN
+    // ========================================================================
+
+    async shutdown() {
+        if (this._shuttingDown) return;
+        this._shuttingDown = true;
+
+        this.log('INFO', 'Server', 'Shutting down...');
+
+        if (this._reconciliationTimer) {
+            clearInterval(this._reconciliationTimer);
+            this._reconciliationTimer = null;
+        }
+
+        this.Health?.stop();
+        this.Maintenance?.stop();
+        this.ScheduleEngine?.shutdown();
+        this.Timer?.shutdown();
+        this.SyncService?.stopVerification();
+
+        this._releaseInstanceLock();
+
+        if (this.Client)   await this.Client.stop();
+        if (this.Matter)   await this.Matter.disconnect();
+        if (this.YoLink)   await this.YoLink.disconnect();
+
+        // Drain any setImmediate callbacks (e.g. deferred EventLog writes) that
+        // were queued during disconnect before the database connection closes.
+        await new Promise(resolve => setImmediate(resolve));
+
+        this.log('INFO', 'Server', 'Shutdown complete');
+
+        if (this.Database) await this.Database.close();
+    }
+}
+
+// ============================================================================
+// MAIN
+// ============================================================================
+
+const server = new AutoServer(fileConfig);
+
+async function main() {
+    try {
+        await server.initialize();
+    } catch (error) {
+        console.error('FATAL: Initialization failed:', error);
+        process.exit(1);
+    }
+}
+
+process.on('SIGINT', async () => {
+    console.error('INFO: [Server] Received SIGINT');
+    try { await server.shutdown(); } catch (e) { console.error('ERROR: Shutdown error:', e); }
+    process.exit(0);
+});
+
+process.on('SIGTERM', async () => {
+    console.error('INFO: [Server] Received SIGTERM');
+    try { await server.shutdown(); } catch (e) { console.error('ERROR: Shutdown error:', e); }
+    process.exit(0);
+});
+
+process.on('uncaughtException', async (error) => {
+    console.error('FATAL: Uncaught exception:', error);
+    try { await server.shutdown(); } catch (e) { console.error('ERROR: Shutdown error:', e); }
+    process.exit(1);
+});
+
+// Unhandled promise rejections are logged but do NOT take down the server.
+// A home automation server needs to stay up — a stray rejection from a
+// fire-and-forget protocol callback (e.g. matter.js peer torn down mid-op)
+// shouldn't kill everything. Uncaught synchronous exceptions still exit.
+process.on('unhandledRejection', (reason) => {
+    console.error('WARN: Unhandled rejection (server continues):', reason);
+});
+
+main();

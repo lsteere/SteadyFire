@@ -1,0 +1,172 @@
+// ============================================================================
+// pageLocations.jsx
+// ============================================================================
+// Full-screen overlay for managing the location hierarchy.
+// Each root location gets its own card with an inline editor (cardLocation).
+// The move overlay lives here since it needs the full location list.
+
+import { useState, useEffect } from 'react';
+import Page           from './_page.jsx';
+import BottomSheet    from './_bottomSheet.jsx';
+import CardLocation from './cardLocation.jsx';
+import { ServiceOptionIcon } from './_deviceComponents.jsx';
+import { deviceLabel } from '../utils/helpers.js';
+import { useT } from '../context/I18nContext.jsx';
+
+export default function LocationManagerPage({
+    open, locations, devices = [], onClose, onCreate, onUpdate, onDelete, onMove, onSetDeviceLocation,
+}) {
+    const { t } = useT();
+    const [isAddingRoot,   setIsAddingRoot]   = useState(false);
+    const [movingId,       setMovingId]       = useState(null);
+    const [devicesForLocId, setDevicesForLocId] = useState(null);
+    const [error,          setError]          = useState(null);
+
+    useEffect(() => {
+        if (!open) {
+            setIsAddingRoot(false);
+            setMovingId(null);
+            setDevicesForLocId(null);
+            setError(null);
+        }
+    }, [open]);
+
+    const rootLocations = locations
+        .filter(l => l.parent_id === null)
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+    // Sub-location count per location (number of direct child locations) —
+    // shown as a pill beside each location name.
+    const subLocationCounts = {};
+    for (const l of locations) {
+        if (l.parent_id == null) continue;
+        subLocationCounts[l.parent_id] = (subLocationCounts[l.parent_id] || 0) + 1;
+    }
+
+    const movingLoc   = movingId != null ? locations.find(l => l.location_id === movingId) : null;
+    const moveTargets = locations.filter(l => l.location_id !== movingId);
+
+    function getFullPath(location_id) {
+        const parts = [];
+        let id = location_id;
+        while (id != null) {
+            const loc = locations.find(l => l.location_id === id);
+            if (!loc) break;
+            parts.unshift(loc.name);
+            id = loc.parent_id;
+        }
+        return parts.join(' > ');
+    }
+
+    async function handleMove(new_parent_id) {
+        setError(null);
+        try {
+            await onMove(movingId, new_parent_id);
+        } catch (e) {
+            setError(e.message);
+        }
+    }
+
+    // ── Devices-in-location picker ──────────────────────────────────────────
+    // Multi-select of every (non-group) device. The selected set IS the set of
+    // devices assigned to this location; toggling a device on moves it here,
+    // toggling off unassigns it. Applied live per tap — the App's device store
+    // refreshes from the DEVICE_UPDATED broadcast, flipping the checkmark.
+    const devicesLoc = devicesForLocId != null
+        ? locations.find(l => l.location_id === devicesForLocId)
+        : null;
+
+    const deviceOptions = devices
+        .filter(d => !d.is_group && !d.is_kit)
+        .map(d => {
+            const elsewhere = d.location_id != null && d.location_id !== devicesForLocId;
+            return {
+                value: d.device_cid,
+                // Surface a device's current home so toggling it on (which pulls
+                // it out of that location) isn't a silent surprise.
+                label: elsewhere ? `${deviceLabel(d)} · ${getFullPath(d.location_id)}` : deviceLabel(d),
+                icon: <ServiceOptionIcon icon_name={d.services?.[0]?.icon_name ?? null} />,
+            };
+        })
+        .sort((a, b) => a.label.localeCompare(b.label));
+
+    const devicesHereCids = devices
+        .filter(d => !d.is_group && !d.is_kit && d.location_id === devicesForLocId)
+        .map(d => d.device_cid);
+
+    function handleDeviceToggle(device_cid) {
+        const dev = devices.find(d => d.device_cid === device_cid);
+        if (!dev) return;
+        const next = dev.location_id === devicesForLocId ? null : devicesForLocId;
+        onSetDeviceLocation?.(device_cid, next);
+    }
+
+    return (
+        <Page open={open} title={t('nav.locations')} onClose={onClose} onAdd={() => setIsAddingRoot(true)}>
+            <main className="card-grid">
+                {error && <p className="status-error">{error}</p>}
+
+                {rootLocations.length === 0 && !isAddingRoot && (
+                    <p className="status-loading">{t('locations.none')}</p>
+                )}
+
+                {rootLocations.map(loc => (
+                    <div key={loc.location_id} className="card">
+                        <CardLocation
+                            loc={loc}
+                            locations={locations}
+                            subLocationCounts={subLocationCounts}
+                            onCreate={onCreate}
+                            onUpdate={onUpdate}
+                            onDelete={onDelete}
+                            onMoveRequest={setMovingId}
+                            onDevicesRequest={setDevicesForLocId}
+                        />
+                    </div>
+                ))}
+
+                {isAddingRoot && (
+                    <div className="card">
+                        <CardLocation
+                            loc={{ location_id: null, name: '', parent_id: null }}
+                            locations={locations}
+                            onCreate={onCreate}
+                            onUpdate={onUpdate}
+                            onDelete={onDelete}
+                            onMoveRequest={setMovingId}
+                            onDevicesRequest={setDevicesForLocId}
+                            onDismiss={() => setIsAddingRoot(false)}
+                        />
+                    </div>
+                )}
+            </main>
+
+            <BottomSheet
+                open={movingId != null}
+                title={`Move "${movingLoc?.name}" to…`}
+                options={[
+                    ...(movingLoc?.parent_id != null ? [{ value: null, label: '↑ Root (no parent)' }] : []),
+                    ...moveTargets
+                        .filter(t => t.location_id !== movingLoc?.parent_id)
+                        .map(t => ({ value: t.location_id, label: getFullPath(t.location_id) }))
+                        .sort((a, b) => a.label.localeCompare(b.label)),
+                ]}
+                onSelect={handleMove}
+                onClose={() => setMovingId(null)}
+                showCancel
+            />
+
+            <BottomSheet
+                open={devicesForLocId != null}
+                title={`Devices in "${devicesLoc?.name ?? ''}"`}
+                multiSelect
+                searchable
+                options={deviceOptions}
+                values={devicesHereCids}
+                onSelect={handleDeviceToggle}
+                onClose={() => setDevicesForLocId(null)}
+                showCancel={false}
+            />
+        </Page>
+    );
+}

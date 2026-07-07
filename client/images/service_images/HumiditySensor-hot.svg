@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="140 60 130 200"
+   width="130"
+   height="200"
+   version="1.1"
+   id="svg21"
+   sodipodi:docname="HumiditySensor-hot.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview21"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="4.2"
+     inkscape:cx="135.35714"
+     inkscape:cy="112.14286"
+     inkscape:window-width="2560"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg21" />
+  <defs
+     id="defs4">
+    <filter
+       id="glow"
+       x="-0.28833085"
+       y="-0.10906414"
+       width="1.5766617"
+       height="1.2181283">
+      <feGaussianBlur
+         stdDeviation="1.2724149"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
+    </filter>
+    <radialGradient
+       id="dotG"
+       cx="225.60768"
+       cy="173.32744"
+       r="36.878178"
+       gradientTransform="matrix(1.0188588,0,0,1.2332668,-30.383132,-15.761962)"
+       fx="225.60768"
+       fy="173.32744"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.7"
+         id="stop2" />
+      <stop
+         offset="60%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.2"
+         id="stop3" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop4" />
+    </radialGradient>
+    <filter
+       id="filter23"
+       x="-0.025130209"
+       y="-0.041501809"
+       width="1.0502604"
+       height="1.0830036">
+      <feGaussianBlur
+         stdDeviation="1.1758844"
+         result="b"
+         id="feGaussianBlur22" />
+      <feMerge
+         id="feMerge23">
+        <feMergeNode
+           in="b"
+           id="feMergeNode22" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode23" />
+      </feMerge>
+    </filter>
+    <filter
+       id="filter25"
+       x="-0.13763388"
+       y="-0.096021498"
+       width="1.2752678"
+       height="1.192045">
+      <feGaussianBlur
+         stdDeviation="2.8991804"
+         result="b"
+         id="feGaussianBlur23" />
+      <feMerge
+         id="feMerge25">
+        <feMergeNode
+           in="b"
+           id="feMergeNode24" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode25" />
+      </feMerge>
+    </filter>
+    <filter
+       id="filter4"
+       x="-0.3403576"
+       y="-0.12840643"
+       width="1.6807152"
+       height="1.2568141">
+      <feGaussianBlur
+         stdDeviation="1.8124734"
+         result="b"
+         id="feGaussianBlur2" />
+      <feMerge
+         id="feMerge4">
+        <feMergeNode
+           in="b"
+           id="feMergeNode3" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode4" />
+      </feMerge>
+    </filter>
+    <filter
+       id="filter6"
+       x="-0.57174049"
+       y="-0.09125697"
+       width="2.143481"
+       height="1.1825155">
+      <feGaussianBlur
+         stdDeviation="1.4356025"
+         result="b"
+         id="feGaussianBlur4" />
+      <feMerge
+         id="feMerge6">
+        <feMergeNode
+           in="b"
+           id="feMergeNode5" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode6" />
+      </feMerge>
+    </filter>
+  </defs>
+  <ellipse
+     cx="199.47923"
+     cy="197.99698"
+     rx="37.573654"
+     ry="45.480633"
+     fill="url(#dotG)"
+     id="ellipse4"
+     style="fill:url(#dotG);stroke-width:1.12094" />
+  <g
+     stroke="#ef5a4a"
+     stroke-width="2.6"
+     fill="none"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     filter="url(#glow)"
+     id="g4"
+     transform="matrix(1.1051076,0,0,1.1370158,-30.38313,-15.761962)"
+     style="filter:url(#filter6)">
+    <path
+       d="m 208,128 c -8,-16 7,-30 -2,-50"
+       id="path4" />
+    <polyline
+       points="211.1,80.8 206,76 202.8,82.3"
+       id="polyline4" />
+  </g>
+  <g
+     stroke="#ef5a4a"
+     stroke-width="2.6"
+     fill="none"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     filter="url(#glow)"
+     id="g5"
+     transform="matrix(1.1051076,0,0,1.1370158,-30.38313,-15.761962)"
+     style="filter:url(#filter4)">
+    <path
+       d="M 184,132 C 174,116 178,104 168,90"
+       id="path5" />
+    <polyline
+       points="174.5,90.5 168,88 167.4,95.0"
+       id="polyline5" />
+  </g>
+  <g
+     stroke="#ef5a4a"
+     stroke-width="2.6"
+     fill="none"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     filter="url(#glow)"
+     id="g6"
+     transform="matrix(1.1051076,0,0,1.1370158,-30.38313,-15.761962)">
+    <path
+       d="m 232,134 c 6,-16 2,-30 14,-42"
+       id="path6" />
+    <polyline
+       points="247.1,96.9 246,90 239.7,93.0"
+       id="polyline6" />
+  </g>
+  <g
+     fill="#ef5a4a"
+     filter="url(#glow)"
+     id="g17"
+     style="mix-blend-mode:normal;filter:url(#filter23)"
+     transform="matrix(1.1051076,0,0,1.1370158,-30.38313,-15.761962)">
+    <circle
+       cx="170.89999"
+       cy="202.89999"
+       r="4.1999998"
+       id="circle6" />
+    <circle
+       cx="175.8"
+       cy="191.2"
+       r="1.9"
+       id="circle7" />
+    <circle
+       cx="161"
+       cy="161.7"
+       r="4"
+       id="circle8" />
+    <circle
+       cx="162.3"
+       cy="203.5"
+       r="1.6"
+       id="circle9" />
+    <circle
+       cx="172.89999"
+       cy="141.10001"
+       r="2"
+       id="circle10" />
+    <circle
+       cx="168.60001"
+       cy="201.8"
+       r="2.0999999"
+       id="circle11" />
+    <circle
+       cx="258.29999"
+       cy="179.5"
+       r="2.2"
+       id="circle12" />
+    <circle
+       cx="255.10001"
+       cy="198.60001"
+       r="4"
+       id="circle13" />
+    <circle
+       cx="244.3"
+       cy="150.60001"
+       r="4.3000002"
+       id="circle14" />
+    <circle
+       cx="266"
+       cy="179.3"
+       r="3.3"
+       id="circle15" />
+    <circle
+       cx="250.8"
+       cy="166.89999"
+       r="3.7"
+       id="circle16" />
+    <circle
+       cx="252.39999"
+       cy="173.5"
+       r="2.2"
+       id="circle17" />
+  </g>
+  <path
+     d="m 193.82212,141.36771 c 10,22 30,40 30,56 a 30,30 0 1 1 -60,0 c 0,-16 20,-34 30,-56 z"
+     fill="#b3f9ce"
+     stroke="#ef5a4a"
+     stroke-width="2.6"
+     stroke-linejoin="round"
+     filter="url(#glow)"
+     id="path17"
+     style="mix-blend-mode:normal;filter:url(#filter25)"
+     transform="matrix(1.1051076,0,0,1.1370158,-14.715051,-8.2209453)" />
+  <g
+     fill="#ef5a4a"
+     filter="url(#glow)"
+     id="g21"
+     transform="matrix(1.1051076,0,0,1.1370158,-30.38313,-15.761962)">
+    <circle
+       cx="218"
+       cy="205"
+       r="6"
+       id="circle18" />
+    <circle
+       cx="225"
+       cy="192"
+       r="3"
+       id="circle19" />
+    <circle
+       cx="205"
+       cy="213"
+       r="4"
+       id="circle20" />
+    <circle
+       cx="211"
+       cy="199"
+       r="2"
+       id="circle21" />
+  </g>
+</svg>

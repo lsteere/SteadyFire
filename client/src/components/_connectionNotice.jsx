@@ -1,0 +1,41 @@
+// ============================================================================
+// _connectionNotice.jsx
+// ============================================================================
+// Status block shown under the header while the app is establishing (or has
+// lost) its connection to the server. Renders nothing once online.
+//
+//   connecting         → "Connecting to server" + spinner
+//   no-network         → no network connection (can't reach anything)
+//   server-unreachable → network is up but the server isn't answering
+//
+// The status enum is produced by useWebSocket's onStatus callback.
+
+import { useT } from '../context/I18nContext.jsx';
+
+export default function ConnectionNotice({ status }) {
+    const { t } = useT();
+    if (!status || status === 'online') return null;
+
+    if (status === 'connecting') {
+        return (
+            <div className="connection-notice">
+                <span>{t('conn.connecting')}</span>
+                <div className="connection-spinner" />
+            </div>
+        );
+    }
+
+    // 'no-network' is only reported when the device has zero connectivity.
+    // 'server-unreachable' means the device has a network but can't reach the
+    // (LAN-only) server — which is indistinguishable from the server being
+    // down, so the message names both likely causes.
+    const message = status === 'no-network'
+        ? t('conn.no_network')
+        : t('conn.unreachable');
+
+    return (
+        <div className="connection-notice connection-notice--error">
+            <span>{message}</span>
+        </div>
+    );
+}

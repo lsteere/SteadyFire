@@ -1,0 +1,255 @@
+// ============================================================================
+// _routineList.jsx
+// ============================================================================
+// Reusable controlled list of linked "actions". By default it manages routines
+// (used by the mode editor). When an `alerts` list is supplied (the watch
+// editor), the picker also offers alerts, so one ordered list can mix routines
+// and alerts.
+//
+// Linked item shape:
+//   routine → { kind:'routine', routine_cid, name, execution_order, _key }
+//   alert   → { kind:'alert',   alert_id,    name, execution_order, _key }
+//   (legacy items with no `kind` are treated as routines — mode editor.)
+//
+// Props:
+//   routines — full routine list (for the picker)
+//   alerts   — full alert list (optional; enables mixing alerts in)
+//   linked   — current ordered linked items
+//   label    — section heading (e.g. "Run", "On Select")
+//   onChange — called with the full updated linked array on every change
+
+import { useState, useRef, useEffect } from 'react';
+import { useDragReorder }   from '../hooks/useDragReorder.js';
+import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
+import SwipeToDelete        from './_swipeToDelete.jsx';
+import { DragIcon, AddIcon, AlertIcon, ActionIcon } from '../utils/Icons.jsx';
+import { useT }             from '../context/I18nContext.jsx';
+
+const itemKind = (item) => item.kind ?? 'routine';
+const itemId   = (item) => (itemKind(item) === 'alert' ? item.alert_id : item.routine_cid);
+// Encode a linked item to its picker option value ("r:<cid>" | "a:<id>"), so the
+// sheet can seed its checkmarks from the current selection and buildItem() can
+// round-trip a picked value back to an item.
+const encodeItem = (item) => (itemKind(item) === 'alert' ? `a:${itemId(item)}` : `r:${itemId(item)}`);
+
+// Sentinel option values for the "create a new …" rows in the add sheet.
+const ADD_ROUTINE = '__add_routine__';
+const ADD_ALERT   = '__add_alert__';
+
+export default function RoutineList({
+    routines, alerts = [], linked, label, onChange,
+    // Tapping a linked routine row opens that routine in its editor (optional —
+    // the row name becomes tappable only when this is supplied). Receives the
+    // routine_cid. Alerts are not affected.
+    onOpenRoutine,
+    // Unique drag scope. Defaults to `label`; pass an explicit key when several
+    // RoutineLists share one label (e.g. one "Run" per program-grid row) so their
+    // drag data-attributes don't collide.
+    dragKey,
+    // "＋ New …" flow (optional — rows appear only when the callback is given):
+    active, onCreateRoutine, onCreateAlert,
+    newRoutineId, newAlertId, onConsumeNewRoutine, onConsumeNewAlert,
+}) {
+    const { t } = useT();
+    const [sheetOpen, setSheetOpen] = useState(false);
+    // Ids picked in the currently-open sheet, committed together on close — the
+    // same buffered multi-select the Kit member picker uses. Reset each open.
+    const [pending,   setPending]   = useState([]);
+
+    const keyRef = useRef(0);
+    const nextKey = () => `al-${++keyRef.current}`;
+
+    // Armed while the user is off creating a new routine/alert in its editor;
+    // the baseline is the newest id at arm time, so only an id that changed on
+    // return (something was actually created) gets auto-appended.
+    const [awaiting,  setAwaiting]  = useState(null); // null | 'routine' | 'alert'
+    const baselineRef = useRef(null);
+    const [scrollKey, setScrollKey] = useState(null); // _key of a freshly added row to scroll to
+
+    const dragAttr = `al-row-${String(dragKey ?? label).replace(/\s+/g, '-').toLowerCase()}`;
+
+    const { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, getRowStyle } = useDragReorder(
+        dragAttr,
+        (from, to) => {
+            const arr = [...linked];
+            const [item] = arr.splice(from, 1);
+            arr.splice(to, 0, item);
+            onChange(arr.map((a, i) => ({ ...a, execution_order: i + 1 })));
+        }
+    );
+
+    // Append a linked item (routine or alert) to the end and remember its key so
+    // the new row scrolls into view. One path for both manual picks and the
+    // auto-append after creating a new routine/alert.
+    function appendItem(item) {
+        const _key = nextKey();
+        onChange([...linked, { ...item, execution_order: linked.length + 1, _key }]);
+        setScrollKey(_key);
+    }
+
+    // Picker option values encode kind so routines and alerts never collide:
+    //   "r:<routine_cid>" | "a:<alert_id>". Resolve one to a bare linked item.
+    function buildItem(value) {
+        const [tag, ...rest] = value.split(':');
+        const id = rest.join(':');
+        if (tag === 'a') {
+            const alert = (alerts || []).find(a => a.alert_id === id);
+            return alert ? { kind: 'alert', alert_id: id, name: alert.name } : null;
+        }
+        const routine = (routines || []).find(r => r.routine_cid === id);
+        return routine ? { kind: 'routine', routine_cid: id, name: routine.name } : null;
+    }
+
+    // Sheet tap router: the "＋ New …" rows arm the create round-trip (and leave
+    // the sheet — it portals to <body>, so it would float over the pushed editor);
+    // every other row toggles into the pending buffer, committed on close.
+    function handlePick(value) {
+        if (value === ADD_ROUTINE) { arm('routine', newRoutineId, onCreateRoutine); return; }
+        if (value === ADD_ALERT)   { arm('alert',   newAlertId,   onCreateAlert);   return; }
+        setPending(prev => prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]);
+    }
+
+    // `pending` is the full desired selection (seeded from linked, then toggled).
+    // Reconcile it against the current list: keep existing items (with their order
+    // and metadata) for values still checked, drop unchecked ones, and append the
+    // newly checked. One list update, renumbered, then close.
+    function commitSheet() {
+        const existingByVal = new Map(linked.map(it => [encodeItem(it), it]));
+        const next = pending
+            .map(val => existingByVal.get(val) ?? buildItem(val))
+            .filter(Boolean)
+            .map((it, i) => ({ ...it, execution_order: i + 1, _key: it._key ?? nextKey() }));
+        onChange(next);
+        // Scroll to the last freshly-added row, if any were newly checked.
+        const added = next.filter(it => !existingByVal.has(encodeItem(it)));
+        if (added.length) setScrollKey(added[added.length - 1]._key);
+        setPending([]);
+        setSheetOpen(false);
+    }
+
+    function arm(kind, baselineId, openEditor) {
+        baselineRef.current = baselineId ?? null;
+        setAwaiting(kind);
+        setSheetOpen(false);
+        openEditor?.();
+    }
+
+    // On return from the editor (this list's page is active again), auto-append
+    // the newly created routine/alert if one appeared (id changed vs. the arm-time
+    // baseline), then disarm. No sheet reopen — the item is now linked, not in the
+    // picker. Backing out without creating leaves the list untouched.
+    useEffect(() => {
+        if (!awaiting || !active) return;
+        if (awaiting === 'routine' && newRoutineId != null && newRoutineId !== baselineRef.current) {
+            appendItem({ kind: 'routine', routine_cid: newRoutineId,
+                         name: (routines || []).find(r => r.routine_cid === newRoutineId)?.name });
+            onConsumeNewRoutine?.();
+        } else if (awaiting === 'alert' && newAlertId != null && newAlertId !== baselineRef.current) {
+            appendItem({ kind: 'alert', alert_id: newAlertId,
+                         name: (alerts || []).find(a => a.alert_id === newAlertId)?.name });
+            onConsumeNewAlert?.();
+        }
+        setAwaiting(null);
+    }, [awaiting, active, newRoutineId, newAlertId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    function removeItem(index) {
+        onChange(
+            linked.filter((_, i) => i !== index)
+                  .map((a, i) => ({ ...a, execution_order: i + 1 }))
+        );
+    }
+
+    // Full routine lookup so a linked routine that is broken can be flagged
+    // inline — the same way the routine editor flags a broken action.
+    const routineByCid = new Map((routines || []).map(r => [r.routine_cid, r]));
+    function brokenMissing(item) {
+        if (itemKind(item) !== 'routine') return null;
+        const full = routineByCid.get(itemId(item));
+        if (!full) return null;
+        const refs = (full.actions || []).filter(a => a.is_broken && a.broken_cid).map(a => a.broken_cid);
+        if (full.is_broken !== 1 && refs.length === 0) return null;
+        return refs.length > 0 ? refs.join(', ') : t('routinelist.unknown_ref');
+    }
+
+    const options = [
+        ...(routines || [])
+            .map(r => ({ value: `r:${r.routine_cid}`, label: r.name || r.routine_cid, icon: <ActionIcon /> })),
+        ...(alerts || [])
+            .filter(a => !a.is_system)
+            .map(a => ({ value: `a:${a.alert_id}`, label: a.name || a.alert_id, icon: <AlertIcon /> })),
+        // Hoisted to the top: create a brand-new routine/alert, then return
+        // here with it linked (action rows don't close the sheet themselves).
+        ...newItemOption(ADD_ROUTINE, t('noun.routine'), !!onCreateRoutine),
+        ...newItemOption(ADD_ALERT,   t('noun.alert'),   !!onCreateAlert),
+    ];
+
+    return (
+        <div className="separator-line">
+            <div className="section-header">
+                <div className="name font-lg dim">
+                    {label}
+                    {options.length > 0 && (
+                        <button className="btn btn-icon btn-icon--small" title={t('common.add')}
+                            onClick={() => { setPending(linked.map(encodeItem)); setSheetOpen(true); }}><AddIcon/></button>
+                    )}
+                </div>
+            </div>
+
+            {linked.length === 0 && (
+                <p className="detail-empty">{t('routinelist.nothing_linked')}</p>
+            )}
+
+            {linked.map((item, index) => {
+                const missing = brokenMissing(item);
+                const canOpen = itemKind(item) === 'routine' && !!onOpenRoutine;
+                return (
+                <div key={item._key ?? index}
+                    ref={el => {
+                        if (el && scrollKey && item._key === scrollKey) {
+                            el.scrollIntoView({ block: 'nearest' });
+                            setScrollKey(null);
+                        }
+                    }}
+                    data-placeholder={`${dragAttr}-${index}`}
+                    {...{ [`data-${dragAttr}`]: index }}
+                    style={{ ...getRowStyle(index), ...(missing ? { background: 'rgba(255, 183, 77, 0.07)', borderRadius: 4 } : {}) }}>
+                    <SwipeToDelete className="item-row" onDelete={() => removeItem(index)}>
+                        <div className="item-header">
+                            <span className="font-md"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, ...(canOpen ? { cursor: 'pointer' } : {}) }}
+                                onClick={canOpen ? () => onOpenRoutine(itemId(item)) : undefined}>
+                                {item.execution_order}: {itemKind(item) === 'alert' ? <AlertIcon /> : <ActionIcon />}{item.name || itemId(item)}
+                            </span>
+                            <div className="row-actions">
+                                {linked.length > 1 && (
+                                    <span className="btn btn-icon drag-handle" title={t('home.drag_reorder')}
+                                        onPointerDown={e => onPointerDown(e, index)}
+                                        onPointerMove={onPointerMove}
+                                        onPointerUp={onPointerUp}
+                                        onPointerCancel={onPointerCancel}><DragIcon /></span>
+                                )}
+                            </div>
+                        </div>
+                        {missing && (
+                            <div style={{ paddingLeft: 4 }}>
+                                <span className="font-sm" style={{ color: 'var(--palette-amber)' }}>{t('routinelist.broken_missing', { refs: missing })}</span>
+                            </div>
+                        )}
+                    </SwipeToDelete>
+                </div>
+                );
+            })}
+
+            <BottomSheet
+                open={sheetOpen}
+                title={t('routinelist.add_sheet_title', { label })}
+                options={options}
+                multiSelect
+                values={pending}
+                onSelect={handlePick}
+                onClose={commitSheet}
+                onCancel={() => { setPending([]); setSheetOpen(false); }}
+            />
+        </div>
+    );
+}

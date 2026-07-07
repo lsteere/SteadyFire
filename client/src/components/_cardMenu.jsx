@@ -1,0 +1,72 @@
+// ============================================================================
+// _cardMenu.jsx — Card kebab menu (shared)
+// ============================================================================
+// The "⋮" options menu on a collapsed card. Renders the trigger button and a
+// fixed-position panel anchored to it (fixed escapes the card's overflow and
+// scroll containers). Flips above the button when there isn't room below, so
+// cards near the bottom of the screen don't clip the menu.
+//
+// Props:
+//   title    — button tooltip (default 'Actions')
+//   btnStyle — optional style object for the trigger button
+//   children — render prop: receives close() so menu items can dismiss it
+//
+// Usage:
+//   <CardMenu>
+//       {close => (<>
+//           <div className="drawer-item" onClick={() => { close(); doThing(); }}>…</div>
+//       </>)}
+//   </CardMenu>
+
+import { useState, useRef, useEffect } from 'react';
+import { MenuIcon } from '../utils/Icons.jsx';
+import { useT } from '../context/I18nContext.jsx';
+
+const _MENU_HEIGHT = 160;   // approx height of the options panel
+
+export default function CardMenu({ title, btnStyle, children }) {
+    const { t } = useT();
+    const [isOpen, setIsOpen] = useState(false);
+    const [pos,    setPos]    = useState({});
+    const panelRef = useRef(null);
+    const btnRef   = useRef(null);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        function handleDown(e) {
+            if (panelRef.current && !panelRef.current.contains(e.target) &&
+                btnRef.current   && !btnRef.current.contains(e.target)) {
+                setIsOpen(false);
+            }
+        }
+        document.addEventListener('pointerdown', handleDown);
+        return () => document.removeEventListener('pointerdown', handleDown);
+    }, [isOpen]);
+
+    function toggle(e) {
+        e.stopPropagation();
+        if (btnRef.current) {
+            const r     = btnRef.current.getBoundingClientRect();
+            const right = window.innerWidth - r.right;
+            if (window.innerHeight - r.bottom < _MENU_HEIGHT + 8) {
+                setPos({ bottom: window.innerHeight - r.top + 4, right });
+            } else {
+                setPos({ top: r.bottom + 4, right });
+            }
+        }
+        setIsOpen(o => !o);
+    }
+
+    return (
+        <>
+            <button ref={btnRef} className="btn btn-icon" title={title ?? t('common.actions')} style={btnStyle} onClick={toggle}>
+                <MenuIcon />
+            </button>
+            {isOpen && (
+                <div ref={panelRef} className="card-menu-panel" style={pos}>
+                    {children(() => setIsOpen(false))}
+                </div>
+            )}
+        </>
+    );
+}

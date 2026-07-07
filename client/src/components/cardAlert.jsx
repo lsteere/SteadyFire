@@ -1,0 +1,113 @@
+// ============================================================================
+// cardAlert.jsx
+// ============================================================================
+// Alert summary card for the alerts list. Tapping it opens the full-screen
+// editor (pageAlertEdit.jsx) via onOpenEdit; the card itself only renders the
+// summary plus the enable / test / duplicate affordances.
+//
+// Built on <EditableCard>, which owns swipe-to-delete + status indicator +
+// card menu + duplicate-confirm modal; this card supplies the summary content
+// (priority/system badges, action count), the Test button, and the async
+// toggle/duplicate bodies.
+//
+// Props:
+//   alert        — alert summary (alert_id, name, is_active, is_emergency, …)
+//   send         — server comms function
+//   onOpenEdit(alert) — open the editor page for this alert
+//   onDelete(alert_id)  — request delete confirm in the parent
+//   onUpdate(alert)     — patch the alert in the parent list (enable toggle)
+//   onDuplicate(alert)  — append a duplicated alert to the parent list
+
+import { useState } from 'react';
+import { COMMANDS } from '../../../shared/Shared.js';
+import { RunIcon, LockIcon } from '../utils/Icons.jsx';
+import { PRIORITY_STYLE } from '../utils/priority.js';
+import EditableCard from './_editableCard.jsx';
+import { useT } from '../context/I18nContext.jsx';
+
+function PriorityBadge({ priority }) {
+    const { t } = useT();
+    const s = PRIORITY_STYLE[priority] || PRIORITY_STYLE.normal;
+    return (
+        <span style={{ ...s, fontSize: '0.72rem', fontWeight: 600, padding: '1px 7px', borderRadius: 10 }}>
+            {t('priority.' + priority)}
+        </span>
+    );
+}
+
+export default function CardAlert({ alert, send, onOpenEdit, onDelete, onUpdate, onDuplicate }) {
+    const { t } = useT();
+    const [testing, setTesting] = useState(false);
+
+    const actionCount = alert.actions?.length ?? 0;
+
+    async function handleToggle() {
+        const new_active = alert.is_active ? 0 : 1;
+        onUpdate?.({ ...alert, is_active: new_active });
+        try { await send(COMMANDS.ALERT_UPDATE, { alert_id: alert.alert_id, is_active: new_active }); }
+        catch { onUpdate?.({ ...alert, is_active: alert.is_active }); }
+    }
+
+    async function handleTest() {
+        if (testing) return;
+        setTesting(true);
+        try { await send(COMMANDS.ALERT_TEST, { alert_id: alert.alert_id }); }
+        finally { setTesting(false); }
+    }
+
+    async function duplicate() {
+        const result = await send(COMMANDS.ALERT_CREATE, {
+            name: t('common.copy_of', { name: alert.name }),
+            description:      alert.description      ?? null,
+            priority:         alert.is_emergency ? 'urgent' : (alert.priority ?? 'normal'),
+            is_emergency:     alert.is_emergency     ?? 0,
+            message_template: alert.message_template ?? null,
+        });
+        for (const action of (alert.actions ?? [])) {
+            const { action_id, alert_id, ...rest } = action;
+            await send(COMMANDS.ALERT_ACTION_UPSERT, { alert_id: result.alert_id, ...rest });
+        }
+        const { actions } = await send(COMMANDS.ALERT_GET, { alert_id: result.alert_id });
+        onDuplicate?.({
+            alert_id: result.alert_id, _local_key: `dup-${result.alert_id}`,
+            name: t('common.copy_of', { name: alert.name }), description: alert.description ?? null,
+            priority: alert.priority ?? 'normal', is_emergency: alert.is_emergency ?? 0,
+            is_active: 1, is_system: 0, actions,
+        });
+    }
+
+    return (
+        <EditableCard
+            saved={!!alert.alert_id}
+            enabled={!!alert.is_active}
+            name={alert.name}
+            nameAccessories={<>
+                {!!alert.is_system && <LockIcon />}
+                <PriorityBadge priority={alert.is_emergency ? 'emergency' : 'normal'} />
+                {!!alert.is_system && (
+                    <span style={{ fontSize: '0.72rem', fontWeight: 600, padding: '1px 7px', borderRadius: 10, background: 'var(--surface2)', color: 'var(--text-muted)' }}>{t('cardalert.system')}</span>
+                )}
+            </>}
+            onOpen={() => { if (alert.alert_id) onOpenEdit(alert); }}
+            onDelete={() => onDelete(alert.alert_id)}
+            onToggle={handleToggle}
+            onDuplicate={duplicate}
+            duplicateTitle={t('cardalert.duplicate_title')}
+            duplicateBody={t('watch.duplicate_body', { name: alert.name })}
+            swipe={!alert.is_system}
+            rightActions={alert.alert_id && (
+                <button className="btn btn-icon" title={testing ? t('cardalert.testing') : t('serverconfig.test')}
+                        onClick={handleTest} disabled={testing}><RunIcon /></button>
+            )}
+        >
+            <div className="font-sm dim">
+                {`(${t('cardroutine.action_count', { count: actionCount })})`}
+            </div>
+            {alert.description && (
+                <div className="item-desc">
+                    <span className="font-sm dim">{alert.description}</span>
+                </div>
+            )}
+        </EditableCard>
+    );
+}

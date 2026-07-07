@@ -1,0 +1,68 @@
+{
+    "port": 8080,
+    "pwaPort": 8443,
+    "matterServerUrl": "ws://localhost:5580/ws",
+
+    "_yolink_comment": "Second protocol adapter (cloud REST + MQTT). Get UAC id/secret from the YoLink app: Settings > Account > Advanced Settings > User Access Credentials. The secret is a credential — put it in .env as YOLINK_UAC_SECRET, not here.",
+    "yolink": {
+        "enabled": false,
+        "uac_id": "ua_XXXXXXXXXXXXXXXX",
+        "api_url": "https://api.yosmart.com/open/yolink/v2/api",
+        "token_url": "https://api.yosmart.com/open/yolink/token",
+        "mqtt_url": "mqtt://api.yosmart.com:8003"
+    },
+
+    "db": {
+        "type": "sqlite",
+        "path": "./data/auto.db"
+    },
+    "_db_postgres_example": {
+        "type":     "postgres",
+        "host":     "localhost",
+        "port":     5432,
+        "user":     "your_db_user",
+        "database": "your_db_name"
+    },
+
+    "_update_check_comment": "Checks GitHub for a newer release and shows an 'Update available' notice in the client. No code is downloaded or run automatically.",
+    "update_check": {
+        "enabled": true,
+        "repo": "lsteere/RapidFyer"
+    },
+
+    "ntfy": {
+        "base_url": "http://localhost:8090"
+    },
+
+    "email": {
+        "host":   "smtp.protonmail.ch",
+        "port":   587,
+        "secure": false,
+        "user":   "you@proton.me",
+        "from":   "RapidFyer <you@proton.me>"
+    },
+
+    "_piper_comment": "Optional TTS voice for audio alerts. Download a PERMISSIVELY-licensed Piper voice (e.g. en_US-ljspeech, public domain) from https://huggingface.co/rhasspy/piper-voices — check each voice's MODEL_CARD; some are research-only or non-commercial.",
+    "piper_model": "/opt/rapidfyer/voices/en_US-ljspeech-medium.onnx",
+    "sounds_dir":  "./sounds",
+
+    "user_override_default_seconds": 0,
+
+    "invite": {
+        "public_url": "http://YOUR_LAN_IP:8443",
+        "invite_expiry_days": 7,
+        "reset_expiry_hours": 24
+    },
+
+    "health": {
+        "poll_seconds": 30,
+        "fail_threshold": 2,
+        "gateway": null
+    },
+
+    "notification_defaults": {
+        "audio": { "is_active": false, "alsa_device": "" },
+        "email": { "is_active": false, "recipients": "all" },
+        "sms":   { "is_active": false, "recipients": "all" }
+    }
+}

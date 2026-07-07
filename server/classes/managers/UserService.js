@@ -1,0 +1,304 @@
+// ============================================================================
+// USER SERVICE
+// ============================================================================
+// Manages user accounts and per-user settings.
+//
+// Responsibilities:
+// - createInvited: admin-only, invite-gated account creation (the normal path).
+// - getOrCreateByEmail: finds existing user or creates one with defaults. Now
+//   reserved for genuine first-run bootstrap (see Commands USER_LOGIN); it must
+//   NOT be exposed on any post-bootstrap network path — accounts are otherwise
+//   created only via createInvited.
+// - update: merges a settings patch into the stored settings JSON.
+// - delete: removes a user record.
+//
+// Default settings applied at record creation (not at SQL level):
+//   theme                "light"
+//   timezone             server IANA timezone via Intl.DateTimeFormat
+//   time_format          "12h"
+//   date_format          "MDY"
+//   temperature          "C"
+//   quiet_start          null  (ISO time string e.g. "22:00", null = no quiet hours)
+//   quiet_end            null
+//   developer_mode       0
+//   show_quick_note_fab  0
+// ============================================================================
+
+import { log, buildUUID } from '../../../shared/Utils.js';
+
+function defaultSettings() {
+    return {
+        theme:                'light',
+        timezone:             Intl.DateTimeFormat().resolvedOptions().timeZone,
+        time_format:          '12h',
+        date_format:          'MDY',
+        temperature:          'C',
+        quiet_start:          null,
+        quiet_end:            null,
+        developer_mode:       0,
+        show_quick_note_fab:  0,
+    };
+}
+
+export class UserService {
+    constructor(app) {
+        this.app = app;
+    }
+
+    // Notification holds in-memory maps of user rows (role checks, quiet-hours
+    // settings) and per-user channels/prefs. Every user_account write must
+    // refresh them or delivery decisions run on stale data until restart —
+    // quiet-hours edits ignored, role-targeted email following old roles,
+    // deleted users still receiving mail. Loaders never throw.
+    async _refreshNotificationUsers({ deleted = false } = {}) {
+        await this.app.Notification?._loadUsers?.();
+        if (deleted) {
+            // notification_channel / notification_pref rows cascade on user
+            // delete — drop them from memory too.
+            await this.app.Notification?._loadChannels?.();
+            await this.app.Notification?._loadPrefs?.();
+        }
+    }
+
+    // ========================================================================
+    // PUBLIC API
+    // ========================================================================
+
+    /**
+     * Find user by email, updating last_seen_at, or create a new record with
+     * that email. Email is stored normalized to lowercase.
+     *
+     * @param {string} email
+     * @returns {object} user row with settings as parsed object
+     */
+    async getOrCreateByEmail(email) {
+        const normalized = email.trim().toLowerCase();
+        const now = new Date().toISOString();
+
+        const row = await this.app.Database.get(
+            `SELECT * FROM user_account WHERE email = ?`, [normalized]
+        );
+        if (row) {
+            await this.app.Database.run(
+                `UPDATE user_account SET last_seen_at = ? WHERE user_id = ?`,
+                [now, row.user_id]
+            );
+            return this._parse({ ...row, last_seen_at: now });
+        }
+
+        // Create new user with server-generated UUID, email, and full defaults
+        const new_id   = buildUUID('User');
+        const settings = defaultSettings();
+        await this.app.Database.run(
+            `INSERT INTO user_account (user_id, email, settings, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)`,
+            [new_id, normalized, JSON.stringify(settings), now, now]
+        );
+        log(this.app, 'INFO', 'UserService', `New user created by email: ${new_id}`);
+        await this._refreshNotificationUsers();
+        return {
+            user_id: new_id, email: normalized, password_hash: null, display_name: null,
+            settings, created_at: now, last_seen_at: now,
+        };
+    }
+
+    /**
+     * Merge a partial settings patch into stored settings and persist.
+     * Throws if user_id does not exist.
+     *
+     * @param {string} user_id
+     * @param {object} patch — partial settings object
+     * @returns {object} updated user row with settings as parsed object
+     */
+    async update(user_id, patch) {
+        const row = await this.app.Database.get(
+            `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
+        );
+        if (!row) throw new Error(`User not found: ${user_id}`);
+
+        const current  = this._parseSettings(row.settings);
+        const settings = { ...current, ...patch };
+        const now      = new Date().toISOString();
+
+        await this.app.Database.run(
+            `UPDATE user_account SET settings = ?, last_seen_at = ? WHERE user_id = ?`,
+            [JSON.stringify(settings), now, user_id]
+        );
+        log(this.app, 'INFO', 'UserService', `User settings updated: ${user_id}`);
+        await this._refreshNotificationUsers();   // quiet-hours live here
+        return this._parse({ ...row, settings: JSON.stringify(settings), last_seen_at: now });
+    }
+
+    /**
+     * Update a user's profile fields (display_name and/or email).
+     * Pass undefined to leave a field unchanged; display_name may be null to
+     * clear it. Email is normalized, must be valid, and must not belong to
+     * another account. Throws if user_id does not exist.
+     *
+     * @param {string} user_id
+     * @param {object} fields — { display_name?, email? }
+     * @returns {object} updated user row with settings as parsed object
+     */
+    async updateProfile(user_id, { display_name, email } = {}) {
+        const row = await this.app.Database.get(
+            `SELECT user_id FROM user_account WHERE user_id = ?`, [user_id]
+        );
+        if (!row) throw new Error(`User not found: ${user_id}`);
+
+        const sets = [];
+        const vals = [];
+        if (display_name !== undefined) {
+            sets.push('display_name = ?');
+            vals.push(display_name || null);
+        }
+        if (email !== undefined) {
+            const normalized = String(email).trim().toLowerCase();
+            if (!normalized.includes('@')) throw new Error('A valid email is required');
+            const taken = await this.app.Database.get(
+                `SELECT user_id FROM user_account WHERE email = ? AND user_id != ?`,
+                [normalized, user_id]
+            );
+            if (taken) throw new Error('Email already in use by another account');
+            sets.push('email = ?');
+            vals.push(normalized);
+        }
+        if (sets.length === 0) throw new Error('Nothing to update');
+
+        await this.app.Database.run(
+            `UPDATE user_account SET ${sets.join(', ')} WHERE user_id = ?`,
+            [...vals, user_id]
+        );
+        log(this.app, 'INFO', 'UserService', `User profile updated: ${user_id}`);
+        await this._refreshNotificationUsers();   // email targeting lives here
+        return this.getById(user_id);
+    }
+
+    /**
+     * Delete a user account.
+     * Throws if user_id does not exist.
+     *
+     * @param {string} user_id
+     */
+    async delete(user_id) {
+        const row = await this.app.Database.get(
+            `SELECT user_id FROM user_account WHERE user_id = ?`, [user_id]
+        );
+        if (!row) throw new Error(`User not found: ${user_id}`);
+        await this.app.Database.run(`DELETE FROM user_account WHERE user_id = ?`, [user_id]);
+        log(this.app, 'INFO', 'UserService', `User deleted: ${user_id}`);
+        await this._refreshNotificationUsers({ deleted: true });
+    }
+
+    /**
+     * Find a user by user_id. Returns null if not found.
+     *
+     * @param {string} user_id
+     * @returns {object|null} parsed user row, or null
+     */
+    async getById(user_id) {
+        const row = await this.app.Database.get(
+            `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
+        );
+        return row ? this._parse(row) : null;
+    }
+
+    /**
+     * Update the role column for a user account.
+     * Throws if user_id does not exist.
+     *
+     * @param {string} user_id
+     * @param {string} role — ampersand-delimited privilege string e.g. "user&admin"
+     * @returns {object} updated user row with settings as parsed object
+     */
+    async updateRole(user_id, role) {
+        const row = await this.app.Database.get(
+            `SELECT user_id FROM user_account WHERE user_id = ?`, [user_id]
+        );
+        if (!row) throw new Error(`User not found: ${user_id}`);
+        await this.app.Database.run(
+            `UPDATE user_account SET role = ? WHERE user_id = ?`, [role, user_id]
+        );
+        log(this.app, 'INFO', 'UserService', `User role updated: ${user_id} → ${role}`);
+        await this._refreshNotificationUsers();   // role-targeted email + inbox admin filter
+        return this.getById(user_id);
+    }
+
+    /**
+     * Create a new, invited user: email + role, no password. The account is
+     * claimed later via an invite token (see Session.createInviteToken).
+     * Throws if the email is already taken.
+     *
+     * @param {string} email
+     * @param {string} role          — ampersand-delimited privilege string
+     * @param {string|null} display_name
+     * @returns {object} the created user row, parsed
+     */
+    async createInvited(email, role, display_name = null) {
+        const normalized = email.trim().toLowerCase();
+        const existing = await this.app.Database.get(
+            `SELECT user_id FROM user_account WHERE email = ?`, [normalized]
+        );
+        if (existing) throw new Error(`A user with email ${normalized} already exists`);
+
+        const new_id   = buildUUID('User');
+        const settings = defaultSettings();
+        const now      = new Date().toISOString();
+        await this.app.Database.run(
+            `INSERT INTO user_account
+                (user_id, email, display_name, settings, role, created_at, last_seen_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [new_id, normalized, display_name, JSON.stringify(settings), role, now, now]
+        );
+        log(this.app, 'INFO', 'UserService', `Invited user created: ${new_id} (${normalized})`);
+        await this._refreshNotificationUsers();
+        return this.getById(new_id);
+    }
+
+    /**
+     * Clear a user's password hash, forcing them back through the
+     * set-password flow on next login. Throws if user_id does not exist.
+     *
+     * @param {string} user_id
+     */
+    async clearPassword(user_id) {
+        const row = await this.app.Database.get(
+            `SELECT user_id FROM user_account WHERE user_id = ?`, [user_id]
+        );
+        if (!row) throw new Error(`User not found: ${user_id}`);
+        await this.app.Database.run(
+            `UPDATE user_account SET password_hash = NULL WHERE user_id = ?`, [user_id]
+        );
+        log(this.app, 'INFO', 'UserService', `Password cleared (force reset): ${user_id}`);
+    }
+
+    // Parse a raw user_account database row into the canonical user shape
+    // (settings as a populated object with all defaults filled in). Used by
+    // any handler that fetched the row outside of UserService.
+    parse(row) {
+        return this._parse(row);
+    }
+
+    // ========================================================================
+    // PRIVATE
+    // ========================================================================
+
+    // Safely parse a raw settings value from the database.
+    // Returns {} on null, empty string, or invalid JSON — never throws.
+    _parseSettings(raw) {
+        if (typeof raw === 'string' && raw.trim()) {
+            try { return JSON.parse(raw); } catch { return {}; }
+        }
+        if (raw && typeof raw === 'object') return raw;
+        return {};
+    }
+
+    // Parse a raw database row, merging settings with defaults so missing
+    // keys are always filled in (handles null, empty, or partial settings).
+    _parse(row) {
+        const parsed = this._parseSettings(row.settings);
+        const out = { ...row, settings: { ...defaultSettings(), ...parsed } };
+        // Resolved capability list for client-side UI gating. The server still
+        // re-checks every request from the role string; this is convenience only.
+        out.caps = this.app.Authz ? [...this.app.Authz.capsForRole(row.role)] : [];
+        return out;
+    }
+}

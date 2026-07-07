@@ -1,0 +1,322 @@
+/* ============================================================================
+   pageNotes.module.css — Notes page (text notes + to-do checklists)
+   Reuses global .card / .card-grid / .drawer-item / .btn / .row-name-input.
+   Only note-specific layout lives here.
+   ============================================================================ */
+
+/* Wraps a whole card so it can be swiped left to delete (owner only). Clipping
+   is applied inline only while swiping (so the card's ⋯ menu isn't clipped at
+   rest); the red backdrop is likewise only rendered during the swipe. */
+.cardSwipeWrap {
+    position: relative;
+    border-radius: var(--radius);
+}
+
+.cardDeleteBg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 18px;
+    background: var(--danger);
+    color: #fff;
+}
+
+/* Slide-right archive backdrop — mirror of the delete backdrop, revealed on the
+   left edge as the card moves right. Non-destructive, so it uses the accent. */
+.cardArchiveBg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding-left: 18px;
+    background: var(--accent);
+    color: #fff;
+}
+
+/* Post-swipe undo affordance: covers the row/card during the 2s grace window,
+   tinted with the pending action's colour (danger = delete, accent = archive).
+   z-index sits above the sticky card header (z 5) so a pinned header can't
+   poke through the tint while the undo window is showing. */
+.undoOverlay {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 14px;
+    color: #fff;
+    border-radius: inherit;
+}
+
+.undoLabel {
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.undoCancel {
+    background: rgba(255, 255, 255, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    color: #fff;
+    border-radius: 6px;
+    padding: 4px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+/* Thin countdown bar pinned to the bottom of the undo overlay; shrinks from
+   full width to 0 over the grace window (duration set inline per undoMs). */
+.undoProgress {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 6px;
+    width: 100%;
+    background: rgba(255, 255, 255, 0.85);
+    transform-origin: left center;
+    animation: undoCountdown linear forwards;
+}
+
+@keyframes undoCountdown {
+    from { transform: scaleX(1); }
+    to   { transform: scaleX(0); }
+}
+
+/* Current ⇄ Archived view toggle (mirrors the .tab pattern used elsewhere). */
+.viewTabs {
+    display: flex;
+    gap: 4px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.tab {
+    padding: 6px 14px;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+
+.tabActive {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+}
+
+/* Archived view: a read-only history card with an un-archive action. */
+.archivedMeta {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.archivedPreview {
+    font-size: 0.9rem;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.noteHeader {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* Layout only — typography comes from the global .font-lg .dim classes applied
+   alongside this one, matching the centralized CollapseCard title exactly. */
+.noteTitle {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+    word-break: break-word;
+}
+
+.syncBadge {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+/* Thin notice shown under the AI card while header filters are active. */
+.filterNotice {
+    padding: 4px 12px;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.textBody {
+    width: 100%;
+    min-height: 70px;
+    box-sizing: border-box;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    padding: 6px 8px;
+    outline: none;
+    resize: none;
+    overflow: hidden;
+    font-family: inherit;
+    font-size: 0.9rem;
+}
+
+.todoList {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+/* Wrapper clips the row so the red delete backdrop only shows as the row slides. */
+.todoRowWrap {
+    position: relative;
+    overflow: hidden;
+    border-radius: 4px;
+}
+
+.todoDeleteBg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 14px;
+    background: var(--danger);
+    color: #fff;
+}
+
+/* Slide-right archive backdrop for a to-do item (mirror of the delete one). */
+.todoArchiveBg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding-left: 14px;
+    background: var(--accent);
+    color: #fff;
+}
+
+/* Archived to-do item rows in the Archived view. */
+.archivedItem {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.archivedItemMain {
+    flex: 1;
+    min-width: 0;
+}
+
+.archivedItemText {
+    font-size: 0.9rem;
+    word-break: break-word;
+}
+
+.todoRow {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 4px;
+    background: var(--surface2);
+}
+
+/* Holds the editable text + its placeholder; flex:1 so it fills the row to the
+   right of the checkbox. */
+.todoBody {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+/* Contain the floated icon cluster (its sibling .todoInput's text wraps around
+   it) so the row grows to include the icons even when the text is shorter. */
+.todoBody::after {
+    content: '';
+    display: block;
+    clear: both;
+}
+
+/* Placeholder over the empty editable (contentEditable has no native one). */
+.todoPlaceholder {
+    position: absolute;
+    top: 0;
+    left: 0;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    line-height: 20px;
+    pointer-events: none;
+}
+
+/* Flag · star · drag, floated to the top-right so the to-do text wraps around
+   them. Drag sits rightmost. */
+.todoIconFloat {
+    float: right;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 4px 8px;
+}
+
+/* Conflict note under a duplicated to-do item (same item edited two ways).
+   position:relative lifts it above the absolutely-positioned delete backdrop,
+   which otherwise paints over this non-positioned sibling. */
+.itemConflict {
+    position: relative;
+    font-size: 0.72rem;
+    line-height: 1.3;
+    color: var(--palette-amber);
+    background: var(--surface2);
+    padding: 0 4px 5px 40px;
+}
+
+.todoCheck {
+    display: flex;
+    align-items: center;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    /* Neutral icon color, matching the other header/row icons. The flag/star/drag
+       buttons that reuse this class set their own active colors inline. */
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+/* Editable to-do text (contentEditable div, not a textarea — text needs to flow
+   around the floated .todoIconFloat sibling, which a textarea can't do). Holds
+   only text nodes; the icon cluster lives outside it. */
+.todoInput {
+    min-height: 20px;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.9rem;
+    line-height: 20px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: text;
+}
+
+.todoInputDone {
+    text-decoration: line-through;
+    color: var(--text-muted);
+}
