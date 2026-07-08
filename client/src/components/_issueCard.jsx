@@ -14,11 +14,13 @@
 //   expanded — true while this card's editor is open → no tint
 //   children — the CardRoutine / CardWatch content
 
-import { brokenCardStatus } from '../utils/helpers.js';
+import { recordHealth } from '../utils/helpers.js';
 
 export default function IssueCard({ record, devices, routines, expanded, children }) {
+    // recordHealth adds the structural "does nothing" case (watch with no routine,
+    // routine with no actions) on top of the device-driven brokenCardStatus.
     return (
-        <div className="card" data-status={expanded ? undefined : brokenCardStatus(record, devices, routines)}>
+        <div className="card" data-status={expanded ? undefined : recordHealth(record, devices, routines).status}>
             {children}
         </div>
     );

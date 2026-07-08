@@ -24,6 +24,7 @@
 
 import { COMMANDS } from '../../../shared/Shared.js';
 import { RunIcon }  from '../utils/Icons.jsx';
+import { recordHealth } from '../utils/helpers.js';
 import EditableCard from './_editableCard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
@@ -32,6 +33,12 @@ export default function CardRoutine({ auto, send, triggers = [], onOpenEdit, onD
     const hasBroken    = auto.actions?.some(a => a.is_broken);
     const actionCount  = auto.actions?.length ?? auto.action_count ?? 0;
     const triggerCount = triggers.filter(t => (t.routine_cids || []).includes(auto.routine_cid)).length;
+
+    // Plain-language reason when this routine is broken (does nothing / dangling
+    // device). Same health resolver the watch card uses; devices/routines aren't
+    // threaded here because a routine has no transitive breakage and a direct
+    // is_broken flag resolves without them. Suppressed for unsaved drafts.
+    const { reasonKey } = auto.routine_cid ? recordHealth(auto) : { reasonKey: null };
 
     async function handleToggle() {
         const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
@@ -90,6 +97,9 @@ export default function CardRoutine({ auto, send, triggers = [], onOpenEdit, onD
                 <div className="font-sm dim">
                     {`(${t('cardroutine.action_count', { count: actionCount })}) (${t('cardroutine.trigger_count', { count: triggerCount })})`}
                 </div>
+            )}
+            {reasonKey && (
+                <div className="font-sm" style={{ color: 'var(--danger)' }}>{t(reasonKey)}</div>
             )}
             {auto.description && (
                 <div className="item-desc">

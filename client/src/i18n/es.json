@@ -350,6 +350,8 @@
   "watch.source_count_plural": "{count} fuentes",
   "watch.via": "vía {group}",
   "watch.next": "Siguiente: {time}",
+  "watch.broken_no_routine": "Sin rutina asignada — esta vigilancia no hace nada",
+  "watch.broken_orphaned": "Falta un dispositivo que usa esta vigilancia",
 
   "routines.running": "Ejecutando…",
   "routines.running_dry": "Ejecutando simulación…",
@@ -362,6 +364,8 @@
   "cardroutine.action_count_plural": "{count} acciones",
   "cardroutine.trigger_count": "{count} disparador",
   "cardroutine.trigger_count_plural": "{count} disparadores",
+  "cardroutine.broken_no_action": "Sin acciones — esta rutina no hace nada",
+  "cardroutine.broken_orphaned": "Falta un dispositivo que usa esta rutina",
 
   "editcard.broken": "Roto",
   "editcard.disable": "Desactivar",

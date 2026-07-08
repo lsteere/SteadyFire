@@ -29,7 +29,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { GroupIcon, ChevyRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useUser }      from '../context/UserContext.js';
-import { formatDateTime, watchFireMode, CARD_TAG_STYLE } from '../utils/helpers.js';
+import { formatDateTime, watchFireMode, recordHealth, CARD_TAG_STYLE } from '../utils/helpers.js';
 import EditableCard from './_editableCard.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -43,7 +43,7 @@ function formatHoldCountdown(fireMs, t) {
     return t('watch.counting_down', { time });
 }
 
-export default function CardWatch({ trigger, send, onOpenEdit, viaGroup = null, onNavigate = null, showMenu = true, tag = null, onDelete, onUpdate, onDuplicate }) {
+export default function CardWatch({ trigger, send, onOpenEdit, viaGroup = null, onNavigate = null, showMenu = true, tag = null, devices = null, routines = null, onDelete, onUpdate, onDuplicate }) {
     const { settings } = useUser();
     const { t } = useT();
     const isNew = !trigger.trigger_cid;
@@ -126,6 +126,11 @@ export default function CardWatch({ trigger, send, onOpenEdit, viaGroup = null, 
         ? formatDateTime(trigger.next_fire_at, settings)
         : null;
 
+    // Plain-language reason when this watch is broken (does nothing / dangling
+    // device). The IssueCard wrapper already tints the card by the same health;
+    // this surfaces WHY inline. Suppressed for unsaved drafts still being built.
+    const { reasonKey } = isNew ? { reasonKey: null } : recordHealth(trigger, devices, routines);
+
     return (
         <EditableCard
             saved={!!trigger.trigger_cid}
@@ -155,6 +160,9 @@ export default function CardWatch({ trigger, send, onOpenEdit, viaGroup = null, 
                         ? `(${t('watch.routine_count', { count: autoCount })})`
                         : `(${t('watch.source_count', { count: srcCount })}) (${t('watch.routine_count', { count: autoCount })})`}
                 </div>
+            )}
+            {reasonKey && (
+                <div className="font-sm" style={{ color: 'var(--danger)' }}>{t(reasonKey)}</div>
             )}
             {viaGroup && (
                 <div className="font-sm dim" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

@@ -120,6 +120,8 @@ export default function ScheduleManagerPage({
                     <CardWatch
                         trigger={trigger}
                         send={send}
+                        devices={devices}
+                        routines={routines}
                         tag={t('schedules.do_header')}
                         onOpenEdit={() => onOpenWatchEdit?.({ trigger })}
                         onDelete={() => probeDelete('program', trigger)}

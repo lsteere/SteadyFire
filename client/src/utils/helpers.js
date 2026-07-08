@@ -279,6 +279,33 @@ export function brokenCardStatus(record, devices, routines) {
     return best;
 }
 
+// Overall health of a WATCH or ROUTINE, folding the ways each can be "broken"
+// into one status + reason:
+//   • structural — the record does nothing: a saved watch with no routine/alert
+//     attached (still fires, runs nothing), or a saved routine with no actions.
+//     Derived purely from the record's own composition, so it self-heals the
+//     moment content is added.
+//   • orphaned — a device it references was removed or went offline, surfaced by
+//     the shared brokenCardStatus() (direct is_broken flag, or transitively via a
+//     broken routine a watch runs).
+// Returns { status, reasonKey }: `status` drives the card tint (see IssueCard),
+// `reasonKey` is an i18n key for the inline reason line (null when healthy).
+// Structural wins when both apply — "add content" is the actionable fix.
+export function recordHealth(record, devices, routines) {
+    if (record.trigger_cid) {
+        const actionCount = record.routine_count ?? (record.routines || []).length;
+        if (actionCount === 0) return { status: 'error', reasonKey: 'watch.broken_no_routine' };
+    } else if (record.routine_cid) {
+        const actionCount = record.action_count ?? (record.actions || []).length;
+        if (actionCount === 0) return { status: 'error', reasonKey: 'cardroutine.broken_no_action' };
+    }
+    const status = brokenCardStatus(record, devices, routines);
+    const reasonKey = status
+        ? (record.trigger_cid ? 'watch.broken_orphaned' : 'cardroutine.broken_orphaned')
+        : null;
+    return { status, reasonKey };
+}
+
 // ----------------------------------------------------------------------------
 // Formatters
 // ----------------------------------------------------------------------------

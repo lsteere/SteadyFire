@@ -100,6 +100,8 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
                             <CardWatch
                                 trigger={trigger}
                                 send={send}
+                                devices={devices}
+                                routines={routines}
                                 onOpenEdit={() => onOpenWatchEdit({ trigger })}
                                 onDelete={cid => { const t = triggers.find(x => x.trigger_cid === cid); if (t) handleDeletePress(t); }}
                                 onUpdate={updated => updateTriggers(prev => prev.map(t =>

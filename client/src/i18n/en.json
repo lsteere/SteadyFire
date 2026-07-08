@@ -355,6 +355,8 @@
   "watch.source_count_plural": "{count} sources",
   "watch.via": "via {group}",
   "watch.next": "Next: {time}",
+  "watch.broken_no_routine": "No routine attached — this watch does nothing",
+  "watch.broken_orphaned": "A device this watch uses is missing",
 
   "routines.running": "Running…",
   "routines.running_dry": "Running dry run…",
@@ -367,6 +369,8 @@
   "cardroutine.action_count_plural": "{count} actions",
   "cardroutine.trigger_count": "{count} trigger",
   "cardroutine.trigger_count_plural": "{count} triggers",
+  "cardroutine.broken_no_action": "No actions — this routine does nothing",
+  "cardroutine.broken_orphaned": "A device this routine uses is missing",
 
   "editcard.broken": "Broken",
   "editcard.disable": "Disable",
