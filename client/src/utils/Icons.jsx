@@ -151,6 +151,7 @@ const _FILE_MAP = {
     WifiLow:             'wifi-low',
     WifiZero:            'wifi-zero',
     NodeHardwareOutline: 'node-hardware-outline',
+    Save:                'save',
 };
 
 // Pulls the inner markup out of a raw <svg> string. The files are pre-cleaned
@@ -179,7 +180,7 @@ export const ForwardIcon          = (props) => <Glyph d={_d('ArrowRight')} {...p
 export const BackIcon             = (props) => <Glyph d={_d('ArrowLeft')} {...props} />;
 export const AddIcon              = (props) => <Glyph d={_d('CirclePlus')} {...props} />;
 export const EditIcon             = (props) => <Glyph d={_d('Pencil')} {...props} />;
-export const SaveIcon             = (props) => <Glyph d={_d('Check')} {...props} />;
+export const SaveIcon             = (props) => <Glyph d={_d('Save')} {...props} />;
 export const CancelIcon           = (props) => <Glyph d={_d('X')} {...props} />;
 export const DeleteIcon           = (props) => <Glyph d={_d('Trash2')} {...props} />;
 export const CopyIcon             = (props) => <Glyph d={_d('Copy')} {...props} />;
