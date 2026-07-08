@@ -900,6 +900,7 @@ export default function ServiceDetailPage({
                                         primaryAttr={primaryAttr}
                                         iconHeight={80}
                                         online={online}
+                                        showValue
                                     />
 
                                     {lastChanged && (

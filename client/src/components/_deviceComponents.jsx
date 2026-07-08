@@ -123,7 +123,7 @@ export function getWatchIcon(trigger, groupIconByCid, serviceIconMap) {
         icon_name }).icon;
 }
 
-export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeight = 45, online }) {
+export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeight = 45, online, showValue = false }) {
     const { settings } = useUser();
     const [, bumpMissing] = useState(0);   // re-render when an image URL is marked missing
 
@@ -153,6 +153,17 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
     // no value to show yet. primaryAttrText is the shared value-formatting helper.
     const valueText = showText ? primaryAttrText(primaryAttr, settings) : '';
 
+    // When an image IS present, a measured reading (temperature, humidity,
+    // illuminance … — attributes with no hot/cold concept, hot_value == null)
+    // has nowhere to show. `showValue` opts the caller into a caption line
+    // rendered directly BELOW the image, formatted by the same shared helper so
+    // the card and the service page read identically. Boolean states (lights,
+    // contacts, locks: hot_value 0/1) are excluded — their icon already tells
+    // the story.
+    const caption = (showValue && !showText && primaryAttr && primaryAttr.hot_value == null && primaryAttr.value != null)
+        ? primaryAttrText(primaryAttr, settings)
+        : '';
+
     return (
         <div
             className={showText ? 'endpoint-text-wrap' : 'endpoint-icon-wrap'}
@@ -160,6 +171,7 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
             style={{
                 ...(toggleable ? { cursor: 'pointer' } : {}),
                 ...(custom && !showText ? { height: iconHeight + 16 } : {}),
+                ...(caption ? { flexDirection: 'column', height: 'auto', gap: 2 } : {}),
             }}
         >
             {showText
@@ -177,6 +189,10 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
             }
             {!showText && overlayText &&
                 <span className="endpoint-icon-overlay primary-value font-lg">{overlayText}</span>
+            }
+            {caption &&
+                <span className={`${isHotValue(primaryAttr) ? 'primary-value' : 'dim'} font-md`}
+                      style={{ textAlign: 'center' }}>{caption}</span>
             }
         </div>
     );

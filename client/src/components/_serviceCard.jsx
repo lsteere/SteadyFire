@@ -71,7 +71,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
             >
                 {CustomControl
                     ? <CustomControl service={svc} online={online} iconHeight={45} />
-                    : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} />}
+                    : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} showValue />}
             </div>
 
             <div className="card-left" style={{ flexDirection: 'row', gap: 8, alignItems: 'stretch' }}>
