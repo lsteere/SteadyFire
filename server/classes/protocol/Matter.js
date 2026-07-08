@@ -475,7 +475,7 @@ export class Matter extends ProtocolAdapter {
         const payloadStr = Object.keys(payload).length > 0
             ? JSON.stringify(payload)
             : '(none)';
-        log(this.app, 'DEBUG', 'Matter.sendClusterCommand', `Sending command: cluster_cid=${cluster_cid}. command=${command_name}. payload=${payloadStr}`);
+        log(this.app, 'DEBUG', 'Matter.sendClusterCommand', `Sending command: ${cluster_cid}.command=${command_name}.payload=${payloadStr}`);
 
         return await this.sendCommand('device_command', {
             node_id: this._wireNodeId(node_id),
@@ -496,7 +496,7 @@ export class Matter extends ProtocolAdapter {
     async writeClusterAttribute(cluster_cid, attribute_id, value) {
         const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
 
-        log(this.app, 'DEBUG', 'Matter.writeClusterAttribute', `Writing attribute: cluster_cid=${cluster_cid}. attribute_id=${attribute_id}. value=${JSON.stringify(value)}`);
+        log(this.app, 'DEBUG', 'Matter.writeClusterAttribute', `Writing attribute: ${cluster_cid}.attribute_id=${attribute_id}.value=${JSON.stringify(value)}`);
 
         return await this.sendCommand('write_attribute', {
             node_id: this._wireNodeId(node_id),

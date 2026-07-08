@@ -150,7 +150,7 @@ export async function cidName(app, cid) {
         );
     }
 
-    return segments.join(' - ');
+    return segments.join('-');
 }
 
 /**

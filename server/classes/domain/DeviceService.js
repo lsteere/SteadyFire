@@ -448,7 +448,7 @@ export class DeviceService {
         Cluster.applyResolvedValue(attribute_id, new_value, display_name, hot_value);
 
         log(this.app, 'INFO', 'DeviceService.processAttributeChange',
-            `cluster_cid=${cluster_cid}  attr=${attribute_id}  ` +
+            `${cluster_cid}  attr=${attribute_id}  ` +
             `old=${old_value}  new=${new_value}`
         );
 
