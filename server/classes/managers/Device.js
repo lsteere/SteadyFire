@@ -55,7 +55,7 @@ export class Device {
         // ----------------------------------------------------------------
         const existing_rows = await this.App.Database.all(
             `SELECT d.device_cid, d.serial_number, d.location_id, d.bridge_cid,
-                    ds.endpoint_cid, ds.name AS service_name, ds.sort AS service_sort, ds.service_image
+                    ds.endpoint_cid, ds.sort AS service_sort
              FROM device d
              LEFT JOIN device_service ds ON ds.device_cid = d.device_cid
              WHERE d.node_cid = ?`,
@@ -66,16 +66,12 @@ export class Device {
         const childByEndpoint = new Map();     // endpoint_cid   → device row (fallback identity)
         const childBySerial   = new Map();     // serial_number  → device row (stable hardware identity)
         const allExistingByCid = new Map();    // device_cid -> { location_id }
-        const serviceNameByEp = new Map();     // endpoint_cid → existing device_service.name (preserve on resync)
         const serviceSortByEp = new Map();     // endpoint_cid → existing device_service.sort (preserve user reordering)
-        const serviceImageByEp = new Map();    // endpoint_cid → existing device_service.service_image (preserve override)
 
         for (const row of existing_rows) {
             allExistingByCid.set(row.device_cid, { location_id: row.location_id });
             if (row.endpoint_cid) {
-                serviceNameByEp.set(row.endpoint_cid, row.service_name);
                 if (row.service_sort != null) serviceSortByEp.set(row.endpoint_cid, row.service_sort);
-                if (row.service_image != null) serviceImageByEp.set(row.endpoint_cid, row.service_image);
             }
             if (row.bridge_cid == null) {
                 nodeLevelDevice = nodeLevelDevice ?? { device_cid: row.device_cid };
@@ -214,37 +210,50 @@ export class Device {
 
             keptDeviceCids.add(device_cid);
 
-            // Rebuild this device's services. Existing service names are preserved
-            // across the DELETE/INSERT pair so renames survive a re-sync.
+            // Sync this device's services incrementally: update existing endpoints,
+            // insert new ones, delete endpoints that disappeared. User data
+            // (name, sort, service_image) is preserved automatically in UPDATE.
             await this.App.Database.transaction(async (tx) => {
-                await tx.run(`DELETE FROM device_service WHERE device_cid = ?`, [device_cid]);
                 const sorted_ep_cids = [...g.endpoint_cids].sort((a, b) => {
                     const ea = this.App.DeviceService.getEndpoint(a);
                     const eb = this.App.DeviceService.getEndpoint(b);
                     return (ea?.endpoint_id ?? 0) - (eb?.endpoint_id ?? 0);
                 });
 
+                // Load existing services for this device
+                const existing = await tx.all(
+                    `SELECT endpoint_cid FROM device_service WHERE device_cid = ?`,
+                    [device_cid]
+                );
+                const existingByEp = new Map(existing.map(r => [r.endpoint_cid, true]));
+
+                // Update or insert each endpoint in the new sorted list
                 for (const ep_cid of sorted_ep_cids) {
-                    const ep   = this.App.DeviceService.getEndpoint(ep_cid);
-                    // Preserve any user-set sort from a prior reorder; default to endpoint_id.
+                    const ep = this.App.DeviceService.getEndpoint(ep_cid);
                     const sort = serviceSortByEp.get(ep_cid) ?? ep?.endpoint_id ?? 0;
 
-                    // Names live ONLY here and are USER data — the server NEVER
-                    // auto-names a service (any protocol). A newly created service
-                    // starts with a NULL name; the display layer derives a label
-                    // from the endpoint type. An existing service keeps its stored
-                    // name verbatim, INCLUDING a deliberate NULL (a user-cleared name).
-                    const svc_name = serviceNameByEp.has(ep_cid)
-                        ? (serviceNameByEp.get(ep_cid) ?? null)
-                        : null;
+                    if (existingByEp.has(ep_cid)) {
+                        // Existing endpoint — update sort, all other columns preserved
+                        await tx.run(
+                            `UPDATE device_service SET sort = ? WHERE device_cid = ? AND endpoint_cid = ?`,
+                            [sort, device_cid, ep_cid]
+                        );
+                        existingByEp.delete(ep_cid);
+                    } else {
+                        // New endpoint — insert with defaults (NULL name and service_image)
+                        await tx.run(
+                            `INSERT INTO device_service (device_cid, endpoint_cid, sort, name, service_image)
+                             VALUES (?, ?, ?, NULL, NULL)`,
+                            [device_cid, ep_cid, sort]
+                        );
+                    }
+                }
 
-                    // Preserve any user-set service_image override from a prior sync.
-                    const service_image = serviceImageByEp.get(ep_cid) ?? null;
-
+                // Delete endpoints that disappeared
+                for (const ep_cid of existingByEp.keys()) {
                     await tx.run(
-                        `INSERT INTO device_service (device_cid, endpoint_cid, sort, name, service_image)
-                         VALUES (?, ?, ?, ?, ?)`,
-                        [device_cid, ep_cid, sort, svc_name, service_image]
+                        `DELETE FROM device_service WHERE device_cid = ? AND endpoint_cid = ?`,
+                        [device_cid, ep_cid]
                     );
                 }
             });
