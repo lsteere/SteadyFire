@@ -129,8 +129,10 @@ export default function ThermostatControl({ service, online, iconHeight = 150, s
                     );
                 })}
 
-                {/* ── Up/down arrow controls — only when send is available ── */}
-                {send && SETPOINT_CONTROLS.map(({ system_name, x, y, color }) => {
+                {/* ── Up/down arrow controls — page only (the full-size render),
+                    never on the compact card leaf. Gated on iconHeight, not just
+                    send, since the card now passes send too for other controls. ── */}
+                {send && iconHeight >= 100 && SETPOINT_CONTROLS.map(({ system_name, x, y, color }) => {
                     const attr = attrs.find(a => a.system_name === system_name);
                     if (!attr) return null;
                     const gap = iconHeight >= 100 ? 11 : 5;
