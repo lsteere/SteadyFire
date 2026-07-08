@@ -55,6 +55,26 @@ function _endpointTypeLabel(Endpoint) {
     return (Endpoint?.endpoint_type_name && formatPascalCase(Endpoint.endpoint_type_name)) || 'Service';
 }
 
+// Entity CIDs are the OTHER cid namespace: "Prefix.uuidv7" minted by buildUUID
+// (Curve.019f…, Rout.…, Mode.…). Unlike device cids they name a first-class
+// record with its own name, so each prefix delegates to the manager that owns
+// that record — no schema knowledge leaks in here. A prefix we don't map, a
+// missing manager/method, or a not-found record all fall through to the raw cid.
+const _ENTITY_SOURCES = {
+    Curve: (app, cid)       => app?.Curve?.CURVES?.[cid]?.name,
+    Group: (app, cid)       => app?.Group?.GROUPS?.[cid]?.name,
+    Mode:  async (app, cid) => (await app?.Mode?.getById?.(cid))?.name,
+    Sch:   async (app, cid) => (await app?.Schedule?.getById?.(cid))?.name,
+    Loc:   async (app, cid) => (await app?.Location?.getById?.(cid))?.name,
+    Rout:  async (app, cid) => (await app?.Routine?.getById?.(cid))?.name,
+    Trig:  async (app, cid) => (await app?.Trigger?.getById?.(cid))?.name,
+};
+
+// "Prefix.uuidv7" — the entity-cid shape. UUIDv7 is specific enough (version
+// nibble 7, variant nibble 8–b) that this rarely false-matches free text.
+const _ENTITY_CID_RE =
+    /^([A-Za-z][A-Za-z0-9]*)\.([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i;
+
 /**
  * Resolve a single composite ID to a human name. Async only because the location
  * segment needs a DB read; every other segment is in-memory. Returns the raw cid
@@ -62,6 +82,20 @@ function _endpointTypeLabel(Endpoint) {
  */
 export async function cidName(app, cid) {
     if (!cid || typeof cid !== 'string') return cid;
+
+    // Entity cid ("Curve.019f…") — resolve to the record's name via its manager.
+    const entity = cid.match(_ENTITY_CID_RE);
+    if (entity) {
+        const resolver = _ENTITY_SOURCES[entity[1]];
+        if (!resolver) return cid;
+        try {
+            const name = await resolver(app, cid);
+            return name || cid;
+        } catch {
+            return cid;
+        }
+    }
+
     const parts    = cid.split('.');
     const protocol = parts[0];
 
@@ -130,9 +164,13 @@ function _cidRegex(app) {
     const protocols = Object.keys(app?.Dictionaries?.CLUSTER_DICT ?? {});
     if (protocols.length === 0) return null;
     const alt = protocols.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-    // Protocol, then 1–5 dot-separated alphanumeric segments (fabric/node ids may
-    // be hex — as in YoLink — so this is NOT limited to digits).
-    return new RegExp(`\\b(?:${alt})(?:\\.[A-Za-z0-9]+){1,5}\\b`, 'g');
+    // Two cid shapes:
+    //   device — Protocol, then 1–5 dot-separated alphanumeric segments (fabric/
+    //            node ids may be hex, as in YoLink — NOT limited to digits).
+    //   entity — any Prefix followed by a UUIDv7 (Curve.019f…, Rout.…).
+    const device = `(?:${alt})(?:\\.[A-Za-z0-9]+){1,5}`;
+    const entity = `[A-Za-z][A-Za-z0-9]*\\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`;
+    return new RegExp(`\\b(?:${device}|${entity})\\b`, 'gi');
 }
 
 /**

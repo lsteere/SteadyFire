@@ -30,6 +30,13 @@ export class Trigger {
         this.app = app;
     }
 
+    /** Fetch a trigger row by cid — used by the centralized cid name resolver. */
+    async getById(trigger_cid) {
+        return await this.app.Database.get(
+            `SELECT trigger_cid, name FROM trigger WHERE trigger_cid = ?`, [trigger_cid]
+        );
+    }
+
     // ========================================================================
     // ENTRY POINT
     // ========================================================================

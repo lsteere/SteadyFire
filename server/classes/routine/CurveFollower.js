@@ -78,7 +78,7 @@ export class CurveFollower {
         this.ARMED.add(curve_cid);
 
         log(this.app, 'INFO', 'CurveFollower',
-            `Curve ${curve_cid} armed (next row ${this._label(next)}) — fires at ${fire_at}`);
+            `Curve ${curve_cid} armed (next row ${this._label(next)}) - fires at ${fire_at}`);
     }
 
     /** Cancel the armed countdown for a curve (edit/delete/unassign/pre-rearm). */

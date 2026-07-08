@@ -38,6 +38,13 @@ export class Routine {
         this._runningRoutines = new Set();
     }
 
+    /** Fetch a routine row by cid — used by the centralized cid name resolver. */
+    async getById(routine_cid) {
+        return await this.app.Database.get(
+            `SELECT routine_cid, name FROM routine WHERE routine_cid = ?`, [routine_cid]
+        );
+    }
+
     // ========================================================================
     // EXECUTION ENTRY POINT
     // ========================================================================
@@ -64,7 +71,7 @@ export class Routine {
 
         if (context.depth > MAX_DEPTH) {
             log(this.app, 'ERROR', 'Routine',
-                `Max recursion depth (${MAX_DEPTH}) exceeded — aborting at ${routine_cid}`);
+                `Max recursion depth (${MAX_DEPTH}) exceeded - aborting at ${routine_cid}`);
             return;
         }
 
@@ -89,7 +96,7 @@ export class Routine {
 
             if (!routine.enabled) {
                 log(this.app, 'INFO', 'Routine',
-                    `Routine "${routine.name}" is disabled — skipping`);
+                    `Routine "${routine.name}" is disabled - skipping`);
                 return;
             }
 
