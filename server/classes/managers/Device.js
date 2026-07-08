@@ -333,52 +333,6 @@ export class Device {
     }
 
     /**
-     * Build a human label for a node — its node-level device's primary service
-     * name plus that device's location, e.g. "Living Room Lamp (Living Room)".
-     * Used to make system error messages readable instead of dumping a raw cid.
-     * The node-level device (bridge_cid IS NULL) is the node's representative:
-     * the device itself for a plain node, the bridge for a bridge node.
-     * Returns null when the node has no device yet (caller leaves the cid as-is).
-     */
-    async describeNode(node_cid) {
-        const row = await this.App.Database.get(
-            `SELECT ds.name, d.location_id
-               FROM device d
-               JOIN device_service ds ON ds.device_cid = d.device_cid
-              WHERE d.node_cid = ? AND d.bridge_cid IS NULL
-              ORDER BY ds.sort ASC
-              LIMIT 1`,
-            [node_cid]
-        );
-        if (!row?.name) return null;
-        if (!row.location_id) return row.name;
-        const loc = await this.App.Location.getById(row.location_id);
-        return loc?.name ? `${row.name} (${loc.name})` : row.name;
-    }
-
-    /**
-     * Replace any protocol cid embedded in a free-form string with a human label
-     * (its node's primary service name + location). Unresolvable tokens are left
-     * untouched. Centralized so user-facing messages — system error alerts in
-     * particular — read in device terms, never raw cids.
-     */
-    async friendlyMessage(text) {
-        if (!text || typeof text !== 'string') return text;
-        // Protocol.fabric.node[.endpoint...] — match the whole cid, resolve by node.
-        const cids = [...new Set(text.match(/\b[A-Za-z][A-Za-z0-9]*\.\d+\.\d+(?:\.\d+)*\b/g) || [])];
-        if (cids.length === 0) return text;
-        // Longest first so a node cid never rewrites part of a longer endpoint cid.
-        cids.sort((a, b) => b.length - a.length);
-        let result = text;
-        for (const cid of cids) {
-            const node_cid = cid.split('.').slice(0, 3).join('.');
-            const label = await this.describeNode(node_cid);
-            if (label) result = result.split(cid).join(label);
-        }
-        return result;
-    }
-
-    /**
      * Read a service's display name (device_service.name) — the single source
      * of truth for a given endpoint's label.
      */

@@ -6,6 +6,8 @@
 //                  import { buildId, parseId } from '../shared/cid.js';
 // ============================================================================
 
+import { formatPascalCase } from './Shared.js';
+
 /**
  * Build a composite CID using a type prefix and a UUIDv7.
  * Reserved for future use — kept here for upcoming features.
@@ -19,6 +21,137 @@ export function buildCid(type) {
 
 export function buildUUID(type) {
     return `${type}.${uuidv7()}`;
+}
+
+// ============================================================================
+// CID NAME RESOLVER
+// ============================================================================
+// The one place any composite ID is turned into a human-readable name. CIDs are
+// self-documenting for code, but must NEVER reach a user — logs, alerts, and
+// notifications go through here so they read in device terms.
+//
+//   cidName(app, "YoLink.<fab>.<node>.1.1030")
+//     → "Motion Sensor · Kitchen · OccupancySensing"
+//
+// Each level of the CID contributes one " · "-joined segment, so the name
+// self-truncates to the CID's depth:
+//   fabric    → protocol name                      "YoLink"
+//   node      → service type · location            "Motion Sensor · Kitchen"
+//   endpoint  → service type · location            "Motion Sensor · Kitchen"
+//   cluster   → … · cluster system_name            "… · OccupancySensing"
+//   attribute → … · attribute system_name          "… · OccupancySensing · Occupancy"
+//
+// Service type uses PascalCase spacing (MotionSensor → "Motion Sensor"); cluster
+// and attribute use their raw dictionary system_name verbatim. Every lookup is
+// off the in-memory indexes except location (one async DB read). A CID that
+// resolves to nothing we own is returned unchanged — so scrubbing free-form text
+// (scrubCids) can never mangle a non-cid token that merely looks like one.
+// ============================================================================
+
+/** Service-type label for an endpoint (mirrors the client's serviceLabel). */
+function _endpointTypeLabel(Endpoint) {
+    return (Endpoint?.endpoint_type_name && formatPascalCase(Endpoint.endpoint_type_name)) || 'Service';
+}
+
+/**
+ * Resolve a single composite ID to a human name. Async only because the location
+ * segment needs a DB read; every other segment is in-memory. Returns the raw cid
+ * when it names nothing in the current indexes.
+ */
+export async function cidName(app, cid) {
+    if (!cid || typeof cid !== 'string') return cid;
+    const parts    = cid.split('.');
+    const protocol = parts[0];
+
+    const node_cid     = parts.slice(0, 3).join('.');
+    const endpoint_cid = parts.slice(0, 4).join('.');
+    const DS   = app?.DeviceService;
+    const dict = app?.Dictionaries;
+
+    const segments = [];
+
+    // --- Identity segment: service type (endpoint) or node/fabric label ---
+    if (parts.length >= 4) {
+        const Endpoint = DS?.getEndpoint?.(endpoint_cid);
+        if (!Endpoint) return cid;                       // not ours — leave untouched
+        segments.push(_endpointTypeLabel(Endpoint));
+    } else if (parts.length === 3) {
+        if (!DS?.getNode?.(node_cid)) return cid;
+        // A node self-labels from its (first) service's type — matching the
+        // device label — falling back to product/vendor, then the protocol.
+        const Node = DS.getNode(node_cid);
+        const Endpoint = DS.getEndpointsByNode?.(node_cid)?.[0];
+        segments.push(
+            (Endpoint && _endpointTypeLabel(Endpoint) !== 'Service' && _endpointTypeLabel(Endpoint))
+            || Node.product_name || Node.vendor_name || protocol
+        );
+    } else if (parts.length === 2) {
+        // Fabric-level: only resolve when a node actually lives under this fabric,
+        // so a stray "Matter.js" in a message is never rewritten.
+        const prefix = cid + '.';
+        const owned = Object.keys(DS?.getAllNodes?.() ?? {}).some(nc => nc.startsWith(prefix));
+        if (!owned) return cid;
+        return protocol;   // protocol name is a proper noun — verbatim, not spaced
+    } else {
+        return cid;
+    }
+
+    // --- Location segment (node's representative device) — one async read ---
+    const location = await app?.Location?.labelForNode?.(node_cid);
+    if (location) segments.push(location);
+
+    // --- Cluster segment (raw dictionary system_name) ---
+    if (parts.length >= 5) {
+        const cluster_id = parseInt(parts[4]);
+        segments.push(dict?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.system_name || String(cluster_id));
+    }
+    // --- Attribute segment (raw dictionary system_name) ---
+    if (parts.length >= 6) {
+        const cluster_id   = parseInt(parts[4]);
+        const attribute_id = parseInt(parts[5]);
+        segments.push(
+            dict?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.system_name || String(attribute_id)
+        );
+    }
+
+    return segments.join(' · ');
+}
+
+/**
+ * Build a regex that matches any composite ID beginning with a known protocol
+ * (the CLUSTER_DICT keys — the authoritative in-memory protocol set). Anchoring
+ * on real protocols keeps false positives rare, and cidName's resolve-or-return
+ * behaviour makes any remaining ones harmless. Returns null before dictionaries
+ * load (early boot), so logging stays raw until the indexes exist.
+ */
+function _cidRegex(app) {
+    const protocols = Object.keys(app?.Dictionaries?.CLUSTER_DICT ?? {});
+    if (protocols.length === 0) return null;
+    const alt = protocols.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    // Protocol, then 1–5 dot-separated alphanumeric segments (fabric/node ids may
+    // be hex — as in YoLink — so this is NOT limited to digits).
+    return new RegExp(`\\b(?:${alt})(?:\\.[A-Za-z0-9]+){1,5}\\b`, 'g');
+}
+
+/**
+ * Replace every composite ID embedded in a free-form string with its human name.
+ * Unresolvable tokens are left untouched. Centralized so all user-facing text —
+ * logs and alerts in particular — reads in device terms, never raw cids.
+ */
+export async function scrubCids(app, text) {
+    if (!text || typeof text !== 'string') return text;
+    const regex = _cidRegex(app);
+    if (!regex) return text;
+    const cids = [...new Set(text.match(regex) ?? [])];
+    if (cids.length === 0) return text;
+    // Longest first so a node cid never rewrites part of a longer endpoint cid.
+    cids.sort((a, b) => b.length - a.length);
+    let result = text;
+    for (const cid of cids) {
+        const name = await cidName(app, cid);
+        if (name && name !== cid) result = result.split(cid).join(name);
+    }
+    return result;
 }
 
 // ============================================================================
@@ -80,6 +213,28 @@ export function log(app, level, category, message, data = null, options = {}) {
             : (typeof data === 'object' ? JSON.stringify(data, null, 2) : String(data)))
         : '';
 
+    // Composite IDs must never reach a user, so any message or data carrying one
+    // is resolved to human names (service · location · cluster …) before it is
+    // printed, stored, or alerted. Only cid-bearing lines take the async path —
+    // ordinary log ordering is untouched. A failed resolve falls back to raw text.
+    const regex  = _cidRegex(app);
+    const hasCid = !!regex && (regex.test(message) || regex.test(dataStr));
+    if (!hasCid) {
+        _emitLog(app, level, category, timestamp, message, dataStr, data, options);
+        return;
+    }
+    Promise.all([scrubCids(app, message), scrubCids(app, dataStr)])
+        .then(([m, d])  => _emitLog(app, level, category, timestamp, m, d, data, options))
+        .catch(()       => _emitLog(app, level, category, timestamp, message, dataStr, data, options));
+}
+
+/**
+ * Emit a fully-resolved log line to the console, database, and (for ERROR) the
+ * system alert. Split out of log() so the cid-scrub path and the plain path
+ * share one emit. `message`/`dataStr` are already cid-scrubbed; `data` is the
+ * original structured payload, stored raw as diagnostic detail.
+ */
+function _emitLog(app, level, category, timestamp, message, dataStr, data, options) {
     // LOG level writes to database only — keep the console clean
     if (level !== 'LOG') {
         console.log(`[${timestamp}] [${level}] [${category}] ${message}${dataStr ? ': ' + dataStr : ''}`);
@@ -103,20 +258,16 @@ export function log(app, level, category, message, data = null, options = {}) {
         });
     }
 
-    // Fire the system error alert for ERROR-level entries.
-    // Guard against Notification category to prevent infinite loops if the
-    // notification dispatch itself logs an error.
+    // Fire the system error alert for ERROR-level entries. The message is already
+    // cid-scrubbed, so the alert reads in device terms. Guard against the
+    // Notification category to prevent infinite loops if the notification
+    // dispatch itself logs an error.
     if (level === 'ERROR' && !options.suppress_alert && app?.Notification && category !== 'Notification') {
         const full_message = dataStr ? `${message}: ${dataStr}` : message;
-        // Swap any raw node cid in the message for a human label (primary service
-        // name + location). Falls back to the raw text when Device isn't available
-        // yet (early boot / client side). Fire-and-forget so logging stays sync.
-        Promise.resolve(app.Device?.friendlyMessage?.(full_message) ?? full_message)
-            .then((msg) => app.Notification.triggerSystem('system.error', {
-                category,
-                message: msg,
-            }))
-            .catch(() => {});
+        Promise.resolve(app.Notification.triggerSystem('system.error', {
+            category,
+            message: full_message,
+        })).catch(() => {});
     }
 }
 

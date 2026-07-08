@@ -46,6 +46,24 @@ export class Location {
         );
     }
 
+    /**
+     * Resolve a node's location name — the location of the node's representative
+     * device (bridge_cid IS NULL: the device itself for a plain node, the bridge
+     * for a bridge node). Returns null when the node has no device or no location.
+     * Used by the centralized cid name resolver (see cidName in shared/Utils.js).
+     */
+    async labelForNode(node_cid) {
+        const row = await this.App.Database.get(
+            `SELECT l.name
+               FROM device d
+               JOIN location l ON l.location_id = d.location_id
+              WHERE d.node_cid = ? AND d.bridge_cid IS NULL
+              LIMIT 1`,
+            [node_cid]
+        );
+        return row?.name ?? null;
+    }
+
     // ========================================================================
     // CRUD
     // ========================================================================

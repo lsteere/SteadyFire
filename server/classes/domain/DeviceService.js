@@ -237,6 +237,20 @@ export class DeviceService {
         return Object.keys(this.ENDPOINTS).length;
     }
 
+    /**
+     * Get every endpoint belonging to a node (flat-index prefix scan).
+     * @param {string} node_cid
+     * @returns {Endpoint[]}
+     */
+    getEndpointsByNode(node_cid) {
+        const prefix = node_cid + '.';
+        const out = [];
+        for (const [endpoint_cid, Endpoint] of Object.entries(this.ENDPOINTS)) {
+            if (endpoint_cid.startsWith(prefix)) out.push(Endpoint);
+        }
+        return out;
+    }
+
     // ========================================================================
     // CLUSTER ACCESS
     // ========================================================================
