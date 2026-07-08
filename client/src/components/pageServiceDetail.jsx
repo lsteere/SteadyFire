@@ -32,6 +32,7 @@ import EventLogSection                 from './_eventLogSection.jsx';
 import BehaviorsSection                 from './_behaviorsSection.jsx';
 import GroupMembershipPicker             from './_groupMembershipPicker.jsx';
 import CurvePicker                      from './_curvePicker.jsx';
+import ServiceImagePicker               from './_serviceImagePicker.jsx';
 import { percentToLevel } from '../utils/level.js';
 import { TelemetrySection }            from './_telemetryChart.jsx';
 import DurationPicker                  from './_durationPicker.jsx';
@@ -315,6 +316,8 @@ export default function ServiceDetailPage({
     const [overrideSheetSvc, setOverrideSheetSvc] = useState(null);
     // The on/off service whose hold indicator is being chosen, or null.
     const [indicatorSheetSvc, setIndicatorSheetSvc] = useState(null);
+    // Service image picker state
+    const [imageSheetOpen, setImageSheetOpen] = useState(false);
 
     function startEditName() {
         setNameInput(targetService ? serviceLabel(targetService) : (device ? deviceLabel(device) : ''));
@@ -498,6 +501,29 @@ export default function ServiceDetailPage({
             setDevice(patch(prev));
         }
         setIndicatorSheetSvc(null);
+    }
+
+    // ---- Service image (per service) -------------------------------------------
+    // Per-instance override of the service image. null = use device type default.
+
+    async function setServiceImage(imageName) {
+        if (!targetService) return;
+        const prev = targetService.service_image ?? null;
+        const next = imageName || null;
+        if (next === prev) { setImageSheetOpen(false); return; }
+        const patch = (v) => p => p && { ...p, services: p.services.map(x =>
+            x.endpoint_cid === targetService.endpoint_cid ? { ...x, service_image: v } : x) };
+        setDevice(patch(next));
+        try {
+            await send(COMMANDS.DEVICE_UPDATE, {
+                device_cid:   device.device_cid,
+                endpoint_cid: targetService.endpoint_cid,
+                service_image: next,
+            });
+        } catch {
+            setDevice(patch(prev));
+        }
+        setImageSheetOpen(false);
     }
 
     // ---- Identify -----------------------------------------------------------
@@ -1137,6 +1163,25 @@ export default function ServiceDetailPage({
                                 </span>
                             </div>
 
+                            {/* Service image — per-service override of the service's icon.
+                                Only shown when viewing a single service (scoped by ep_filter). */}
+                            {targetService && (
+                                <>
+                                <div className="drawer-divider" />
+                                <div
+                                    className="drawer-item drawer-item--spread"
+                                    style={{ cursor: 'pointer' }}
+                                    onClick={() => setImageSheetOpen(true)}
+                                >
+                                    <span className="dim">{t('detail.service_image')}</span>
+                                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                        <span className="font-md">{targetService.service_image ? targetService.service_image : t('detail.service_image_default')}</span>
+                                        <ForwardIcon />
+                                    </span>
+                                </div>
+                                </>
+                            )}
+
                             {/* User override — how long to ignore routine control of an
                                 on/off service after the user sets it by hand. One row
                                 per on/off service. */}
@@ -1224,6 +1269,13 @@ export default function ServiceDetailPage({
                             value={(indicatorSheetSvc?.override_indicator_cid) ?? ''}
                             onSelect={(v) => setIndicator(indicatorSheetSvc, v)}
                             onClose={() => setIndicatorSheetSvc(null)}
+                        />
+
+                        <ServiceImagePicker
+                            open={imageSheetOpen}
+                            currentImage={targetService?.service_image ?? null}
+                            onSelect={setServiceImage}
+                            onClose={() => setImageSheetOpen(false)}
                         />
                         </>
                     );

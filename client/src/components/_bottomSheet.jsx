@@ -71,6 +71,21 @@ export default function BottomSheet({ open, title, options, value, values, onSel
     // drags the fixed sheet away from the bottom edge on mobile.
     useBodyScrollLock(show);
 
+    // Prevent scroll events from escaping the bottom sheet, which would cause
+    // the sheet to appear to "peel away" from the bottom edge on mobile.
+    function handleWheel(e) {
+        if (bodyRef.current) {
+            const { scrollTop, scrollHeight, clientHeight } = bodyRef.current;
+            const atTop = scrollTop === 0;
+            const atBottom = scrollTop + clientHeight >= scrollHeight - 1;
+
+            // If scrolling up at top or down at bottom, prevent default to stop chaining
+            if ((e.deltaY < 0 && atTop) || (e.deltaY > 0 && atBottom)) {
+                e.preventDefault();
+            }
+        }
+    }
+
     useEffect(() => {
         if (open) {
             // flushSync forces React to commit setShow(true) to the DOM synchronously
@@ -150,7 +165,7 @@ export default function BottomSheet({ open, title, options, value, values, onSel
                         />
                     </div>
                 )}
-                <div className="bottom-sheet-body" ref={bodyRef}>
+                <div className="bottom-sheet-body" ref={bodyRef} onWheel={handleWheel}>
                     {visibleOptions.map((opt, i) => {
                         if (opt.header) {
                             return <div key={`header-${opt.label}-${i}`} className="filter-category">{optLabel(opt)}</div>;

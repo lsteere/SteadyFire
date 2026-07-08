@@ -391,5 +391,38 @@ export function getEndpointIcon(typeKey, hotValue) {
 }
 
 export function getServiceIcon(svc, hotValue) {
-    return getEndpointIcon(svc?.icon_name, hotValue);
+    // The server sends service_image as the resolved three-level override:
+    // service.service_image (instance) → endpoint_type.service_image (type) → icon_name (fallback)
+    const imageKey = svc?.service_image ?? svc?.icon_name;
+    return getEndpointIcon(imageKey, hotValue);
+}
+
+// Get all available service image choices by scanning the service_images directory.
+// Returns [{ name, url, hotUrl, coldUrl }, ...] sorted by name.
+export function getServiceImageChoices() {
+    const serviceImageModules = import.meta.glob('../../images/service_images/*.svg', { eager: true, query: '?url', import: 'default' });
+    const imageMap = {};
+
+    // Build a map: imageName → { name, hotUrl, coldUrl }
+    for (const [path, url] of Object.entries(serviceImageModules)) {
+        // Extract image name and suffix (hot/cold) from path
+        const match = path.match(/\/([^/]+)-(hot|cold)\.svg$/);
+        if (!match) continue;
+        const [, name, suffix] = match;
+
+        if (!imageMap[name]) {
+            imageMap[name] = { name };
+        }
+        imageMap[name][`${suffix}Url`] = url;
+    }
+
+    // Filter to only complete pairs (both hot and cold), then sort
+    return Object.values(imageMap)
+        .filter(img => img.hotUrl && img.coldUrl)
+        .map(img => ({
+            name: img.name,
+            hotUrl: img.hotUrl,
+            coldUrl: img.coldUrl,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
 }

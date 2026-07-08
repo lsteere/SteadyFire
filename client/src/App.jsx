@@ -512,7 +512,17 @@ export default function App() {
                     .then(result => setTriggers(result.triggers || []))
                     .catch(() => {});
             } else if (data.device_cid) {
-                // User-facing fields updated (name, location_id, offline_tier).
+                // When a service is updated (service_image, etc.), Kits that contain that
+                // service need to be rebuilt since they're constructed dynamically from the
+                // underlying services. Refetch the full device list to rebuild Kits.
+                if (data.endpoint_cid && data.service_image !== undefined) {
+                    send(COMMANDS.DEVICE_GET_ALL)
+                        .then(result => setDevices(result.devices || []))
+                        .catch(() => {});
+                    return;
+                }
+
+                // User-facing fields updated (name, location_id, offline_tier, service-level updates).
                 // Only overwrite keys actually present in the broadcast — partial
                 // updates must not clobber other fields.
                 setDevices(prev => prev.map(d => {
@@ -527,13 +537,22 @@ export default function App() {
                     // the single source of truth for the label and order.
                     const repCid      = d.primary_endpoint_cid;
                     const orderUpdate = Array.isArray(data.service_order) ? data.service_order : null;
-                    if (orderUpdate || data.name !== undefined) {
+                    if (orderUpdate || data.name !== undefined || data.endpoint_cid) {
                         const orderIdx = orderUpdate ? new Map(orderUpdate.map((cid, i) => [cid, i])) : null;
                         patch.services = [...(d.services || [])]
                             .map(s => {
                                 let ns = s;
                                 if (orderIdx?.has(s.endpoint_cid)) ns = { ...ns, sort: orderIdx.get(s.endpoint_cid) };
                                 if (data.name !== undefined && s.endpoint_cid === repCid) ns = { ...ns, name: data.name };
+                                // Per-service updates (service_image, level_curve_cid, user_override_seconds, etc.)
+                                if (data.endpoint_cid === s.endpoint_cid) {
+                                    const servicePatch = {};
+                                    if (data.service_image !== undefined) servicePatch.service_image = data.service_image;
+                                    if (data.level_curve_cid !== undefined) servicePatch.level_curve_cid = data.level_curve_cid;
+                                    if (data.user_override_seconds !== undefined) servicePatch.user_override_seconds = data.user_override_seconds;
+                                    if (data.override_indicator_cid !== undefined) servicePatch.override_indicator_cid = data.override_indicator_cid;
+                                    if (Object.keys(servicePatch).length > 0) ns = { ...ns, ...servicePatch };
+                                }
                                 return ns;
                             })
                             .sort((a, b) => (a.sort ?? a.endpoint_id ?? 0) - (b.sort ?? b.endpoint_id ?? 0));

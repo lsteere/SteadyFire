@@ -252,24 +252,50 @@ export class Migrator {
     // so they don't accumulate on disk over many migrations.
     _pruneBackups(dbPath) {
         const dir    = path.dirname(dbPath);
-        const prefix = `${path.basename(dbPath)}.bak-v`;   // never matches the live -wal/-shm files
-        let backups;
+        const prefix = `${path.basename(dbPath)}.bak-v`;
+        let allFiles;
         try {
-            backups = fs.readdirSync(dir)
-                .filter(f => f.startsWith(prefix))
-                .map(f => ({ f, mtime: fs.statSync(path.join(dir, f)).mtimeMs }))
-                .sort((a, b) => b.mtime - a.mtime);         // newest first
+            allFiles = fs.readdirSync(dir).filter(f => f.startsWith(prefix));
         } catch (err) {
             log(this.app, 'WARN', 'Migrator', `Could not list backups to prune: ${err.message}`);
             return;
         }
-        for (const { f } of backups.slice(BACKUP_KEEP)) {
-            try {
-                fs.rmSync(path.join(dir, f));
-                log(this.app, 'INFO', 'Migrator', `Pruned old backup: ${f}`);
-            } catch (err) {
-                log(this.app, 'WARN', 'Migrator', `Could not prune backup ${f}: ${err.message}`);
+
+        // Group files by base name (strip -wal and -shm suffixes).
+        // Each backup consists of main file + optional -wal + -shm files.
+        const groups = new Map(); // base → [files...]
+        for (const f of allFiles) {
+            const base = f.replace(/-(wal|shm)$/, '');
+            if (!groups.has(base)) groups.set(base, []);
+            groups.get(base).push(f);
+        }
+
+        // Sort groups by mtime of the main (base) file, newest first.
+        const sorted = Array.from(groups.entries())
+            .map(([base, files]) => {
+                const basePath = path.join(dir, base);
+                try {
+                    const mtime = fs.statSync(basePath).mtimeMs;
+                    return { base, files, mtime };
+                } catch {
+                    // Main file missing but -wal/-shm exist; use their mtime as fallback
+                    const fallback = files.find(f => fs.existsSync(path.join(dir, f)));
+                    const mtime = fallback ? fs.statSync(path.join(dir, fallback)).mtimeMs : 0;
+                    return { base, files, mtime };
+                }
+            })
+            .sort((a, b) => b.mtime - a.mtime); // newest first
+
+        // Prune all but the newest BACKUP_KEEP groups.
+        for (const { base, files } of sorted.slice(BACKUP_KEEP)) {
+            for (const f of files) {
+                try {
+                    fs.rmSync(path.join(dir, f));
+                } catch (err) {
+                    log(this.app, 'WARN', 'Migrator', `Could not prune ${f}: ${err.message}`);
+                }
             }
+            log(this.app, 'INFO', 'Migrator', `Pruned old backup: ${base} (+${files.length - 1} associated file(s))`);
         }
     }
 }

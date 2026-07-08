@@ -96,6 +96,19 @@ Caveats:
 |---|---|---|
 | 0001 | `0001_baseline.sqlite.sql` | Full schema as of adoption (SQLite). |
 | 0002 | `0002_catalog.sqlite.sql`  | Developer-curated product catalog (Bucket 1). |
+| 0003 | `0003_drop-endpoint-type-dead-columns.sqlite.sql` | Remove unused columns from endpoint_type_dict. |
+| 0004 | `0004_service-image-overrides.sqlite/postgresql.sql` | Add service_image columns for three-level image override. |
+
+## ⚠️ Dict table customization
+
+Dict tables (`*_dict`, `*_map`) are product-owned lookup data. The `capture-migration` tool snapshots them with full `DELETE`+`INSERT`, which will **overwrite any local customizations** on upgrade. 
+
+If you (or downstream users) want to customize dict tables, do NOT edit them directly—instead:
+- Create parallel override/extension tables
+- Load product defaults, then merge in your local customizations at runtime
+- Keep your changes in a separate, user-owned layer
+
+This pattern lets users upgrade without losing their customizations. TBD: implement this layer.
 
 ## TODO — PostgreSQL variants
 

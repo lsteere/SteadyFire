@@ -540,7 +540,8 @@ header h1 {
 .bottom-sheet-body {
     overflow-y: auto;
     flex: 1;
-    overscroll-behavior: contain;
+    overscroll-behavior: none;
+    touch-action: pan-y;
 }
 
 .bottom-sheet-overlay.open 

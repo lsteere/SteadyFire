@@ -141,6 +141,7 @@ export default function HomePage({
     const [manualHolds,    setManualHolds]    = useState([]);
     const timerPollRef = useRef(null);
 
+
     function loadTimers() {
         send(COMMANDS.TIMER_LIST, {})
             .then(result => {

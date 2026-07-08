@@ -617,6 +617,12 @@ export class Device {
         const level_curve_name = level_curve_cid
             ? (this.App.Curve?.getById(level_curve_cid)?.name ?? null)
             : null;
+        // Three-level override for service image:
+        // 1. s.service_image (per-instance override)
+        // 2. endpoint_type_dict.service_image (device-type default)
+        // 3. (client falls back to name-based icon_name)
+        const service_image = s.service_image ?? null;
+
         const override = {
             user_override_seconds:   s.user_override_seconds ?? null,
             // Resolved server-side (null → global default) so the client can gate the
@@ -640,6 +646,7 @@ export class Device {
                 primary_attrs:      [],
                 has_trigger_attrs:  false,
                 on_off_cluster_cid: null,
+                service_image,
                 ...override,
             };
         }
@@ -647,6 +654,7 @@ export class Device {
         const has_trigger_attrs = this.hasTriggerAttrs(ep, allClusters, attrDict);
 
         const dict_type_name = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id]?.name ?? null;
+        const dict_type_image = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id]?.service_image ?? null;
 
         return {
             endpoint_cid:           ep.endpoint_cid,
@@ -659,6 +667,7 @@ export class Device {
             primary_attrs:          this.buildPrimaryAttrs(ep, allClusters, attrDict),
             has_trigger_attrs,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
+            service_image:          service_image ?? dict_type_image ?? null,  // Three-level override
             ...override,
         };
     }
@@ -691,7 +700,7 @@ export class Device {
             `SELECT device_cid, name, serial_number, location_id, node_cid, bridge_cid, is_bridge FROM device`
         );
         const service_rows = await this.App.Database.all(
-            `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name,
+            `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
                     ss.user_override_seconds, ss.override_indicator_cid,
                     ss.override_indicator_type, ss.level_curve_cid
              FROM device_service ds

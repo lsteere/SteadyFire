@@ -321,6 +321,8 @@
   "detail.secondary_services": "Secondary services",
   "detail.when_offline": "Service Importance",
   "detail.user_override": "User Override",
+  "detail.service_image": "Service Image",
+  "detail.service_image_default": "Default (by type)",
   "detail.brightness_schedule": "Brightness Time-Curve",
   "detail.brightness_schedule_hint": "The brightness this light turns on at, by time of day. A routine can override with its own settings. Set as a percentage (1–100%).",
   "detail.brightness_pct": "Brightness (%)",

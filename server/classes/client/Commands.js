@@ -1381,7 +1381,7 @@ function deviceHandlers(app) {
     // Assemble a single device payload from a DB row (same shape as getAll).
     async function _assembleDevice(dev) {
         const service_rows = await app.Database.all(
-            `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name,
+            `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
                     ss.user_override_seconds, ss.override_indicator_cid,
                     ss.override_indicator_type, ss.level_curve_cid
              FROM device_service ds
@@ -1608,6 +1608,24 @@ function deviceHandlers(app) {
                     device_cid:      params.device_cid,
                     endpoint_cid:    params.endpoint_cid,
                     level_curve_cid: curve_cid,
+                });
+            }
+            // service_image is a per-service override of the service's icon.
+            // Stored in the device_service table. NULL clears the override.
+            // Requires endpoint_cid.
+            if (params.service_image !== undefined) {
+                if (!params.endpoint_cid) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set service_image');
+                }
+                const image = params.service_image || null;
+                await app.Database.run(
+                    `UPDATE device_service SET service_image = ? WHERE endpoint_cid = ?`,
+                    [image, params.endpoint_cid]
+                );
+                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
+                    device_cid:    params.device_cid,
+                    endpoint_cid:  params.endpoint_cid,
+                    service_image: image,
                 });
             }
             // offline_tier lives on the node (offline alerts are a node concept).
