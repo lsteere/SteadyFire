@@ -740,9 +740,9 @@ export default function WatchEditPage({
     // same cluster_id + attribute_id + value/operator/threshold + fire_mode/hold.
     function _conditionKey(s) {
         if ((s.target_type ?? 'cluster') !== 'cluster' || !s.target_cid) return null;
-        const parts = s.target_cid.split('.');               // …ep.cluster.attr
-        if (parts.length < 6) return null;
-        return [parts[4], parts[5], s.internal_value ?? '', s.comparison_operator ?? 'eq',
+        const { cluster_id, attribute_id, depth } = parseId(s.target_cid);  // …ep.cluster.attr
+        if (depth < 6) return null;
+        return [cluster_id, attribute_id, s.internal_value ?? '', s.comparison_operator ?? 'eq',
                 s.threshold_value ?? '', s.fire_mode ?? 'change', s.hold_duration_seconds ?? '',
                 s.recurring_interval_minutes ?? '', s.max_repeats ?? ''].join('|');
     }
@@ -781,7 +781,7 @@ export default function WatchEditPage({
     // one exists, "Save as group" reuses it instead of creating a duplicate.
     function _existingGroupForPick(pick) {
         if (!pick) return null;
-        const want = new Set(pick.sources.map(s => s.target_cid.split('.').slice(0, 5).join('.')));
+        const want = new Set(pick.sources.map(s => parseId(s.target_cid).cluster_cid));
         return groups.find(g => {
             const mem = g.members || [];
             return mem.length === want.size && mem.every(m => want.has(m));
@@ -802,8 +802,8 @@ export default function WatchEditPage({
         try {
             const { sources } = saveGroupPick;
             const rep          = sources[0];
-            const attribute_id = rep.target_cid.split('.')[5];
-            const cluster_cids = sources.map(s => s.target_cid.split('.').slice(0, 5).join('.'));
+            const attribute_id = parseId(rep.target_cid).attribute_id;
+            const cluster_cids = sources.map(s => parseId(s.target_cid).cluster_cid);
 
             let gcid;
             if (reuse) {

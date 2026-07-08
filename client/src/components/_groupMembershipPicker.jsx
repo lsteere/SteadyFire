@@ -21,6 +21,7 @@
 
 import { useState } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
+import { parseId } from '../../../shared/cid.js';
 import { useT } from '../context/I18nContext.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import CollapseCard from './_collapseCard.jsx';
@@ -47,7 +48,7 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
     if (!endpoint_cid) return null;
 
     const prefix        = endpoint_cid + '.';
-    const clusterIdOf   = (g) => g.members?.[0]?.split('.').at(-1) ?? null;
+    const clusterIdOf   = (g) => (g.members?.[0] ? parseId(g.members[0]).cluster_id : null) ?? null;
     const memberCidFor  = (g) => `${endpoint_cid}.${clusterIdOf(g)}`;
 
     // Current memberships read straight off the live group list — no fetch needed.

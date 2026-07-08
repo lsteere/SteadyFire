@@ -11,6 +11,7 @@ import { useState, useEffect } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { formatElapsedSince } from '../utils/helpers.js';
+import { parseId } from '../../../shared/cid.js';
 
 // ── formatCountdown ─────────────────────────────────────────────────────────
 // fire_at may be an epoch-ms number or an ISO/Date string.
@@ -81,7 +82,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
         ...(timers || []).map(tm => {
             const endpoint_cid = tm.target_type === 'endpoint'
                 ? tm.target_cid
-                : tm.target_cid.split('.').slice(0, 4).join('.');
+                : parseId(tm.target_cid).endpoint_cid;
             const navDevice = navDeviceForEndpoint(endpoint_cid);
             // An override window holds the user's manual state against routines —
             // it isn't a pending action, so it gets its own "routines paused" label.
@@ -97,7 +98,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
             };
         }),
         ...(holds || []).map(hd => {
-            const endpoint_cid = hd.member_cluster_cid?.split('.').slice(0, 4).join('.');
+            const endpoint_cid = hd.member_cluster_cid ? parseId(hd.member_cluster_cid).endpoint_cid : undefined;
             const navDevice    = endpoint_cid ? navDeviceForEndpoint(endpoint_cid) : null;
             const deviceName   = hd.member_cluster_cid ? fromCid(hd.member_cluster_cid).qualified : null;
             return {

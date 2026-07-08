@@ -15,6 +15,7 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
+import { parseId } from '../../../shared/cid.js';
 import { formatAttributeValue, serviceLabel, locationPathFull } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
@@ -208,7 +209,9 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                                         <div className={styles.dateHeader}>{dateLabel}</div>
                                         {dateEvents.map(ev => {
                                             const timeStr  = formatEventTime(ev.timestamp, settings);
-                                            const attrName = ev.attr_name ?? ev.target_cid?.split('.').slice(-2).join('.') ?? '';
+                                            const cidParts = ev.target_cid ? parseId(ev.target_cid) : null;
+                                            const attrName = ev.attr_name
+                                                ?? (cidParts ? [cidParts.cluster_id, cidParts.attribute_id].filter(x => x != null).join('.') : '');
                                             const rawVal   = ev.new_value != null ? String(ev.new_value) : null;
                                             const dispVal  = ev.display_value
                                                 ?? (ev.attr_type ? (formatAttributeValue(ev.new_value, ev.attr_type, settings) ?? rawVal) : rawVal);

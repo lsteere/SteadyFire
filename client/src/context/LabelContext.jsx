@@ -16,6 +16,7 @@
 
 import { createContext, useContext, useMemo } from 'react';
 import { deviceLabel, serviceLabel, resolveLabel, deviceFromCid } from '../utils/helpers.js';
+import { parseId } from '../../../shared/cid.js';
 
 const LabelContext = createContext(null);
 const EMPTY = { label: '', location: '', qualified: '' };
@@ -79,7 +80,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
             fromCid(cid) {
                 const d = deviceFromCid(cid, devices);
                 if (!d) return { label: cid ?? '', location: '', qualified: cid ?? '' };
-                const endpoint_cid = (cid || '').split('.').slice(0, 4).join('.');
+                const endpoint_cid = parseId(cid).endpoint_cid;
                 const svc = (d.services || []).find(s => s.endpoint_cid === endpoint_cid);
                 if (svc) return resolveLabel(
                     { baseLabel: serviceLabel(svc), location_id: svc.location_id ?? d.location_id ?? null, key: svc.endpoint_cid },

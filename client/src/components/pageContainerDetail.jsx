@@ -14,6 +14,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
+import { parseId } from '../../../shared/cid.js';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useT } from '../context/I18nContext.jsx';
@@ -243,7 +244,7 @@ export default function ContainerDetailPage({
             return;
         }
         const existing = (dev?.services || []).map(s => s.member_cluster_cid).filter(Boolean);
-        const filter_cluster_id = existing.length ? existing[0].split('.').at(-1) : undefined;
+        const filter_cluster_id = existing.length ? parseId(existing[0]).cluster_id : undefined;
         try {
             const res = await send(COMMANDS.GROUP_GET_CANDIDATES, filter_cluster_id ? { cluster_id: filter_cluster_id } : {});
             const set = new Set(existing);
@@ -257,7 +258,7 @@ export default function ContainerDetailPage({
     }
     // A group member is a cluster of a specific type (cluster_id = cid's last
     // segment). All members share one type.
-    const clusterIdOf = (cid) => cid?.split('.').at(-1) ?? null;
+    const clusterIdOf = (cid) => (cid ? parseId(cid).cluster_id : null) ?? null;
     // Reconstruct a member's full service shape from the loaded device list so it
     // can render as a ServiceCard. A container is NOT the member's native device
     // card, so each member carries its parent device's status + badges as its own

@@ -33,6 +33,7 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
+import { parseId } from '../../../shared/cid.js';
 import {
     serviceLabel,
     deviceLabel,
@@ -121,7 +122,7 @@ export default function ServiceBehaviorsPage({
 
     // The cluster ids this service offers — used to decide which groups it can join.
     const svcClusterIds = new Set((service?.primary_attrs || [])
-        .map(a => (a.cluster_cid || '').split('.').at(-1)).filter(Boolean));
+        .map(a => (a.cluster_cid ? parseId(a.cluster_cid).cluster_id : null)).filter(x => x != null));
 
     // Groups this service belongs to (for inherited source watches). N/A for a group.
     const memberGroups = isGroup ? [] : (groups || []).filter(g =>
@@ -212,13 +213,13 @@ export default function ServiceBehaviorsPage({
                 if (!tgt || tgt === '@trigger') return;
                 const grp = (groups || []).find(g => g.cluster_group_cid === tgt);
                 if (grp) {
-                    const gClusterId = (grp.members?.[0] || '').split('.').at(-1);
+                    const gClusterId = grp.members?.[0] ? parseId(grp.members[0]).cluster_id : undefined;
                     const cc = `${endpoint_cid}.${gClusterId}`;
                     if (gClusterId && svcClusterIds.has(gClusterId) && !(grp.members || []).includes(cc))
                         joinGroups.set(grp.cluster_group_cid, cc);
                     return;
                 }
-                const cid = tgt.split('.').at(-1);
+                const cid = parseId(tgt).cluster_id;
                 if (!svcClusterIds.has(cid)) return;
                 if (`${endpoint_cid}.${cid}` === tgt) return; // already this very service
                 if (!byCluster.has(cid)) byCluster.set(cid, { existing: new Set(), repoints: [] });
@@ -251,7 +252,7 @@ export default function ServiceBehaviorsPage({
             if (out.some(o => o.group.cluster_group_cid === group_cid)) continue;
             const group = (groups || []).find(g => g.cluster_group_cid === group_cid);
             if (!group) continue;
-            const groupClusterId = (group.members?.[0] || '').split('.').at(-1);
+            const groupClusterId = group.members?.[0] ? parseId(group.members[0]).cluster_id : undefined;
             if (!groupClusterId || !svcClusterIds.has(groupClusterId)) continue;
             const cluster_cid = `${endpoint_cid}.${groupClusterId}`;
             if ((group.members || []).includes(cluster_cid)) continue;  // already in

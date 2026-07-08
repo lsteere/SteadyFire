@@ -6,6 +6,7 @@
 import { useState, useEffect } from 'react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
+import { parseId } from '../../../shared/cid.js';
 import { STATUS_LABELS, applyClusterStateToNodes, formatDate, formatValue, formatAttributeValue } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import Header from './_header.jsx';
@@ -139,7 +140,7 @@ function AttributeRow({ attr, cluster_cid, commands, settings }) {
 
 function ClusterSection({ cluster, settings }) {
     const { t } = useT();
-    const protocol = cluster.cluster_cid?.split('.')?.[0];
+    const protocol = cluster.cluster_cid ? parseId(cluster.cluster_cid).protocol : undefined;
     const attrs = (cluster.attributes || [])
         .filter(attr => !(protocol === 'Matter' && attr.attribute_id === 65531));
     return (
@@ -199,7 +200,7 @@ function DeviceCard({ node, status }) {
         <>
             {[
                 [t('deviceprops.protocol'),     node.protocol],
-                [t('deviceprops.fabric'),       node.node_cid?.split('.')?.[1] ?? null],
+                [t('deviceprops.fabric'),       (node.node_cid ? parseId(node.node_cid).fabric_id : null) ?? null],
                 [t('deviceprops.device_id'),    node.node_id],
                 [t('deviceprops.vendor'),       node.vendor_name],
                 [t('deviceprops.vendor_id'),    node.vendor_id],

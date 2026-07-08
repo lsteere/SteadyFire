@@ -21,6 +21,7 @@ import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon } from '../util
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
+import { parseId } from '../../../shared/cid.js';
 import { deviceNameFromCid, qualifyLabel } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
@@ -505,9 +506,7 @@ export default function RoutineEditPage({
             } else {
                 // Individual cluster target
                 setPickerGroupCid('');
-                const parts    = a.target_cid.split('.');
-                const node_cid = parts.length >= 3 ? parts.slice(0, 3).join('.') : '';
-                const ep_cid   = parts.length >= 4 ? parts.slice(0, 4).join('.') : '';
+                const { node_cid = '', endpoint_cid: ep_cid = '' } = parseId(a.target_cid);
                 setPickerNodeCid(node_cid);
                 setPickerEpCid(ep_cid);
                 restoreActionSelection(a.target_cid, a.command || '', a.params || '');
@@ -563,9 +562,7 @@ export default function RoutineEditPage({
 
     async function loadArgSchema(cluster_cid, command_id, initialParams = null) {
         if (!cluster_cid || command_id === '' || command_id == null) { setArgSchema(null); setArgValues({}); return; }
-        const parts      = cluster_cid.split('.');
-        const protocol   = parts[0];
-        const cluster_id = parseInt(parts[parts.length - 1], 10);
+        const { protocol, cluster_id } = parseId(cluster_cid);
         setArgSchemaLoading(true); setArgSchema(null);
         try {
             const result = await send(COMMAND_GET_ARG_SCHEMA, { cluster_id, command_id, protocol });
@@ -582,7 +579,7 @@ export default function RoutineEditPage({
     }
 
     async function restoreActionSelection(cluster_cid, command_name_or_attr_name, existing_params_json) {
-        const ep_cid  = cluster_cid.split('.').slice(0, 4).join('.');
+        const ep_cid  = parseId(cluster_cid).endpoint_cid;
         const actions = await loadEndpointActions(ep_cid);
         const p       = tryParse(existing_params_json);
         let match     = null;
@@ -690,7 +687,7 @@ export default function RoutineEditPage({
         // Individual service — value is its endpoint_cid. Set the node + endpoint
         // and load that endpoint's actions directly (no node-detail enumeration).
         setPickerGroupCid('');
-        const node_cid = value.split('.').slice(0, 3).join('.');
+        const node_cid = parseId(value).node_cid;
         setPickerNodeCid(node_cid);
         setPickerEpCid(value);
         const actions = await loadEndpointActions(value);
