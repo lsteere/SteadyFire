@@ -122,6 +122,7 @@ export class Config {
             // Armed sun-relative schedule fire times were computed with the
             // old coordinates — recompute them all.
             await this.App.ScheduleEngine?.reloadAll();
+            this.App.CurveFollower?.reloadAll();   // curve rows can use sun anchors too
             reloaded.push('location');
         }
 

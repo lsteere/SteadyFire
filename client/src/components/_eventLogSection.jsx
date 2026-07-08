@@ -45,6 +45,7 @@ const ORIGIN_META = {
     timer:    { Icon: TimerIcon,      labelKey: 'detail.origin_timer' },
     routine:  { Icon: ActionIcon,     labelKey: 'detail.origin_routine' },
     curve:    { Icon: CurveIcon,      labelKey: 'detail.origin_curve' },
+    'curve-follow': { Icon: CurveIcon, labelKey: 'detail.origin_curve' },
     trigger:  { Icon: TriggerIcon,    labelKey: 'detail.origin_trigger', viaRoutine: true },
     mode:     { Icon: ModeIcon,       labelKey: 'detail.origin_mode',    viaRoutine: true },
     device:   { Icon: null,           labelKey: 'detail.origin_device' },

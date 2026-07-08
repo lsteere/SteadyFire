@@ -112,7 +112,7 @@ export default function CurvePicker({
                         {/* Title, then the selected curve name, then its values —
                             stacked so the name reads as the card's subtitle. */}
                         <span className="dim">{label}</span>
-                        <span className="font-md">{value ? nameOf(value) : placeholder}</span>
+                        <span className="font-lg dim" style={{ textDecoration: 'underline' }}>{value ? nameOf(value) : placeholder}</span>
                         {selectedCurve?.rows?.length > 0 && (
                             <span className="font-sm">
                                 {selectedCurve.rows.map((r, i) => (

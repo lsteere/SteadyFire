@@ -638,8 +638,12 @@ export class DeviceService {
     // while held and off on release, and broadcasts OVERRIDE_HOLD_CHANGED so the
     // home screen and any future trigger can react to it.
 
-    /** initiated_by values that a user override suppresses. */
-    static _AUTONOMOUS_ORIGINS = ['trigger', 'routine', 'mode'];
+    /** initiated_by values that a user override suppresses. 'curve-follow' is the
+     *  standing curve re-assertion (App.CurveFollower) — an autonomous actor, so it
+     *  yields to a held service. (The one-shot activation swap uses 'curve', which
+     *  is NOT suppressed: it only ever completes a manual/routine on the user just
+     *  asked for.) */
+    static _AUTONOMOUS_ORIGINS = ['trigger', 'routine', 'mode', 'curve-follow'];
 
     /** user_override_seconds sentinel selecting the indefinite toggle latch. */
     static OVERRIDE_TOGGLE = -1;
@@ -948,6 +952,70 @@ export class DeviceService {
             log(this.app, 'DEBUG', 'DeviceService',
                 `Level follow-up after physical on failed for ${endpoint_cid}: ${e.message}`);
         }
+    }
+
+    /**
+     * Curve FOLLOW: re-assert a service's curve value as the clock crosses into a
+     * new curve row while the service is already ON. The standing counterpart to
+     * applyConfiguredLevelOnPhysicalOn (which resolves the curve once, at turn-on);
+     * called by App.CurveFollower at each row edge. The follow rules:
+     *
+     *   • Only shapes a service that is already on — a rising curve NEVER turns an
+     *     off service on (that stays a manual/routine action).
+     *   • A 0% row turns an on service OFF.
+     *   • Uses the autonomous 'curve-follow' origin, so the user-override guard in
+     *     processClusterCommand suppresses it on a held service — a manual hold
+     *     always wins, including over the 0 = off.
+     *
+     * @param {string} endpoint_cid
+     */
+    async applyLevelCurveFollow(endpoint_cid) {
+        const onOffCid = this.getOnOffClusterCid(endpoint_cid);
+        if (!onOffCid) return;                    // not an on/off service
+        if (!this._isServiceOn(onOffCid)) return; // never self-on: only follow while on
+
+        const level = this.getConfiguredLevel(endpoint_cid);   // percent 0–100 | null
+        if (level == null) return;                // no curve / unresolvable → leave alone
+
+        try {
+            // 0% ⇒ turn the service off. The override guard still lets a manual hold
+            // win (it resolves this command back to the on/off cluster to find the hold).
+            if (level === 0) {
+                await this.processClusterCommand(onOffCid, 'Off', null, 'system', { origin: 'curve-follow' });
+                return;
+            }
+
+            const levelClusterCid = this.getLevelClusterCid(endpoint_cid);
+            if (!levelClusterCid) return;         // not dimmable → nothing to track
+
+            // Already on, so a plain level set suffices (no on/off).
+            await this.processClusterCommand(
+                levelClusterCid, 'MoveToLevel',
+                { level: this._levelPercentToRaw(level), transition_time: 0, options_mask: 0, options_override: 0 },
+                'system', { origin: 'curve-follow' }
+            );
+        } catch (e) {
+            log(this.app, 'DEBUG', 'DeviceService',
+                `Curve follow failed for ${endpoint_cid}: ${e.message}`);
+        }
+    }
+
+    /** Current on/off state of a service's on/off cluster → true if on. Reads the
+     *  cluster's live OnOff attribute against the 'On' command's expected value,
+     *  so it stays dictionary-driven and protocol-neutral (no hardcoded ids). */
+    _isServiceOn(onOffCid) {
+        const expected = this.resolveCommandExpectedValue(onOffCid, 'On', {});
+        if (!expected) return false;
+        const current = this.CLUSTERS[onOffCid]?.getAttribute(expected.attribute_id);
+        return String(current) === expected.expected_value;
+    }
+
+    /** Endpoint_cids that follow `curve_cid` as their level curve (fan-out target
+     *  for App.CurveFollower). */
+    endpointsForLevelCurve(curve_cid) {
+        return Object.entries(this.LEVEL_CURVE_CIDS)
+            .filter(([, cid]) => cid === curve_cid)
+            .map(([endpoint_cid]) => endpoint_cid);
     }
 
     /**

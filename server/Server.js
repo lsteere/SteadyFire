@@ -53,6 +53,7 @@ import { Trigger }           from './classes/routine/Trigger.js';
 import { Routine }           from './classes/routine/Routine.js';
 import { Timer }             from './classes/routine/Timer.js';
 import { Schedule as ScheduleEngine } from './classes/routine/Schedule.js';
+import { CurveFollower }  from './classes/routine/CurveFollower.js';
 import { EventLog }          from './classes/routine/EventLog.js';
 import { TelemetryLog }      from './classes/routine/TelemetryLog.js';
 import { ClientConnector }   from './classes/client/ClientConnector.js';
@@ -196,6 +197,7 @@ class AutoServer {
         this.Schedule        = null;   // schedule definitions + predicate (managers/Schedule.js)
         this.Curve           = null;   // reusable time-curve definitions + lookup (managers/Curve.js)
         this.ScheduleEngine  = null;   // legacy schedule-trigger arming (routine/Schedule.js) — retired in Phase 3
+        this.CurveFollower   = null;   // clock-driven level-curve re-assertion (routine/CurveFollower.js)
         this.EventLog        = null;
         this.TelemetryLog    = null;
 
@@ -348,6 +350,12 @@ class AutoServer {
             // resolvable). Runs before any client connects.
             await this.DeviceService.loadOverrideHolds();
             await this.DeviceService.loadLevelCurves();
+
+            // Arm the curve follower now that both the device index and each
+            // service's curve assignment are loaded — it re-asserts a service's
+            // curve level as the clock crosses each curve row while it is on.
+            this.CurveFollower = new CurveFollower(this);
+            this.CurveFollower.load();
 
             // Initialize command router and register all domain handlers.
             // To add a new command domain, add a handler section in Commands.js
@@ -530,6 +538,7 @@ class AutoServer {
         this.Health?.stop();
         this.Maintenance?.stop();
         this.ScheduleEngine?.shutdown();
+        this.CurveFollower?.shutdown();
         this.Timer?.shutdown();
         this.SyncService?.stopVerification();
 

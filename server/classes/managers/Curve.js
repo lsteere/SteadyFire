@@ -130,6 +130,8 @@ export class Curve {
         );
 
         this.CURVES[curve_cid] = { name: name.trim(), value_type, rows };
+        // Row times may have changed — re-arm the follower's next edge for it.
+        this.App.CurveFollower?.rearm(curve_cid);
         log(this.App, 'INFO', 'Curve', `Curve updated: ${name}`);
         return this.getById(curve_cid);
     }
@@ -138,6 +140,7 @@ export class Curve {
         // Drop every reference before the curve itself so nothing is left
         // pointing at a curve that no longer exists.
         await this.App.DeviceService.clearCurveReferences(curve_cid);
+        this.App.CurveFollower?.cancel(curve_cid);   // references gone → nothing to follow
         await this.App.Database.run(`DELETE FROM curve WHERE curve_cid = ?`, [curve_cid]);
         delete this.CURVES[curve_cid];
         log(this.App, 'INFO', 'Curve', `Curve deleted: ${curve_cid}`);

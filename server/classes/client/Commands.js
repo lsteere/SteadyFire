@@ -1598,12 +1598,17 @@ function deviceHandlers(app) {
                 if (curve_cid !== null && !app.Curve.getById(curve_cid)) {
                     throw new CommandError(ERRORS.NOT_FOUND, `Curve not found: ${curve_cid}`);
                 }
+                const prev_curve_cid = app.DeviceService.LEVEL_CURVE_CIDS?.[params.endpoint_cid] ?? null;
                 await app.Database.run(
                     `INSERT INTO service_settings (endpoint_cid, level_curve_cid) VALUES (?, ?)
                      ON CONFLICT(endpoint_cid) DO UPDATE SET level_curve_cid = excluded.level_curve_cid`,
                     [params.endpoint_cid, curve_cid]
                 );
                 app.DeviceService.setLevelCurveCid?.(params.endpoint_cid, curve_cid);
+                // Re-arm the follower for both curves: the newly-assigned one may now
+                // need arming, and a displaced one may have lost its last subscriber.
+                if (prev_curve_cid && prev_curve_cid !== curve_cid) app.CurveFollower?.rearm(prev_curve_cid);
+                if (curve_cid) app.CurveFollower?.rearm(curve_cid);
                 app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
                     device_cid:      params.device_cid,
                     endpoint_cid:    params.endpoint_cid,
