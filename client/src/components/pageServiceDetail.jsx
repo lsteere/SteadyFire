@@ -329,6 +329,7 @@ export default function ServiceDetailPage({
     onOpenDeviceProperties,
     onOpenWatchEdit,
     onOpenServiceBehaviors,
+    onOpenGroup,
     onClusterStateChange,
     favorites,
     onToggleFavorite,
@@ -1194,6 +1195,7 @@ export default function ServiceDetailPage({
                         groups={groups}
                         send={send}
                         onGroupsChange={onGroupsChange}
+                        onOpenGroup={onOpenGroup}
                     />
                 )}
                 {/* Sensor history — telemetry charts for numeric sensor attrs */}

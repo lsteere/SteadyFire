@@ -1171,6 +1171,7 @@ export default function App() {
                         })}
                         onOpenWatchEdit={openWatchEdit}
                         onOpenServiceBehaviors={openServiceBehaviors}
+                        onOpenGroup={g => openDeviceOrService(null, null, g.cluster_group_cid)}
                         onClusterStateChange={devicePatchRef}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
@@ -1266,6 +1267,12 @@ export default function App() {
                         onCreateAlert={() => openAlertEdit()}
                         newAlertId={lastCreatedAlertId}
                         onConsumeNewAlert={() => setLastCreatedAlertId(null)}
+                        onOpenService={(endpoint_cid) => pushPage({
+                            page:       'service',
+                            node_cid:   nodeCidOf(endpoint_cid),
+                            ep_filter:  endpoint_cid,
+                            device_cid: null,
+                        })}
                     />
                 );
             }

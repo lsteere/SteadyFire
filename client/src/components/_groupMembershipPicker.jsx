@@ -18,6 +18,8 @@
 //   groups            — the live group list (App state)
 //   send              — websocket send()
 //   onGroupsChange    — called with a fresh group list after any change
+//   onOpenGroup       — called with a group when its row is tapped; opens the
+//                        group manager (optional — rows are static without it)
 
 import { useState } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -33,7 +35,7 @@ import { GroupIcon } from '../utils/Icons.jsx';
 // Sentinel for the "＋ New group…" action row inside the multi-select sheet.
 const NEW_GROUP = '__new_group__';
 
-export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid, groups, send, onGroupsChange }) {
+export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid, groups, send, onGroupsChange, onOpenGroup }) {
     const { t } = useT();
 
     const [sheetOpen,     setSheetOpen]     = useState(false);
@@ -179,7 +181,10 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
                         disabled={busy}
                         onDelete={() => setPendingRemove(g)}
                     >
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span
+                            style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: onOpenGroup ? 'pointer' : undefined }}
+                            onClick={onOpenGroup ? () => onOpenGroup(g) : undefined}
+                        >
                             <GroupIcon />
                             <span className="font-md">{g.name}</span>
                         </span>

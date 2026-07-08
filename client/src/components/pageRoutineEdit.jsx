@@ -150,6 +150,8 @@ export default function RoutineEditPage({
     active,
     onCreateWatch, newTriggerId, onConsumeNewTrigger,
     onCreateAlert, newAlertId, onConsumeNewAlert,
+    // Opens a service page (by endpoint_cid) — used by the Triggered-by rows.
+    onOpenService,
 }) {
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
@@ -367,6 +369,13 @@ export default function RoutineEditPage({
         setSelectedTriggerCids(prev =>
             prev.includes(trigger_cid) ? prev.filter(c => c !== trigger_cid) : [...prev, trigger_cid]
         );
+    }
+
+    // Endpoint of a watch's first service source (skips group/time sources) — the
+    // service its row icon represents, so tapping the row opens that service page.
+    function watchSourceEp(trigger) {
+        const src = (trigger?.sources || []).find(s => s.target_cid && s.target_type !== 'group');
+        return src ? (parseId(src.target_cid).endpoint_cid || null) : null;
     }
 
     // Triggered-by sheet tap router: the "＋ New watch…" row arms the create
@@ -1271,11 +1280,14 @@ export default function RoutineEditPage({
                                 )}
                                 {selectedTriggerCids.map(cid => {
                                     const trigger = triggers.find(tr => tr.trigger_cid === cid);
+                                    const ep = watchSourceEp(trigger);
                                     return (
                                         <div key={cid}>
                                             <SwipeToDelete className="item-row" onDelete={() => toggleTrigger(cid)}>
                                                 <div className="item-header">
-                                                    <span className="font-md" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                                    <span className="font-md"
+                                                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: ep ? 'pointer' : 'default' }}
+                                                        onClick={ep ? () => onOpenService?.(ep) : undefined}>
                                                         {getWatchIcon(trigger, groupIconByCid, serviceIconByEp)}{trigger?.name ?? cid}
                                                     </span>
                                                 </div>
