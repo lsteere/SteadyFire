@@ -4,6 +4,7 @@
 // Non-UI constants and pure utility functions shared across components.
 
 import { formatPascalCase } from '../../../shared/Shared.js';
+import { parseId } from '../../../shared/cid.js';
 
 // i18n key per node status — resolve with t() at the usage site
 // (helpers.js stays UI-framework-free, so it stores keys, not text).
@@ -73,7 +74,7 @@ export function formatElapsedSince(since) {
 
 // The node_cid (Protocol.fabric.node) embedded in any deeper cid.
 export function nodeCidOf(cid) {
-    return cid ? cid.split('.').slice(0, 3).join('.') : null;
+    return cid ? parseId(cid).node_cid ?? null : null;
 }
 
 // The endpoint_cid of a real device's first service — the landing target when a
@@ -605,10 +606,8 @@ export function qualifyLabel(label, location) {
  */
 export function deviceFromCid(cid, devices) {
     if (!cid || !devices?.length) return null;
-    const parts = cid.split('.');
-    if (parts.length < 4) return null;
-    const endpoint_cid = parts.slice(0, 4).join('.');
-    const node_cid     = parts.slice(0, 3).join('.');
+    const { endpoint_cid, node_cid, depth } = parseId(cid);
+    if (depth < 4) return null;
     return devices.find(d => (d.services || []).some(s => s.endpoint_cid === endpoint_cid))
         ?? devices.find(d => d.node_cid === node_cid && !d.bridge_cid)
         ?? null;

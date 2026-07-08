@@ -22,6 +22,7 @@
 // ============================================================================
 
 import { log, buildUUID } from '../../../shared/Utils.js';
+import { parseId } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
 
 export class Device {
@@ -797,7 +798,7 @@ export class Device {
         let cluster_system_name = null;
 
         for (const cluster_cid of (group.members || [])) {
-            const endpoint_cid = cluster_cid.split('.').slice(0, -1).join('.');
+            const { endpoint_cid } = parseId(cluster_cid);
             const found = byEndpoint.get(endpoint_cid);
             if (!found) continue;
             const { svc, dev } = found;
@@ -929,9 +930,8 @@ export class Device {
         const merge = (rows) => {
             for (const row of rows) {
                 if (!row.last_changed) continue;
-                const parts  = row.target_cid.split('.');
-                if (parts.length < 4) continue;
-                const ep_cid = parts.slice(0, 4).join('.');
+                const { endpoint_cid: ep_cid, depth } = parseId(row.target_cid);
+                if (depth < 4) continue;
                 const cur    = tsMap.get(ep_cid);
                 if (!cur || row.last_changed > cur) tsMap.set(ep_cid, row.last_changed);
             }

@@ -7,6 +7,7 @@
 // ============================================================================
 
 import { formatPascalCase } from './Shared.js';
+import { parseId } from './cid.js';
 
 /**
  * Build a composite CID using a type prefix and a UUIDv7.
@@ -96,22 +97,18 @@ export async function cidName(app, cid) {
         }
     }
 
-    const parts    = cid.split('.');
-    const protocol = parts[0];
-
-    const node_cid     = parts.slice(0, 3).join('.');
-    const endpoint_cid = parts.slice(0, 4).join('.');
+    const { protocol, node_cid, endpoint_cid, cluster_id, attribute_id, depth } = parseId(cid);
     const DS   = app?.DeviceService;
     const dict = app?.Dictionaries;
 
     const segments = [];
 
     // --- Identity segment: service type (endpoint) or node/fabric label ---
-    if (parts.length >= 4) {
+    if (depth >= 4) {
         const Endpoint = DS?.getEndpoint?.(endpoint_cid);
         if (!Endpoint) return cid;                       // not ours — leave untouched
         segments.push(_endpointTypeLabel(Endpoint));
-    } else if (parts.length === 3) {
+    } else if (depth === 3) {
         if (!DS?.getNode?.(node_cid)) return cid;
         // A node self-labels from its (first) service's type — matching the
         // device label — falling back to product/vendor, then the protocol.
@@ -121,7 +118,7 @@ export async function cidName(app, cid) {
             (Endpoint && _endpointTypeLabel(Endpoint) !== 'Service' && _endpointTypeLabel(Endpoint))
             || Node.product_name || Node.vendor_name || protocol
         );
-    } else if (parts.length === 2) {
+    } else if (depth === 2) {
         // Fabric-level: only resolve when a node actually lives under this fabric,
         // so a stray "Matter.js" in a message is never rewritten.
         const prefix = cid + '.';
@@ -137,14 +134,11 @@ export async function cidName(app, cid) {
     if (location) segments.push(location);
 
     // --- Cluster segment (raw dictionary system_name) ---
-    if (parts.length >= 5) {
-        const cluster_id = parseInt(parts[4]);
+    if (depth >= 5) {
         segments.push(dict?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.system_name || String(cluster_id));
     }
     // --- Attribute segment (raw dictionary system_name) ---
-    if (parts.length >= 6) {
-        const cluster_id   = parseInt(parts[4]);
-        const attribute_id = parseInt(parts[5]);
+    if (depth >= 6) {
         segments.push(
             dict?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.system_name || String(attribute_id)
         );
