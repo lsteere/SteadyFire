@@ -36,8 +36,7 @@ import Card          from './_card.jsx';
 import SwipeToDelete from './_swipeToDelete.jsx';
 import CardMenu      from './_cardMenu.jsx';
 import ModalConfirm  from './_modalConfirm.jsx';
-import { StatusIndicator, EnabledIcon, CopyIcon } from '../utils/Icons.jsx';
-import { useLongPress } from '../hooks/useLongPress.js';
+import { EnabledIcon, CopyIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function EditableCard({
@@ -64,27 +63,18 @@ export default function EditableCard({
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [busy,        setBusy]        = useState(false);
 
-    // Enable/disable requires a deliberate long-press (with the same fill-bar
-    // progress as the mode buttons) so a stray tap on the zap can't flip state.
-    const togglePress = useLongPress(() => onToggle?.());
-
     async function confirmDuplicate() {
         setBusy(true);
         try { await onDuplicate?.(); }
         finally { setBusy(false); setConfirmOpen(false); }
     }
 
-    const status = saved && onToggle && (
-        <span
-            className="longpress-progress"
-            style={{ cursor: 'pointer', display: 'flex', flexShrink: 0, alignSelf: 'center' }}
-            title={enabled ? 'Enabled — hold to disable' : 'Disabled — hold to enable'}
-            onClick={e => e.stopPropagation()}
-            {...togglePress}
-        >
-            <StatusIndicator enabled={enabled} broken={broken} />
-        </span>
-    );
+    // Enable/disable is a slide gesture now (see SwipeToDelete): slide the card
+    // right to disable — it rests slid-open showing the pause icon — and slide it
+    // back left to re-enable. The menu keeps an Enable/Disable item as an
+    // accessible fallback.
+    const canToggle = swipe && saved && !!onToggle;
+    const canDelete = swipe && saved && !!onDelete;
 
     const menu = showMenu && saved && (
         <CardMenu>
@@ -113,14 +103,16 @@ export default function EditableCard({
         <>
             <Card
                 as={SwipeToDelete}
-                disabled={!(swipe && saved && onDelete)}
-                onDelete={onDelete}
+                disabled={!(canDelete || canToggle)}
+                onDelete={canDelete ? onDelete : undefined}
+                onDisable={canToggle && enabled  ? onToggle : undefined}
+                onEnable={canToggle && !enabled ? onToggle : undefined}
+                open={canToggle && !enabled}
                 onClick={onOpen}
                 broken={broken}
                 brokenTitle={brokenTitle}
                 name={name}
                 nameAccessories={nameAccessories}
-                status={status}
                 actions={actions}
             >
                 {children}

@@ -1,0 +1,52 @@
+/* ============================================================================
+   _undoBar.module.css — shared post-swipe timed status bar (delete / disable).
+   Covers the row/card during the grace window, tinted with the pending
+   action's colour. z-index sits above the sticky card header (z 5) so a pinned
+   header can't poke through the tint while the window is showing.
+   ============================================================================ */
+
+.undoOverlay {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 14px;
+    color: #fff;
+    border-radius: inherit;
+}
+
+.undoLabel {
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.undoCancel {
+    background: rgba(255, 255, 255, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    color: #fff;
+    border-radius: 6px;
+    padding: 4px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+/* Thin countdown bar pinned to the bottom; shrinks from full width to 0 over
+   the grace window (duration set inline per undoMs). */
+.undoProgress {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 6px;
+    width: 100%;
+    background: rgba(255, 255, 255, 0.85);
+    transform-origin: left center;
+    animation: undoCountdown linear forwards;
+}
+
+@keyframes undoCountdown {
+    from { transform: scaleX(1); }
+    to   { transform: scaleX(0); }
+}

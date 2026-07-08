@@ -5,46 +5,104 @@
 // trash background underneath. Reuses the shared useSwipeToDismiss hook so the
 // gesture behaves identically to the Notes swipe-delete everywhere it's used.
 //
+// Slide-to-disable (opt-in): when `onDisable`/`onEnable` are supplied the row
+// gains a right-side rest-open detent — slide right until the pause gutter is
+// fully exposed to disable (the row then RESTS slid-open showing the pause
+// icon); slide it back left to re-enable. Rows without these props keep the
+// plain swipe-left-to-delete behaviour, unchanged.
+//
 // Props beyond the ones below are spread onto the moving row element, so a
 // caller can pass `className`/`style` to keep the row's existing look.
 
 import { useEffect }         from 'react';
 import { useSwipeToDismiss } from '../hooks/useSwipeToDismiss.js';
-import { DeleteIcon }        from '../utils/Icons.jsx';
+import { DeleteIcon, PauseIcon } from '../utils/Icons.jsx';
 import styles                from './_swipeToDelete.module.css';
+
+// Width of the slide-to-disable reveal gutter (px) — the row rests open by this
+// much when disabled, and a right-slide must fully expose it to commit. Sized to
+// the pause icon plus a little breathing room, so a disabled card gives up as
+// little content width as possible.
+const GUTTER = 44;
+// Extra gap between the reveal gutter and the content so text isn't flush against
+// the pause band when a card rests disabled.
+const CONTENT_PAD = 10;
 
 export default function SwipeToDelete({
     onDelete,
+    onDisable  = null,
+    onEnable   = null,
+    open       = false,              // currently disabled → the row rests slid-open
     disabled   = false,
-    background = 'var(--surface)',   // opaque colour that covers the red while swiping
+    background = 'var(--card-bg, var(--surface))',   // opaque colour that covers the reveal gutter
     className  = '',
     style,
     children,
     ...rowProps
 }) {
-    const swipe = useSwipeToDismiss(onDelete);
+    const detent = !!(onDisable || onEnable);
+    const swipe  = useSwipeToDismiss(onDelete, {
+        restOpenPx: detent ? GUTTER : 0,
+        open,
+        onOpen:     onDisable,
+        onClose:    onEnable,
+    });
 
     // If the row is disabled mid-gesture — e.g. a long-press opens the inline
-    // editor while a small left offset already exists — the pointerup that would
-    // snap it back never reaches us. Reset so it doesn't return slid-open with a
-    // red sliver once re-enabled.
+    // editor while a small offset already exists — the pointerup that would snap
+    // it back never reaches us. Reset so it doesn't return offset once re-enabled.
     useEffect(() => { if (disabled) swipe.reset(); }, [disabled]);
 
-    // No gesture when disabled — render the row untouched.
+    // No gesture when disabled (unsaved draft etc.) — render the row untouched.
     if (disabled) {
         return <div className={className} style={style} {...rowProps}>{children}</div>;
     }
 
+    const restingOpen = detent && open && !swipe.dragging;
+    const active      = swipe.dragging;
+
     return (
-        // Clip only while swiping so the row's own overflow (menus, etc.) isn't
-        // trapped at rest.
-        <div className={styles.wrap} style={{ overflow: swipe.swiping ? 'hidden' : 'visible' }}>
-            {swipe.swiping && <div className={styles.deleteBg}><DeleteIcon /></div>}
+        // Clip only while the row is being dragged so its own overflow (menus,
+        // etc.) isn't trapped at rest.
+        <div className={styles.wrap} style={{ overflow: active ? 'hidden' : 'visible' }}>
+            {/* Left reveal — slide-to-disable pause gutter (sliding right or resting open).
+                Fixed to the gutter width so the icon sits centred in it, not adrift. */}
+            {detent && swipe.dx > 0 && (
+                <div className={styles.disableBg} style={{ width: GUTTER }}><PauseIcon /></div>
+            )}
+            {/* Right reveal — swipe-to-delete trash gutter (sliding left). */}
+            {swipe.dx < 0 && (
+                <div className={styles.deleteBg}><DeleteIcon /></div>
+            )}
             <div
                 className={className}
-                // The opaque background is applied only mid-swipe so the red strip
-                // shows in the revealed area, not behind the whole row at rest.
-                style={{ ...style, ...swipe.style, ...(swipe.swiping ? { background } : null) }}
+                style={{
+                    ...style,
+                    ...swipe.style,
+                    // At rest-open, hold the row open with margin (not transform):
+                    // narrowing + a left margin lands the right edge flush (no
+                    // horizontal overflow, menu button in view) WITHOUT a transform,
+                    // whose containing-block would misplace the fixed card menu.
+                    ...(restingOpen
+                        // position:relative (not transform) so the content paints ABOVE
+                        // the absolutely-positioned reveal gutter, without creating a
+                        // containing block that would misplace the fixed card menu.
+                        // paddingLeft keeps the text off the pause band; border-box so it
+                        // stays inside the narrowed width and doesn't overflow.
+                        ? {
+                            position:  'relative',
+                            transform: 'none',
+                            marginLeft: GUTTER,
+                            paddingLeft: CONTENT_PAD,
+                            width:     `calc(100% - ${GUTTER}px)`,
+                            boxSizing: 'border-box',
+                          }
+                        : null),
+                    // Cover the row with an opaque background whenever it's offset, so
+                    // the reveal gutter shows only in the exposed area — not behind the
+                    // content (the card-layout row is itself transparent).
+                    ...((active || restingOpen) ? { background } : null),
+                }}
                 onPointerDown={swipe.onPointerDown}
                 onPointerMove={swipe.onPointerMove}
                 onPointerUp={swipe.onPointerUp}

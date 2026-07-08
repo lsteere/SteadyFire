@@ -33,6 +33,7 @@ import NotesChat     from './_notesChat.jsx';
 import { useSubscribeNotesEvents } from '../context/NotesEventsContext.js';
 import { CollapseChevron } from './_collapseCard.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
+import UndoBar      from './_undoBar.jsx';
 import {
     ShareIcon, DeleteIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, FlagIcon, FlagFilledIcon, StarIcon, StarFilledIcon,
@@ -50,27 +51,12 @@ function UndoOverlay({ dir, durationMs, onCancel }) {
     const { t } = useT();
     const archive = dir === 'right';
     return (
-        <div
-            className={styles.undoOverlay}
-            style={{ background: archive ? 'var(--accent)' : 'var(--danger)' }}
-            onPointerDown={e => e.stopPropagation()}
-        >
-            <span className={styles.undoLabel}>{archive ? t('notes.archiving') : t('notes.deleting')}</span>
-            {/* Fire on pointer-down so the first tap activates: on touch an onClick
-                here is eaten by the default focus/blur of the row's textarea, which
-                made Cancel need two taps. preventDefault stops that focus shuffle;
-                onClick stays for keyboard/Enter. */}
-            <button
-                className={styles.undoCancel}
-                onPointerDown={e => { e.preventDefault(); e.stopPropagation(); onCancel(); }}
-                onClick={onCancel}
-            >{t('common.cancel')}</button>
-            {/* Thin countdown: shrinks from full width to 0 over the grace window so
-                the user can see the time remaining before the action commits. */}
-            {durationMs > 0 && (
-                <div className={styles.undoProgress} style={{ animationDuration: `${durationMs}ms` }} />
-            )}
-        </div>
+        <UndoBar
+            label={archive ? t('notes.archiving') : t('notes.deleting')}
+            background={archive ? 'var(--accent)' : 'var(--danger)'}
+            durationMs={durationMs}
+            onCancel={onCancel}
+        />
     );
 }
 

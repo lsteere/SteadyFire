@@ -103,6 +103,7 @@ const _FILE_MAP = {
     Play:                'play',
     Power:               'power',
     Zap:                 'zap',
+    CirclePause:         'circle-pause',
     Eye:                 'eye',
     EyeOff:              'eye-closed',           // variant: closed-lid in place of eye-off
     Lock:                'lock',
@@ -193,6 +194,7 @@ export const FavoriteFilledIcon   = (props) => <Glyph d={_d('Heart')} fill="curr
 export const LocationIcon         = (props) => <Glyph d={_d('MapPin')} {...props} />;
 export const PowerIcon            = (props) => <Glyph d={_d('Power')} {...props} />;
 export const EnabledIcon          = (props) => <Glyph d={_d('Zap')} {...props} />;
+export const PauseIcon            = (props) => <Glyph d={_d('CirclePause')} {...props} />;
 export const ChevyRightIcon       = (props) => <Glyph d={_d('ChevronRightIcon')} {...props} />;
 export const ChevyUpIcon          = (props) => <Glyph d={_d('ChevronUpIcon')} {...props} />;
 export const BeginningIcon        = (props) => <Glyph d={_d('ArrowLeftToLine')} {...props} />;
@@ -256,18 +258,6 @@ export function FavoriteButton({ cid, favorites, onToggle }) {
 }
 
 // ── Semantic / domain icons ───────────────────────────────────────────────────
-
-// StatusIndicator — read-only Zap icon showing enabled/disabled/broken state.
-export function StatusIndicator({ enabled, broken = false, title }) {
-    const tone        = broken ? 'accent-amber' : enabled ? 'accent' : 'muted';
-    const fill        = enabled && !broken ? 'currentColor' : 'none';
-    const defaultTitle = broken  ? 'Broken' : enabled ? 'Enabled' : 'Disabled';
-    return (
-        <span title={title ?? defaultTitle} style={{ flexShrink: 0, alignSelf: 'center', display: 'flex' }}>
-            <EnabledIcon tone={tone} fill={fill} />
-        </span>
-    );
-}
 
 // BatteryIndicator — battery level icon for devices that report it. Sits in the
 // device identity row, so it defaults to ICON_SIZE like its ProtoBadge /

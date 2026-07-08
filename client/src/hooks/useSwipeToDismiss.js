@@ -16,18 +16,50 @@
 // doing nothing.
 //
 // Optional `undoMs`: when > 0, a completed swipe does NOT fire immediately.
-// Instead it enters a `pending` state ('left' | 'right') and arms a timer that
-// fires the action after `undoMs`; callers can render an undo affordance and
-// call cancel() to abort. Callers that omit `undoMs` keep firing instantly.
+// Instead it enters a `pending` state and arms a timer that fires the action
+// after `undoMs`; callers can render an undo affordance and call cancel() to
+// abort. Callers that omit `undoMs` keep firing instantly.
+//
+// Rest-open detent (opt-in via `restOpenPx > 0`) — used by slide-to-disable.
+// The row can *rest* slid open to the right by `restOpenPx` px, exposing a
+// gutter behind it. It is a stateful toggle, not a transient action:
+//   • `open` (controlled) says whether the row currently rests open.
+//   • From CLOSED, sliding right until the gutter is fully exposed
+//     (>= restOpenPx) commits onOpen(); sliding left past `threshold` still
+//     commits onDismiss() (delete).
+//   • From OPEN, sliding left past `threshold` commits onClose(); sliding
+//     right is clamped at the detent.
+//   • onOpen/onClose route through the same `undoMs` pending machinery as
+//     onDismiss, so the caller shows one timed status bar for all three.
+// When `restOpenPx` is 0 (the default) none of this engages and the hook
+// behaves exactly as the transient left/right swipe above.
 
 import { useRef, useState, useCallback, useEffect } from 'react';
 
-export function useSwipeToDismiss(onDismiss, { threshold = 80, onSwipeRight = null, onBlockedLeft = null, undoMs = 0 } = {}) {
-    const [dx, setDx]   = useState(0);
-    const [pending, setPending] = useState(null); // null | 'left' | 'right' while awaiting undo
-    const dxRef         = useRef(0);
+export function useSwipeToDismiss(
+    onDismiss,
+    {
+        threshold = 80,
+        onSwipeRight = null,
+        onBlockedLeft = null,
+        undoMs = 0,
+        restOpenPx = 0,
+        open = false,
+        onOpen = null,
+        onClose = null,
+    } = {},
+) {
+    const detent = restOpenPx > 0;
+    const restAt = detent && open ? restOpenPx : 0;   // resting offset for current state
+
+    const [dx, setDx]           = useState(restAt);   // total translate (px)
+    const [dragging, setDragging] = useState(false);  // horizontal drag in progress
+    const [pending, setPending] = useState(null);     // null | 'left' | 'right' | 'open' | 'close'
+    const dxRef         = useRef(restAt);
     const startRef      = useRef(null);   // { x, y } or null while idle
     const axisRef       = useRef(null);   // 'x' | 'y' | null until locked
+    const baseRef       = useRef(restAt); // resting offset captured at gesture start
+    const draggingRef   = useRef(false);
     const timerRef      = useRef(null);   // pending-undo timeout handle
 
     const allowLeft  = !!onDismiss || !!onBlockedLeft;
@@ -35,25 +67,37 @@ export function useSwipeToDismiss(onDismiss, { threshold = 80, onSwipeRight = nu
 
     const set = (v) => { dxRef.current = v; setDx(v); };
 
+    // Keep the resting position in sync when the controlled `open` state flips
+    // (e.g. onOpen committed and the entity became disabled) — but never yank the
+    // row mid-drag or while an undo window is open.
+    useEffect(() => {
+        if (!draggingRef.current && !pending) set(restAt);
+    }, [restAt, pending]);
+
     const fire = useCallback((dir) => {
-        if (dir === 'left')  onDismiss?.();
+        if      (dir === 'left')  onDismiss?.();
         else if (dir === 'right') onSwipeRight?.();
-    }, [onDismiss, onSwipeRight]);
+        else if (dir === 'open')  onOpen?.();
+        else if (dir === 'close') onClose?.();
+    }, [onDismiss, onSwipeRight, onOpen, onClose]);
 
     // Abort a pending swipe (the undo affordance).
     const cancel = useCallback(() => {
         if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
         setPending(null);
-    }, []);
+        set(restAt);
+    }, [restAt]);
 
-    // Snap the row back to rest and forget any in-flight gesture. Used when the
-    // row is taken out of the gesture (e.g. it becomes disabled mid-swipe) so a
-    // leftover offset doesn't reappear when it returns.
+    // Snap the row back to its resting position and forget any in-flight gesture.
+    // Used when the row is taken out of the gesture (e.g. it becomes disabled
+    // mid-swipe) so a leftover offset doesn't reappear when it returns.
     const reset = useCallback(() => {
         startRef.current = null;
         axisRef.current  = null;
-        set(0);
-    }, []);
+        draggingRef.current = false;
+        setDragging(false);
+        set(restAt);
+    }, [restAt]);
 
     // Clear any armed timer if the row unmounts mid-undo.
     useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
@@ -61,8 +105,9 @@ export function useSwipeToDismiss(onDismiss, { threshold = 80, onSwipeRight = nu
     const onPointerDown = useCallback((e) => {
         startRef.current = { x: e.clientX, y: e.clientY };
         axisRef.current  = null;
+        baseRef.current  = restAt;
         // No pointer capture here — let a plain tap focus the row's input.
-    }, []);
+    }, [restAt]);
 
     const onPointerMove = useCallback((e) => {
         if (!startRef.current) return;
@@ -75,30 +120,33 @@ export function useSwipeToDismiss(onDismiss, { threshold = 80, onSwipeRight = nu
             axisRef.current = Math.abs(ddx) > Math.abs(ddy) ? 'x' : 'y';
             // Only once we know it's a horizontal swipe do we capture the pointer,
             // so the gesture keeps tracking even if it leaves the row.
-            if (axisRef.current === 'x') e.currentTarget.setPointerCapture?.(e.pointerId);
+            if (axisRef.current === 'x') {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                draggingRef.current = true;
+                setDragging(true);
+            }
         }
         if (axisRef.current !== 'x') return;
 
-        // Clamp to whichever directions have a handler.
-        let v = ddx;
-        if (!allowLeft)  v = Math.max(0, v);
-        if (!allowRight) v = Math.min(0, v);
+        let v = baseRef.current + ddx;
+        if (detent) {
+            // Never past the detent on the right; never past flush on the left.
+            v = Math.min(restOpenPx, v);
+            v = Math.max(baseRef.current > 0 ? 0 : (allowLeft ? v : 0), v);
+        } else {
+            // Transient swipe: clamp to whichever directions have a handler.
+            if (!allowLeft)  v = Math.max(0, v);
+            if (!allowRight) v = Math.min(0, v);
+        }
         set(v);
-    }, [allowLeft, allowRight]);
+    }, [allowLeft, allowRight, detent, restOpenPx]);
 
-    const end = useCallback(() => {
-        if (!startRef.current) return;
-        startRef.current = null;
-        const d = dxRef.current;
-        set(0);
-        const dir = (allowLeft  && d <= -threshold) ? 'left'
-                  : (allowRight && d >=  threshold) ? 'right' : null;
-        if (!dir) return;
-        // A left swipe with no real dismiss handler is "blocked" — explain why
-        // (onBlockedLeft) and snap back; nothing is dismissed, no undo window.
-        if (dir === 'left' && !onDismiss) { onBlockedLeft?.(); return; }
+    const arm = useCallback((dir) => {
         if (undoMs > 0) {
             // Defer the action and expose `pending` so the caller can offer undo.
+            // Snap the row back to its current resting position; the caller's
+            // status bar covers it during the grace window.
+            set(restAt);
             setPending(dir);
             timerRef.current = setTimeout(() => {
                 timerRef.current = null;
@@ -108,23 +156,55 @@ export function useSwipeToDismiss(onDismiss, { threshold = 80, onSwipeRight = nu
         } else {
             fire(dir);
         }
-    }, [fire, onDismiss, onBlockedLeft, allowLeft, allowRight, threshold, undoMs]);
+    }, [fire, undoMs, restAt]);
 
-    const swiping = Math.abs(dx) > 4;
+    const end = useCallback(() => {
+        if (!startRef.current) return;
+        startRef.current = null;
+        draggingRef.current = false;
+        setDragging(false);
+        const d = dxRef.current;
+
+        if (detent) {
+            if (baseRef.current > 0) {
+                // Resting open: slide left past the halfway point to close (enable).
+                // d is clamped to [0, restOpenPx] while open, so measure against it.
+                if (d <= restOpenPx / 2) return arm('close');
+                return set(restOpenPx);            // not far enough — stay open
+            }
+            // Resting closed: full right exposure disables; left past threshold deletes.
+            if (d >= restOpenPx)               return arm('open');
+            if (onDismiss && d <= -threshold)  return arm('left');
+            if (!onDismiss && onBlockedLeft && d <= -threshold) { onBlockedLeft(); return set(0); }
+            return set(0);                          // not far enough — stay closed
+        }
+
+        // Transient left/right swipe (no detent).
+        set(0);
+        const dir = (allowLeft  && d <= -threshold) ? 'left'
+                  : (allowRight && d >=  threshold) ? 'right' : null;
+        if (!dir) return;
+        // A left swipe with no real dismiss handler is "blocked" — explain why
+        // (onBlockedLeft) and snap back; nothing is dismissed, no undo window.
+        if (dir === 'left' && !onDismiss) { onBlockedLeft?.(); return; }
+        arm(dir);
+    }, [arm, onDismiss, onBlockedLeft, allowLeft, allowRight, threshold, detent, restOpenPx]);
+
     const style = {
         // Only emit a transform while actually offset. A non-`none` transform at
         // rest creates a stacking context that would trap descendants' z-index
         // (e.g. a card's dropdown menu paints behind the next card).
         transform:  dx ? `translateX(${dx}px)` : 'none',
-        transition: swiping ? 'none' : 'transform 0.18s ease',
+        transition: dragging ? 'none' : 'transform 0.18s ease',
         touchAction: 'pan-y',
     };
 
     return {
         style,
-        swiping,
-        dx,                       // raw offset; sign tells the direction (− left, + right)
-        pending,                  // null | 'left' | 'right' while awaiting undo (undoMs only)
+        swiping: dragging,        // true only while a horizontal drag is in progress
+        dragging,
+        dx,                       // total translate (px); sign tells direction (− left, + right)
+        pending,                  // null | 'left' | 'right' | 'open' | 'close' while awaiting undo
         undoMs,                   // the configured grace window (for rendering a countdown)
         cancel,                   // abort a pending swipe
         reset,                    // snap back to rest and drop any in-flight gesture
