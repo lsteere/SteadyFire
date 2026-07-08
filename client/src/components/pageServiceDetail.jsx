@@ -112,6 +112,10 @@ function LevelSlider({ levelAttr, online, send }) {
     const [pct,      setPct]      = useState(() => toPct(levelAttr));
     const [dragging, setDragging] = useState(false);
     const pctRef                  = useRef(pct);
+    // The fill-pill element (for pointer→percent geometry) and a synchronous
+    // drag flag the pointer handlers read without waiting for a re-render.
+    const pillRef                 = useRef(null);
+    const draggingRef             = useRef(false);
 
     // holdRef stays true from the moment we fire a command until the server
     // echoes back a value that matches — prevents the slider snapping back to
@@ -157,11 +161,56 @@ function LevelSlider({ levelAttr, online, send }) {
         pctRef.current = next;
     }, [levelAttr?.value, dragging]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    function handleChange(e) {
-        const val = Number(e.target.value);
-        if (!dragging) setDragging(true);
+    // Map a pointer's Y position within the pill to a 1–100% level (bottom = 1,
+    // top = 100). Clamped to 1 so the slider never sends 0 — "off" is a separate
+    // control; dragging to the floor means "dimmest", not "off".
+    function _pctFromEvent(e) {
+        const rect = pillRef.current?.getBoundingClientRect();
+        if (!rect || !rect.height) return pctRef.current;
+        const raw = ((rect.bottom - e.clientY) / rect.height) * 100;
+        return Math.max(1, Math.min(100, Math.round(raw)));
+    }
+
+    function _setLevel(val) {
         setPct(val);
         pctRef.current = val;
+    }
+
+    function onPointerDown(e) {
+        if (!online) return;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        draggingRef.current = true;
+        setDragging(true);
+        _setLevel(_pctFromEvent(e));
+    }
+
+    function onPointerMove(e) {
+        if (!draggingRef.current) return;
+        _setLevel(_pctFromEvent(e));
+    }
+
+    function onPointerUp(e) {
+        if (!draggingRef.current) return;
+        draggingRef.current = false;
+        try { e.currentTarget.releasePointerCapture?.(e.pointerId); } catch { /* not captured */ }
+        handleRelease();
+    }
+
+    // Keyboard: arrows nudge ±1%, then commit on key release (role="slider").
+    function onKeyDown(e) {
+        if (!online) return;
+        const step = e.key === 'ArrowUp' || e.key === 'ArrowRight' ?  1
+                   : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        if (!draggingRef.current) { draggingRef.current = true; setDragging(true); }
+        _setLevel(Math.max(1, Math.min(100, pctRef.current + step)));
+    }
+
+    function onKeyUp() {
+        if (!draggingRef.current) return;
+        draggingRef.current = false;
+        handleRelease();
     }
 
     function handleRelease() {
@@ -193,34 +242,52 @@ function LevelSlider({ levelAttr, online, send }) {
         }, 250);
     }
 
-    // The input is absolutely centred inside a fixed box then rotated −90°
-    // so that the track runs vertically: min (0%) at the bottom, max (100%) at top.
-    // Container height == input width (track length) so the % label in the
-    // column flex sits flush directly below the bottom of the visible track.
-    const TRACK_LEN = 90;
+    // Fill pill: a tall rounded track that fills from the bottom with the
+    // brightness (amber) accent. The whole pill is the touch target — press or
+    // drag anywhere sets the level. Custom pointer handlers replace the native
+    // range input, so there's no −90° rotation hack and full styling control.
+    const PILL_W = 35, PILL_H = 100;
     return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-            <div style={{ position: 'relative', width: 96, height: TRACK_LEN, flexShrink: 0 }}>
-                <input
-                    type="range"
-                    min={1}
-                    max={100}
-                    value={pct}
-                    disabled={!online}
-                    onChange={handleChange}
-                    onMouseUp={handleRelease}
-                    onTouchEnd={handleRelease}
-                    onKeyUp={handleRelease}
+            <div
+                ref={pillRef}
+                role="slider"
+                aria-valuemin={1}
+                aria-valuemax={100}
+                aria-valuenow={pct}
+                aria-disabled={!online}
+                tabIndex={online ? 0 : -1}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                onKeyDown={onKeyDown}
+                onKeyUp={onKeyUp}
+                style={{
+                    position:      'relative',
+                    width:         PILL_W,
+                    height:        PILL_H,
+                    flexShrink:    0,
+                    borderRadius:  PILL_W / 2,
+                    overflow:      'hidden',
+                    background:    'var(--surface2)',
+                    border:        '1px solid var(--border)',
+                    cursor:        online ? 'pointer' : 'default',
+                    opacity:       online ? 1 : 0.4,
+                    touchAction:   'none',
+                }}
+            >
+                <div
                     style={{
-                        position:    'absolute',
-                        width:       TRACK_LEN,
-                        top:         '50%',
-                        left:        '50%',
-                        transform:   'translate(-50%, -50%) rotate(-90deg)',
-                        margin:      0,
-                        cursor:      online ? 'pointer' : 'default',
-                        opacity:     online ? 1 : 0.4,
-                        touchAction: 'none',
+                        position:   'absolute',
+                        left:       0,
+                        right:      0,
+                        bottom:     0,
+                        height:     `${pct}%`,
+                        background: 'var(--primary-value)',
+                        // Animate server-pushed changes smoothly, but track the
+                        // finger instantly while dragging.
+                        transition: dragging ? 'none' : 'height var(--t)',
                     }}
                 />
             </div>

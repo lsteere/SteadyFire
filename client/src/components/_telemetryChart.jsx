@@ -18,22 +18,49 @@ import { useUser }        from '../context/UserContext.js';
 import { formatTime, formatAttributeValue } from '../utils/helpers.js';
 
 const RANGES = [
-    { key: '24h', label: '24h', ms: 24  * 3600e3 },
-    { key: '7d',  label: '7d',  ms: 7   * 24 * 3600e3 },
-    { key: '30d', label: '30d', ms: 30  * 24 * 3600e3 },
+    { key: '24h',  label: '24h',  ms: 24   * 3600e3 },
+    { key: '7d',   label: '7d',   ms: 7    * 24 * 3600e3 },
+    { key: '30d',  label: '30d',  ms: 30   * 24 * 3600e3 },
+    { key: '60d',  label: '60d',  ms: 60   * 24 * 3600e3 },
+    { key: '90d',  label: '90d',  ms: 90   * 24 * 3600e3 },
+    { key: '180d', label: '180d', ms: 180  * 24 * 3600e3 },
+    { key: '1yr',  label: '1yr',  ms: 365  * 24 * 3600e3 },
+    { key: '2yr',  label: '2yr',  ms: 730  * 24 * 3600e3 },
 ];
 
 // SVG viewBox geometry (responsive: width 100%, fixed aspect via viewBox).
 const W = 600, H = 400;
 const PAD = { top: 12, right: 12, bottom: 22, left: 40 };
 
+// Ranges that span across year boundaries — X labels include a 2-digit year so
+// a repeated month/day (e.g. "7/8" a year apart) is unambiguous.
+const LONG_RANGES = new Set(['180d', '1yr', '2yr']);
+
 function fmtTick(iso, rangeKey, settings) {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '';
     const tz = settings?.timezone ? { timeZone: settings.timezone } : {};
-    return rangeKey === '24h'
-        ? formatTime(d, settings)
-        : d.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric', ...tz });
+    if (rangeKey === '24h') return formatTime(d, settings);
+    if (LONG_RANGES.has(rangeKey)) {
+        // month-year with a dash separator ("7-26") so it reads differently
+        // from the month/day labels of the shorter ranges.
+        const parts = new Intl.DateTimeFormat(undefined, { month: 'numeric', year: '2-digit', ...tz })
+            .formatToParts(d);
+        const month = parts.find(p => p.type === 'month')?.value ?? '';
+        const year  = parts.find(p => p.type === 'year')?.value ?? '';
+        return `${month}-${year}`;
+    }
+    return d.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric', ...tz });
+}
+
+// X-axis label split into lines. For the 24h range with a 12h clock the meridiem
+// ("AM"/"PM") drops to a second line below the time; every other case is a single
+// line (24h clock has no meridiem, date ranges have no time).
+function fmtTickLines(iso, rangeKey, settings) {
+    const s = fmtTick(iso, rangeKey, settings);
+    if (rangeKey !== '24h') return [s];
+    const sp = s.lastIndexOf(' ');
+    return sp === -1 ? [s] : [s.slice(0, sp), s.slice(sp + 1)];
 }
 
 function fmtNum(v) {
@@ -87,6 +114,18 @@ function TelemetryChart({ target_cid, unit, type, send }) {
     const x = i => PAD.left + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
     const y = v => PAD.top + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
 
+    // 7 evenly spaced ticks per axis (both endpoints + 5 interior labels).
+    const TICKS = 7;
+    const yTicks = Array.from({ length: TICKS }, (_, i) =>
+        yMax - ((yMax - yMin) * i) / (TICKS - 1));
+    const xTicks = n
+        ? Array.from({ length: TICKS }, (_, i) => {
+              const frac = i / (TICKS - 1);
+              return { px: PAD.left + frac * plotW, bucket: series[Math.round(frac * (n - 1))].bucket,
+                       anchor: i === 0 ? 'start' : i === TICKS - 1 ? 'end' : 'middle' };
+          })
+        : [];
+
     // Band polygon: along the max line L→R, back along the min line R→L.
     const bandPath = n
         ? 'M' + series.map((p, i) => `${x(i)},${y(p.max_value)}`).join(' L')
@@ -98,12 +137,12 @@ function TelemetryChart({ target_cid, unit, type, send }) {
 
     return (
         <div style={{ padding: '8px 4px 4px' }}>
-            <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', marginBottom: 6 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end', marginBottom: 6 }}>
                 {RANGES.map(r => (
                     <button
                         key={r.key}
                         className="btn btn-secondary"
-                        style={{ fontSize: '0.72rem', padding: '2px 8px', opacity: rangeKey === r.key ? 1 : 0.55 }}
+                        style={{ fontSize: '0.6rem', padding: '2px 6px', opacity: rangeKey === r.key ? 1 : 0.55 }}
                         onClick={() => setRangeKey(r.key)}
                     >
                         {r.label}
@@ -118,8 +157,8 @@ function TelemetryChart({ target_cid, unit, type, send }) {
             ) : (
                 <svg viewBox={`0 0 ${W} ${H}`} width="100%" preserveAspectRatio="none"
                      style={{ display: 'block', overflow: 'visible' }}>
-                    {/* Y gridlines + labels (min / max) */}
-                    {[yMax, yMin].map((v, i) => (
+                    {/* Y gridlines + labels (7 evenly spaced) */}
+                    {yTicks.map((v, i) => (
                         <g key={i}>
                             <line x1={PAD.left} y1={y(v)} x2={W - PAD.right} y2={y(v)}
                                   stroke="currentColor" strokeOpacity="0.12" />
@@ -130,15 +169,21 @@ function TelemetryChart({ target_cid, unit, type, send }) {
                     {/* min–max band + avg line */}
                     <path d={bandPath} fill="#5b9bd5" fillOpacity="0.22" stroke="none" />
                     <path d={avgPath} fill="none" stroke="#5b9bd5" strokeWidth="1.5" />
-                    {/* X endpoints */}
-                    <text x={PAD.left} y={H - 6} textAnchor="start"
-                          fontSize="20" fill="currentColor" fillOpacity="0.55">
-                        {fmtTick(series[0].bucket, rangeKey, settings)}
-                    </text>
-                    <text x={W - PAD.right} y={H - 6} textAnchor="end"
-                          fontSize="20" fill="currentColor" fillOpacity="0.55">
-                        {fmtTick(series[n - 1].bucket, rangeKey, settings)}
-                    </text>
+                    {/* X labels (7 evenly spaced); AM/PM drops to a line below */}
+                    {xTicks.map((tick, i) => {
+                        const lines = fmtTickLines(tick.bucket, rangeKey, settings);
+                        return (
+                            <text key={i} x={tick.px} y={H - 6} textAnchor={tick.anchor}
+                                  fontSize="20" fill="currentColor" fillOpacity="0.55">
+                                {lines.length === 2 ? (
+                                    <>
+                                        <tspan x={tick.px} dy="-18">{lines[0]}</tspan>
+                                        <tspan x={tick.px} dy="18" fontSize="15">{lines[1]}</tspan>
+                                    </>
+                                ) : lines[0]}
+                            </text>
+                        );
+                    })}
                 </svg>
             )}
             {dispUnit && n > 0 && (
