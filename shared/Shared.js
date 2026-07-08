@@ -233,6 +233,7 @@ export const COMMANDS = {
 
     // Telemetry (time-series sensor history)
     TELEMETRY_GET_SERIES:   'telemetry.getSeries',
+    TELEMETRY_GET_RANGE:    'telemetry.getRange',
 };
 
 // ========================================================================

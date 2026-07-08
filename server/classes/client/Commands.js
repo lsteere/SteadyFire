@@ -3052,6 +3052,39 @@ function timerHandlers(app) {
             };
         },
 
+        // ----------------------------------------------------------------
+        // Telemetry range — the recorded low/high for a single reading over a
+        // trailing window (default 30 days). Used to scale a relative gauge
+        // (e.g. the thermometer mercury) to each service's own history rather
+        // than a fixed band. Reads the hourly rollup (indexed by PK); the live,
+        // not-yet-rolled-up hour is folded in by the client against its current
+        // value, so a fresh extreme never overflows the gauge.
+        // ----------------------------------------------------------------
+        [COMMANDS.TELEMETRY_GET_RANGE]: async (params, _user) => {
+            requireParams(params, ['target_cid']);
+            const { target_cid } = params;
+
+            const days = Number.isFinite(params.days) ? params.days : 30;
+            const from = new Date(Date.now() - days * 86_400_000).toISOString();
+
+            const row = await app.Database.get(
+                `SELECT min(min_value) AS lo, max(max_value) AS hi,
+                        sum(sample_count) AS sample_count
+                 FROM telemetry_rollup
+                 WHERE target_cid = ? AND granularity = 'hour' AND bucket >= ?`,
+                [target_cid, from]
+            );
+
+            const sample_count = row ? Number(row.sample_count) : 0;
+            return {
+                target_cid,
+                from,
+                lo: sample_count > 0 ? Number(row.lo) : null,
+                hi: sample_count > 0 ? Number(row.hi) : null,
+                sample_count,
+            };
+        },
+
     };
 }
 

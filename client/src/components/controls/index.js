@@ -16,8 +16,10 @@
 
 import Thermostat   from './Thermostat.jsx';
 import LightSensor  from './LightSensor.jsx';
+import TemperatureSensor from './TemperatureSensor.jsx';
 
 export const CONTROL_REGISTRY = {
-    'Thermostat':  Thermostat,
-    'LightSensor': LightSensor,
+    'Thermostat':        Thermostat,
+    'LightSensor':       LightSensor,
+    'TemperatureSensor': TemperatureSensor,
 };

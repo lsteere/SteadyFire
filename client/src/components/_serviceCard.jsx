@@ -70,7 +70,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                 onClick={e => e.stopPropagation()}
             >
                 {CustomControl
-                    ? <CustomControl service={svc} online={online} iconHeight={45} />
+                    ? <CustomControl service={svc} online={online} iconHeight={45} send={send} />
                     : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} showValue />}
             </div>
 
