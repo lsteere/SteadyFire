@@ -300,7 +300,7 @@
   "detail.type_kit": "Kit",
   "detail.editor_group": "Edit Group",
   "detail.editor_kit": "Edit Kit",
-  "detail.sibling_services": "Sibling services",
+  "detail.siblings_label": "Siblings:",
   "detail.location": "Location",
   "detail.timer": "Set a Timer",
   "detail.timer_turns_at": "Turns {action} at {time}",

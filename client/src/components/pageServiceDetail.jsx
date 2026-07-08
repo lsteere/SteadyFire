@@ -8,7 +8,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, formatPascalCase, formatDurationHMS, userCan, CAP } from '../../../shared/Shared.js';
 import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
-import { useLongPress }                from '../hooks/useLongPress.js';
 import { useUser }                     from '../context/UserContext.js';
 import { useLabel }                    from '../context/LabelContext.jsx';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
@@ -259,7 +258,6 @@ export default function ServiceDetailPage({
     newCurveId,
     onConsumeNewCurve,
     onClose,
-    onOpenDevice,
     onOpenDeviceControl,
     onOpenDeviceProperties,
     onOpenWatchEdit,
@@ -276,6 +274,14 @@ export default function ServiceDetailPage({
     const [device,        setDevice]        = useState(null);
     const [loading,       setLoading]       = useState(false);
     const [error,         setError]         = useState(null);
+
+    // Which sibling service this page is scoped to. Seeded from the ep_filter the
+    // page was opened with, but thereafter driven locally by the sibling tab strip
+    // so hopping between services on the same device is an in-page state swap —
+    // never a nav push/pop. (All siblings live on the one already-loaded device, so
+    // no refetch is needed; the event log re-scopes itself on activeEp change.)
+    const [activeEp, setActiveEp] = useState(ep_filter);
+    useEffect(() => { setActiveEp(ep_filter); }, [ep_filter]);
 
     const [editingName,       setEditingName]       = useState(false);
     const [nameInput,         setNameInput]         = useState('');
@@ -323,8 +329,6 @@ export default function ServiceDetailPage({
         setNameInput(targetService ? serviceLabel(targetService) : (device ? deviceLabel(device) : ''));
         setEditingName(true);
     }
-
-    const longPressLocation = useLongPress(() => setLocationSheetOpen(true));
 
     // Tick every second to keep timer countdowns live.
     useEffect(() => {
@@ -674,8 +678,8 @@ export default function ServiceDetailPage({
     const locPath = device ? locationPath(device.location_id, locations) : null;
 
     // Timer derived values
-    const targetService    = device ? (ep_filter
-        ? device.services?.find(s => s.endpoint_cid === ep_filter)
+    const targetService    = device ? (activeEp
+        ? device.services?.find(s => s.endpoint_cid === activeEp)
         : device.services?.[0]) : null;
     const targetPrimaryAttr = pickPrimaryAttr(targetService?.primary_attrs);
 
@@ -683,10 +687,10 @@ export default function ServiceDetailPage({
     // Service page: a tap on a specific service (ep_filter) scopes this page to
     // that one endpoint — siblings fall away and it reads as a single service.
     // Used by telemetry, behaviors, and serviceRows below.
-    const serviceScoped = !!ep_filter && !device?.is_group
-        && (device?.services || []).some(s => s.endpoint_cid === ep_filter);
+    const serviceScoped = !!activeEp && !device?.is_group
+        && (device?.services || []).some(s => s.endpoint_cid === activeEp);
     const scopedServices = (device?.services || [])
-        .filter(s => !serviceScoped || s.endpoint_cid === ep_filter);
+        .filter(s => !serviceScoped || s.endpoint_cid === activeEp);
 
     const telemetryAttrs = scopedServices.flatMap(s =>
         (s.primary_attrs || [])
@@ -703,11 +707,11 @@ export default function ServiceDetailPage({
     const timerAction      = timerActionOverride ?? (timerDeviceIsOn ? 'off' : 'on');
     const targetClusterCid = onOffTimerAttr?.cluster_cid ?? null;
 
-    const devicePrefix = ep_filter ? (ep_filter + '.') : (node_cid ? (node_cid + '.') : null);
+    const devicePrefix = activeEp ? (activeEp + '.') : (node_cid ? (node_cid + '.') : null);
     const deviceTimers = timerList.filter(t => {
         if (!devicePrefix) return false;
         if (t.target_cid.startsWith(devicePrefix)) return true;
-        if (ep_filter && t.target_cid === ep_filter) return true;
+        if (activeEp && t.target_cid === activeEp) return true;
         return false;
     });
     const adhocTimer  = deviceTimers.find(t => t.timer_type === 'adhoc') ?? null;
@@ -725,11 +729,12 @@ export default function ServiceDetailPage({
 
     // Group-of-services derived values (is_group only).
     const isGroup          = device?.is_group === true;
-    // Sibling services on the same real device — the "hop to another service"
-    // list that replaces the retired device page's service list. Empty for a
-    // single-service device (nothing else to hop to).
-    const siblingServices  = !isGroup
-        ? (device?.services || []).filter(s => s.endpoint_type_name && s.endpoint_cid !== targetService?.endpoint_cid)
+    // All typed services on this real device — the sibling tab strip that
+    // replaces the retired device page's service list. Switching among them is an
+    // in-page scope swap (setActiveEp), so the strip is only worth showing when
+    // there's more than one service to switch between.
+    const serviceTabs = !isGroup
+        ? (device?.services || []).filter(s => s.endpoint_type_name)
         : [];
     const hasIdentify      = device?.services?.some(svc =>
         svc.primary_attrs?.some(attr => attr.cluster_system_name === 'Identify')
@@ -737,7 +742,7 @@ export default function ServiceDetailPage({
 
     const serviceRows = (device?.services || [])
         .filter(svc => svc.endpoint_type_name)
-        .filter(svc => !serviceScoped || svc.endpoint_cid === ep_filter)
+        .filter(svc => !serviceScoped || svc.endpoint_cid === activeEp)
         .map(svc => {
             const primaryAttr = pickPrimaryAttr(svc.primary_attrs);
             const onOffAttr  = (svc.primary_attrs || []).find(a => a.system_name === 'OnOff');
@@ -809,7 +814,7 @@ export default function ServiceDetailPage({
                     being retired. Groups have no underlying node, so skip.
                     (Identity badges now sit in the hero name row via DeviceBadges.) */}
                 {!isGroup && (<>
-                <div className={styles.locationRow} {...longPressLocation}>
+                <div className={styles.locationRow} style={{ cursor: 'pointer' }} onClick={() => setLocationSheetOpen(true)}>
                     {online && hasIdentify ? (
                         <button
                             className="btn btn-icon"
@@ -1070,6 +1075,31 @@ export default function ServiceDetailPage({
                     />
                 )}
 
+                {/* Sibling service strip — the other services sharing this device.
+                    A "Siblings:" label then a horizontal, highlight-the-current tab
+                    bar that re-scopes the whole page in place (setActiveEp) instead
+                    of pushing a new page, so touring siblings never grows the nav
+                    stack. Shown only when there's more than one service to switch
+                    between. */}
+                {serviceTabs.length > 1 && (
+                    <div className={styles.siblingRow}>
+                        <span className={styles.siblingLabel}>{t('detail.siblings_label')}</span>
+                        <div className={styles.siblingTabs} role="tablist">
+                            {serviceTabs.map(svc => (
+                                <button
+                                    key={svc.endpoint_cid}
+                                    role="tab"
+                                    aria-selected={svc.endpoint_cid === activeEp}
+                                    className={`${styles.tab} ${svc.endpoint_cid === activeEp ? styles.tabActive : ''}`}
+                                    onClick={() => setActiveEp(svc.endpoint_cid)}
+                                >
+                                    <span className={styles.tabName}>{serviceLabel(svc)}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
                 {/* Behaviors. Real devices use the per-service launcher: the
                     device is a container, the service is the atomic subject, so
                     each service taps through to its own two lenses (decision
@@ -1082,7 +1112,7 @@ export default function ServiceDetailPage({
                         triggers={triggers}
                         routines={routines}
                         groups={groups}
-                        ep_filter={serviceScoped ? ep_filter : null}
+                        ep_filter={serviceScoped ? activeEp : null}
                         onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
                     />
                 )}
@@ -1106,7 +1136,7 @@ export default function ServiceDetailPage({
                 <EventLogSection
                     send={send}
                     services={scopedServices}
-                    resetKey={ep_filter ?? device_cid ?? node_cid ?? null}
+                    resetKey={activeEp ?? device_cid ?? node_cid ?? null}
                     locations={locations}
                 />
 
@@ -1281,31 +1311,8 @@ export default function ServiceDetailPage({
                     );
                 })()}
 
-                {/* Sibling services — the other services sharing this device (same
-                    parent node). Navigation that replaces the retired device page's
-                    service list. Collapsible (persisted); only shown when there's
-                    more than the one scoped service to hop to. */}
-                {!isGroup && siblingServices.length > 0 && onOpenDevice && (
-                    <CollapseCard
-                        title={t('detail.sibling_services')}
-                        summary={<span className="count-badge">{siblingServices.length}</span>}
-                        persistKey="service:siblings"
-                    >
-                        {siblingServices.map((svc, i) => (
-                            <div key={svc.endpoint_cid}>
-                                {i > 0 && <div className="drawer-divider" />}
-                                <div
-                                    className="drawer-item drawer-item--spread"
-                                    style={{ cursor: 'pointer' }}
-                                    onClick={() => onOpenDevice(node_cid, svc.endpoint_cid)}
-                                >
-                                    <span>{serviceLabel(svc)}</span>
-                                    <ForwardIcon />
-                                </div>
-                            </div>
-                        ))}
-                    </CollapseCard>
-                )}
+                {/* (Sibling services now live in the horizontal tab strip under the
+                    hero — an in-page scope swap, no longer a push-navigation card.) */}
 
                 {/* Developer — quick links to the raw Control and Device Properties
                     pages. Requires the dev-tools capability AND the personal

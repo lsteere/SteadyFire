@@ -4,15 +4,15 @@
 // The page Header now names the *type* of page ("Service", "Device", …); the
 // specific thing's name lives here, at the top of the body. Optional inline
 // rename reuses NameInput. Callers own the edit state + rename logic; this
-// component owns the layout and the edit affordance (long-press to start).
+// component owns the layout and the edit affordance (single tap to start).
 //
 // Props:
 //   label        — display name (string or node) when not editing
-//   editable     — enable long-press-to-edit + save/cancel controls
+//   editable     — enable tap-to-edit + save/cancel controls
 //   editing      — whether the inline input is shown
 //   value        — controlled input value while editing
 //   onChange     — input change handler
-//   onStartEdit  — begin editing (long-press)
+//   onStartEdit  — begin editing (single tap)
 //   onCommit     — save
 //   onCancel     — discard
 //   showEditControls — show the inline Save/Cancel buttons while editing
@@ -21,13 +21,11 @@
 //   actions      — optional trailing content (e.g. a favorite star)
 
 import NameInput from './_nameInput.jsx';
-import { useLongPress } from '../hooks/useLongPress.js';
 import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function PageHero({ label, editable = false, editing = false, value, onChange, onStartEdit, onCommit, onCancel, showEditControls = true, actions }) {
     const { t } = useT();
-    const longPress = useLongPress(onStartEdit || (() => {}));
     return (
         <div className="page-hero">
             {editing ? (
@@ -41,8 +39,7 @@ export default function PageHero({ label, editable = false, editing = false, val
             ) : (
                 <h2
                     className="page-hero-name font-xl"
-                    {...(editable ? longPress : {})}
-                    style={{ userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
+                    {...(editable ? { onClick: onStartEdit, style: { cursor: 'pointer' } } : {})}
                 >{label}</h2>
             )}
             {!editing && actions}

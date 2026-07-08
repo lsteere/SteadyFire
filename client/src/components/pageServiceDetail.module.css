@@ -196,6 +196,31 @@
     flex-direction: column;
 }
 
+/* Sibling service strip (below the location row): a fixed "Siblings:" label
+   then a horizontally-scrollable row of service tabs. The label stays put while
+   only the tabs scroll. Reuses .tab / .tabActive / .tabName for the buttons. */
+.siblingRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+}
+
+.siblingLabel {
+    flex-shrink: 0;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.siblingTabs {
+    display: flex;
+    overflow-x: auto;
+    min-width: 0;
+}
+
 .tabBar {
     display: flex;
     overflow-x: auto;

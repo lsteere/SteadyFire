@@ -1159,7 +1159,6 @@ export default function App() {
                         newCurveId={lastCreatedCurveId}
                         onConsumeNewCurve={() => setLastCreatedCurveId(null)}
                         onClose={popPage}
-                        onOpenDevice={(node_cid, ep_filter = null) => openDeviceOrService(node_cid, ep_filter)}
                         onOpenDeviceControl={() => pushPage({
                             page:         'control',
                             node_cid:     d.node_cid,
