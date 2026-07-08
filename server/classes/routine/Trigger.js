@@ -223,9 +223,7 @@ export class Trigger {
      */
     async _buildContext(trigger, attribute_cid, new_value, user_initiated = 0, user_initiated_at = null, triggering_group_cid = null) {
         // attribute_cid: protocol.fabricId.nodeId.endpointId.clusterId.attributeId
-        const parts        = attribute_cid.split('.');
-        const cluster_cid  = parts.slice(0, -1).join('.');
-        const endpoint_cid = parts.slice(0, -2).join('.');
+        const { cluster_cid, endpoint_cid, attribute_id } = parseId(attribute_cid);
 
         // Resolve the owning device's name via the centralized Device API.
         let triggering_device_name = endpoint_cid;
@@ -243,7 +241,7 @@ export class Trigger {
             origin:                  'trigger',        // origin actor → recorded as initiated_by
             triggered_by:            trigger.trigger_cid,
             triggering_cluster_cid:  cluster_cid,
-            triggering_attribute_id: parts[parts.length - 1],
+            triggering_attribute_id: String(attribute_id),
             triggering_value:        new_value,
             triggering_device_name,
             triggering_group_cid,
@@ -296,9 +294,7 @@ export class Trigger {
         for (const row of directRows) candidateTriggerCids.add(row.trigger_cid);
 
         // 2. Group source match — find groups containing the fired cluster
-        const parts              = attribute_cid.split('.');
-        const fired_cluster_cid  = parts.slice(0, -1).join('.');
-        const fired_attribute_id = parts[parts.length - 1];
+        const { cluster_cid: fired_cluster_cid, attribute_id: fired_attribute_id } = parseId(attribute_cid);
 
         const containingGroups = this.app.Group.getGroupsContaining(fired_cluster_cid);
 
@@ -466,13 +462,12 @@ export class Trigger {
             return source.target_cid === attribute_cid;
         }
         if (source.target_type === 'group') {
-            const parts              = attribute_cid.split('.');
-            const fired_cluster_cid  = parts.slice(0, -1).join('.');
-            const fired_attribute_id = parts[parts.length - 1];
+            const { cluster_cid: fired_cluster_cid, attribute_id: fired_attribute_id } = parseId(attribute_cid);
             const colon     = source.target_cid.indexOf(':');
             const group_cid = source.target_cid.slice(0, colon);
             const attr_id   = source.target_cid.slice(colon + 1);
-            return attr_id === fired_attribute_id &&
+            // target_cid's attr_id is a string; parseId's attribute_id is numeric — compare as strings.
+            return String(attr_id) === String(fired_attribute_id) &&
                 (this.app.Group.getGroup(group_cid)?.members ?? []).includes(fired_cluster_cid);
         }
         return false;
@@ -575,7 +570,7 @@ export class Trigger {
     async _handleHoldSource(trigger, source, attribute_cid, old_value, new_value) {
         // The member that fired — the specific cluster for both cluster and group
         // sources. Doubles as the per-member countdown key and the '@trigger' target.
-        const member_cluster_cid = attribute_cid.split('.').slice(0, -1).join('.');
+        const member_cluster_cid = parseId(attribute_cid).cluster_cid;
 
         if (this._isRisingEdge(source, old_value, new_value)) {
             // Don't start the countdown unless the watch's modifiers (mode/time/day/
@@ -693,7 +688,8 @@ export class Trigger {
         if (source.target_type === 'group') {
             return source.target_cid.slice(source.target_cid.indexOf(':') + 1);
         }
-        return source.target_cid.split('.').pop();
+        // Cluster hold sources store the attribute_cid (depth 6) as target_cid.
+        return String(parseId(source.target_cid).attribute_id);
     }
 
     /**
