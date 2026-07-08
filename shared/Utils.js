@@ -31,16 +31,18 @@ export function buildUUID(type) {
 // notifications go through here so they read in device terms.
 //
 //   cidName(app, "YoLink.<fab>.<node>.1.1030")
-//     → "Motion Sensor · Kitchen · OccupancySensing"
+//     → "Motion Sensor - Kitchen - OccupancySensing"
 //
-// Each level of the CID contributes one " · "-joined segment, so the name
+// Each level of the CID contributes one " - "-joined segment, so the name
 // self-truncates to the CID's depth:
 //   fabric    → protocol name                      "YoLink"
-//   node      → service type · location            "Motion Sensor · Kitchen"
-//   endpoint  → service type · location            "Motion Sensor · Kitchen"
-//   cluster   → … · cluster system_name            "… · OccupancySensing"
-//   attribute → … · attribute system_name          "… · OccupancySensing · Occupancy"
+//   node      → service type - location            "Motion Sensor - Kitchen"
+//   endpoint  → service type - location            "Motion Sensor - Kitchen"
+//   cluster   → ... - cluster system_name          "... - OccupancySensing"
+//   attribute → ... - attribute system_name        "... - OccupancySensing - Occupancy"
 //
+// (ASCII " - " separator on purpose: a multibyte glyph mojibakes to "Â-" the
+// moment any non-UTF-8-clean transport touches the string.)
 // Service type uses PascalCase spacing (MotionSensor → "Motion Sensor"); cluster
 // and attribute use their raw dictionary system_name verbatim. Every lookup is
 // off the in-memory indexes except location (one async DB read). A CID that
@@ -114,7 +116,7 @@ export async function cidName(app, cid) {
         );
     }
 
-    return segments.join(' · ');
+    return segments.join(' - ');
 }
 
 /**
@@ -214,7 +216,7 @@ export function log(app, level, category, message, data = null, options = {}) {
         : '';
 
     // Composite IDs must never reach a user, so any message or data carrying one
-    // is resolved to human names (service · location · cluster …) before it is
+    // is resolved to human names (service - location - cluster ...) before it is
     // printed, stored, or alerted. Only cid-bearing lines take the async path —
     // ordinary log ordering is untouched. A failed resolve falls back to raw text.
     const regex  = _cidRegex(app);
