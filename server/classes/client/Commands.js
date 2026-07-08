@@ -1306,7 +1306,7 @@ function endpointHandlers(app) {
             requireParams(params, ['endpoint_cid']);
 
             const { endpoint_cid } = params;
-            const protocol         = endpoint_cid.split('.')[0];
+            const { protocol }     = parseId(endpoint_cid);
             const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
             const commandDict      = app.Dictionaries?.CLUSTER_COMMAND_DICT;
 //            const EXCLUDED         = new Set(['ArmFailSafe', 'CommissioningComplete', 'SetRegulatoryConfig']);
@@ -1676,9 +1676,7 @@ function deviceHandlers(app) {
             // Find first user-facing endpoint (endpoint_id > 0) with the Identify cluster (id=3)
             const identifyCluster = Object.values(allClusters).find(cl => {
                 if (!cl.cluster_cid.startsWith(node.node_cid + '.') || cl.cluster_id !== 3) return false;
-                const parts   = cl.cluster_cid.split('.');
-                const ep_id   = parseInt(parts[parts.length - 2], 10);
-                return ep_id > 0;
+                return parseId(cl.cluster_cid).endpoint_id > 0;
             });
 
             if (!identifyCluster) {
@@ -1714,7 +1712,7 @@ function deviceHandlers(app) {
             // Used to include node-level events (online/offline) alongside the
             // attribute_change rows that match the endpoint prefix.
             const node_cids = [...new Set(
-                endpoint_cids.map(ep => ep.split('.').slice(0, 3).join('.'))
+                endpoint_cids.map(ep => parseId(ep).node_cid)
             )];
 
             const epLikeClause  = endpoint_cids.map(() => 'target_cid LIKE ?').join(' OR ');
@@ -1742,11 +1740,8 @@ function deviceHandlers(app) {
             const lookupKeys = new Map();
             for (const ev of events) {
                 if (!ev.target_cid || ev.new_value == null) continue;
-                const parts = ev.target_cid.split('.');
-                if (parts.length < 6) continue;
-                const protocol     = parts[0];
-                const cluster_id   = parseInt(parts[parts.length - 2], 10);
-                const attribute_id = parseInt(parts[parts.length - 1], 10);
+                const { protocol, cluster_id, attribute_id, depth } = parseId(ev.target_cid);
+                if (depth < 6) continue;
                 if (isNaN(cluster_id) || isNaN(attribute_id)) continue;
                 const key = `${protocol}|${cluster_id}|${attribute_id}`;
                 if (!lookupKeys.has(key)) lookupKeys.set(key, { protocol, cluster_id, attribute_id });
@@ -1776,11 +1771,8 @@ function deviceHandlers(app) {
                     return { ...ev, attr_name: 'Connection', display_value: display };
                 }
                 if (!ev.target_cid) return ev;
-                const parts = ev.target_cid.split('.');
-                if (parts.length < 6) return ev;
-                const protocol     = parts[0];
-                const cluster_id   = parseInt(parts[parts.length - 2], 10);
-                const attribute_id = parseInt(parts[parts.length - 1], 10);
+                const { protocol, cluster_id, attribute_id, depth } = parseId(ev.target_cid);
+                if (depth < 6) return ev;
                 if (isNaN(cluster_id) || isNaN(attribute_id)) return ev;
                 const attrEntry    = attrDict?.[protocol]?.[cluster_id]?.[attribute_id];
                 const attr_name    = attrEntry?.system_name ?? null;
@@ -2506,10 +2498,7 @@ function triggerHandlers(app) {
             if (!group || !group.members?.length) return { attrs: [] };
 
             const first_cid    = group.members[0];
-            const parts        = first_cid.split('.');
-            const protocol     = parts[0];
-            const cluster_id   = parseInt(parts.at(-1), 10);
-            const endpoint_cid = parts.slice(0, -1).join('.');
+            const { protocol, cluster_id, endpoint_cid } = parseId(first_cid);
 
             const epRow = await app.Database.get(
                 `SELECT endpoint_type_id FROM endpoint WHERE endpoint_cid = ?`,
@@ -3254,7 +3243,7 @@ function routineHandlers(app) {
             // Collect the unique endpoint_cids across all members so we can
             // load actions per endpoint, then filter to group members only.
             const uniqueEpCids = [...new Set(
-                group.members.map(cid => cid.split('.').slice(0, 4).join('.'))
+                group.members.map(cid => parseId(cid).endpoint_cid)
             )];
 
             // ── Build per-member action sets ──────────────────────────────────
@@ -3269,7 +3258,7 @@ function routineHandlers(app) {
             const actionByName = new Map();
 
             for (const ep_cid of uniqueEpCids) {
-                const protocol     = ep_cid.split('.')[0];
+                const { protocol } = parseId(ep_cid);
                 const epClusters   = Object.values(allClusters)
                     .filter(cl => cl.cluster_cid.startsWith(ep_cid + '.') && memberSet.has(cl.cluster_cid));
 
@@ -5074,7 +5063,7 @@ function groupHandlers(app) {
                 const has_commands = g.members.some(cluster_cid => {
                     const cl = allClusters[cluster_cid];
                     if (!cl) return false;
-                    const protocol     = cluster_cid.split('.')[0];
+                    const { protocol } = parseId(cluster_cid);
                     const clusterEntry = clusterDict?.[protocol]?.[cl.cluster_id];
                     if (clusterEntry?.suppress_routine) return false;
                     const active_features = cl.active_features ?? [];
@@ -5090,9 +5079,7 @@ function groupHandlers(app) {
                 let cluster_system_name = null;
                 const firstMember = g.members?.[0];
                 if (firstMember) {
-                    const parts      = firstMember.split('.');
-                    const protocol   = parts[0];
-                    const cluster_id = parseInt(parts[parts.length - 1], 10);
+                    const { protocol, cluster_id } = parseId(firstMember);
                     cluster_system_name = clusterDict?.[protocol]?.[cluster_id]?.system_name ?? null;
                 }
 
@@ -5180,9 +5167,9 @@ function groupHandlers(app) {
             }
 
             // Enforce homogeneity — all members must share the same cluster_id
-            const new_cluster_id = params.cluster_cid.split('.').at(-1);
+            const new_cluster_id = parseId(params.cluster_cid).cluster_id;
             if (group.members.length > 0) {
-                const existing_cluster_id = group.members[0].split('.').at(-1);
+                const existing_cluster_id = parseId(group.members[0]).cluster_id;
                 if (new_cluster_id !== existing_cluster_id) {
                     throw new CommandError(ERRORS.INVALID_OPERATION,
                         `Cannot add cluster_id ${new_cluster_id} to a group with cluster_id ${existing_cluster_id} — all members must share the same cluster type`
@@ -5233,12 +5220,8 @@ function groupHandlers(app) {
             const candidates = [];
 
             for (const [cluster_cid, cluster] of Object.entries(allClusters)) {
-                const parts      = cluster_cid.split('.');
-                if (parts.length < 5) continue;
-                const cluster_id   = parts.at(-1);
-                const endpoint_cid = parts.slice(0, -1).join('.');
-                const node_cid     = parts.slice(0, 3).join('.');
-                const protocol     = parts[0];
+                const { protocol, cluster_id, endpoint_cid, node_cid, depth } = parseId(cluster_cid);
+                if (depth < 5) continue;
 
                 if (filter_cluster_id !== null && String(cluster_id) !== String(filter_cluster_id)) continue;
 
