@@ -55,7 +55,7 @@ export class Device {
         // ----------------------------------------------------------------
         const existing_rows = await this.App.Database.all(
             `SELECT d.device_cid, d.serial_number, d.location_id, d.bridge_cid,
-                    ds.endpoint_cid, ds.name AS service_name, ds.sort AS service_sort
+                    ds.endpoint_cid, ds.name AS service_name, ds.sort AS service_sort, ds.service_image
              FROM device d
              LEFT JOIN device_service ds ON ds.device_cid = d.device_cid
              WHERE d.node_cid = ?`,
@@ -68,12 +68,14 @@ export class Device {
         const allExistingByCid = new Map();    // device_cid -> { location_id }
         const serviceNameByEp = new Map();     // endpoint_cid → existing device_service.name (preserve on resync)
         const serviceSortByEp = new Map();     // endpoint_cid → existing device_service.sort (preserve user reordering)
+        const serviceImageByEp = new Map();    // endpoint_cid → existing device_service.service_image (preserve override)
 
         for (const row of existing_rows) {
             allExistingByCid.set(row.device_cid, { location_id: row.location_id });
             if (row.endpoint_cid) {
                 serviceNameByEp.set(row.endpoint_cid, row.service_name);
                 if (row.service_sort != null) serviceSortByEp.set(row.endpoint_cid, row.service_sort);
+                if (row.service_image != null) serviceImageByEp.set(row.endpoint_cid, row.service_image);
             }
             if (row.bridge_cid == null) {
                 nodeLevelDevice = nodeLevelDevice ?? { device_cid: row.device_cid };
@@ -236,10 +238,13 @@ export class Device {
                         ? (serviceNameByEp.get(ep_cid) ?? null)
                         : null;
 
+                    // Preserve any user-set service_image override from a prior sync.
+                    const service_image = serviceImageByEp.get(ep_cid) ?? null;
+
                     await tx.run(
-                        `INSERT INTO device_service (device_cid, endpoint_cid, sort, name)
-                         VALUES (?, ?, ?, ?)`,
-                        [device_cid, ep_cid, sort, svc_name]
+                        `INSERT INTO device_service (device_cid, endpoint_cid, sort, name, service_image)
+                         VALUES (?, ?, ?, ?, ?)`,
+                        [device_cid, ep_cid, sort, svc_name, service_image]
                     );
                 }
             });
