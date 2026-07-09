@@ -1,8 +1,8 @@
 // ============================================================================
 // pageNotes.jsx
 // ============================================================================
-// Local-first notes & to-do lists. localStorage is the source of truth; the
-// server is a sync + per-card share backend (see notesStore.js).
+// Local-first notes & to-do lists. On-device storage is the source of truth;
+// the server is a sync + per-card share backend (see utils/notes.js).
 //
 //   • Add a text note or a to-do checklist
 //   • Long-press a card title to rename it
@@ -23,9 +23,9 @@ import { useFilterFlash }     from '../hooks/useFilterFlash.js';
 import { COMMANDS, userCan, CAP }  from '../../../shared/Shared.js';
 import {
     loadCards, saveCards, syncNotes, visibleCards, filterCards, flaggedCount, makeCard, makeItem, now,
-    loadCollapsed, saveCollapsed, loadFilters, saveFilters, NOTE_FILTERS,
-    archiveCard, unarchiveCard, fetchArchived, hydrateCards,
-} from '../utils/notesStore.js';
+    NOTE_FILTERS, archiveCard, unarchiveCard, fetchArchived, hydrateCards,
+} from '../utils/notes.js';
+import { loadCollapsed, saveCollapsed, loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from './_page.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from './_bottomSheet.jsx';
 import FilterButton  from './_filterButton.jsx';
@@ -43,6 +43,10 @@ import styles from './pageNotes.module.css';
 import { useUser }       from '../context/UserContext.js';
 import { formatDate }    from '../utils/helpers.js';
 import { useT }          from '../context/I18nContext.jsx';
+
+// localStorage keys for the notes view preferences (see utils/localPrefs.js).
+const _NOTES_COLLAPSED_KEY = 'auto_notes_collapsed';
+const _NOTES_FILTERS_KEY   = 'auto_notes_filters';
 
 // Recovery affordance shown over a row/card during the post-swipe undo window.
 // `dir` is the pending swipe direction from useSwipeToDismiss ('left' = delete,
@@ -588,9 +592,9 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
     const [archivedLoading, setArchivedLoading] = useState(false);
     const [archivedError,   setArchivedError]   = useState(false);
     // Local-only UI preference: which cards are collapsed (body hidden).
-    const [collapsed, setCollapsed] = useState(loadCollapsed);
-    // Local-only UI preference: active header filters (persisted, see notesStore).
-    const [filters, setFilters] = useState(loadFilters);
+    const [collapsed, setCollapsed] = useState(() => loadCollapsed(_NOTES_COLLAPSED_KEY));
+    // Local-only UI preference: active header filters (persisted, see localPrefs).
+    const [filters, setFilters] = useState(() => loadFilters(_NOTES_FILTERS_KEY));
 
     // Flash the filter icon on open when persisted filters are already active.
     const filterFlashing = useFilterFlash(open, filters.length > 0);
@@ -777,7 +781,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
         setCollapsed(prev => {
             const next = { ...prev };
             if (next[card_id]) delete next[card_id]; else next[card_id] = true;
-            saveCollapsed(next);
+            saveCollapsed(_NOTES_COLLAPSED_KEY, next);
             return next;
         });
     }
@@ -789,7 +793,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
             // Hide-completed and Show-completed are contradictory — selecting one clears the other.
             if (value === 'hideDone')     next = next.filter(v => v !== 'showDoneOnly');
             if (value === 'showDoneOnly') next = next.filter(v => v !== 'hideDone');
-            saveFilters(next);
+            saveFilters(_NOTES_FILTERS_KEY, next);
             return next;
         });
     }
@@ -797,7 +801,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
     // Clear all active header filters (shown as an action row when any are set).
     function clearFilters() {
         setFilters([]);
-        saveFilters([]);
+        saveFilters(_NOTES_FILTERS_KEY, []);
         setFilterSheetOpen(false);
     }
 

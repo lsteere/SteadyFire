@@ -1,11 +1,13 @@
 // ============================================================================
-// notesStore.js
+// notes.js
 // ============================================================================
-// Local-first storage for the Notes feature. The device holds the recent
-// working set; the server is a sync + share backend and the home of the
-// archive (pulled on demand). On-device persistence is IndexedDB (no ~5 MB
-// localStorage cap), fronted by a hydrate-once in-memory cache so the rest of
-// the app keeps a simple synchronous loadCards()/saveCards() API.
+// The Notes data layer: card model, local-first persistence, and server sync.
+// The device holds the recent working set; the server is a sync + share backend
+// and the home of the archive (pulled on demand). On-device persistence is
+// IndexedDB (no ~5 MB localStorage cap), fronted by a hydrate-once in-memory
+// cache so the rest of the app keeps a simple synchronous
+// loadCards()/saveCards() API. Generic on-device view preferences (collapse
+// state, header filters) are NOT here — they live in utils/localPrefs.js.
 //
 // Call hydrateCards() once before reading/writing (it loads the cache and, on
 // first run, migrates the legacy localStorage blob). loadCards() returns the
@@ -121,48 +123,11 @@ export function saveCards(cards) {
     }
 }
 
-// ── Card collapse state ───────────────────────────────────────────────────────
-// Purely local UI preference: which cards are collapsed (body hidden). Kept out
-// of the sync model. Map holds only collapsed cards ({ [card_id]: true });
-// absence = expanded.
-
-const _COLLAPSED_KEY = 'auto_notes_collapsed';
-
-export function loadCollapsed() {
-    try {
-        const o = JSON.parse(localStorage.getItem(_COLLAPSED_KEY) || '{}');
-        return o && typeof o === 'object' ? o : {};
-    } catch {
-        return {};
-    }
-}
-
-export function saveCollapsed(map) {
-    try {
-        localStorage.setItem(_COLLAPSED_KEY, JSON.stringify(map));
-    } catch { /* ignore */ }
-}
-
-// ── Header filter state ───────────────────────────────────────────────────────
-// Purely local UI preference, persisted like collapse state: an array of active
-// filter keys (see NOTE_FILTERS). Kept out of the sync model.
-
-const _FILTERS_KEY = 'auto_notes_filters';
-
-export function loadFilters() {
-    try {
-        const a = JSON.parse(localStorage.getItem(_FILTERS_KEY) || '[]');
-        return Array.isArray(a) ? a : [];
-    } catch {
-        return [];
-    }
-}
-
-export function saveFilters(filters) {
-    try {
-        localStorage.setItem(_FILTERS_KEY, JSON.stringify(filters));
-    } catch { /* ignore */ }
-}
+// Local UI preferences for notes — the persisted collapse map (key
+// 'auto_notes_collapsed') and active header filters (key 'auto_notes_filters')
+// — are kept out of the sync model and out of this file. They use the generic
+// key-parameterized helpers in utils/localPrefs.js (loadCollapsed/saveCollapsed,
+// loadFilters/saveFilters); pageNotes owns the notes keys and passes them in.
 
 // ── Card factories ──────────────────────────────────────────────────────────
 

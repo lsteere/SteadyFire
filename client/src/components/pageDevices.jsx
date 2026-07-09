@@ -18,6 +18,7 @@ import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from './_bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
 import { deviceLabel, deviceCardStatus, nodeCidOf } from '../utils/helpers.js';
+import { loadFilters, saveFilters } from '../utils/localPrefs.js';
 import { useUser }            from '../context/UserContext.js';
 import { SortIcon } from '../utils/Icons.jsx';
 import { useFilterFlash } from '../hooks/useFilterFlash.js';
@@ -30,25 +31,11 @@ function deviceTypeName(device) {
     return formatPascalCase(device.services?.[0]?.endpoint_type_name) ?? '';
 }
 
-// Devices-page filter selections are a purely local UI preference, persisted the
-// same way as the notes header filters: a JSON array of prefix-encoded values
-// (grp:/loc:/typ:) in localStorage. See loadFilters/saveFilters in notesStore.
+// Devices-page filter selections are a purely local UI preference: a JSON array
+// of prefix-encoded values (grp:/loc:/typ:) in localStorage. Persisted via the
+// shared loadFilters/saveFilters helpers (utils/localPrefs.js) — the same ones
+// the notes header filters use.
 const _DEVICE_FILTERS_KEY = 'auto_devices_filters';
-
-function loadDeviceFilters() {
-    try {
-        const a = JSON.parse(localStorage.getItem(_DEVICE_FILTERS_KEY) || '[]');
-        return Array.isArray(a) ? a : [];
-    } catch {
-        return [];
-    }
-}
-
-function saveDeviceFilters(values) {
-    try {
-        localStorage.setItem(_DEVICE_FILTERS_KEY, JSON.stringify(values));
-    } catch { /* ignore */ }
-}
 
 export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onNewGroup, onNewKit, showToast }) {
     if (!open) return null;
@@ -123,8 +110,8 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         if (updateSetting && opt !== settings?.devices_sort) updateSetting('devices_sort', opt).catch(() => {});
     }
     // Recall the saved filter selections (prefix-encoded array → location/type Sets).
-    const [selectedLocations, setSelectedLocations] = useState(() => new Set(loadDeviceFilters().filter(v => v.startsWith('loc:')).map(v => v.slice(4))));
-    const [selectedTypes,     setSelectedTypes]     = useState(() => new Set(loadDeviceFilters().filter(v => v.startsWith('typ:')).map(v => v.slice(4))));
+    const [selectedLocations, setSelectedLocations] = useState(() => new Set(loadFilters(_DEVICE_FILTERS_KEY).filter(v => v.startsWith('loc:')).map(v => v.slice(4))));
+    const [selectedTypes,     setSelectedTypes]     = useState(() => new Set(loadFilters(_DEVICE_FILTERS_KEY).filter(v => v.startsWith('typ:')).map(v => v.slice(4))));
 
     // Flash the filter icon on open when persisted filters are already active.
     const filterFlashing = useFilterFlash(open,
@@ -252,7 +239,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     // Persist the filter categories as one prefix-encoded array — the same
     // encoding used by filterValues below for the bottom sheet.
     function persistFilters(locations, types) {
-        saveDeviceFilters([
+        saveFilters(_DEVICE_FILTERS_KEY, [
             ...[...locations].map(n => `loc:${n}`),
             ...[...types].map(n => `typ:${n}`),
         ]);
@@ -279,7 +266,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     function clearFilters() {
         setSelectedLocations(new Set());
         setSelectedTypes(new Set());
-        saveDeviceFilters([]);
+        saveFilters(_DEVICE_FILTERS_KEY, []);
     }
 
     // ── Filter bottom-sheet model ────────────────────────────────────────────

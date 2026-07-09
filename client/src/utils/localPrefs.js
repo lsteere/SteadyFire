@@ -1,0 +1,50 @@
+// ============================================================================
+// localPrefs.js
+// ============================================================================
+// Generic, key-parameterized localStorage helpers for small on-device UI
+// preferences (active header filters, per-item collapse state, …). Feature-
+// neutral: each caller owns its storage key and passes it in, so one copy of
+// the read/write logic backs Notes, the device list, and anything else that
+// remembers a bit of view state locally. Lives outside any feature's data layer
+// so it gets reused instead of copy-pasted — the device-list filters used to be
+// a verbatim duplicate of the notes filters before this module existed.
+//
+// Every read is corruption-safe: a missing or malformed value returns the
+// documented empty default instead of throwing. Writes swallow failure — a UI
+// preference that can't persist (quota, privacy mode) is never fatal.
+
+// ── Active filter keys (array of strings) ─────────────────────────────────────
+// Used by the Notes header filters and the device-list filters (both store an
+// array of prefix-encoded selection values).
+export function loadFilters(key) {
+    try {
+        const a = JSON.parse(localStorage.getItem(key) || '[]');
+        return Array.isArray(a) ? a : [];
+    } catch {
+        return [];
+    }
+}
+
+export function saveFilters(key, filters) {
+    try {
+        localStorage.setItem(key, JSON.stringify(filters));
+    } catch { /* ignore */ }
+}
+
+// ── Collapse state ({ [id]: true }; absence = expanded) ───────────────────────
+// A map of the ids the user has collapsed. Holds only collapsed entries, so an
+// absent id reads as expanded.
+export function loadCollapsed(key) {
+    try {
+        const o = JSON.parse(localStorage.getItem(key) || '{}');
+        return o && typeof o === 'object' ? o : {};
+    } catch {
+        return {};
+    }
+}
+
+export function saveCollapsed(key, map) {
+    try {
+        localStorage.setItem(key, JSON.stringify(map));
+    } catch { /* ignore */ }
+}

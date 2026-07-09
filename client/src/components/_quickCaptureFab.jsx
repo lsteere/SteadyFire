@@ -9,14 +9,14 @@
 //   • To-do list → a one-line item composer; submit appends and stays open
 //     for rapid entry. New note → a compact title + body composer.
 //
-// Writes straight to localStorage via notesStore and best-effort syncs — it
+// Writes straight to the on-device notes store and best-effort syncs — it
 // never navigates, so it works from anywhere in the app.
 
 import { useState, useEffect, useRef } from 'react';
 import { useUser }       from '../context/UserContext.js';
 import {
     loadCards, saveCards, visibleCards, makeCard, makeItem, now, syncNotes, hydrateCards,
-} from '../utils/notesStore.js';
+} from '../utils/notes.js';
 import Sheet from './_sheet.jsx';
 import { NotesIcon, TodoListIcon, AddIcon } from '../utils/Icons.jsx';
 import styles from './_quickCaptureFab.module.css';
