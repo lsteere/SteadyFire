@@ -23,6 +23,13 @@ import CollapseCard            from './_collapseCard.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
+// Browser geolocation is only exposed in a secure context (HTTPS or localhost).
+// Over plain HTTP the "Use My Location" button is a dead end, so hide it there.
+const GEO_AVAILABLE =
+    typeof window !== 'undefined' &&
+    window.isSecureContext &&
+    !!navigator.geolocation;
+
 // ---- Helpers ----------------------------------------------------------------
 
 function RestartBadge() {
@@ -1189,11 +1196,13 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         />
                     </div>
 
+                    {GEO_AVAILABLE && (
                     <div className="drawer-item">
                         <button className="btn btn-secondary" onClick={handleUseMyLocation} disabled={locating}>
                             {locating ? t('serverconfig.locating') : t('serverconfig.use_my_location')}
                         </button>
                     </div>
+                    )}
 
                     <div style={{ padding: '0 1rem 0.75rem' }}>
                         <SectionError msg={locationError} />
