@@ -44,17 +44,25 @@ const ACTION_TYPE_LABEL_KEYS = {
     delay:             'routineedit.type_delay',
     run_routine:       'routineedit.type_run_routine',
     alert:             'routineedit.type_alert',
+    // set_mode / clear_mode share one "Change Mode" picker entry (value
+    // 'set_mode'); the "Clear active mode" sentinel row forks to clear_mode at save.
+    set_mode:          'routineedit.type_set_mode',
+    clear_mode:        'routineedit.type_set_mode',
 };
 
 // Types shown in the action type picker. "Send a Message" was retired — App
 // Notification is now a channel of the Alert action.
 const ACTION_TYPE_OPTIONS = [
-    'command', 'delay', 'run_routine', 'alert',
+    'command', 'delay', 'run_routine', 'alert', 'set_mode',
 ];
 
 // Sentinel option values for the "＋ New …" rows in their pickers.
 const ADD_WATCH = '__add_watch__';
 const ADD_ALERT = '__add_alert__';
+
+// Sentinel mode-picker value: deactivate the current mode with no replacement
+// (stored as a clear_mode action rather than set_mode).
+const CLEAR_MODE = '__clear_mode__';
 
 function tryParse(json) {
     if (!json) return {};
@@ -77,7 +85,7 @@ function toWords(str) {
 //                 different rooms stay apart. Falls back to the base name.
 //   deviceFirst — put the device before the action ("Lamp (Kitchen) — On"
 //                 instead of "On — Lamp (Kitchen)").
-function actionSummary(action, devices, routines, groups, alerts, { labelFor = null, deviceFirst = false } = {}, t) {
+function actionSummary(action, devices, routines, groups, alerts, modes, { labelFor = null, deviceFirst = false } = {}, t) {
     function targetLabel() {
         if (action.target_cid?.startsWith('Group.')) {
             return (groups || []).find(g => g.cluster_group_cid === action.target_cid)?.name ?? action.target_cid;
@@ -124,6 +132,13 @@ function actionSummary(action, devices, routines, groups, alerts, { labelFor = n
             const target = (alerts || []).find(a => a.alert_id === p.alert_id);
             return t('routineedit.summary_alert', { name: target?.name ?? p.alert_id ?? '?' });
         }
+        case 'set_mode': {
+            const p = tryParse(action.params);
+            const target = (modes || []).find(m => m.mode_cid === p.mode_cid);
+            return t('routineedit.summary_set_mode', { name: target?.name ?? p.mode_cid ?? '?' });
+        }
+        case 'clear_mode':
+            return t('routineedit.summary_clear_mode');
         default: return action.action_type ?? t('routineedit.unknown_action');
     }
 }
@@ -131,9 +146,9 @@ function actionSummary(action, devices, routines, groups, alerts, { labelFor = n
 // Auto-generated description — rebuilt from the action list on every save so
 // it always reflects the current configuration (there is no manual description
 // field). Same pattern as the watch editor's buildDescription.
-function buildDescription(actions, devices, routines, groups, alerts, t, labelFor = null) {
+function buildDescription(actions, devices, routines, groups, alerts, modes, t, labelFor = null) {
     if (!actions || actions.length === 0) return null;
-    return actions.map(a => actionSummary(a, devices, routines, groups, alerts, { labelFor }, t)).join(' → ');
+    return actions.map(a => actionSummary(a, devices, routines, groups, alerts, modes, { labelFor }, t)).join(' → ');
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -162,6 +177,7 @@ export default function RoutineEditPage({
     // device/group picker) load on open.
     const [triggers, setTriggers] = useState([]);
     const [groups,   setGroups]   = useState([]);
+    const [modes,    setModes]    = useState([]);   // for the Change Mode action picker
 
     // Representative service icon per group, read from the synthetic is_group
     // device DEVICE_GET_ALL emits alongside real devices. Shared by the action
@@ -234,6 +250,7 @@ export default function RoutineEditPage({
     const [alertList,                setAlertList]                = useState([]);
     const [alertsLoading,            setAlertsLoading]            = useState(false);
     const [alertSheetOpen,           setAlertSheetOpen]           = useState(false);
+    const [modeSheetOpen,            setModeSheetOpen]            = useState(false);
 
     // ── Picker / command state ───────────────────────────────────────────────
     const [pickerNodeCid,    setPickerNodeCid]    = useState('');
@@ -264,8 +281,8 @@ export default function RoutineEditPage({
         // device's location), same pattern as the watch editor. Description is
         // always auto-generated.
         const name = nameValue.trim()
-            || (currentActions[0] ? actionSummary(currentActions[0], devices, routines, groups, alertList, { labelFor: fromCid, deviceFirst: true }, t) : t('routineedit.name_fallback'));
-        const description = buildDescription(currentActions, devices, routines, groups, alertList, t, fromCid);
+            || (currentActions[0] ? actionSummary(currentActions[0], devices, routines, groups, alertList, modes, { labelFor: fromCid, deviceFirst: true }, t) : t('routineedit.name_fallback'));
+        const description = buildDescription(currentActions, devices, routines, groups, alertList, modes, t, fromCid);
         const actions = currentActions.map(a => ({
             action_type:          a.action_type,
             target_cid:           a.target_cid           ?? null,
@@ -321,6 +338,7 @@ export default function RoutineEditPage({
         let cancelled = false;
         send(COMMANDS.TRIGGER_GET_ALL).then(r => !cancelled && setTriggers(r.triggers || [])).catch(() => {});
         send(COMMANDS.GROUP_GET_ALL).then(r => !cancelled && setGroups(r.groups || [])).catch(() => {});
+        send(COMMANDS.MODE_GET_ALL).then(r => !cancelled && setModes(r.modes || [])).catch(() => {});
         // Alert list is needed up front so alert-action summaries resolve to the
         // alert name instead of the raw alert_id on first render / after refresh.
         loadAlerts();
@@ -462,6 +480,7 @@ export default function RoutineEditPage({
             delay_secs:            '0',
             target_routine_cid:   '',
             alert_id:             '',
+            mode_cid:             '',    // set_mode target; CLEAR_MODE sentinel = clear_mode
         };
     }
 
@@ -503,6 +522,16 @@ export default function RoutineEditPage({
             const p = tryParse(a.params);
             draft.alert_id = p.alert_id ?? '';
             loadAlerts();
+        }
+
+        // set_mode and clear_mode share one "Change Mode" draft type: normalize
+        // the stored type to 'set_mode' and carry the clear-ness in mode_cid.
+        if (a.action_type === 'set_mode') {
+            draft.action_type = 'set_mode';
+            draft.mode_cid    = tryParse(a.params).mode_cid ?? '';
+        } else if (a.action_type === 'clear_mode') {
+            draft.action_type = 'set_mode';
+            draft.mode_cid    = CLEAR_MODE;
         }
 
         if (a.target_cid && (a.action_type === 'command' || a.action_type === 'write_attribute')) {
@@ -787,6 +816,15 @@ export default function RoutineEditPage({
             case 'alert':
                 action.params = JSON.stringify({ mode: 'package', alert_id: draft.alert_id });
                 break;
+            case 'set_mode':
+                // "Clear active mode" sentinel forks to the clear_mode action type
+                // (no params); any real mode stores set_mode with its mode_cid.
+                if (draft.mode_cid === CLEAR_MODE) {
+                    action.action_type = 'clear_mode';
+                } else {
+                    action.params = JSON.stringify({ mode_cid: draft.mode_cid });
+                }
+                break;
         }
 
         let newActions;
@@ -1023,6 +1061,26 @@ export default function RoutineEditPage({
                 );
             }
 
+            case 'set_mode': {
+                const label = draft.mode_cid === CLEAR_MODE
+                    ? t('routineedit.clear_mode')
+                    : modes.find(m => m.mode_cid === draft.mode_cid)?.name;
+                return (
+                    <>
+                        <div className="field">
+                            <label className="dim">{t('routineedit.mode')}</label>
+                            <button className="sheet-trigger" onClick={() => setModeSheetOpen(true)}>
+                                {label
+                                    ? <span>{label}</span>
+                                    : <span className="sheet-trigger-placeholder">{t('routineedit.select_mode')}</span>}
+                                <span className="sheet-trigger-arrow">▾</span>
+                            </button>
+                        </div>
+                        <p className={styles.formNote}>{t('routineedit.mode_cascade_note')}</p>
+                    </>
+                );
+            }
+
             case 'alert': {
                 const { draft } = actionForm;
                 return (
@@ -1082,6 +1140,7 @@ export default function RoutineEditPage({
         }
         if (draft.action_type === 'run_routine') canSave = !!draft.target_routine_cid;
         if (draft.action_type === 'alert') canSave = !!draft.alert_id;
+        if (draft.action_type === 'set_mode') canSave = !!draft.mode_cid;
 
         return (
             <div className="editor-form">
@@ -1236,7 +1295,7 @@ export default function RoutineEditPage({
                                                     <div style={{ paddingLeft: '4px' }}>
                                                         {action.is_broken
                                                             ? <span className={styles.broken}>{t('routinelist.broken_missing', { refs: action.broken_cid || t('routinelist.unknown_ref') })}</span>
-                                                            : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, alertList, { labelFor: fromCid }, t)}</span>
+                                                            : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, alertList, modes, { labelFor: fromCid }, t)}</span>
                                                         }
                                                         {action.on_error === 'abort' && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
                                                     </div>
@@ -1452,6 +1511,17 @@ export default function RoutineEditPage({
                     setAlertSheetOpen(false);
                 }}
                 onClose={() => setAlertSheetOpen(false)}
+            />
+            <BottomSheet
+                open={modeSheetOpen}
+                title={t('routineedit.mode')}
+                options={[
+                    ...modes.map(m => ({ value: m.mode_cid, label: m.name })),
+                    { value: CLEAR_MODE, label: t('routineedit.clear_mode') },
+                ]}
+                value={actionForm?.draft?.mode_cid || ''}
+                onSelect={v => { updateDraft('mode_cid', v); setModeSheetOpen(false); }}
+                onClose={() => setModeSheetOpen(false)}
             />
             {(() => {
                 const arg = argSchema?.args?.find(a => a.name === argSheetOpen);

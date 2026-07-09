@@ -623,7 +623,16 @@ export class Routine {
             return;
         }
 
-        await this.app.Mode.setActiveMode(mode_cid);
+        // Cascade guard: a mode change runs the mode's select/deselect routines,
+        // which may themselves change mode. Bail before the flip once the chain
+        // reaches MAX_DEPTH so a routine↔mode loop can't run away.
+        if (context.depth >= MAX_DEPTH) {
+            log(this.app, 'ERROR', 'Routine',
+                `set_mode to ${mode_cid} aborted — max cascade depth (${MAX_DEPTH}) reached`);
+            return;
+        }
+
+        await this.app.Mode.setActiveMode(mode_cid, context.depth + 1);
     }
 
     /**
@@ -635,7 +644,14 @@ export class Routine {
             return;
         }
 
-        await this.app.Mode.clearActiveMode();
+        // Cascade guard — see _executeSetMode.
+        if (context.depth >= MAX_DEPTH) {
+            log(this.app, 'ERROR', 'Routine',
+                `clear_mode aborted — max cascade depth (${MAX_DEPTH}) reached`);
+            return;
+        }
+
+        await this.app.Mode.clearActiveMode(context.depth + 1);
     }
 
     /**

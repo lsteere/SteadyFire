@@ -53,16 +53,21 @@ export class Mode {
      * (mutually exclusive).
      *
      * @param {string} mode_cid - Mode composite ID
+     * @param {number} [depth=0] - Cascade depth of the caller. A routine's
+     *   set_mode action passes its own depth+1 so the mode's select/deselect
+     *   routines continue the recursion count and the engine's MAX_DEPTH guard
+     *   governs routine→mode→routine chains. User/trigger-initiated changes
+     *   start at 0.
      * @returns {object|null} The activated mode
      */
-    async setActiveMode(mode_cid) {
+    async setActiveMode(mode_cid, depth = 0) {
         const mode = await this.getModeById(mode_cid);
         if (!mode) throw new Error(`Mode not found: ${mode_cid}`);
 
         // Run deselect routines for the outgoing mode before making any changes.
         const outgoing = await this.getActiveMode();
         if (outgoing) {
-            await this._runModeActions(outgoing.mode_cid, 'deselect');
+            await this._runModeActions(outgoing.mode_cid, 'deselect', depth);
         }
 
         // Deactivate all modes (mutually exclusive)
@@ -74,7 +79,7 @@ export class Mode {
         );
 
         // Run select routines for the newly activated mode.
-        await this._runModeActions(mode_cid, 'select');
+        await this._runModeActions(mode_cid, 'select', depth);
 
         log(this.app, 'INFO', 'Mode', `Mode changed to: ${mode?.name}`);
 
@@ -85,11 +90,13 @@ export class Mode {
 
     /**
      * Clear the active mode (no mode active).
+     *
+     * @param {number} [depth=0] - Cascade depth of the caller (see setActiveMode).
      */
-    async clearActiveMode() {
+    async clearActiveMode(depth = 0) {
         const outgoing = await this.getActiveMode();
         if (outgoing) {
-            await this._runModeActions(outgoing.mode_cid, 'deselect');
+            await this._runModeActions(outgoing.mode_cid, 'deselect', depth);
         }
 
         await this.app.Database.run(`UPDATE mode SET is_active = 0`);
@@ -101,10 +108,13 @@ export class Mode {
 
     // ── Private helpers ──────────────────────────────────────────────────────
 
-    async _runModeActions(mode_cid, on_event) {
+    async _runModeActions(mode_cid, on_event, depth = 0) {
         // Routines AND alerts linked to this mode/event, dispatched through the
-        // single shared path (same one the Trigger engine uses).
-        await this.app.Routine?.runActions(mode_cid, on_event, { origin: 'mode', triggered_by: 'mode', depth: 0 });
+        // single shared path (same one the Trigger engine uses). `depth` carries
+        // the caller's cascade depth so a routine that changes mode does not reset
+        // the recursion counter — the engine's MAX_DEPTH guard then bounds
+        // routine→mode→routine loops.
+        await this.app.Routine?.runActions(mode_cid, on_event, { origin: 'mode', triggered_by: 'mode', depth });
     }
 
     // ========================================================================
