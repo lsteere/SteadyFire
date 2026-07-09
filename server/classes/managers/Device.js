@@ -486,7 +486,6 @@ export class Device {
 
         for (const cl of Object.values(allClusters)) {
             if (!cl.cluster_cid.startsWith(ep.endpoint_cid + '.')) continue;
-            if (!cl.hasPrimaryAttribute()) continue;
 
             const clusterAttrs      = attrDict?.[ep.protocol]?.[cl.cluster_id] ?? {};
             const clusterDictEntry  = this.App.Dictionaries?.CLUSTER_DICT?.[ep.protocol]?.[cl.cluster_id];
@@ -495,30 +494,36 @@ export class Device {
             const is_primary        = primary_cluster_id != null && cl.cluster_id === primary_cluster_id;
             const primaryAttrDef    = clusterAttrs[0] ?? null;  // attribute_id 0 = primary
 
-            if (!primaryAttrDef?.system_name) continue;
+            // Primary attribute entry — only when the cluster actually exposes
+            // attribute 0. Diagnostic clusters (e.g. Wi-Fi RSSI, cluster 54 attr 4)
+            // have no primary attr but still carry telemetry extras below.
+            if (cl.hasPrimaryAttribute() && primaryAttrDef?.system_name) {
+                result.push({
+                    cluster_cid:         cl.cluster_cid,
+                    cluster_id:          cl.cluster_id,
+                    cluster_system_name,
+                    endpoint_id:         ep.endpoint_id,
+                    attribute_id:        primaryAttrDef.attribute_id ?? 0,
+                    system_name:         primaryAttrDef.system_name,
+                    is_utility,
+                    is_primary,
+                    is_telemetry:        this.App.TelemetryLog.isTelemetry(primaryAttrDef),
+                    type:                primaryAttrDef.type ?? null,
+                    precision:           primaryAttrDef.precision ?? null,
+                    value:               cl.getPrimaryAttribute(),
+                    display_value:       cl.getPrimaryDisplayName() ?? String(cl.getPrimaryAttribute() ?? ''),
+                    hot_value:           cl.getPrimaryHotValue(),
+                });
+            }
 
-            // Primary attribute entry
-            result.push({
-                cluster_cid:         cl.cluster_cid,
-                cluster_id:          cl.cluster_id,
-                cluster_system_name,
-                endpoint_id:         ep.endpoint_id,
-                attribute_id:        primaryAttrDef.attribute_id ?? 0,
-                system_name:         primaryAttrDef.system_name,
-                is_utility,
-                is_primary,
-                is_telemetry:        this.App.TelemetryLog.isTelemetry(primaryAttrDef),
-                type:                primaryAttrDef.type ?? null,
-                precision:           primaryAttrDef.precision ?? null,
-                value:               cl.getPrimaryAttribute(),
-                display_value:       cl.getPrimaryDisplayName() ?? String(cl.getPrimaryAttribute() ?? ''),
-                hot_value:           cl.getPrimaryHotValue(),
-            });
-
-            // Extra attributes flagged on attribute_dict (e.g. thermostat setpoints).
-            // Inherit is_utility / is_primary from the parent cluster so the extras
-            // group naturally with their cluster's primary entry.
-            const extraDefs = Object.values(clusterAttrs).filter(a => a.include_with_primary);
+            // Extra attributes: explicitly flagged (include_with_primary, e.g.
+            // thermostat setpoints) or continuous telemetry (is_telemetry, e.g.
+            // Wi-Fi RSSI). Telemetry extras ride along even when the cluster has no
+            // primary attr, so the client can build a Sensor History chart for them.
+            // attribute_id 0 is skipped here — it's already the primary entry above.
+            const extraDefs = Object.values(clusterAttrs).filter(a =>
+                a.attribute_id !== 0
+                && (a.include_with_primary || this.App.TelemetryLog.isTelemetry(a)));
             for (const attrDef of extraDefs) {
                 const value = cl.getAttribute(attrDef.attribute_id);
                 if (value == null) continue;
