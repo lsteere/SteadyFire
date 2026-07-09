@@ -83,6 +83,9 @@ export class Matter extends ProtocolAdapter {
             PART_NUMBER:   12,  // string — manufacturer model/part number
             SERIAL_NUMBER: 15,  // string
         },
+        LEVEL_CONTROL: {
+            CURRENT_LEVEL: 0,   // uint8 0–254 — present brightness/level
+        },
         WIFI_DIAGNOSTICS: {
             RSSI: 4,   // int8s dBm (negative) — signal strength, read-only pull
         },
@@ -301,6 +304,29 @@ export class Matter extends ProtocolAdapter {
                 const cluster_id   = parseInt(parts[1]);
                 const attribute_id = parseInt(parts[2]);
                 const raw_value    = raw[2];
+
+                // A Matter dimmer crossing an on/off transition snaps CurrentLevel
+                // to its MinLevel floor (spec behavior; raw 1 on devices without a
+                // MinLevel attribute, observed on the wire) before reporting the
+                // real brightness up to a second later. Raw 0–1 resolves to 0% —
+                // not a meaningful brightness (being off is the OnOff cluster's
+                // job) — and fed into the pipeline it logs a throwaway
+                // "Current Level: 0" row and steals the turn-on command's origin
+                // stamp from the settled value (see Event origin stamps), so the
+                // curve icon lands on the 0 and the real level logs as a bare
+                // device report. Drop anything that resolves to 0% here at the
+                // wire boundary (raw 2 already rounds to 1%) — deterministic and
+                // independent of device or server timing. YoLink never reports a
+                // 0 level, so this keeps the two protocols consistent. The
+                // remembered brightness is preserved because in-memory
+                // CurrentLevel never sees the floor value.
+                if (cluster_id   === Matter.CLUSTER.LEVEL_CONTROL
+                 && attribute_id === Matter.ATTRIBUTE.LEVEL_CONTROL.CURRENT_LEVEL
+                 && Number(raw_value) <= 1) {
+                    log(this.app, 'DEBUG', 'Matter.normalizeMessage',
+                        `Dropped transient CurrentLevel=${raw_value} (0% floor) for node=${node_id} endpoint=${endpoint_id}`);
+                    return null;
+                }
 
 //                if (this.app.Dictionaries.CLUSTER_DICT?.[this.protocol]?.[cluster_id]?.suppress_display) {
 //                    log(this.app, 'DEBUG', 'Matter.normalizeMessage',
