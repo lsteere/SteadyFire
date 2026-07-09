@@ -17,7 +17,7 @@
 //   onClose()        — dismiss the page (pop the nav stack)
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
-import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
@@ -1062,16 +1062,17 @@ export default function RoutineEditPage({
             }
 
             case 'set_mode': {
-                const label = draft.mode_cid === CLEAR_MODE
-                    ? t('routineedit.clear_mode')
-                    : modes.find(m => m.mode_cid === draft.mode_cid)?.name;
+                const selectedMode = modes.find(m => m.mode_cid === draft.mode_cid);
+                const label = draft.mode_cid === CLEAR_MODE ? t('routineedit.clear_mode') : selectedMode?.name;
                 return (
                     <>
                         <div className="field">
                             <label className="dim">{t('routineedit.mode')}</label>
                             <button className="sheet-trigger" onClick={() => setModeSheetOpen(true)}>
                                 {label
-                                    ? <span>{label}</span>
+                                    ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                        {selectedMode && <ModeGlyph mode={selectedMode} />}{label}
+                                      </span>
                                     : <span className="sheet-trigger-placeholder">{t('routineedit.select_mode')}</span>}
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
@@ -1516,7 +1517,7 @@ export default function RoutineEditPage({
                 open={modeSheetOpen}
                 title={t('routineedit.mode')}
                 options={[
-                    ...modes.map(m => ({ value: m.mode_cid, label: m.name })),
+                    ...modes.map(m => ({ value: m.mode_cid, label: m.name, icon: <ModeGlyph mode={m} /> })),
                     { value: CLEAR_MODE, label: t('routineedit.clear_mode') },
                 ]}
                 value={actionForm?.draft?.mode_cid || ''}
