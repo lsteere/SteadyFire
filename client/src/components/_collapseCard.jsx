@@ -24,6 +24,7 @@
 
 import { useState } from 'react';
 import { ChevyRightIcon } from '../utils/Icons.jsx';
+import { loadFlag, saveFlag } from '../utils/localPrefs.js';
 import { useT } from '../context/I18nContext.jsx';
 
 // Shared chevron toggle button — the one collapse affordance reused by this
@@ -45,14 +46,11 @@ export function CollapseChevron({ open, onToggle }) {
     );
 }
 
+// Per-card collapse state is a single persisted boolean under a namespaced key
+// ('collapse:<persistKey>'), stored via the shared flag helpers in localPrefs.
 function readPersisted(key, fallback) {
     if (!key) return fallback;
-    try {
-        const v = localStorage.getItem(`collapse:${key}`);
-        if (v === '1') return true;
-        if (v === '0') return false;
-    } catch {}
-    return fallback;
+    return loadFlag(`collapse:${key}`, fallback);
 }
 
 // Uncontrolled open/closed state with optional localStorage persistence — the
@@ -64,9 +62,7 @@ export function useCollapsed(persistKey, defaultExpanded = false) {
     function toggle() {
         setOpen(o => {
             const next = !o;
-            if (persistKey) {
-                try { localStorage.setItem(`collapse:${persistKey}`, next ? '1' : '0'); } catch {}
-            }
+            if (persistKey) saveFlag(`collapse:${persistKey}`, next);
             return next;
         });
     }

@@ -12,6 +12,7 @@ import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useSubscribeNotesEvents } from '../context/NotesEventsContext.js';
 import { AiStatusIcon, ReplyIcon, ChevyRightIcon } from '../utils/Icons.jsx';
+import { loadFlag, saveFlag } from '../utils/localPrefs.js';
 import styles from './_notesChat.module.css';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -32,9 +33,7 @@ export default function NotesChat({ send, connected, user, flagCount = 0 }) {
     const [error,    setError]    = useState('');
     const [hasMore,      setHasMore]      = useState(false);   // older history may exist
     const [loadingOlder, setLoadingOlder] = useState(false);
-    const [collapsed, setCollapsed] = useState(() => {
-        try { return localStorage.getItem(_CHAT_COLLAPSED_KEY) === '1'; } catch { return false; }
-    });
+    const [collapsed, setCollapsed] = useState(() => loadFlag(_CHAT_COLLAPSED_KEY));
     const listRef   = useRef(null);
     const taRef     = useRef(null);
     const lastIdRef = useRef(null);   // last appended message — gates auto-scroll-to-bottom
@@ -117,7 +116,7 @@ export default function NotesChat({ send, connected, user, flagCount = 0 }) {
     function toggle() {
         setCollapsed(c => {
             const next = !c;
-            try { localStorage.setItem(_CHAT_COLLAPSED_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+            saveFlag(_CHAT_COLLAPSED_KEY, next);
             return next;
         });
     }

@@ -48,3 +48,22 @@ export function saveCollapsed(key, map) {
         localStorage.setItem(key, JSON.stringify(map));
     } catch { /* ignore */ }
 }
+
+// ── Boolean flag ('1' / '0') ──────────────────────────────────────────────────
+// A single persisted on/off preference (e.g. one card's collapsed state, the
+// notes-chat collapsed state). Stored as '1'/'0'; a missing or unrecognized
+// value returns `fallback`.
+export function loadFlag(key, fallback = false) {
+    try {
+        const v = localStorage.getItem(key);
+        if (v === '1') return true;
+        if (v === '0') return false;
+    } catch { /* ignore */ }
+    return fallback;
+}
+
+export function saveFlag(key, value) {
+    try {
+        localStorage.setItem(key, value ? '1' : '0');
+    } catch { /* ignore */ }
+}
