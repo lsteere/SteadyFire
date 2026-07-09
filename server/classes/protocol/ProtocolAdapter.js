@@ -112,6 +112,31 @@ export class ProtocolAdapter {
     }
 
     // ========================================================================
+    // TELEMETRY POLLING (concrete — no-op default)
+    // ========================================================================
+
+    /**
+     * Sample "pull-only" telemetry — sensed values the device exposes on read
+     * but never pushes as attribute reports (e.g. Matter Wi-Fi RSSI). Called on
+     * an interval by App.TelemetryPoller. The event-driven telemetry logger only
+     * captures pushed changes, so these values need active sampling to build a
+     * time series.
+     *
+     * Implementations read each value live and route it through
+     * App.Event.onEndpointAttributeChange() — exactly like a device push — so all
+     * downstream handling (state refresh, telemetry write, trigger evaluation)
+     * is reused, not duplicated.
+     *
+     * Default is a no-op: protocols that stream every reading (e.g. YoLink, whose
+     * MQTT reports already carry signal) have nothing to poll.
+     *
+     * @returns {Promise<string[]>} node_cids that returned a reading this pass
+     */
+    async pollTelemetry() {
+        return [];
+    }
+
+    // ========================================================================
     // LIFECYCLE
     // ========================================================================
 

@@ -59,10 +59,11 @@ export class Matter extends ProtocolAdapter {
 
     // ── Well-known Matter spec cluster IDs ───────────────────────────────────
     static CLUSTER = {
-        DESCRIPTOR:    29,  // Topology discovery (endpoint list, parts list)
-        BASIC_INFO:    40,  // Device identity (vendor, product, serial number)
-        ON_OFF:         6,  // On/Off
-        LEVEL_CONTROL:  8,  // Dimming (CurrentLevel 0–254)
+        DESCRIPTOR:       29,  // Topology discovery (endpoint list, parts list)
+        BASIC_INFO:       40,  // Device identity (vendor, product, serial number)
+        ON_OFF:            6,  // On/Off
+        LEVEL_CONTROL:     8,  // Dimming (CurrentLevel 0–254)
+        WIFI_DIAGNOSTICS: 54,  // Wi-FiNetworkDiagnostics (RSSI etc.) — Wi-Fi nodes only
     };
 
     // ── Well-known Matter spec attribute IDs, namespaced by cluster ──────────
@@ -81,6 +82,9 @@ export class Matter extends ProtocolAdapter {
             PRODUCT_ID:    4,   // integer
             PART_NUMBER:   12,  // string — manufacturer model/part number
             SERIAL_NUMBER: 15,  // string
+        },
+        WIFI_DIAGNOSTICS: {
+            RSSI: 4,   // int8s dBm (negative) — signal strength, read-only pull
         },
         UNIVERSAL: {
             CLUSTER_REVISION: 65533,  // present on every cluster
@@ -545,6 +549,52 @@ export class Matter extends ProtocolAdapter {
             );
             return null;
         }
+    }
+
+    /**
+     * Sample pull-only telemetry for this fabric — Wi-Fi RSSI
+     * (WiFiNetworkDiagnostics cluster 54, attribute 4 on endpoint 0). Matter
+     * reads RSSI on demand but the device never pushes it as an attribute report,
+     * so the event-driven telemetry logger never sees it. Called on an interval
+     * by App.TelemetryPoller (ProtocolAdapter contract).
+     *
+     * Each live reading is routed through Event.onEndpointAttributeChange() — the
+     * same path a real device push takes — so state refresh and the telemetry
+     * write (for any attribute flagged is_telemetry + log_changes) are reused, not
+     * duplicated. RSSI carries suppress_trigger, so trigger evaluation is a no-op.
+     *
+     * Only nodes whose diagnostics cluster is already in the in-memory index are
+     * polled: that's the Wi-Fi vs Thread filter (Thread nodes expose cluster 53
+     * instead, bridge children none), so there are no wasted round-trips.
+     *
+     * @returns {Promise<string[]>} node_cids that returned an RSSI reading
+     */
+    async pollTelemetry() {
+        if (!this.isConnected() || !this.Fabric) return [];
+
+        const cluster_id   = Matter.CLUSTER.WIFI_DIAGNOSTICS;
+        const attribute_id = Matter.ATTRIBUTE.WIFI_DIAGNOSTICS.RSSI;
+        const sampled = [];
+
+        for (const Node of Object.values(this.app.DeviceService.getAllNodes())) {
+            if (Node.protocol !== this.protocol) continue;
+
+            // Diagnostics cluster present in memory ⇒ a Wi-Fi node. Skip the rest.
+            const cluster_cid = `${Node.node_cid}.0.${cluster_id}`;
+            if (!this.app.DeviceService.getCluster(cluster_cid)) continue;
+
+            const value = await this.readAttribute(Node.node_id, 0, cluster_id, attribute_id);
+            if (value === null) continue;
+
+            // Feed it into the normal pipeline exactly like a device push would.
+            const event_cid = buildId(
+                this.Fabric.fabric_cid, Node.node_id, 0, cluster_id, attribute_id, value
+            );
+            await this.app.Event.onEndpointAttributeChange(event_cid);
+            sampled.push(Node.node_cid);
+        }
+
+        return sampled;
     }
 
     // ========================================================================

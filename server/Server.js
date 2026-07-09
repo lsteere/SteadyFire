@@ -76,6 +76,7 @@ import { Device }            from './classes/managers/Device.js';
 import { UserService }       from './classes/managers/UserService.js';
 import { HealthMonitor }      from './classes/managers/HealthMonitor.js';
 import { Maintenance }        from './classes/managers/Maintenance.js';
+import { TelemetryPoller }    from './classes/managers/TelemetryPoller.js';
 import { FavoriteService }   from './classes/managers/FavoriteService.js';
 import { Authz }             from './classes/managers/Authz.js';
 import { Notification }      from './classes/notification/Notification.js';
@@ -216,6 +217,7 @@ class AutoServer {
         this.Config          = null;
         this.Health          = null;
         this.Maintenance     = null;
+        this.TelemetryPoller = null;
 
         // Client classes;
         this.Client          = null;   // ClientConnector instance
@@ -399,6 +401,11 @@ class AutoServer {
             this.Maintenance = new Maintenance(this);
             this.Maintenance.start();
 
+            // Start pull-only telemetry sampling (e.g. Matter Wi-Fi RSSI, which
+            // the device never pushes — see TelemetryPoller).
+            this.TelemetryPoller = new TelemetryPoller(this);
+            this.TelemetryPoller.start();
+
             this.log('INFO', 'Server', 'Initialization complete');
 
             return true;
@@ -537,6 +544,7 @@ class AutoServer {
 
         this.Health?.stop();
         this.Maintenance?.stop();
+        this.TelemetryPoller?.stop();
         this.ScheduleEngine?.shutdown();
         this.CurveFollower?.shutdown();
         this.Timer?.shutdown();
