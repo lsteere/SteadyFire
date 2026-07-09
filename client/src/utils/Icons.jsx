@@ -117,6 +117,7 @@ const _FILE_MAP = {
     ArchiveRestore:      'archive-restore',
     Funnel:              'filter',               // Lucide renamed filter -> funnel; same glyph
     Settings2:           'settings-2',
+    SlidersHorizontal:   'sliders-horizontal',
     ServerCog:           'server-cog',
     Share2:              'share-2',
     Group:               'group',
@@ -205,6 +206,7 @@ export const ActionIcon           = (props) => <Glyph d={_d('Clapperboard')} {..
 export const TriggerIcon          = (props) => <Glyph d={_d('Eye')} {...props} />;
 export const ScheduleIcon         = (props) => <Glyph d={_d('CalendarClock')} {...props} />;
 export const CurveIcon            = (props) => <Glyph d={_d('Curve')} {...props} />;
+export const SliderIcon           = (props) => <Glyph d={_d('SlidersHorizontal')} {...props} />;
 export const AlertIcon            = (props) => <Glyph d={_d('BellElectric')} {...props} />;
 export const SettingsIcon         = (props) => <Glyph d={_d('Settings2')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;

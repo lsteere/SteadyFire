@@ -19,7 +19,7 @@ import { parseId } from '../../../shared/cid.js';
 import { formatAttributeValue, serviceLabel, locationPathFull } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, TriggerIcon, ModeIcon, ActionIcon, CurveIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, TriggerIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from './pageServiceDetail.module.css';
 
 function formatEventTime(timestamp, settings) {
@@ -52,10 +52,12 @@ const ORIGIN_META = {
     device:   { Icon: null,           labelKey: 'detail.origin_device' },
 };
 
-function EventOrigin({ initiated_by, t }) {
+function EventOrigin({ initiated_by, is_level, t }) {
     const meta = ORIGIN_META[initiated_by] ?? ORIGIN_META.device;
     if (!meta.Icon) return <span className={styles.eventSource} />;
-    const { Icon } = meta;
+    // An in-app brightness change is a slider gesture, not a toggle — swap the
+    // power glyph for a slider on level rows. Physical dims keep the user icon.
+    const Icon = (initiated_by === 'ui' && is_level) ? SliderIcon : meta.Icon;
     const title = meta.viaRoutine
         ? `${t(meta.labelKey)} → ${t('detail.origin_routine')}`
         : t(meta.labelKey);
@@ -226,7 +228,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                                                     </span>
                                                     {/* Origin icon is the last element so its right edge
                                                         pins to the row's fixed right padding (rigid column). */}
-                                                    <EventOrigin initiated_by={ev.initiated_by} t={t} />
+                                                    <EventOrigin initiated_by={ev.initiated_by} is_level={ev.attr_name === 'CurrentLevel'} t={t} />
                                                 </div>
                                             );
                                         })}
