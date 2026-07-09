@@ -174,7 +174,10 @@ export function useSwipeToDismiss(
             }
             // Resting closed: full right exposure disables; left past threshold deletes.
             if (d >= restOpenPx)               return arm('open');
-            if (onDismiss && d <= -threshold)  return arm('left');
+            // Delete is transient (unlike disable/enable it triggers no `open` prop
+            // change to reset us), so snap the row back to rest before firing — else a
+            // cancelled delete-confirm leaves the row stuck offset.
+            if (onDismiss && d <= -threshold)  { set(0); return arm('left'); }
             if (!onDismiss && onBlockedLeft && d <= -threshold) { onBlockedLeft(); return set(0); }
             return set(0);                          // not far enough — stay closed
         }
