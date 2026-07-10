@@ -1,39 +1,105 @@
-# Home Automation Server
+# RapidFyer
 
 A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices (Matter and Yolink first, with other protocols planned), watches for events through **Watches**, and responds by running **Routines** — series of Actions you define. It runs on a Raspberry Pi 5 or any mainstream Linux machine.
 
+> **Alpha software.** Expect rough edges. Please report problems via GitHub Issues and include the versions shown on the app's System card.
+
 ## Requirements
 
-- Linux (Raspberry Pi OS, Debian, Ubuntu, or similar — no Docker required or supported)
-- Node.js
+| | |
+|---|---|
+| OS | Raspberry Pi OS (64-bit), Debian 12+, Ubuntu 22.04+ (other systemd Linux likely works) — no Docker required or supported |
+| Architecture | arm64, x86_64 |
+| Node.js | **22+ required, 24.x recommended — install this before installing RapidFyer** |
+| Hardware | Raspberry Pi 4/5 or any comparable  box |
 
-- For Matter - [matterjs-server](https://github.com/matter-js/matter-server) running as a service (the Matter protocol bridge)
-- For Thread devices: an OpenThread Border Router (otbr-agent) with a Thread radio dongle
+Install Node.js 24 if you don't have it (Debian-family):
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt install -y nodejs git curl
+```
+
+Everything else below is pulled in for you automatically:
+
+- **matterjs-server** — the Matter protocol bridge. You do **not** need to install this yourself: the install script clones it straight from its own [Apache-2.0-licensed repo](https://github.com/matter-js/matter-server) and sets it up as a systemd service.
+- OpenThread Border Router (`otbr-agent`) - Thread support requires a Thread radio attached to the server  — hardware-specific, not automated. See [Thread devices](#thread-devices-openthread-border-router) below.
 
 ## Install (recommended)
 
-Install from the latest release — this sets up everything, including the
-matterjs-server middleware and systemd services:
+Download the install script from the latest release and run it:
 
 ```bash
 curl -fsSL https://github.com/lsteere/RapidFyer/releases/latest/download/install.sh -o install.sh
 sudo bash install.sh
 ```
 
-Then open `http://<your-server-ip>:8443` — the first login creates the admin
-account. Full details, updating, and troubleshooting: [deploy/INSTALL.md](deploy/INSTALL.md).
+The script:
+
+1. checks your machine meets the requirements (and says exactly what's missing if not),
+2. downloads the latest release to `/opt/rapidfyer/releases/<version>/`,
+3. creates your `config.json` (SQLite database, stored in `/opt/rapidfyer/data/`),
+4. sets up **matterjs-server**, the Matter middleware service,
+5. creates and starts the `rapidfyer-server` and `matterjs-server` systemd services.
+
+Then open `http://<your-server-ip>:8443` in a browser. **The first login creates the admin account** — enter the email and password you want to use. Additional users are added later by invitation from the Users page.
+
+### Updating
+
+The System card in the app shows a notice when a new release is available. To install it:
+
+```bash
+sudo bash /opt/rapidfyer/current/deploy/update.sh
+```
+
+Updates are safe by design: the new version is unpacked next to the old one, the database is backed up automatically before any schema migration, and the previous release stays on disk. To roll back, point the `current` symlink at the previous release directory, restore the matching `auto.db.bak-*` file from `/opt/rapidfyer/data/`, and restart the service.
+
+### Where things live
+
+```
+/opt/rapidfyer/
+├── current -> releases/<version>   the running version (symlink)
+├── releases/<version>/             installed versions (last 3 kept)
+├── config.json                     your configuration  ─┐
+├── .env                            your secrets         ├─ survive updates
+├── data/                           database + backups   ┘
+├── logs/  certs/  matter_data/     shared runtime dirs
+└── matterjs-server/                Matter middleware
+```
+
+Service logs: `journalctl -u rapidfyer-server -f` and `journalctl -u matterjs-server -f`.
+
+### Thread devices: OpenThread Border Router
+
+Matter-over-WiFi/Ethernet devices work out of the box. Matter-over-**Thread** devices additionally need a Thread border router with a Thread radio (USB dongle, e.g. nRF52840). Setting up OTBR is hardware-specific and not automated by the installer — follow the official guide at <https://openthread.io/guides/border-router> and make sure `otbr-agent` runs as a systemd service so it survives reboots and dongle re-plugs.
+
+If you run a firewall, see [Running a firewall? Read this before anything else](#-running-a-firewall-read-this-before-anything-else) below — it affects Thread and quiet Wi-Fi devices.
+
+### YoLink devices
+
+Enable YoLink in `config.json` (`yolink.enabled: true`, plus your UAC ID) and put the UAC secret in `/opt/rapidfyer/.env` as `YOLINK_UAC_SECRET`. Credentials come from the YoLink app: Settings → Account → Advanced Settings → User Access Credentials.
+
+### Uninstall
+
+```bash
+sudo systemctl disable --now rapidfyer-server matterjs-server
+sudo rm /etc/systemd/system/rapidfyer-server.service /etc/systemd/system/matterjs-server.service
+sudo systemctl daemon-reload
+sudo rm -rf /opt/rapidfyer        # removes the database too — back it up first if you care
+```
 
 ## Running from source (development)
 
-1. Copy `config.example.json` to `config.json` and edit it for your environment
+1. Install Node.js (22+ required, 24.x recommended — see above) if you haven't already.
+2. Copy `config.example.json` to `config.json` and edit it for your environment
    (SQLite is the default; a PostgreSQL example is included).
-2. Make sure matterjs-server (and otbr-agent, if you use Thread devices) are running.
-3. Start the server — the database schema is created/migrated automatically:
+3. Make sure matterjs-server (and otbr-agent, if you use Thread devices) are running.
+4. Start the server — the database schema is created/migrated automatically:
    ```
    node server/Server.js
    ```
-4. Build or serve the client from `client/` (`npm run build` or `npm run dev`).
-5. Open the web client in your browser and commission your devices.
+5. Build or serve the client from `client/` (`npm run build` or `npm run dev`).
+6. Open the web client in your browser and commission your devices.
 
 ---
 
