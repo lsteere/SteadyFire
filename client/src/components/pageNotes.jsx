@@ -534,39 +534,30 @@ function ArchivedCard({ card, onUnarchive }) {
     );
 }
 
-// ── ArchivedItemRow ─────────────────────────────────────────────────────────────
-// One archived to-do item in the Archived view: the shared ArchivedMeta line
-// above its text and an un-archive action. Only completed items can be archived,
-// so no done/undone styling here. The source card title is the header of the
-// group card it renders under, not repeated per row.
+// ── ArchivedItemCard ────────────────────────────────────────────────────────────
+// One archived to-do item as its own card in the Archived view — mirrors
+// ArchivedCard's shell: sticky header = the source card's title (dim), body =
+// the shared ArchivedMeta line + the item text + an un-archive action. Only
+// completed items can be archived, so no done/undone styling here.
 
-function ArchivedItemRow({ item, onUnarchive }) {
+function ArchivedItemCard({ item, onUnarchive }) {
     const { t } = useT();
     return (
-        <div className={styles.archivedItem}>
-            <div className={styles.archivedItemMain}>
-                <ArchivedMeta at={item.archived_at} by={item.archived_by_name} />
-                <div className={styles.archivedItemText}>{item.text}</div>
+        <div className="card">
+            <div className={`card-header--sticky ${styles.noteHeader}`}>
+                <span className={`font-lg dim ${styles.noteTitle}`}>{item.card_title || t('notes.untitled')}</span>
+                <button className="btn btn-icon" title={t('notes.unarchive')} onClick={onUnarchive} style={{ flexShrink: 0 }}>
+                    <UnarchiveIcon />
+                </button>
             </div>
-            {/* .btn sets align-self:center — pin to the top of the row instead */}
-            <button className="btn btn-icon" title={t('notes.unarchive')} onClick={onUnarchive} style={{ flexShrink: 0, alignSelf: 'flex-start' }}>
-                <UnarchiveIcon />
-            </button>
+            <div className="card-body">
+                <div className={styles.archivedItemMain}>
+                    <ArchivedMeta at={item.archived_at} by={item.archived_by_name} />
+                    <div className={styles.archivedItemText}>{item.text}</div>
+                </div>
+            </div>
         </div>
     );
-}
-
-// Group archived items by their source card. Items arrive newest-first and Map
-// preserves insertion order, so groups come out ordered by their most recently
-// archived item.
-function groupArchivedItems(items, t) {
-    const groups = new Map();
-    for (const it of items) {
-        let g = groups.get(it.card_id);
-        if (!g) groups.set(it.card_id, g = { card_id: it.card_id, title: it.card_title || t('notes.untitled'), items: [] });
-        g.items.push(it);
-    }
-    return [...groups.values()];
 }
 
 // ── NotesPage ─────────────────────────────────────────────────────────────────
@@ -961,17 +952,8 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                                 onUnarchive={() => unarchive(card)}
                             />
                         ))}
-                        {groupArchivedItems(archivedItems, t).map(group => (
-                            <div className="card" key={group.card_id}>
-                                <div className={`card-header--sticky ${styles.noteHeader}`}>
-                                    <span className={`font-lg dim ${styles.noteTitle}`}>{group.title}</span>
-                                </div>
-                                <div className="card-body">
-                                    {group.items.map(it => (
-                                        <ArchivedItemRow key={it.item_id} item={it} onUnarchive={() => unarchiveItem(it)} />
-                                    ))}
-                                </div>
-                            </div>
+                        {archivedItems.map(it => (
+                            <ArchivedItemCard key={it.item_id} item={it} onUnarchive={() => unarchiveItem(it)} />
                         ))}
                     </>)}
                 </main>
