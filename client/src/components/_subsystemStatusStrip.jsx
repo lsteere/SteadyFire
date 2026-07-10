@@ -35,6 +35,7 @@ import { useT }     from '../context/I18nContext.jsx';
 import {
     ProtoBadge, ThreadBadge,
     BluetoothIcon, DatabaseIcon, NetworkIcon,
+    ICON_SIZE_LG, ICON_SIZE_SM,
 } from '../utils/Icons.jsx';
 
 const POLL_MS = 12000;
@@ -49,10 +50,11 @@ const STATES = {
     not_configured: { color: '#5a6169', ink: '#cfd3d6', glyph: '–' },
 };
 
-// The design system tops out at ICON_SIZE (23px); the strip wants a bit larger,
-// so this is an explicit bump. Drives both the Glyph `size` prop and the
-// brand-logo <img> box (via the --sub-icon-px CSS var) from one number.
-const ICON_PX = 30;
+// Subsystem icons render at the large token; the brand-logo <img>s are sized to
+// the matching --icon-size-lg CSS var, so JS and CSS stay on one value.
+const ICON_PX = ICON_SIZE_LG;
+// Status pip = a corner badge, the canonical use of the small token.
+const PIP_PX  = ICON_SIZE_SM;
 
 // Subsystem identity icon. Brand logos render as <img> (multicolor, not
 // tintable); the generic ones are monochrome glyphs that inherit the strip's
@@ -114,7 +116,6 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,
-                '--sub-icon-px': `${ICON_PX}px`,
             }}
         >
             <span style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em',
@@ -154,7 +155,7 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                                 style={{
                                     position: 'absolute', right: -5, bottom: -5,
                                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                                    width: 18, height: 18, borderRadius: '50%',
+                                    width: PIP_PX, height: PIP_PX, borderRadius: '50%',
                                     background: s.color, color: s.ink,
                                     border: '2px solid #101316',
                                     fontSize: '0.66rem', fontWeight: 700, lineHeight: 1,

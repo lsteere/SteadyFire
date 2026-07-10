@@ -25,29 +25,36 @@ import matterLogoSvg from '../../images/icons/system/matter-logo.svg';
 import threadLogoSvg from '../../images/icons/system/thread-logo.svg';
 import yolinkLogoSvg from '../../images/icons/system/yolink-logo.svg';
 
-// The app's two icon sizes — THE single source of truth for every icon size in
+// The app's icon sizes — THE single source of truth for every icon size in
 // the app. Every icon renders at one of these, whether it's an inline <svg>
 // (via Glyph's `size` prop, defaulting here) or an <img>/masked logo sized by
 // CSS. CSS can't read a JS constant, so applyIconSizeVars() mirrors these into
-// the matching --icon-size / --icon-size-sm custom properties at boot — that is
-// the ONLY definition of those CSS vars, so the two can never drift apart.
+// the matching --icon-size / --icon-size-sm / --icon-size-lg custom properties
+// at boot — that is the ONLY definition of those CSS vars, so they can never
+// drift apart.
 //   • ICON_SIZE    — the default: standalone/tappable icons, identity-row
 //                    badges (protocol / thread / wifi / battery), buttons.
 //   • ICON_SIZE_SM — icons sitting inline with text: count pills, corner
-//                    badges, disclosure carets, dense event-log glyphs.
+//                    badges (e.g. subsystem status pips), disclosure carets,
+//                    dense event-log glyphs.
+//   • ICON_SIZE_LG — emphasized standalone icons that need to read at a glance,
+//                    e.g. the Server Config subsystem-status row.
 // Only the service/device-type artwork (getServiceIcon / getEndpointIcon) sits
-// outside this pair — those are photographic-style images, not UI glyphs.
+// outside this set — those are photographic-style images, not UI glyphs.
 export const ICON_SIZE    = 23;
 export const ICON_SIZE_SM = 16;
+export const ICON_SIZE_LG = 30;
 const _STROKE = 1.5;
 
-// Mirror the two size constants into CSS custom properties so CSS-sized icons
-// (.card-icon, .btn-icon--small, .mode-btn-icon, .mode-card-icon) resolve to
-// the exact same values as the JS `size` prop. Called once at boot from
-// main.jsx — no CSS-side literal exists, so there's nothing to keep in sync.
+// Mirror the size constants into CSS custom properties so CSS-sized icons
+// (.card-icon, .btn-icon--small, .mode-btn-icon, .mode-card-icon,
+// .subsystem-icon-img) resolve to the exact same values as the JS `size` prop.
+// Called once at boot from main.jsx — no CSS-side literal exists, so there's
+// nothing to keep in sync.
 export function applyIconSizeVars(root = document.documentElement) {
     root.style.setProperty('--icon-size', `${ICON_SIZE}px`);
     root.style.setProperty('--icon-size-sm', `${ICON_SIZE_SM}px`);
+    root.style.setProperty('--icon-size-lg', `${ICON_SIZE_LG}px`);
 }
 
 // Base inline-SVG renderer. Every glyph carries the `.icon` class, so its colour
