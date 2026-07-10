@@ -66,6 +66,7 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
         matter:        { label: 'Matter',                       onClick: onOpenMatter },
         yolink:        { label: 'YoLink',                       onClick: onOpenYoLink },
         border_router: { label: t('serverconfig.sub_thread')                          },
+        bluetooth:     { label: 'Bluetooth'                                            },
         network:       { label: t('serverconfig.sub_network')                         },
         database:      { label: t('serverconfig.sub_database')                        },
     };

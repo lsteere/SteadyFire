@@ -15,6 +15,9 @@
 //                    when the adapter isn't enabled).
 //   border_router  — Thread border router; delegated to Matter (OTBR service),
 //                    keeping the Thread-specific detail inside Matter.js.
+//   bluetooth      — host BLE adapter powered (the transport Matter/other
+//                    protocols commission over); host resource, not protocol
+//                    -specific, so probed here rather than in an adapter.
 //   network        — Pi LAN/WiFi reachability (ping the default gateway).
 //   database       — SQL adapter connection.
 //
@@ -45,6 +48,7 @@ export class HealthMonitor {
         { key: 'matter',        alerting: false },
         { key: 'yolink',        alerting: false },
         { key: 'border_router', alerting: true  },
+        { key: 'bluetooth',     alerting: false },
         { key: 'network',       alerting: true  },
         { key: 'database',      alerting: false },
     ];
@@ -105,6 +109,8 @@ export class HealthMonitor {
                 return this.App.YoLink ? this.App.YoLink.isConnected() : null;
             case 'border_router':
                 return (await this.App.Matter?.isBorderRouterReachable?.()) ?? null;
+            case 'bluetooth':
+                return await this._isBluetoothReady();
             case 'network':
                 return await this._isNetworkReachable();
             case 'database':
@@ -194,6 +200,22 @@ export class HealthMonitor {
             return true;
         } catch {
             return false;
+        }
+    }
+
+    // Host BLE adapter readiness, via BlueZ. `bluetoothctl show` runs unprivileged
+    // and non-interactively; it only queries BlueZ (doesn't grab the adapter), so
+    // it's safe to run while matterjs-server is commissioning over BLE.
+    //   Powered: yes → up · Powered: no → down · no controller / not installed →
+    //   null (not_configured — e.g. a host without a Bluetooth radio).
+    async _isBluetoothReady() {
+        try {
+            const { stdout } = await execAsync('bluetoothctl show', { timeout: 4000 });
+            if (/Powered:\s*yes/i.test(stdout)) return true;
+            if (/Powered:\s*no/i.test(stdout))  return false;
+            return null;   // no default controller / unexpected output
+        } catch {
+            return null;   // bluetoothctl absent or no controller
         }
     }
 }
