@@ -14,9 +14,8 @@
 //
 // Accessibility: the owner is red/green color impaired, so state is never
 // carried by hue alone — the pip's glyph disambiguates Degraded (amber !) from
-// Down (red ✕), the pair color vision can't separate. The strip also sits on a
-// fixed black panel that ignores the light/dark theme so the white "Up" pip is
-// always visible.
+// Down (red ✕), the pair color vision can't separate. The pip ring is the card
+// background, so each disc reads as a cutout over its icon on either theme.
 //
 // Data source: SYSTEM_STATUS → { subsystems: [{ key, state }] }, computed by the
 // server-side HealthMonitor (single source of truth — the same debounce that
@@ -105,29 +104,15 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
     };
 
     return (
-        <section
-            className="subsystem-strip"
-            aria-label={t('serverconfig.subsystems_title')}
-            style={{
-                background: '#101316',
-                color: '#eceef0',
-                borderRadius: 10,
-                padding: '10px 12px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-            }}
-        >
-            {/* font-lg matches the page's card headers (1rem/600); the color is
-                explicit because the fixed black panel can't use the theme-coupled
-                .dim / font-lg color vars (they go dark-on-black in light theme). */}
-            <span className="font-lg" style={{ color: '#9aa0a6' }}>
+        <div className="card subsystem-strip" aria-label={t('serverconfig.subsystems_title')}>
+            {/* Same header treatment as the page's other cards (font-lg dim). */}
+            <div className="drawer-section-title font-lg dim">
                 {t('serverconfig.subsystems_title')}
-            </span>
+            </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 20px' }}>
                 {subsystems === null && (
-                    <span style={{ fontSize: '0.85rem', color: '#9aa0a6' }}>{t('common.loading')}</span>
+                    <span className="dim font-sm">{t('common.loading')}</span>
                 )}
 
                 {subsystems?.map(({ key, state }) => {
@@ -159,7 +144,9 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                                     width: PIP_PX, height: PIP_PX, borderRadius: '50%',
                                     background: s.color, color: s.ink,
-                                    border: '2px solid #101316',
+                                    // Ring matches the card background so the pip
+                                    // reads as a cutout over the icon on any theme.
+                                    border: '2px solid var(--card-bg)',
                                     fontSize: '0.66rem', fontWeight: 700, lineHeight: 1,
                                 }}
                             >
@@ -169,6 +156,6 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                     );
                 })}
             </div>
-        </section>
+        </div>
     );
 }
