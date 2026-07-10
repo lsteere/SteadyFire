@@ -3596,7 +3596,7 @@ function routineHandlers(app) {
 // Both kinds use the same ?invite=<token> param — the token's kind is known
 // server-side, so the client needs only one landing path.
 function _buildInviteLink(app, token) {
-    const base = (app.config.invite?.public_url ?? '').replace(/\/+$/, '');
+    const base = app.getPublicUrl();
     return `${base}/?invite=${token}`;
 }
 
@@ -5433,6 +5433,10 @@ function systemConfigHandlers(app) {
 
             return {
                 config: safe_config,
+                // The LAN URL used to build invite / reset / deep-link emails.
+                // Auto-detected at runtime (no user input) unless overridden by
+                // config.invite.public_url; shown read-only on the config page.
+                public_url_effective:     app.getPublicUrl(),
                 email_password_is_set:    !!process.env.EMAIL_PASSWORD,
                 db_password_is_set:       !!process.env.DB_PASSWORD,
                 yolink_secret_is_set,

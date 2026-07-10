@@ -71,7 +71,7 @@ export class Trigger {
         // Either way the return value reports whether ANY watch fired (passed
         // sources + modifiers and ran its actions) — lets the caller anchor a
         // telemetry reading in event_log only when it caused an action.
-        const mode = this.app.config?.watches?.execution_mode ?? 'serial';
+        const mode = this.app.config?.watches?.execution_mode ?? 'parallel';
 
         if (mode === 'parallel') {
             // detachActions: each watch returns once it has decided to fire and

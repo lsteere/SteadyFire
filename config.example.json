@@ -49,7 +49,8 @@
     "user_override_default_seconds": 0,
 
     "invite": {
-        "public_url": "http://YOUR_LAN_IP:8443",
+        "_comment": "public_url is auto-detected from this server's LAN address; set it only to override (e.g. a real domain).",
+        "public_url": "",
         "invite_expiry_days": 7,
         "reset_expiry_hours": 24
     },

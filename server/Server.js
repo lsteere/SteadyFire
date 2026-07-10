@@ -40,6 +40,7 @@ import './env.js';
 
 import path from 'path';
 import fs   from 'fs';
+import os   from 'os';
 import { fileURLToPath } from 'url';
 
 import { log, setDebug }     from '../shared/Utils.js';
@@ -525,6 +526,42 @@ class AutoServer {
      */
     log(level, category, message, data = null) {
         log(this, level, category, message, data);
+    }
+
+    // ========================================================================
+    // PUBLIC URL
+    // ========================================================================
+
+    /**
+     * Best-effort base URL for building the links that go into invite,
+     * password-reset, and device-deep-link emails.
+     *
+     * This platform is local-network only, so the "public" URL is simply this
+     * machine's LAN address at the PWA port. We detect it at runtime rather
+     * than asking the user to type (and maintain) it: that needs zero input and
+     * stays correct even when DHCP reassigns the address. An explicit
+     * config.invite.public_url (e.g. a real domain) still wins if one is set.
+     *
+     * @returns {string} base URL with no trailing slash, or '' if undetectable
+     */
+    getPublicUrl() {
+        const override = (this.config.invite?.public_url ?? '').trim();
+        if (override) return override.replace(/\/+$/, '');
+
+        const ip = this._detectLanIp();
+        return ip ? `http://${ip}:${this.config.pwaPort}` : '';
+    }
+
+    // First non-internal IPv4 address across all interfaces — the same address
+    // the install script surfaces via `hostname -I`.
+    _detectLanIp() {
+        const ifaces = os.networkInterfaces();
+        for (const name of Object.keys(ifaces)) {
+            for (const info of ifaces[name] ?? []) {
+                if (info.family === 'IPv4' && !info.internal) return info.address;
+            }
+        }
+        return null;
     }
 
     // ========================================================================

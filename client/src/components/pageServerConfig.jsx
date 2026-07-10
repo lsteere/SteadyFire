@@ -222,10 +222,11 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
     const [sessionDraft, setSessionDraft] = useState({});
     const [networkDraft, setNetworkDraft] = useState({});
     const [inviteDraft,  setInviteDraft]  = useState({});
+    const [publicUrl,    setPublicUrl]    = useState('');     // auto-detected LAN URL, read-only
     const [policyDraft,  setPolicyDraft]  = useState(null);   // offline_policy
     const [locationDraft, setLocationDraft] = useState({ latitude: '', longitude: '' });
     const [overrideDraft, setOverrideDraft] = useState('');   // user_override default, minutes
-    const [watchModeDraft, setWatchModeDraft] = useState('serial');   // watches.execution_mode
+    const [watchModeDraft, setWatchModeDraft] = useState('parallel');   // watches.execution_mode
 
     // Saving + error state per section
     const [dbSaving,      setDbSaving]      = useState(false);
@@ -336,13 +337,13 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 setVolume(c.default_volume ?? 80);
                 setSessionDraft({ token_expiry_days: String(c.session?.token_expiry_days ?? 90) });
                 setOverrideDraft(String(Math.round((c.user_override_default_seconds ?? 0) / 60)));
-                setWatchModeDraft(c.watches?.execution_mode ?? 'serial');
+                setWatchModeDraft(c.watches?.execution_mode ?? 'parallel');
                 setNetworkDraft({ port: c.port ?? 8080, pwaPort: c.pwaPort ?? 8443 });
                 setInviteDraft({
-                    public_url:         c.invite?.public_url         ?? '',
                     invite_expiry_days: String(c.invite?.invite_expiry_days ?? 7),
                     reset_expiry_hours: String(c.invite?.reset_expiry_hours ?? 24),
                 });
+                setPublicUrl(result.public_url_effective ?? '');
                 setPolicyDraft(normalizePolicy(c.offline_policy));
                 setLocationDraft({
                     latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
@@ -393,7 +394,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
         (parseInt(overrideDraft, 10) || 0) * 60 !== (configRef.user_override_default_seconds ?? 0);
 
     const watchModeDirty = configRef !== null &&
-        watchModeDraft !== (configRef.watches?.execution_mode ?? 'serial');
+        watchModeDraft !== (configRef.watches?.execution_mode ?? 'parallel');
 
     const networkDirty = configRef !== null && JSON.stringify(networkDraft) !== JSON.stringify({
         port:    configRef.port    ?? 8080,
@@ -401,7 +402,6 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
     });
 
     const inviteDirty = configRef !== null && (
-        (inviteDraft.public_url ?? '') !== (configRef.invite?.public_url ?? '') ||
         parseInt(inviteDraft.invite_expiry_days, 10) !== (configRef.invite?.invite_expiry_days ?? 7) ||
         parseInt(inviteDraft.reset_expiry_hours, 10) !== (configRef.invite?.reset_expiry_hours ?? 24)
     );
@@ -644,7 +644,6 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
         setInviteSaving(true); setInviteError('');
         try {
             const invite_patch = {
-                public_url:         inviteDraft.public_url.trim(),
                 invite_expiry_days: parseInt(inviteDraft.invite_expiry_days, 10),
                 reset_expiry_hours: parseInt(inviteDraft.reset_expiry_hours, 10),
             };
@@ -1165,8 +1164,10 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </span>
                     </label>
 
-                    <div className="drawer-item" style={{ color: 'var(--warning)', fontSize: '0.85rem', fontWeight: 600, whiteSpace: 'normal' }}>
-                        {t('serverconfig.watch_execution_warning')}
+                    <div className="drawer-item" style={{ fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                        <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t('common.warning')}</span>
+                        {' '}
+                        <span className="dim">{t('serverconfig.watch_execution_warning')}</span>
                     </div>
 
                     <div style={{ padding: '0 1rem 0.75rem' }}>
@@ -1273,13 +1274,12 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
                         <span className="dim font-sm">{t('serverconfig.public_url')}</span>
-                        <input
-                            type="text"
-                            value={inviteDraft.public_url ?? ''}
-                            placeholder="http://192.168.1.99:8443"
-                            onChange={e => setInviteDraft(prev => ({ ...prev, public_url: e.target.value }))}
-                            style={{ width: '100%' }}
-                        />
+                        <span className="font-md" style={{ wordBreak: 'break-all' }}>
+                            {publicUrl || t('serverconfig.public_url_unknown')}
+                        </span>
+                        <span className="dim font-sm" style={{ whiteSpace: 'normal' }}>
+                            {t('serverconfig.public_url_auto')}
+                        </span>
                     </div>
 
                     <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>

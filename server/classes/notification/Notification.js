@@ -621,7 +621,7 @@ export class Notification {
 
         // Deep-link to the device page so the recipient can act (e.g. reclassify
         // a noisy device's offline tier) straight from the notification.
-        const base = (this.App.config?.invite?.public_url ?? '').replace(/\/+$/, '');
+        const base = this.App.getPublicUrl();
         if (base && context.node_cid) {
             body += `\n\nView device: ${base}/?device=${encodeURIComponent(context.node_cid)}`;
         }
