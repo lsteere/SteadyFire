@@ -610,7 +610,9 @@ function systemHandlers(app) {
                 matterConnected:  app.Matter?.isConnected()             || false,
                 connectedClients: app.Client?.getClientCount()          || 0,
                 deviceCount:      app.DeviceService?.getEndpointCount() || 0,
-                fabricId:         app.Matter?.getFabricId()             || null
+                fabricId:         app.Matter?.getFabricId()             || null,
+                // Ordered live-health states for the Server Config status strip.
+                subsystems:       app.Health?.getStatus()               || []
             };
         },
 

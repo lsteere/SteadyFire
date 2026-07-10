@@ -920,6 +920,7 @@ header h1 {
 .card-grid > .grid-toolbar,
 .card-grid > .grid-section-header,
 .card-grid > .mode-bar,
+.card-grid > .subsystem-strip,
 .card-grid > .fav-list { column-span: all; }
 
 /* Favorites lists are nested full-width blocks inside the card-grid flow;
