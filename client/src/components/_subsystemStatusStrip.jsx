@@ -148,12 +148,12 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                             <span
                                 aria-hidden="true"
                                 style={{
-                                    position: 'absolute', right: -4, bottom: -4,
+                                    position: 'absolute', right: -5, bottom: -5,
                                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                                    width: 12, height: 12, borderRadius: '50%',
+                                    width: 18, height: 18, borderRadius: '50%',
                                     background: s.color, color: s.ink,
-                                    border: '1.5px solid #101316',
-                                    fontSize: '0.62rem', fontWeight: 800, lineHeight: 1,
+                                    border: '2px solid #101316',
+                                    fontSize: '0.93rem', fontWeight: 800, lineHeight: 1,
                                 }}
                             >
                                 {s.glyph}
