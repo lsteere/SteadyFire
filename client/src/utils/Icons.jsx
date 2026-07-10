@@ -42,7 +42,7 @@ import yolinkLogoSvg from '../../images/icons/system/yolink-logo.svg';
 // Only the service/device-type artwork (getServiceIcon / getEndpointIcon) sits
 // outside this set — those are photographic-style images, not UI glyphs.
 export const ICON_SIZE    = 23;
-export const ICON_SIZE_SM = 16;
+export const ICON_SIZE_SM = 18;
 export const ICON_SIZE_LG = 30;
 const _STROKE = 1.5;
 
