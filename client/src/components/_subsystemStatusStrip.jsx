@@ -1,42 +1,70 @@
 // ============================================================================
 // _subsystemStatusStrip.jsx
 // ============================================================================
-// Live health strip pinned to the top of the Server Config page. Shows one chip
-// per connectivity subsystem (Matter, YoLink, Thread border router, Network,
-// Database) with an at-a-glance state.
+// Live health strip pinned to the top of the Server Config page. Shows one icon
+// per connectivity subsystem (Matter, YoLink, Thread border router, Bluetooth,
+// Network, Database) with a small corner status pip.
 //
-// Accessibility: the owner is red/green color impaired, so state is NEVER
-// carried by hue alone — each state pairs a fixed color with a distinct glyph
-// (✓ / ✕ / ! / –) and an aria-label state word. The strip also sits on a fixed
-// black panel that ignores the light/dark theme, so the white "Up" dot is always
-// visible.
+// Identity vs state are split across two channels so neither depends on the
+// other:
+//   • the ICON says WHICH subsystem (brand logo for Matter/YoLink/Thread, a
+//     monochrome glyph for the rest) — never recolored by state, so brand marks
+//     stay intact.
+//   • the PIP says its STATE — a fixed color PLUS a distinct glyph (✓/✕/!/–).
+//
+// Accessibility: the owner is red/green color impaired, so state is never
+// carried by hue alone — the pip's glyph disambiguates Degraded (amber !) from
+// Down (red ✕), the pair color vision can't separate. The strip also sits on a
+// fixed black panel that ignores the light/dark theme so the white "Up" pip is
+// always visible.
 //
 // Data source: SYSTEM_STATUS → { subsystems: [{ key, state }] }, computed by the
 // server-side HealthMonitor (single source of truth — the same debounce that
-// fires offline alerts). We poll while the page is open; the states change on a
-// ~30s cadence server-side, so a light client poll is plenty live.
+// fires offline alerts). We poll while the page is open; states change on a
+// ~30s server cadence, so a light client poll is plenty live.
 //
 // Props:
 //   open         — whether the parent page is visible (gates polling)
 //   send         — WebSocket send function
-//   onOpenMatter — deep-link for the Matter chip
-//   onOpenYoLink — deep-link for the YoLink chip
+//   onOpenMatter — deep-link for the Matter icon
+//   onOpenYoLink — deep-link for the YoLink icon
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT }     from '../context/I18nContext.jsx';
+import {
+    ProtoBadge, ThreadBadge,
+    BluetoothIcon, DatabaseIcon, NetworkIcon,
+} from '../utils/Icons.jsx';
 
 const POLL_MS = 12000;
 
 // Fixed, theme-independent palette + redundant glyph per state. Colors are the
 // owner's locked scheme: White=Up, Red=Down, Amber=Degraded, Dark gray=Not
-// configured. `ink` is the glyph color drawn on the colored dot.
+// configured. `ink` is the glyph color drawn on the colored pip.
 const STATES = {
     up:             { color: '#ffffff', ink: '#101316', glyph: '✓' },
     down:           { color: '#e5484d', ink: '#ffffff', glyph: '✕' },
     degraded:       { color: '#f5a524', ink: '#101316', glyph: '!' },
     not_configured: { color: '#5a6169', ink: '#cfd3d6', glyph: '–' },
 };
+
+const ICON_PX = 22;
+
+// Subsystem identity icon. Brand logos render as <img> (multicolor, not
+// tintable); the generic ones are monochrome glyphs that inherit the strip's
+// near-white text color via currentColor.
+function SubsystemIcon({ subKey }) {
+    switch (subKey) {
+        case 'matter':        return <ProtoBadge protocol="Matter" className="subsystem-icon-img" />;
+        case 'yolink':        return <ProtoBadge protocol="YoLink" className="subsystem-icon-img" />;
+        case 'border_router': return <ThreadBadge isThread className="subsystem-icon-img" />;
+        case 'bluetooth':     return <BluetoothIcon size={ICON_PX} />;
+        case 'network':       return <NetworkIcon   size={ICON_PX} />;
+        case 'database':      return <DatabaseIcon  size={ICON_PX} />;
+        default:              return null;
+    }
+}
 
 export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenYoLink }) {
     const { t } = useT();
@@ -60,15 +88,15 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
         return () => { aliveRef.current = false; clearInterval(id); };
     }, [open, send]);
 
-    // Human label + optional deep-link per subsystem key. Matter/YoLink are brand
-    // names (not translated); the rest use i18n.
+    // Screen-reader name + optional deep-link per subsystem key. Matter/YoLink
+    // are brand names (not translated); the rest use i18n.
     const META = {
-        matter:        { label: 'Matter',                       onClick: onOpenMatter },
-        yolink:        { label: 'YoLink',                       onClick: onOpenYoLink },
-        border_router: { label: t('serverconfig.sub_thread')                          },
-        bluetooth:     { label: 'Bluetooth'                                            },
-        network:       { label: t('serverconfig.sub_network')                         },
-        database:      { label: t('serverconfig.sub_database')                        },
+        matter:        { name: 'Matter',                      onClick: onOpenMatter },
+        yolink:        { name: 'YoLink',                       onClick: onOpenYoLink },
+        border_router: { name: t('serverconfig.sub_thread')                         },
+        bluetooth:     { name: 'Bluetooth'                                          },
+        network:       { name: t('serverconfig.sub_network')                        },
+        database:      { name: t('serverconfig.sub_database')                        },
     };
 
     return (
@@ -90,13 +118,13 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                 {t('serverconfig.subsystems_title')}
             </span>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 20px' }}>
                 {subsystems === null && (
                     <span style={{ fontSize: '0.85rem', color: '#9aa0a6' }}>{t('common.loading')}</span>
                 )}
 
                 {subsystems?.map(({ key, state }) => {
-                    const meta = META[key] ?? { label: key };
+                    const meta = META[key] ?? { name: key };
                     const s    = STATES[state] ?? STATES.not_configured;
                     const clickable = typeof meta.onClick === 'function';
                     return (
@@ -106,27 +134,30 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                             tabIndex={clickable ? 0 : undefined}
                             onClick={clickable ? meta.onClick : undefined}
                             onKeyDown={clickable ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); meta.onClick(); } }) : undefined}
-                            aria-label={`${meta.label}: ${t(`serverconfig.state_${state}`)}`}
-                            title={t(`serverconfig.state_${state}`)}
+                            aria-label={`${meta.name}: ${t(`serverconfig.state_${state}`)}`}
+                            title={`${meta.name} — ${t(`serverconfig.state_${state}`)}`}
                             style={{
-                                display: 'inline-flex', alignItems: 'center', gap: 7,
-                                fontSize: '0.9rem',
+                                position: 'relative',
+                                display: 'inline-flex',
+                                width: ICON_PX + 4, height: ICON_PX + 4,
+                                alignItems: 'center', justifyContent: 'center',
                                 cursor: clickable ? 'pointer' : 'default',
                             }}
                         >
+                            <SubsystemIcon subKey={key} />
                             <span
                                 aria-hidden="true"
                                 style={{
+                                    position: 'absolute', right: -4, bottom: -4,
                                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                                    width: 16, height: 16, borderRadius: '50%',
+                                    width: 12, height: 12, borderRadius: '50%',
                                     background: s.color, color: s.ink,
-                                    fontSize: '0.7rem', fontWeight: 800, lineHeight: 1, flexShrink: 0,
+                                    border: '1.5px solid #101316',
+                                    fontSize: '0.62rem', fontWeight: 800, lineHeight: 1,
                                 }}
                             >
                                 {s.glyph}
                             </span>
-                            <span>{meta.label}</span>
-                            {clickable && <span aria-hidden="true" style={{ color: '#9aa0a6' }}>›</span>}
                         </span>
                     );
                 })}

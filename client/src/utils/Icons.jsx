@@ -151,6 +151,9 @@ const _FILE_MAP = {
     WifiHigh:            'wifi-high',
     WifiLow:             'wifi-low',
     WifiZero:            'wifi-zero',
+    Bluetooth:           'bluetooth',
+    Database:            'database',
+    Network:             'network',
     NodeHardwareOutline: 'node-hardware-outline',
     Save:                'save',
     SliderVertical:      'git-commit-vertical',
@@ -210,6 +213,9 @@ export const SliderIcon           = (props) => <Glyph d={_d('SliderVertical')} {
 export const AlertIcon            = (props) => <Glyph d={_d('BellElectric')} {...props} />;
 export const SettingsIcon         = (props) => <Glyph d={_d('Settings2')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;
+export const BluetoothIcon        = (props) => <Glyph d={_d('Bluetooth')} {...props} />;
+export const DatabaseIcon         = (props) => <Glyph d={_d('Database')} {...props} />;
+export const NetworkIcon          = (props) => <Glyph d={_d('Network')} {...props} />;
 export const UserAdminIcon        = (props) => <Glyph d={_d('Users')} {...props} />;
 export const UserActionIcon       = (props) => <Glyph d={_d('User')} {...props} />;
 export const HandIcon             = (props) => <Glyph d={_d('Hand')} {...props} />;
