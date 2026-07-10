@@ -49,7 +49,10 @@ const STATES = {
     not_configured: { color: '#5a6169', ink: '#cfd3d6', glyph: '–' },
 };
 
-const ICON_PX = 22;
+// The design system tops out at ICON_SIZE (23px); the strip wants a bit larger,
+// so this is an explicit bump. Drives both the Glyph `size` prop and the
+// brand-logo <img> box (via the --sub-icon-px CSS var) from one number.
+const ICON_PX = 30;
 
 // Subsystem identity icon. Brand logos render as <img> (multicolor, not
 // tintable); the generic ones are monochrome glyphs that inherit the strip's
@@ -111,6 +114,7 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,
+                '--sub-icon-px': `${ICON_PX}px`,
             }}
         >
             <span style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em',
