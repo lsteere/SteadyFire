@@ -800,6 +800,9 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 </CollapseCard>
 
                 {/* ── Database ─────────────────────────────────────────────── */}
+                {/* Hidden during the alpha (SQLite-only). Flip to `true` to restore the
+                    Postgres connection card — the adapter code is unchanged. */}
+                {false && (
                 <CollapseCard title={<>{t('serverconfig.database')} {dbDirty && <RestartBadge />}</>} persistKey="serverconfig.database">
 
                     {[
@@ -842,6 +845,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         <SaveRow dirty={dbDirty} saving={dbSaving} onSave={saveDb} restarting={dbRestarting} />
                     </div>
                 </CollapseCard>
+                )}
 
 
                 {/* ── Network / Ports ─────────────────────────────────────── */}

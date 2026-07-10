@@ -92,7 +92,7 @@ sudo rm -rf /opt/rapidfyer        # removes the database too — back it up firs
 
 1. Install Node.js (22+ required, 24.x recommended — see above) if you haven't already.
 2. Copy `config.example.json` to `config.json` and edit it for your environment
-   (SQLite is the default; a PostgreSQL example is included).
+   (SQLite is the default).
 3. Make sure matterjs-server (and otbr-agent, if you use Thread devices) are running.
 4. Start the server — the database schema is created/migrated automatically:
    ```

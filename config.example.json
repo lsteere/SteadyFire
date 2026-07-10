@@ -16,13 +16,6 @@
         "type": "sqlite",
         "path": "./data/auto.db"
     },
-    "_db_postgres_example": {
-        "type":     "postgres",
-        "host":     "localhost",
-        "port":     5432,
-        "user":     "your_db_user",
-        "database": "your_db_name"
-    },
 
     "_update_check_comment": "Checks GitHub for a newer release and shows an 'Update available' notice in the client. No code is downloaded or run automatically.",
     "update_check": {

@@ -122,7 +122,6 @@ if [ ! -f "$PREFIX/config.json" ]; then
         const fs   = require("fs");
         const conf = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
         conf.db = { type: "sqlite", path: process.argv[2] + "/data/auto.db" };
-        delete conf._db_sqlite_example;
         fs.writeFileSync(process.argv[3], JSON.stringify(conf, null, 4));
     ' "$RELEASE_DIR/config.example.json" "$PREFIX" "$PREFIX/config.json"
 fi
