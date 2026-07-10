@@ -15,6 +15,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { ChevyRightIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser }        from '../context/UserContext.js';
+import { useLabel }       from '../context/LabelContext.jsx';
 import { formatTime, formatAttributeValue } from '../utils/helpers.js';
 
 const RANGES = [
@@ -68,10 +69,9 @@ function fmtNum(v) {
     return Math.abs(v) >= 100 ? Math.round(v).toString() : (Math.round(v * 10) / 10).toString();
 }
 
-function TelemetryChart({ target_cid, unit, type, send }) {
+function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
     const { t } = useT();
     const { settings } = useUser();
-    const [rangeKey, setRangeKey] = useState('24h');
 
     // Y-axis labels go through formatAttributeValue (same as the events card),
     // which converts °C→°F per the user's temperature setting. The curve geometry
@@ -137,19 +137,6 @@ function TelemetryChart({ target_cid, unit, type, send }) {
 
     return (
         <div style={{ padding: '8px 4px 4px' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end', marginBottom: 6 }}>
-                {RANGES.map(r => (
-                    <button
-                        key={r.key}
-                        className="btn btn-secondary"
-                        style={{ fontSize: '0.6rem', padding: '2px 6px', opacity: rangeKey === r.key ? 1 : 0.55 }}
-                        onClick={() => setRangeKey(r.key)}
-                    >
-                        {r.label}
-                    </button>
-                ))}
-            </div>
-
             {loading && n === 0 ? (
                 <div className="dim font-md" style={{ textAlign: 'center', padding: 24 }}>{t('common.loading')}</div>
             ) : n === 0 ? (
@@ -197,7 +184,11 @@ function TelemetryChart({ target_cid, unit, type, send }) {
 // for each of the device's telemetry attributes.
 export function TelemetrySection({ attrs, send }) {
     const { t } = useT();
+    const { fromCid } = useLabel();
     const [open, setOpen] = useState(false);
+    // One shared time-frame for every chart on the card — hoisted off the
+    // individual charts so a multi-chart card ranges as a unit.
+    const [rangeKey, setRangeKey] = useState('24h');
 
     if (!attrs || attrs.length === 0) return null;
 
@@ -213,19 +204,40 @@ export function TelemetrySection({ attrs, send }) {
                     style={{ flexShrink: 0, transition: 'transform var(--t)', transform: open ? 'rotate(90deg)' : 'none' }}
                 ><ChevyRightIcon /></button>
                 <span className="font-lg dim">{t('telemetry.sensor_history')}</span>
+                {open && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end', marginLeft: 'auto' }}
+                         onClick={e => e.stopPropagation()}>
+                        {RANGES.map(r => (
+                            <button
+                                key={r.key}
+                                className="btn btn-secondary"
+                                style={{ fontSize: '0.6rem', padding: '2px 6px', opacity: rangeKey === r.key ? 1 : 0.55 }}
+                                onClick={() => setRangeKey(r.key)}
+                            >
+                                {r.label}
+                            </button>
+                        ))}
+                    </div>
+                )}
             </div>
 
-            {open && attrs.map(a => (
-                <div key={a.target_cid}
-                     style={{
-                         marginTop:  16,
-                         paddingTop: 16,
-                         borderTop:  '1px solid rgba(255,255,255,0.08)',
-                     }}>
-                    <div className="font-md dim" style={{ marginBottom: 2 }}>{a.label}</div>
-                    <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type} send={send} />
-                </div>
-            ))}
+            {open && attrs.map(a => {
+                const { label, location } = fromCid(a.target_cid);
+                const svcLine = location ? `${label} · ${location}` : label;
+                return (
+                    <div key={a.target_cid}
+                         style={{
+                             marginTop:  16,
+                             paddingTop: 16,
+                             borderTop:  '1px solid rgba(255,255,255,0.08)',
+                         }}>
+                        <div className="font-md dim" style={{ marginBottom: 2 }}>{a.label}</div>
+                        <div className="font-sm dim" style={{ marginBottom: 2 }}>{svcLine}</div>
+                        <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
+                                        rangeKey={rangeKey} send={send} />
+                    </div>
+                );
+            })}
         </div>
     );
 }
