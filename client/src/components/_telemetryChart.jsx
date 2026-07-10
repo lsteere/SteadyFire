@@ -195,17 +195,19 @@ export function TelemetrySection({ attrs, send }) {
     return (
         <div className="card">
             <div className="card-header--sticky"
-                 style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+                 style={{ display: 'flex', flexDirection: 'column', gap: 6, cursor: 'pointer' }}
                  onClick={() => setOpen(o => !o)}>
-                <button
-                    className="btn btn-icon"
-                    title={open ? t('common.collapse') : t('common.expand')}
-                    onClick={e => { e.stopPropagation(); setOpen(o => !o); }}
-                    style={{ flexShrink: 0, transition: 'transform var(--t)', transform: open ? 'rotate(90deg)' : 'none' }}
-                ><ChevyRightIcon /></button>
-                <span className="font-lg dim">{t('telemetry.sensor_history')}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                        className="btn btn-icon"
+                        title={open ? t('common.collapse') : t('common.expand')}
+                        onClick={e => { e.stopPropagation(); setOpen(o => !o); }}
+                        style={{ flexShrink: 0, transition: 'transform var(--t)', transform: open ? 'rotate(90deg)' : 'none' }}
+                    ><ChevyRightIcon /></button>
+                    <span className="font-lg dim">{t('telemetry.sensor_history')}</span>
+                </div>
                 {open && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end', marginLeft: 'auto' }}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
                          onClick={e => e.stopPropagation()}>
                         {RANGES.map(r => (
                             <button
