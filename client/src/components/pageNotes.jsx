@@ -37,7 +37,7 @@ import UndoBar      from './_undoBar.jsx';
 import {
     ShareIcon, DeleteIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, FlagIcon, FlagFilledIcon, StarIcon, StarFilledIcon,
-    DragIcon, ArchiveIcon, UnarchiveIcon, MoveIcon,
+    DragIcon, ArchiveIcon, UnarchiveIcon, MoveIcon, SortIcon,
 } from '../utils/Icons.jsx';
 import styles from './pageNotes.module.css';
 import { useUser }       from '../context/UserContext.js';
@@ -506,6 +506,24 @@ function ArchivedMeta({ at, by }) {
     );
 }
 
+// ── sortArchived ────────────────────────────────────────────────────────────────
+// Merge archived whole-cards and archived to-do items into one list, tagged by
+// kind, and order it by the chosen key: 'date' → most-recently-archived first
+// (the default); 'name' → by card title (item cards use their source card's
+// title). Cards and items interleave so the sort applies across both.
+
+function sortArchived(cards, items, sortBy) {
+    const entries = [
+        ...cards.map(card => ({ kind: 'card', card })),
+        ...items.map(item => ({ kind: 'item', item })),
+    ];
+    const nameOf = e => (e.kind === 'card' ? e.card.title : e.item.card_title) || '';
+    const dateOf = e => (e.kind === 'card' ? e.card.archived_at : e.item.archived_at) || 0;
+    return entries.sort((a, b) => sortBy === 'name'
+        ? nameOf(a).localeCompare(nameOf(b))
+        : dateOf(b) - dateOf(a));
+}
+
 // ── ArchivedCard ───────────────────────────────────────────────────────────────
 // Read-only history card shown in the Archived view: title, when it was
 // archived, a content preview, and an un-archive action. No editing — the
@@ -582,6 +600,9 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
     const [archivedItems,   setArchivedItems]   = useState([]);
     const [archivedLoading, setArchivedLoading] = useState(false);
     const [archivedError,   setArchivedError]   = useState(false);
+    // Archived view sort: 'date' (newest archived first, the default) | 'name'.
+    const [archiveSort,     setArchiveSort]     = useState('date');
+    const [archiveSortOpen, setArchiveSortOpen] = useState(false);
     // Local-only UI preference: which cards are collapsed (body hidden).
     const [collapsed, setCollapsed] = useState(() => loadCollapsed(_NOTES_COLLAPSED_KEY));
     // Local-only UI preference: active header filters (persisted, see localPrefs).
@@ -945,16 +966,31 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                             <p>{t('notes.nothing_archived_hint')}</p>
                         </div>
                     ) : (<>
-                        {archived.map(card => (
-                            <ArchivedCard
-                                key={card.card_id}
-                                card={card}
-                                onUnarchive={() => unarchive(card)}
-                            />
+                        <div className="grid-toolbar">
+                            <button
+                                className="drawer-toggle"
+                                onClick={() => setArchiveSortOpen(true)}
+                                title={t('notes.sort')}
+                            >
+                                <SortIcon />{` = ${t(`notes.sort_${archiveSort === 'name' ? 'card_name' : 'archive_date'}`)}`}
+                            </button>
+                        </div>
+                        {sortArchived(archived, archivedItems, archiveSort).map(entry => (
+                            entry.kind === 'card'
+                                ? <ArchivedCard key={`c-${entry.card.card_id}`} card={entry.card} onUnarchive={() => unarchive(entry.card)} />
+                                : <ArchivedItemCard key={`i-${entry.item.item_id}`} item={entry.item} onUnarchive={() => unarchiveItem(entry.item)} />
                         ))}
-                        {archivedItems.map(it => (
-                            <ArchivedItemCard key={it.item_id} item={it} onUnarchive={() => unarchiveItem(it)} />
-                        ))}
+                        <BottomSheet
+                            open={archiveSortOpen}
+                            title={t('notes.sort_by')}
+                            options={[
+                                { value: 'name', label: t('notes.sort_card_name') },
+                                { value: 'date', label: t('notes.sort_archive_date') },
+                            ]}
+                            value={archiveSort}
+                            onSelect={opt => { setArchiveSort(opt); setArchiveSortOpen(false); }}
+                            onClose={() => setArchiveSortOpen(false)}
+                        />
                     </>)}
                 </main>
             ) : (<>
