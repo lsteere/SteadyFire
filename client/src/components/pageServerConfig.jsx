@@ -46,12 +46,38 @@ function RestartBadge() {
     );
 }
 
+function UpdateBadge({ version }) {
+    const { t } = useT();
+    return (
+        <span style={{
+            fontSize: '0.75rem', fontWeight: 600,
+            color: '#b45309', background: '#fef3c7',
+            border: '1px solid #fcd34d',
+            borderRadius: 4, padding: '1px 6px',
+        }}>
+            {t('matter.update_available', { version })}
+        </span>
+    );
+}
+
 function SectionError({ msg }) {
     if (!msg) return null;
     return (
         <div style={{ color: 'var(--danger)', fontSize: '0.85rem', padding: '4px 0' }}>
             {msg}
         </div>
+    );
+}
+
+// Inline test-result error (email/TTS test buttons). minWidth:0 lets it shrink
+// inside a flex row and overflowWrap breaks long unbreakable strings (e.g. paths
+// like /usr/local/bin/piper) so the message never runs off the right edge.
+function InlineTestError({ msg }) {
+    if (!msg) return null;
+    return (
+        <span style={{ color: 'var(--danger)', fontSize: '0.875rem', minWidth: 0, overflowWrap: 'anywhere' }}>
+            {msg}
+        </span>
     );
 }
 
@@ -184,6 +210,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
     const [loadError, setLoadError] = useState(null);
     const [configRef, setConfigRef] = useState(null);
     const [envFlags,  setEnvFlags]  = useState({ email_password_is_set: false, db_password_is_set: false });
+    const [sysInfo,   setSysInfo]   = useState({ appVersion: null, latestVersion: null, updateAvailable: false, schemaVersion: null });
 
     // Draft state — one object per section
     const [dbDraft,      setDbDraft]      = useState({});
@@ -278,6 +305,12 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 setEnvFlags({
                     email_password_is_set: result.email_password_is_set,
                     db_password_is_set:    result.db_password_is_set,
+                });
+                setSysInfo({
+                    appVersion:      result.app_version          ?? null,
+                    latestVersion:   result.app_latest_version   ?? null,
+                    updateAvailable: result.app_update_available ?? false,
+                    schemaVersion:   result.schema_version       ?? null,
                 });
                 setDbDraft     ({
                     host:     c.db?.host     ?? '',
@@ -729,6 +762,23 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 {!loading && !loadError && (
                 <>
 
+                {/* ── System ───────────────────────────────────────────────── */}
+                {sysInfo.appVersion && (
+                    <div className="card">
+                        <div className="drawer-section-title">{t('matter.system_section')}</div>
+                        <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                            <span className="dim font-sm" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                {t('matter.version_line', { app: sysInfo.appVersion, schema: sysInfo.schemaVersion })}
+                                {sysInfo.updateAvailable && <UpdateBadge version={sysInfo.latestVersion} />}
+                            </span>
+                            {sysInfo.updateAvailable && (
+                                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                    {t('matter.app_update_hint')}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                )}
 
                 {/* ── Protocol Adapters ───────────────────────────────────── */}
                 <CollapseCard title={t('serverconfig.protocol_adapters')} persistKey="serverconfig.protocol">
@@ -863,7 +913,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </div>
 
                     <div className="drawer-divider" />
-                    <div className="drawer-item" style={{ paddingTop: '0.75rem', paddingBottom: '0.75rem', gap: 12 }}>
+                    <div className="drawer-item" style={{ paddingTop: '0.75rem', paddingBottom: '0.75rem', gap: 12, flexWrap: 'wrap' }}>
                         <button
                             className="btn btn-primary"
                             onClick={handleEmailTest}
@@ -874,9 +924,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         {emailTestStatus === 'ok' && (
                             <span className="dim font-sm">{t('serverconfig.sent')}</span>
                         )}
-                        {emailTestStatus === 'error' && (
-                            <span style={{ color: 'var(--danger)', fontSize: '0.875rem' }}>{emailTestError}</span>
-                        )}
+                        {emailTestStatus === 'error' && <InlineTestError msg={emailTestError} />}
                     </div>
 
                     <div style={{ padding: '0 1rem 0.75rem' }}>
@@ -941,7 +989,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             }}
                             style={{ width: '100%' }}
                         />
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                             <button
                                 className="btn btn-primary"
                                 onClick={handleTtsTest}
@@ -952,9 +1000,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             {ttsTestStatus === 'ok' && (
                                 <span className="dim font-sm">{t('common.done')}</span>
                             )}
-                            {ttsTestStatus === 'error' && (
-                                <span style={{ color: 'var(--danger)', fontSize: '0.875rem' }}>{ttsTestError}</span>
-                            )}
+                            {ttsTestStatus === 'error' && <InlineTestError msg={ttsTestError} />}
                         </div>
                     </div>
                 </CollapseCard>

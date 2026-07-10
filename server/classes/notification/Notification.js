@@ -57,6 +57,9 @@ export class Notification {
 
         this._emailTransporter = null;
 
+        // Path to the optional Piper TTS binary (installed by the operator, not the installer).
+        this._PIPER_BIN = this.App.config?.piper_bin || '/usr/local/bin/piper';
+
         // Repeat-suppression: dedup key → last-fired ms. See trigger().
         this._recentAlerts = new Map();
     }
@@ -720,6 +723,20 @@ export class Notification {
     async _playTts(text, volume, alsa_device = null, piper_model = null, start_silence_ms = 0) {
         const model_path = piper_model || this.App.config?.piper_model;
 
+        // Preflight the optional Piper toolchain so a missing install surfaces as a
+        // clear, actionable message instead of a raw "spawn ... ENOENT" further down.
+        // TTS is not installed by default — the binary and a voice model are set up
+        // by the operator (see config.example.json "piper_model").
+        if (!fs.existsSync(this._PIPER_BIN)) {
+            throw new Error(`Text-to-speech is not available: Piper is not installed at ${this._PIPER_BIN}. See the README for how to set up TTS voices.`);
+        }
+        if (!model_path) {
+            throw new Error('Text-to-speech is not available: no Piper voice model is configured. Set "piper_model" in the server config.');
+        }
+        if (!fs.existsSync(model_path)) {
+            throw new Error(`Text-to-speech is not available: Piper voice model not found at ${model_path}.`);
+        }
+
         // Read sample rate from the model's sidecar JSON — different models vary (16000 or 22050 Hz).
         // Mismatched rate causes wrong playback pitch.
         let sample_rate = 22050;
@@ -730,7 +747,7 @@ export class Notification {
 
         const self = this;
         return new Promise((resolve, reject) => {
-            const piper = spawn('/usr/local/bin/piper', [
+            const piper = spawn(this._PIPER_BIN, [
                 '--model', model_path,
                 '--output_raw',
             ]);
