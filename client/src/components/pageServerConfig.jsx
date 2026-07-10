@@ -1291,9 +1291,6 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         <span className="font-md" style={{ wordBreak: 'break-all' }}>
                             {publicUrl || t('serverconfig.public_url_unknown')}
                         </span>
-                        <span className="dim font-sm" style={{ whiteSpace: 'normal' }}>
-                            {t('serverconfig.public_url_auto')}
-                        </span>
                     </div>
 
                     <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>

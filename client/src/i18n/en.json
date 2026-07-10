@@ -981,7 +981,6 @@
   "serverconfig.invites": "Invites & Links",
   "serverconfig.invites_hint": "Base URL used in invite and password-reset emails. This is your home's local network address, detected automatically.",
   "serverconfig.public_url": "Public URL",
-  "serverconfig.public_url_auto": "Detected automatically from this server's network address. Links work on your local network.",
   "serverconfig.public_url_unknown": "Not detected",
   "serverconfig.invite_expiry": "Invite Link Expiry (days)",
   "serverconfig.reset_expiry": "Password-Reset Link Expiry (hours)",

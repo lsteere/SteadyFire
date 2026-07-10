@@ -953,7 +953,6 @@
   "serverconfig.invites": "Invitaciones y enlaces",
   "serverconfig.invites_hint": "URL base usada en los correos de invitación y restablecimiento de contraseña. Es la dirección de red local de tu hogar, detectada automáticamente.",
   "serverconfig.public_url": "URL pública",
-  "serverconfig.public_url_auto": "Detectada automáticamente a partir de la dirección de red de este servidor. Los enlaces funcionan en tu red local.",
   "serverconfig.public_url_unknown": "No detectada",
   "serverconfig.invite_expiry": "Caducidad del enlace de invitación (días)",
   "serverconfig.reset_expiry": "Caducidad del enlace de restablecimiento (horas)",
