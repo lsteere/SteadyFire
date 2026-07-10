@@ -4,7 +4,7 @@
 // Shown when no valid session token is stored.
 // Asks the user for email + password, calls USER_LOGIN, then hands off to App.
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT } from '../context/I18nContext.jsx';
 import PasswordInput from './_passwordInput.jsx';
@@ -16,6 +16,17 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
     const [error,        setError]        = useState('');
     const [loading,      setLoading]      = useState(false);
 
+    // First-run bootstrap (no account anywhere has a password yet): the very
+    // first email submitted claims the owner account and is routed straight
+    // to password setup, so asking for a password here would be meaningless —
+    // hide the box until we know it's actually needed. null = not known yet.
+    const [bootstrap, setBootstrap] = useState(null);
+    useEffect(() => {
+        send(COMMANDS.SYSTEM_BOOTSTRAP_STATUS)
+            .then(r => setBootstrap(!!r.bootstrap))
+            .catch(() => setBootstrap(false));
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
     async function handleSubmit(e) {
         e.preventDefault();
         const trimmedEmail = email.trim();
@@ -23,7 +34,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
             setError(t('login.invalid_email'));
             return;
         }
-        if (!password) {
+        if (!bootstrap && !password) {
             setError(t('login.missing_password'));
             return;
         }
@@ -72,20 +83,22 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                         autoComplete="email"
                         disabled={loading}
                     />
-                    <PasswordInput
-                        placeholder={t('login.password_placeholder')}
-                        value={password}
-                        onChange={e => setPassword(e.target.value)}
-                        autoComplete="current-password"
-                        disabled={loading}
-                    />
+                    {!bootstrap && (
+                        <PasswordInput
+                            placeholder={t('login.password_placeholder')}
+                            value={password}
+                            onChange={e => setPassword(e.target.value)}
+                            autoComplete="current-password"
+                            disabled={loading}
+                        />
+                    )}
                     {error && (
                         <div style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{error}</div>
                     )}
                     <button
                         type="submit"
                         className="btn btn-primary"
-                        disabled={loading || !email.trim() || !password}
+                        disabled={loading || !email.trim() || (!bootstrap && !password)}
                         style={{ marginTop: 4 }}
                     >
                         {loading ? t('login.submitting') : t('login.submit')}

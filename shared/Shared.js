@@ -16,9 +16,10 @@
 
 export const COMMANDS = {
     // System
-    SYSTEM_PING:            'system.ping',
-    SYSTEM_STATUS:          'system.status',
-    SYSTEM_DUMP:            'system.dump',
+    SYSTEM_PING:              'system.ping',
+    SYSTEM_STATUS:            'system.status',
+    SYSTEM_DUMP:              'system.dump',
+    SYSTEM_BOOTSTRAP_STATUS:  'system.bootstrapStatus',
 
     // System config (admin only)
     SYSTEM_CONFIG_GET:        'system.config.get',

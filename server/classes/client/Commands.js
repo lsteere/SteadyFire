@@ -221,7 +221,8 @@ function isNewerVersion(a, b) {
 const PUBLIC_COMMANDS = new Set([
     'user.login',
     'user.setPassword',
-    'system.ping',      // transport liveness probe — sent without a token by design
+    'system.ping',              // transport liveness probe — sent without a token by design
+    'system.bootstrapStatus',   // lets the login page know whether to ask for a password
 ]);
 
 // ============================================================================
@@ -3770,8 +3771,20 @@ function userHandlers(app) {
             return {};
         },
 
+        // Lets the login page decide, before any submission, whether the
+        // password box would be meaningful — during first-run bootstrap it
+        // isn't (see USER_LOGIN below), and showing it there just confuses
+        // whoever is claiming the very first account.
+        [COMMANDS.SYSTEM_BOOTSTRAP_STATUS]: async () => {
+            return { bootstrap: await isBootstrapWindow(app) };
+        },
+
         [COMMANDS.USER_LOGIN]: async (params) => {
-            requireParams(params, ['email', 'password']);
+            // `password` is intentionally NOT required here: during first-run
+            // bootstrap (see below) any submitted password is ignored, so the
+            // login page omits the field entirely rather than ask for one
+            // that does nothing.
+            requireParams(params, ['email']);
 
             const email = params.email.trim().toLowerCase();
             let user = await app.Database.get(
@@ -3805,6 +3818,7 @@ function userHandlers(app) {
                     'Ask an admin to resend the invite if it has expired.');
             }
 
+            requireParams(params, ['password']);
             const valid = await bcrypt.compare(params.password, user.password_hash);
             if (!valid) {
                 throw new CommandError(ERRORS.FORBIDDEN, 'Invalid password');
