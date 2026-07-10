@@ -40,8 +40,11 @@ files apply in ascending numeric order.
 - **Bucket 2 — user/runtime data** (nodes, routines, triggers, groups, users,
   …): starts empty on a fresh install; migrations never seed or mutate it.
 - **Bucket 3 — system-default rows in shared tables** (alerts, retention,
-  sounds, notification channels): not yet handled — a later migration will seed
-  these with a chosen user-edit conflict policy.
+  sounds, notification channels): seeded with an `INSERT OR IGNORE` conflict
+  policy on fixed IDs, so a box that already carries a row keeps its own edits.
+  System alerts + their default actions ship in `0009_seed-system-alerts`
+  (`alert_.system_key` is a code contract for `Notification.triggerSystem()`).
+  Retention policy, sound library, and notification channels are still pending.
 
 ## Changing catalog/table data (authoring workflow)
 
