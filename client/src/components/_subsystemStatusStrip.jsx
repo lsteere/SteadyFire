@@ -118,8 +118,10 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                 gap: 8,
             }}
         >
-            <span style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em',
-                           textTransform: 'uppercase', color: '#9aa0a6' }}>
+            {/* font-lg matches the page's card headers (1rem/600); the color is
+                explicit because the fixed black panel can't use the theme-coupled
+                .dim / font-lg color vars (they go dark-on-black in light theme). */}
+            <span className="font-lg" style={{ color: '#9aa0a6' }}>
                 {t('serverconfig.subsystems_title')}
             </span>
 
