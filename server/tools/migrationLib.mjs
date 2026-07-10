@@ -1,6 +1,6 @@
 // ============================================================================
 // Shared helpers for the migration-authoring CLIs (new-migration,
-// capture-migration). Not runtime code — dev tooling only.
+// diff-migration, dump-and-reload-migration). Not runtime code — dev tooling only.
 // ============================================================================
 
 import fs   from 'node:fs';
@@ -14,7 +14,7 @@ export const MIGRATIONS_DIR = path.join(__dirname, '..', 'data', 'migrations');
 export const LIVE_DB        = path.join(__dirname, '..', 'data', 'auto.db');
 
 // Bucket-1 product catalog tables (see migrations/README.md). Used by
-// capture-migration's --catalog convenience and to document intent.
+// dump-and-reload-migration's --catalog convenience and to document intent.
 export const CATALOG_TABLES = [
     'cluster_dict', 'cluster_adapter_dict', 'cluster_bit_dict', 'cluster_command_dict',
     'cluster_command_arg_dict', 'cluster_event_dict', 'cluster_event_field_dict',

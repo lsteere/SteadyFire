@@ -54,7 +54,7 @@ offline: `node server/data/yolink/import_catalog.mjs Manipulator`, then apply th
 generated `yolink_doc_baseload.sql` to your working DB. It INSERTs only the
 newly-documented rows (`ON CONFLICT DO NOTHING`) and never disturbs existing
 curation — it's a dev aid, not a shipping artifact. You ship the catalog rows in
-Step 6 with `capture-migration`.)
+Step 6 with `dump-and-reload-migration`.)
 
 From this you learn, e.g., that a Manipulator reports `state` as the enum
 `["closed","open"]` and is driven by `Manipulator.setState`.
@@ -226,7 +226,7 @@ Everything you authored ships through the migration runner (see
 1. **Native catalog rows** for the type (loaded via the Step 1 base-load, plus any
    curation you applied) — snapshot them, all columns preserved:
    ```
-   node server/tools/capture-migration.mjs yolink-manipulator-catalog \
+   node server/tools/dump-and-reload-migration.mjs yolink-manipulator-catalog \
         yolink_type_dict yolink_attribute_dict yolink_function_dict
    ```
 2. **Your canonical-dict + mapping rows** (the `INSERT … ON CONFLICT DO NOTHING`
@@ -254,7 +254,7 @@ catalog" warnings for it in the log.
 - [ ] `yolink_attribute_map` rows (every attribute per endpoint, `source_field` matches the catalog)
 - [ ] `yolink_command_map` rows (actuators only; bare `method`)
 - [ ] New transform in `YoLink._TRANSFORMS` only if no existing one fits
-- [ ] Shipped as migrations (`capture-migration` for catalog, `new-migration` for mapping) + server restarted; log clean of "unmapped"/"not in catalog" warnings
+- [ ] Shipped as migrations (`dump-and-reload-migration` for catalog, `new-migration` for mapping) + server restarted; log clean of "unmapped"/"not in catalog" warnings
 
 ---
 

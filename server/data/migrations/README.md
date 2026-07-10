@@ -63,13 +63,15 @@ rows in the DB) — dumps the tables as a full `DELETE`+`INSERT` reload with **a
 columns**, so curated columns (`suppress_*`, precision, `system_name`, `_map`
 rows) are preserved:
 ```
-node server/tools/capture-migration.mjs yolink-leak-support \
+node server/tools/dump-and-reload-migration.mjs yolink-leak-support \
      yolink_type_dict yolink_attribute_dict yolink_function_dict
 # → creates 0003_yolink-leak-support.sqlite.sql; restart (no-op on this DB), commit
 ```
-Only capture **Bucket-1** tables (product-owned, no user rows). Applying a capture
-migration reproduces the captured contents exactly on every deployment; re-applying
-it on the DB it came from is a no-op.
+Only dump **Bucket-1** tables (product-owned, no user rows). Applying a
+dump-and-reload migration reproduces the dumped contents exactly on every
+deployment; re-applying it on the DB it came from is a no-op. This is the
+brute-force option — for a change to a handful of rows, prefer `diff-migration`
+(surgical) or `new-migration` (hand-written) instead.
 
 ## Schema changes (DDL)
 
@@ -81,7 +83,7 @@ node server/tools/new-migration.mjs add-node-battery-column
 # restart → applied in a transaction, recorded, shipped
 ```
 You may combine DDL + a backfill in one migration (it's atomic). Use
-`new-migration` (never `capture-migration`, which is data-only).
+`new-migration` (never `dump-and-reload-migration`, which is data-only).
 
 Caveats:
 - **Never edit `0001_baseline`** to reflect a schema change — it's frozen (the
@@ -104,7 +106,7 @@ Caveats:
 
 ## ⚠️ Dict table customization
 
-Dict tables (`*_dict`, `*_map`) are product-owned lookup data. The `capture-migration` tool snapshots them with full `DELETE`+`INSERT`, which will **overwrite any local customizations** on upgrade. 
+Dict tables (`*_dict`, `*_map`) are product-owned lookup data. The `dump-and-reload-migration` tool snapshots them with full `DELETE`+`INSERT`, which will **overwrite any local customizations** on upgrade. 
 
 If you (or downstream users) want to customize dict tables, do NOT edit them directly—instead:
 - Create parallel override/extension tables

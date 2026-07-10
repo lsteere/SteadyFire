@@ -2,8 +2,8 @@
 // ============================================================================
 // new-migration — scaffold an empty numbered migration for a HAND-WRITTEN
 // data/schema change (targeted INSERT/UPDATE/DELETE, e.g. toggling a
-// suppress_ flag or fixing a value). For bulk table snapshots use
-// capture-migration instead.
+// suppress_ flag or fixing a value). For surgical row-level deltas use
+// diff-migration; for a full table snapshot use dump-and-reload-migration.
 //
 // Usage:
 //   node server/tools/new-migration.mjs hide-foo-attribute

@@ -1,23 +1,28 @@
 #!/usr/bin/env node
 // ============================================================================
-// capture-migration — snapshot named live-DB tables into a numbered migration
-// as a full DELETE+INSERT reload. ALL columns are dumped, so developer-curated
-// columns (suppress_*, precision, system_name, _map rows, …) are preserved.
+// dump-and-reload-migration — snapshot named live-DB tables into a numbered
+// migration as a full DELETE+INSERT reload. ALL columns are dumped, so
+// developer-curated columns (suppress_*, precision, system_name, _map rows, …)
+// are preserved.
 //
-// Use this after you've curated a wholly-owned catalog table in the DB (e.g.
-// added a yolink device type and toggled its flags) and want that state to
-// ship. Applying the resulting migration reproduces the captured table contents
+// This is the brute-force option: it wipes and reloads whole tables. For most
+// catalog changes prefer diff-migration (surgical, only the changed rows) or
+// new-migration (hand-written). Reach for this only when you genuinely want to
+// ship a table's exact, complete contents regardless of the target's prior
+// state (e.g. a wholesale catalog regeneration).
+//
+// Applying the resulting migration reproduces the captured table contents
 // exactly — on a fresh install and on every other deployment. Re-applying it on
 // the DB it was captured from is a no-op.
 //
 // ONLY use this for product-owned tables that hold no user rows (the Bucket-1
-// catalog: *_dict, yolink *_map, node_quirk). Never capture user/runtime tables
+// catalog: *_dict, yolink *_map, node_quirk). Never dump user/runtime tables
 // (nodes, routines, users, …) — those start empty on a fresh install.
 //
 // Usage:
-//   node server/tools/capture-migration.mjs yolink-leak-support \
+//   node server/tools/dump-and-reload-migration.mjs yolink-leak-support \
 //        yolink_type_dict yolink_attribute_dict yolink_function_dict
-//   node server/tools/capture-migration.mjs refresh-catalog --catalog
+//   node server/tools/dump-and-reload-migration.mjs refresh-catalog --catalog
 // ============================================================================
 
 import fs from 'node:fs';
@@ -43,7 +48,7 @@ let tables = positional.flatMap(t => t === '@catalog' ? CATALOG_TABLES : [t]);
 tables = [...new Set(tables)];
 
 if (!slug || tables.length === 0) {
-    console.error('Usage: node server/tools/capture-migration.mjs <slug> <table...|--catalog>');
+    console.error('Usage: node server/tools/dump-and-reload-migration.mjs <slug> <table...|--catalog>');
     process.exit(1);
 }
 

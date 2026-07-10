@@ -21,7 +21,7 @@
 //                                             adds only newly-documented rows; a DEV AID
 //                                             applied to your working DB, NOT a shipping
 //                                             artifact (ship curated state via
-//                                             capture-migration — see migrations/README.md)
+//                                             dump-and-reload-migration — see migrations/README.md)
 //
 // Usage:  node server/data/yolink/import_catalog.mjs [Type ...]
 // ============================================================================
@@ -151,7 +151,7 @@ function toSql(catalog) {
     '-- INSERT ... ON CONFLICT DO NOTHING — NEVER overwrites existing rows, so developer',
     '-- curation (suppress_*/precision/system_name) is preserved. This is a DEV AID applied',
     '-- to your working DB, NOT a shipping artifact: after loading + curating, ship the',
-    '-- result with capture-migration (see server/data/migrations/README.md).',
+    '-- result with dump-and-reload-migration (see server/data/migrations/README.md).',
     '-- Regenerate:  node server/data/yolink/import_catalog.mjs',
     '-- ============================================================================',
     '', 'BEGIN;', '',
@@ -189,4 +189,4 @@ for (const type of TYPES) {
 writeFileSync(join(HERE, 'catalog.json'), JSON.stringify(catalog, null, 2));
 writeFileSync(join(HERE, '..', 'sql', 'yolink_doc_baseload.sql'), toSql(catalog));
 console.log(`\nWrote ${Object.keys(catalog).length} types -> catalog.json + yolink_doc_baseload.sql`);
-console.log('Apply the base-load to your working DB, curate, then ship with capture-migration.');
+console.log('Apply the base-load to your working DB, curate, then ship with dump-and-reload-migration.');
