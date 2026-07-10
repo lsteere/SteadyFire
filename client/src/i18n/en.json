@@ -868,6 +868,7 @@
   "matter.not_set": "Not set",
   "matter.fetch_br": "Fetch from Border Router",
   "matter.change": "Change",
+  "matter.change_manually": "Change Manually",
   "matter.enter_manually": "Enter Manually",
   "matter.dataset_placeholder": "Hex string from: sudo ot-ctl dataset active -x",
   "matter.perm_denied": "Permission denied. Run this once on your Pi to enable auto-fetch:",

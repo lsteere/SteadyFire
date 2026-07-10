@@ -104,13 +104,13 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
     // Matter Server URL
     const [matterDraft,      setMatterDraft]      = useState({});
     const [matterVersions,   setMatterVersions]   = useState({ server: null, serverLatest: null, lib: null });
-    const [sysInfo,          setSysInfo]          = useState({ appVersion: null, latestVersion: null, updateAvailable: false, schemaVersion: null, osUser: null });
+    const [osUser,           setOsUser]           = useState(null);
 
     // sudoers snippets shown when a privileged helper is missing — built from
     // the server's actual OS user, never a hardcoded name
-    const osUser         = sysInfo.osUser || '<your-user>';
-    const otbrSudoCmd    = `echo "${osUser} ALL=(ALL) NOPASSWD: /usr/bin/ot-ctl dataset active -x" | sudo tee /etc/sudoers.d/otbr-dataset`;
-    const restartSudoCmd = `echo "${osUser} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart matterjs-server" | sudo tee /etc/sudoers.d/matterjs-restart`;
+    const osUserForCmd   = osUser || '<your-user>';
+    const otbrSudoCmd    = `echo "${osUserForCmd} ALL=(ALL) NOPASSWD: /usr/bin/ot-ctl dataset active -x" | sudo tee /etc/sudoers.d/otbr-dataset`;
+    const restartSudoCmd = `echo "${osUserForCmd} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart matterjs-server" | sudo tee /etc/sudoers.d/matterjs-restart`;
     const [matterSaving,     setMatterSaving]     = useState(false);
     const [matterError,      setMatterError]      = useState('');
     const [matterRestarting, setMatterRestarting] = useState(false);
@@ -165,13 +165,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                     serverLatest: result.matterjs_server_latest_version ?? null,
                     lib:          result.matterjs_lib_version           ?? null,
                 });
-                setSysInfo({
-                    appVersion:      result.app_version          ?? null,
-                    latestVersion:   result.app_latest_version   ?? null,
-                    updateAvailable: result.app_update_available ?? false,
-                    schemaVersion:   result.schema_version       ?? null,
-                    osUser:          result.os_user              ?? null,
-                });
+                setOsUser(result.os_user ?? null);
                 setMatterDraft({ matterServerUrl: c.matterServerUrl ?? '' });
                 setLoading(false);
             })
@@ -335,24 +329,6 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                 {!loading && !loadError && (
                 <>
 
-                {/* ── System ───────────────────────────────────────────────── */}
-                {sysInfo.appVersion && (
-                    <div className="card">
-                        <div className="drawer-section-title">{t('matter.system_section')}</div>
-                        <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
-                            <span className="dim font-sm" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                {t('matter.version_line', { app: sysInfo.appVersion, schema: sysInfo.schemaVersion })}
-                                {sysInfo.updateAvailable && <UpdateBadge version={sysInfo.latestVersion} />}
-                            </span>
-                            {sysInfo.updateAvailable && (
-                                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                    {t('matter.app_update_hint')}
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                )}
-
                 {/* ── Matter Server ────────────────────────────────────────── */}
                 <div className="card">
                     <div className="drawer-section-title" style={{ display: 'flex', alignItems: 'center' }}>
@@ -393,97 +369,6 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                     <div style={{ padding: '0 1rem 0.75rem' }}>
                         <SectionError msg={matterError} />
                         <SaveRow dirty={matterDirty} saving={matterSaving} onSave={saveMatter} restarting={matterRestarting} />
-                    </div>
-                </div>
-
-                {/* ── Thread Network ───────────────────────────────────────── */}
-                <div className="card">
-                    <div className="drawer-section-title">{t('matter.thread_section')}</div>
-
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
-                        <span className="dim font-sm">{t('matter.dataset_label')}</span>
-
-                        {!threadEditing ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-                                    {envFlags.thread_credentials_set ? t('matter.set_masked') : t('matter.not_set')}
-                                </span>
-                                <div style={{ display: 'flex', gap: 8 }}>
-                                    <button
-                                        className="btn btn-primary"
-                                        style={{ padding: '4px 12px', fontSize: '0.85rem' }}
-                                        onClick={fetchThreadDataset}
-                                        disabled={threadFetching}
-                                    >
-                                        {threadFetching ? '…' : t('matter.fetch_br')}
-                                    </button>
-                                    <button
-                                        className="btn btn-secondary"
-                                        style={{ padding: '4px 12px', fontSize: '0.85rem' }}
-                                        onClick={() => { setThreadDraft(''); setThreadError(''); setThreadPermErr(false); setThreadEditing(true); }}
-                                    >
-                                        {envFlags.thread_credentials_set ? t('matter.change') : t('matter.enter_manually')}
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
-                                <input
-                                    type="text"
-                                    placeholder={t('matter.dataset_placeholder')}
-                                    value={threadDraft}
-                                    onChange={e => setThreadDraft(e.target.value)}
-                                    autoFocus
-                                    style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}
-                                />
-                                <div style={{ display: 'flex', gap: 8 }}>
-                                    <button
-                                        className="btn btn-primary"
-                                        style={{ padding: '4px 12px', fontSize: '0.85rem' }}
-                                        onClick={saveThread}
-                                        disabled={threadSaving || !threadDraft.trim()}
-                                    >
-                                        {threadSaving ? '…' : t('common.save')}
-                                    </button>
-                                    <button
-                                        className="btn btn-secondary"
-                                        style={{ padding: '4px 12px', fontSize: '0.85rem' }}
-                                        onClick={() => { setThreadEditing(false); setThreadDraft(''); setThreadError(''); setThreadPermErr(false); }}
-                                        disabled={threadSaving}
-                                    >
-                                        {t('common.cancel')}
-                                    </button>
-                                </div>
-                                <SectionError msg={threadError} />
-                            </div>
-                        )}
-
-                        {threadPermErr && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%',
-                                background: 'var(--bg-subtle, #1a1a1a)', border: '1px solid var(--border)',
-                                borderRadius: 6, padding: '10px 12px', fontSize: '0.85rem' }}>
-                                <span style={{ color: 'var(--danger)' }}>
-                                    {t('matter.perm_denied')}
-                                </span>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                    <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.8rem',
-                                        color: 'var(--text-muted)', wordBreak: 'break-all' }}>
-                                        {otbrSudoCmd}
-                                    </code>
-                                    <button
-                                        className="btn btn-secondary"
-                                        style={{ padding: '3px 10px', fontSize: '0.8rem', flexShrink: 0 }}
-                                        onClick={() => navigator.clipboard.writeText(otbrSudoCmd)}
-                                    >
-                                        {t('common.copy')}
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-
-                        <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'normal' }}>
-                            {t('matter.thread_hint')}
-                        </span>
                     </div>
                 </div>
 
@@ -684,6 +569,97 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                             )}
                         </div>
                     )}
+                </div>
+
+                {/* ── Thread Network ───────────────────────────────────────── */}
+                <div className="card">
+                    <div className="drawer-section-title">{t('matter.thread_section')}</div>
+
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+                        <span className="dim font-sm">{t('matter.dataset_label')}</span>
+
+                        {!threadEditing ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                                    {envFlags.thread_credentials_set ? t('matter.set_masked') : t('matter.not_set')}
+                                </span>
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+                                    <button
+                                        className="btn btn-primary"
+                                        style={{ alignSelf: 'flex-start', padding: '4px 12px', fontSize: '0.85rem' }}
+                                        onClick={fetchThreadDataset}
+                                        disabled={threadFetching}
+                                    >
+                                        {threadFetching ? '…' : t('matter.fetch_br')}
+                                    </button>
+                                    <button
+                                        className="btn btn-secondary"
+                                        style={{ alignSelf: 'flex-start', padding: '4px 12px', fontSize: '0.85rem' }}
+                                        onClick={() => { setThreadDraft(''); setThreadError(''); setThreadPermErr(false); setThreadEditing(true); }}
+                                    >
+                                        {envFlags.thread_credentials_set ? t('matter.change_manually') : t('matter.enter_manually')}
+                                    </button>
+                                </div>
+                            </div>
+                        ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+                                <input
+                                    type="text"
+                                    placeholder={t('matter.dataset_placeholder')}
+                                    value={threadDraft}
+                                    onChange={e => setThreadDraft(e.target.value)}
+                                    autoFocus
+                                    style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}
+                                />
+                                <div style={{ display: 'flex', gap: 8 }}>
+                                    <button
+                                        className="btn btn-primary"
+                                        style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                                        onClick={saveThread}
+                                        disabled={threadSaving || !threadDraft.trim()}
+                                    >
+                                        {threadSaving ? '…' : t('common.save')}
+                                    </button>
+                                    <button
+                                        className="btn btn-secondary"
+                                        style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                                        onClick={() => { setThreadEditing(false); setThreadDraft(''); setThreadError(''); setThreadPermErr(false); }}
+                                        disabled={threadSaving}
+                                    >
+                                        {t('common.cancel')}
+                                    </button>
+                                </div>
+                                <SectionError msg={threadError} />
+                            </div>
+                        )}
+
+                        {threadPermErr && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%',
+                                background: 'var(--bg-subtle, #1a1a1a)', border: '1px solid var(--border)',
+                                borderRadius: 6, padding: '10px 12px', fontSize: '0.85rem' }}>
+                                <span style={{ color: 'var(--danger)' }}>
+                                    {t('matter.perm_denied')}
+                                </span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.8rem',
+                                        color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                                        {otbrSudoCmd}
+                                    </code>
+                                    <button
+                                        className="btn btn-secondary"
+                                        style={{ padding: '3px 10px', fontSize: '0.8rem', flexShrink: 0 }}
+                                        onClick={() => navigator.clipboard.writeText(otbrSudoCmd)}
+                                    >
+                                        {t('common.copy')}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'normal' }}>
+                            {t('matter.thread_hint')}
+                        </span>
+                    </div>
                 </div>
 
                 </>

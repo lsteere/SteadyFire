@@ -863,6 +863,7 @@
   "matter.not_set": "Sin definir",
   "matter.fetch_br": "Obtener del router de borde",
   "matter.change": "Cambiar",
+  "matter.change_manually": "Cambiar manualmente",
   "matter.enter_manually": "Introducir manualmente",
   "matter.dataset_placeholder": "Cadena hexadecimal de: sudo ot-ctl dataset active -x",
   "matter.perm_denied": "Permiso denegado. Ejecuta esto una vez en tu Pi para habilitar la obtención automática:",
