@@ -43,22 +43,22 @@ export default function MenuHamburger() {
         <MenuDropDown trigger={trigger} isOpen={open} onToggle={() => setOpen(o => !o)} onClose={() => setOpen(false)} align="right">
             <div className="drawer-item" onClick={() => go(onNotes)}><NotesIcon />{t('menu.notes')}</div>
             <div className="drawer-divider" />
+            {userCan(user, CAP.DEVICE_MANAGE) && (
+                <div className="drawer-item" onClick={() => go(onLocationManager)}><LocationIcon />{t('menu.locations')}</div>
+            )}
             <div className="drawer-item" onClick={() => go(onDevices)}><DeviceIcon />{t('menu.devices')}</div>
             <div className="drawer-item" onClick={() => go(onRoutineManager)}><ActionIcon />{t('menu.routines')}</div>
             {userCan(user, CAP.WATCH_AUTHOR) && (
                 <div className="drawer-item" onClick={() => go(onWatchesManager)}><TriggerIcon />{t('menu.watches')}</div>
             )}
             {userCan(user, CAP.WATCH_AUTHOR) && (
-                <div className="drawer-item" onClick={() => go(onSchedulesManager)}><ScheduleIcon />{t('menu.schedules')}</div>
+                <div className="drawer-item" onClick={() => go(onAlerts)}><AlertIcon />{t('menu.alerts')}</div>
             )}
             {userCan(user, CAP.WATCH_AUTHOR) && (
                 <div className="drawer-item" onClick={() => go(onCurvesManager)}><CurveIcon />{t('menu.curves')}</div>
             )}
             {userCan(user, CAP.WATCH_AUTHOR) && (
-                <div className="drawer-item" onClick={() => go(onAlerts)}><AlertIcon />{t('menu.alerts')}</div>
-            )}
-            {userCan(user, CAP.DEVICE_MANAGE) && (
-                <div className="drawer-item" onClick={() => go(onLocationManager)}><LocationIcon />{t('menu.locations')}</div>
+                <div className="drawer-item" onClick={() => go(onSchedulesManager)}><ScheduleIcon />{t('menu.schedules')}</div>
             )}
             <div className="drawer-divider" />
             <div className="drawer-item" onClick={() => go(onSettingsManager)}><SettingsIcon />{t('menu.settings')}</div>
