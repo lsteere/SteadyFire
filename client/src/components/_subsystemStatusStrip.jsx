@@ -153,7 +153,7 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                                     width: 18, height: 18, borderRadius: '50%',
                                     background: s.color, color: s.ink,
                                     border: '2px solid #101316',
-                                    fontSize: '0.93rem', fontWeight: 800, lineHeight: 1,
+                                    fontSize: '0.66rem', fontWeight: 700, lineHeight: 1,
                                 }}
                             >
                                 {s.glyph}
