@@ -1,6 +1,6 @@
 # RapidFyer
 
-A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices (Matter and Yolink first, with other protocols planned), watches for events through **Watches**, and responds by running **Routines** — series of Actions you define. It runs on a Raspberry Pi 5 or any mainstream Linux machine.
+A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices (Matter and Yolink first, with other protocols planned), watches for events through **Watches**, and responds by running **Routines** — a series of Actions you define. It runs on a Raspberry Pi 5 or any mainstream Linux machine.
 
 > **Alpha software.** Expect rough edges. Please report problems via GitHub Issues and include the versions shown on the app's System card.
 
@@ -20,10 +20,12 @@ curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt install -y nodejs git curl
 ```
 
-Everything else below is pulled in for you automatically:
+By default the installer also pulls in everything needed for **Matter**, the primary protocol:
 
-- **matterjs-server** — the Matter protocol bridge. You do **not** need to install this yourself: the install script clones it straight from its own [Apache-2.0-licensed repo](https://github.com/matter-js/matter-server) and sets it up as a systemd service.
-- OpenThread Border Router (`otbr-agent`) - Thread support requires a Thread radio attached to the server  — hardware-specific, not automated. See [Thread devices](#thread-devices-openthread-border-router) below.
+- **matterjs-server** — the Matter protocol bridge. You do **not** need to install this yourself: the install script clones it straight from its own [Apache-2.0-licensed repo](https://github.com/matter-js/matterjs-server) and sets it up as a systemd service. **Matter is optional** — if you only use YoLink (or another protocol), install with `--no-matter` to skip the whole Matter stack, or turn it off later in the app under **Server Config → Matter**. A disabled Matter simply shows as "not configured".
+- OpenThread Border Router (`otbr-agent`) — only for Matter-over-**Thread** devices, and only if you attach a Thread radio to the server. Hardware-specific and **not** automated. See [Thread devices](#thread-devices-openthread-border-router) below.
+
+Several features are optional add-ons you turn on only if you want them — Thread, YoLink, text-to-speech voice alerts, and email. See [Optional features](#optional-features) below.
 
 ## Install (recommended)
 
@@ -36,13 +38,28 @@ sudo bash install.sh
 
 The script:
 
-1. checks your machine meets the requirements (and says exactly what's missing if not),
+1. checks that your machine meets the requirements,
 2. downloads the latest release to `/opt/rapidfyer/releases/<version>/`,
-3. creates your `config.json` (SQLite database, stored in `/opt/rapidfyer/data/`),
-4. sets up **matterjs-server**, the Matter middleware service,
-5. creates and starts the `rapidfyer-server` and `matterjs-server` systemd services.
+3. creates the database - auto.db (SQLite) stored in `/opt/rapidfyer/data/`,
+4. creates and starts the `matterjs-server`  systemd service (the Matter middleware) unless `--no-matter`is used,
+5. creates and starts the `rapidfyer-server` systemd services.
 
-Then open `http://<your-server-ip>:8443` in a browser. **The first login creates the admin account** — enter the email and password you want to use. Additional users are added later by invitation from the Users page.
+After the install completes, open `http://<your-server-ip>:8443` in a browser. **The first login creates the admin account** — enter the email and password you want to use. Additional users are added later by invitation from the Users page.
+
+### Install options
+
+Pass these to `install.sh` (e.g. `sudo bash install.sh --no-matter`):
+
+| Flag | Purpose |
+|---|---|
+| `--no-matter` | Skip the matterjs-server middleware entirely and boot with Matter **disabled** (for YoLink-only or other protocol-only installs). The slow middleware download/build is skipped. To add Matter later you must first install the middleware — re-run `install.sh` *without* this flag — then turn Matter on in the app under **Server Config → Matter**. The app toggle alone won't do it if the middleware was never installed. |
+| `--matter-ref REF` | Install a specific matterjs-server git ref instead of `main`. |
+| `--prefix DIR` | Install root (default `/opt/rapidfyer`). |
+| `--user NAME` | User the services run as (default: the invoking user). |
+| `--repo OWNER/NAME` | GitHub repo to fetch releases from. |
+| `--tarball FILE` | Install from a local release tarball instead of downloading. |
+| `--no-systemd` | Install files only — don't create/start systemd units (also skips the root check). |
+| `--no-start` | Create the systemd units but don't enable/start them. |
 
 ### Updating
 
@@ -53,6 +70,8 @@ sudo bash /opt/rapidfyer/current/deploy/update.sh
 ```
 
 Updates are safe by design: the new version is unpacked next to the old one, the database is backed up automatically before any schema migration, and the previous release stays on disk. To roll back, point the `current` symlink at the previous release directory, restore the matching `auto.db.bak-*` file from `/opt/rapidfyer/data/`, and restart the service.
+
+Disk cleanup is automatic — RapidFyer keeps the **3 most recent releases** and the **3 most recent database backups**, pruning anything older on each update. You never have to clear these out by hand.
 
 ### Where things live
 
@@ -69,17 +88,42 @@ Updates are safe by design: the new version is unpacked next to the old one, the
 
 Service logs: `journalctl -u rapidfyer-server -f` and `journalctl -u matterjs-server -f`.
 
+## Optional features
+
+Everything below is opt-in — a fresh install runs happily with none of it. **Almost all of it is configured in the app, no file editing required:** open **Server Config** from the menu and you'll find cards for Protocol Adapters (Matter, YoLink), Email (SMTP), Voice / TTS, Audio Devices, and Network / Ports. The app writes any secrets (passwords, API keys) to `/opt/rapidfyer/.env` for you and restarts the server when a change needs it.
+
+Editing `config.json` / `.env` by hand is only the fallback for headless or scripted setups; the config-file equivalents are noted below for reference. If you do edit a file directly, apply it with `sudo systemctl restart rapidfyer-server`.
+
 ### Thread devices: OpenThread Border Router
 
 Matter-over-WiFi/Ethernet devices work out of the box. Matter-over-**Thread** devices additionally need a Thread border router with a Thread radio (USB dongle, e.g. nRF52840). Setting up OTBR is hardware-specific and not automated by the installer — follow the official guide at <https://openthread.io/guides/border-router> and make sure `otbr-agent` runs as a systemd service so it survives reboots and dongle re-plugs.
+
+Once OTBR is running, the rest is in-app: **Server Config → Matter → Thread** fetches the active dataset from the local border router (or paste one in).
 
 If you run a firewall, see [Running a firewall? Read this before anything else](#-running-a-firewall-read-this-before-anything-else) below — it affects Thread and quiet Wi-Fi devices.
 
 ### YoLink devices
 
-Enable YoLink in `config.json` (`yolink.enabled: true`, plus your UAC ID) and put the UAC secret in `/opt/rapidfyer/.env` as `YOLINK_UAC_SECRET`. Credentials come from the YoLink app: Settings → Account → Advanced Settings → User Access Credentials.
+In the app: **Server Config → Protocol Adapters → YoLink** — switch Enable on, enter your UAC ID and secret, and save (the server restarts to connect). Credentials come from the YoLink app: Settings → Account → Advanced Settings → User Access Credentials.
 
-### Uninstall
+*Config-file equivalent:* `yolink.enabled` / `yolink.uac_id` in `config.json`, `YOLINK_UAC_SECRET` in `.env`.
+
+### Text-to-speech voice alerts (Piper)
+
+Notifications can be spoken aloud through a connected speaker using [Piper](https://github.com/rhasspy/piper), a local neural TTS engine. Only two prerequisites aren't automated (they depend on your hardware and voice-licensing choices):
+
+1. **Install the Piper binary** on the server — RapidFyer looks for it at `/usr/local/bin/piper` by default (override with `"piper_bin"` in `config.json`). Builds: [Piper releases](https://github.com/rhasspy/piper/releases).
+2. **Download one or more voice models** (`.onnx` + `.onnx.json`) onto the server. Prefer a **permissively-licensed** voice — `en_US-ljspeech` is public domain; check each MODEL_CARD at <https://huggingface.co/rhasspy/piper-voices>, as some are research-only or non-commercial.
+
+Everything after that is in the app under **Server Config → Voice / TTS**: pick your installed voice, choose the output under **Audio Devices**, and hit the built-in test phrase to confirm sound comes out. If Piper isn't installed, audio alerts are simply skipped with a clear "Piper not installed" message — nothing else breaks.
+
+### Email notifications and invites
+
+In the app: **Server Config → Email (SMTP)** — set host, port, TLS, from-address, and the account password (stored in `.env` for you), then use **Send test email** to verify. Email powers alert notifications and user-invite / password-reset links. Without a password set, the email channel is disabled (logged warning) and everything else still works.
+
+*Config-file equivalent:* `email.*` in `config.json`, `EMAIL_PASSWORD` in `.env`.
+
+## Uninstall
 
 ```bash
 sudo systemctl disable --now rapidfyer-server matterjs-server
@@ -93,7 +137,7 @@ sudo rm -rf /opt/rapidfyer        # removes the database too — back it up firs
 1. Install Node.js (22+ required, 24.x recommended — see above) if you haven't already.
 2. Copy `config.example.json` to `config.json` and edit it for your environment
    (SQLite is the default).
-3. Make sure matterjs-server (and otbr-agent, if you use Thread devices) are running.
+3. If you use Matter, make sure matterjs-server (and otbr-agent, for Thread devices) are running; otherwise set `"matter": { "enabled": false }` in `config.json`. Optional features (YoLink, Piper TTS, email) are configured the same way as in [Optional features](#optional-features) above.
 4. Start the server — the database schema is created/migrated automatically:
    ```
    node server/Server.js
