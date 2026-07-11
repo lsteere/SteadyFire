@@ -77,11 +77,18 @@ function _ceSetText(el, text) {
     if (text) el.appendChild(document.createTextNode(text));
 }
 
-function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, onText, onRemove, onArchive, onFlag, onStar, onMove, focusId, clearFocus }) {
+function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, onText, onRemove, onArchive, onBlockedArchive, onFlag, onStar, onMove, focusId, clearFocus }) {
     const { t } = useT();
     // Slide-left removes the item; slide-right archives it (retire to history).
-    // A 3s undo window lets the user recover from an accidental swipe.
-    const swipe = useSwipeToDismiss(onRemove, { onSwipeRight: onArchive, undoMs: 3000 });
+    // A 3s undo window lets the user recover from an accidental swipe. An item
+    // can only be archived once complete — when it isn't, the right swipe still
+    // tracks and explains why via a toast (onBlockedArchive) instead of doing
+    // nothing silently.
+    const swipe = useSwipeToDismiss(onRemove, {
+        onSwipeRight: onArchive,
+        onBlockedRight: onArchive ? null : onBlockedArchive,
+        undoMs: 3000,
+    });
     const taRef = useRef(null);
 
     // contentEditable is uncontrolled: the browser owns the typed text nodes so
@@ -108,7 +115,7 @@ function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, o
         <div className={styles.todoRowWrap} {...{ [`data-${dataAttr}`]: index }} style={dnd.getRowStyle(index)}>
             {swipe.pending && <UndoOverlay dir={swipe.pending} durationMs={swipe.undoMs} onCancel={swipe.cancel} />}
             {swipe.swiping && swipe.dx < 0 && <div className={styles.todoDeleteBg}><DeleteIcon /></div>}
-            {swipe.swiping && swipe.dx > 0 && <div className={styles.todoArchiveBg}><ArchiveIcon /></div>}
+            {swipe.swiping && swipe.dx > 0 && onArchive && <div className={styles.todoArchiveBg}><ArchiveIcon /></div>}
             <div
                 className={styles.todoRow}
                 style={swipe.style}
@@ -196,7 +203,7 @@ function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, o
 
 // ── NoteCard ─────────────────────────────────────────────────────────────────
 
-function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, canFlag, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItem, onArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onFlag, onItemFlag, onItemStar, onBlockedDelete, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, canFlag, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItem, onArchiveItem, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onFlag, onItemFlag, onItemStar, onBlockedDelete, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     const [editing,   setEditing]   = useState(false);
     const [titleDraft, setTitleDraft] = useState(card.title);
@@ -409,6 +416,7 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
                                 onText={text => onItem(item.item_id, { text })}
                                 onRemove={() => onRemoveItem(item)}
                                 onArchive={item.done ? () => onArchiveItem(item) : null}
+                                onBlockedArchive={onBlockedArchiveItem}
                                 onFlag={() => onItemFlag(item.item_id)}
                                 onStar={() => onItemStar(item.item_id)}
                                 onMove={() => onMoveItem(item)}
@@ -1044,6 +1052,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                         onItem={(item_id, patch) => patchItem(card.card_id, item_id, patch)}
                         onRemoveItem={item => deleteItem(card.card_id, item.item_id)}
                         onArchiveItem={item => archiveItem(card.card_id, item)}
+                        onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
                         onReorderItems={(from, to) => reorderItems(card.card_id, from, to)}
                         onMoveItem={item => setMoveTarget({ card_id: card.card_id, item })}
                         onShare={() => openShare(card)}

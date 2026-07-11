@@ -824,6 +824,7 @@
   "notes.mark_all_complete": "Marcar todo como completado",
   "notes.mark_all_complete_confirm": "¿Marcar todos los elementos de esta lista como completados?",
   "notes.card_delete_blocked": "¡No se pueden eliminar las tarjetas de tareas hasta que todos los elementos se quiten de la tarjeta o se marquen como completados!",
+  "notes.item_archive_blocked": "Las tareas no se pueden archivar hasta que se marquen como completadas",
   "notes.synced": "Sincronizado con el servidor",
   "notes.pending": "Pendiente — aún sin sincronizar",
   "notes.sharing": "Compartiendo…",

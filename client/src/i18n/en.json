@@ -829,6 +829,7 @@
   "notes.mark_all_complete": "All",
   "notes.mark_all_complete_confirm": "Mark every item on this list as complete?",
   "notes.card_delete_blocked": "To-Do cards cannot be deleted until all items are removed from the card or are marked complete!",
+  "notes.item_archive_blocked": "To-Do items can't be archived until marked complete",
   "notes.synced": "Synced with server",
   "notes.pending": "Pending — not yet synced",
   "notes.sharing": "Sharing…",

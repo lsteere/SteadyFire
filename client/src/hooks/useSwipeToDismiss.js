@@ -9,11 +9,11 @@
 // callers are unaffected. Locks to the horizontal axis so vertical list
 // scrolling is unaffected.
 //
-// Optional `onBlockedLeft`: when there's no real onDismiss but onBlockedLeft is
-// set, the left drag still tracks and a completed left swipe fires
-// onBlockedLeft() then snaps back — no dismiss, no undo. Lets a caller explain
-// why the action is unavailable (e.g. a toast) instead of the swipe silently
-// doing nothing.
+// Optional `onBlockedLeft` / `onBlockedRight`: when there's no real handler for
+// that direction (onDismiss / onSwipeRight) but a blocked callback is set, the
+// drag still tracks and a completed swipe fires the blocked callback then snaps
+// back — no dismiss/action, no undo. Lets a caller explain why the action is
+// unavailable (e.g. a toast) instead of the swipe silently doing nothing.
 //
 // Optional `undoMs`: when > 0, a completed swipe does NOT fire immediately.
 // Instead it enters a `pending` state and arms a timer that fires the action
@@ -42,6 +42,7 @@ export function useSwipeToDismiss(
         threshold = 80,
         onSwipeRight = null,
         onBlockedLeft = null,
+        onBlockedRight = null,
         undoMs = 0,
         restOpenPx = 0,
         open = false,
@@ -63,7 +64,7 @@ export function useSwipeToDismiss(
     const timerRef      = useRef(null);   // pending-undo timeout handle
 
     const allowLeft  = !!onDismiss || !!onBlockedLeft;
-    const allowRight = !!onSwipeRight;
+    const allowRight = !!onSwipeRight || !!onBlockedRight;
 
     const set = (v) => { dxRef.current = v; setDx(v); };
 
@@ -187,11 +188,13 @@ export function useSwipeToDismiss(
         const dir = (allowLeft  && d <= -threshold) ? 'left'
                   : (allowRight && d >=  threshold) ? 'right' : null;
         if (!dir) return;
-        // A left swipe with no real dismiss handler is "blocked" — explain why
-        // (onBlockedLeft) and snap back; nothing is dismissed, no undo window.
-        if (dir === 'left' && !onDismiss) { onBlockedLeft?.(); return; }
+        // A swipe with no real handler for its direction is "blocked" — explain
+        // why (onBlockedLeft/onBlockedRight) and snap back; nothing happens, no
+        // undo window.
+        if (dir === 'left'  && !onDismiss)    { onBlockedLeft?.();  return; }
+        if (dir === 'right' && !onSwipeRight) { onBlockedRight?.(); return; }
         arm(dir);
-    }, [arm, onDismiss, onBlockedLeft, allowLeft, allowRight, threshold, detent, restOpenPx]);
+    }, [arm, onDismiss, onSwipeRight, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx]);
 
     const style = {
         // Only emit a transform while actually offset. A non-`none` transform at
