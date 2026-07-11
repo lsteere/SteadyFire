@@ -11,7 +11,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import Page          from './_page.jsx';
 import BottomSheet   from './_bottomSheet.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -159,7 +159,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                             const isEditing = form?.mode === 'edit' && form.holiday_id === c.holiday_id;
                             return (
                                 <div key={c.holiday_id}>
-                                    <SwipeToDelete className="item-row" disabled={!!form}
+                                    <SwipeRow className="item-row" disabled={!!form}
                                         onDelete={() => removeCustom(c.holiday_id)}>
                                         <div className="item-header">
                                             <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
@@ -167,7 +167,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                                                 {c.name} <span className="dim">— {dateLabel(c)}</span>
                                             </span>
                                         </div>
-                                    </SwipeToDelete>
+                                    </SwipeRow>
                                     <div className={`drawer--inline${isEditing ? ' open' : ''}`}>
                                         <div className="drawer-body">{isEditing && renderForm()}</div>
                                     </div>

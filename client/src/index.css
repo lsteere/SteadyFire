@@ -886,7 +886,7 @@ header h1 {
     }
 }
 
-/* While a card is being swiped, _swipeToDelete sets overflow:hidden on its wrap,
+/* While a card is being swiped, _swipeRow sets overflow:hidden on its wrap,
    which momentarily makes that wrap the sticky header's scroll container and
    shoves the header down by its `top` offset onto the first row. Suspend the
    pin during the gesture — stickiness is for long scrolls, pointless mid-swipe.

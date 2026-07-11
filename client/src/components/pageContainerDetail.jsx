@@ -31,7 +31,7 @@ import Header from './_header.jsx';
 import PageHero from './_pageHero.jsx';
 import BottomSheet from './_bottomSheet.jsx';
 import ServiceCard from './_serviceCard.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import BehaviorsSection from './_behaviorsSection.jsx';
 import { TelemetrySection } from './_telemetryChart.jsx';
 import EventLogSection from './_eventLogSection.jsx';
@@ -526,9 +526,9 @@ export default function ContainerDetailPage({
                                 style={memberDrag.getRowStyle(i)}
                             >
                                 {i > 0 && <div className="drawer-divider" />}
-                                <SwipeToDelete onDelete={() => handleRemoveMember(memberIdOf(svc))}>
+                                <SwipeRow onDelete={() => handleRemoveMember(memberIdOf(svc))}>
                                     {card}
-                                </SwipeToDelete>
+                                </SwipeRow>
                             </div>
                             );
                         })}

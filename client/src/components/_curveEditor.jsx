@@ -24,7 +24,7 @@
 
 import { useState } from 'react';
 import { TimeSpecField, specLabel, specValid, specMinutes } from './_timeSpec.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import { AddIcon, SaveIcon, CancelIcon } from '../utils/Icons.jsx';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
@@ -108,14 +108,14 @@ export default function CurveEditor({
                 const editing = form?.mode === 'edit' && form.index === i;
                 return (
                     <div key={i}>
-                        <SwipeToDelete className="item-row" disabled={!!form} onDelete={() => remove(i)}>
+                        <SwipeRow className="item-row" disabled={!!form} onDelete={() => remove(i)}>
                             <div className="item-header">
                                 <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
                                     onClick={() => (editing ? cancel() : (!form && openEdit(i)))}>
                                     {rowSummary(r)}
                                 </span>
                             </div>
-                        </SwipeToDelete>
+                        </SwipeRow>
                         <div className={`drawer--inline${editing ? ' open' : ''}`}>
                             <div className="drawer-body">{editing && renderForm()}</div>
                         </div>

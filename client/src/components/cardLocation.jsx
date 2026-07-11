@@ -19,7 +19,7 @@ import { createPortal } from 'react-dom';
 import styles from './cardLocation.module.css';
 import { CancelIcon, SaveIcon, MoveIcon, AddIcon, ChevyRightIcon, BeginningIcon, DeviceIcon } from '../utils/Icons.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import NameInput from './_nameInput.jsx';
 import { useLongPress } from '../hooks/useLongPress.js';
 import { useT } from '../context/I18nContext.jsx';
@@ -295,7 +295,7 @@ export default function CardLocation({
     return (
         <>
             {/* Summary row — always visible */}
-            <SwipeToDelete
+            <SwipeRow
                 className="card-layout"
                 disabled={isNew || editingName}
                 onDelete={() => handleDelete(loc.location_id, loc.name)}
@@ -333,7 +333,7 @@ export default function CardLocation({
                         }
                     </div>
                 )}
-            </SwipeToDelete>
+            </SwipeRow>
 
             {/* Expandable editor drawer */}
             <div className={`drawer--inline ${styles.editorDrawer}${isOpen ? ' open' : ''}`}>
@@ -382,7 +382,7 @@ export default function CardLocation({
                                 return (
                                     <div key={item.location_id} className={styles.node}>
                                         {/* Item row */}
-                                        <SwipeToDelete
+                                        <SwipeRow
                                             className={styles.row}
                                             style={editingId === item.location_id ? { borderBottom: 'none' } : undefined}
                                             disabled={editingId === item.location_id}
@@ -414,14 +414,14 @@ export default function CardLocation({
                                                     onMove={() => onMoveRequest?.(item.location_id)}
                                                   />
                                             }
-                                        </SwipeToDelete>
+                                        </SwipeRow>
 
                                         {/* Children drawer */}
                                         <div className={`${styles.childrenDrawer}${isExpanded ? ` ${styles.childrenDrawerOpen}` : ''}`}>
                                             <div>
                                                 {children.map(child => (
                                                     <div key={child.location_id}>
-                                                        <SwipeToDelete
+                                                        <SwipeRow
                                                             className={`${styles.row} ${styles.rowChild}`}
                                                             style={editingId === child.location_id ? { borderBottom: 'none' } : undefined}
                                                             disabled={editingId === child.location_id}
@@ -452,7 +452,7 @@ export default function CardLocation({
                                                                     onMove={() => onMoveRequest?.(child.location_id)}
                                                                   />
                                                             }
-                                                        </SwipeToDelete>
+                                                        </SwipeRow>
                                                     </div>
                                                 ))}
                                                 {renderAddForm(item.location_id, true)}

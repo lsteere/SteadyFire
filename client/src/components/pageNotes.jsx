@@ -16,7 +16,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useLongPress }       from '../hooks/useLongPress.js';
-import { useSwipeToDismiss }  from '../hooks/useSwipeToDismiss.js';
+import { useSwipeRow }  from '../hooks/useSwipeRow.js';
 import { useDragReorder }     from '../hooks/useDragReorder.js';
 import { useDragReorder2D }   from '../hooks/useDragReorder2D.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
@@ -49,7 +49,7 @@ const _NOTES_COLLAPSED_KEY = 'auto_notes_collapsed';
 const _NOTES_FILTERS_KEY   = 'auto_notes_filters';
 
 // Recovery affordance shown over a row/card during the post-swipe undo window.
-// `dir` is the pending swipe direction from useSwipeToDismiss ('left' = delete,
+// `dir` is the pending swipe direction from useSwipeRow ('left' = delete,
 // 'right' = archive). Tapping Cancel aborts before the action fires.
 function UndoOverlay({ dir, durationMs, onCancel }) {
     const { t } = useT();
@@ -84,7 +84,7 @@ function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, o
     // can only be archived once complete — when it isn't, the right swipe still
     // tracks and explains why via a toast (onBlockedArchive) instead of doing
     // nothing silently.
-    const swipe = useSwipeToDismiss(onRemove, {
+    const swipe = useSwipeRow(onRemove, {
         onSwipeRight: onArchive,
         onBlockedRight: onArchive ? null : onBlockedArchive,
         undoMs: 3000,
@@ -243,7 +243,7 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
     // A to-do card the owner can't delete (it still has incomplete items): let
     // the left swipe track and explain why via a toast instead of doing nothing.
     const blockedDelete = isOwner && card.type === 'todo' && !canDelete;
-    const swipe = useSwipeToDismiss(canDelete ? onDelete : null, {
+    const swipe = useSwipeRow(canDelete ? onDelete : null, {
         onSwipeRight: canArchive ? onArchive : null,
         onBlockedLeft: blockedDelete ? onBlockedDelete : null,
         undoMs: 3000,

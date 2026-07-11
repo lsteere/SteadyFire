@@ -22,7 +22,7 @@
 import { useState } from 'react';
 import { TimeSpecField, DayChips, specLabel, specValid, DAY_LABELS } from './_timeSpec.jsx';
 import RoutineList    from './_routineList.jsx';
-import SwipeToDelete  from './_swipeToDelete.jsx';
+import SwipeRow  from './_swipeRow.jsx';
 import { AddIcon }    from '../utils/Icons.jsx';
 import { useUser }    from '../context/UserContext.js';
 import { useT }       from '../context/I18nContext.jsx';
@@ -98,7 +98,7 @@ export default function ProgramGrid({
                 const open = expandedKey === row._key;
                 return (
                     <div key={row._key}>
-                        <SwipeToDelete className="item-row" onDelete={() => deleteRow(row._key)}>
+                        <SwipeRow className="item-row" onDelete={() => deleteRow(row._key)}>
                             <div className="item-header">
                                 <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
                                     onClick={() => setExpandedKey(open ? null : row._key)}>
@@ -107,7 +107,7 @@ export default function ProgramGrid({
                                     {daysSummary(row.days) && <span className="font-sm dim"> · {daysSummary(row.days)}</span>}
                                 </span>
                             </div>
-                        </SwipeToDelete>
+                        </SwipeRow>
 
                         <div className={`drawer--inline${open ? ' open' : ''}`}>
                             <div className="drawer-body">

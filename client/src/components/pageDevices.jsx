@@ -13,7 +13,7 @@
 import { useState } from 'react';
 import DeviceSummary from './cardDevice.jsx';
 import Header from './_header.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from './_bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
@@ -340,7 +340,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         const isBridgedChild = !!device.bridge_cid && !device.is_bridge;
         return (
             <div className="card" data-status={deviceCardStatus(device)}>
-                <SwipeToDelete onDelete={isBridgedChild
+                <SwipeRow onDelete={isBridgedChild
                     ? () => showToast?.(t('devices.bridged_child_msg'))
                     : () => requestRemove(device)}>
                     <DeviceSummary
@@ -353,7 +353,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                         favorites={favorites}
                         onToggleFavorite={onToggleFavorite}
                     />
-                </SwipeToDelete>
+                </SwipeRow>
             </div>
         );
     }

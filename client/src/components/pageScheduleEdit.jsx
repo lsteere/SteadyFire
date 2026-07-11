@@ -22,7 +22,7 @@ import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, TimeSpecField, DayChips } from './_timeSpec.jsx';
 import { useUser }   from '../context/UserContext.js';
 import { formatClock } from '../utils/helpers.js';
@@ -385,13 +385,13 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                             const isOpen = openGroup === i;
                             return (
                                 <div key={i}>
-                                    <SwipeToDelete className="item-row" disabled={isOpen}
+                                    <SwipeRow className="item-row" disabled={isOpen}
                                         onDelete={() => { setGroupsBackup(null); setOpenGroup(null); setGroups(prev => prev.filter((_, j) => j !== i)); }}>
                                         <div className="item-header">
                                             <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
                                                 onClick={() => isOpen ? closeGroup(true) : openGroupEditor(i)}>{groupSummary(g, settings, t)}</span>
                                         </div>
-                                    </SwipeToDelete>
+                                    </SwipeRow>
                                     <div className={`drawer--inline${isOpen ? ' open' : ''}`}>
                                         <div className="drawer-body">
                                             {isOpen && (
@@ -441,7 +441,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                             const isOpen = openSpecial === i;
                             return (
                                 <div key={i}>
-                                    <SwipeToDelete className="item-row" disabled={isOpen}
+                                    <SwipeRow className="item-row" disabled={isOpen}
                                         onDelete={() => { setSpecialsBackup(null); setOpenSpecial(null); setSpecials(prev => prev.filter((_, j) => j !== i)); }}>
                                         <div className="item-header">
                                             <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
@@ -449,7 +449,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                                 {specialLabel(s.recurrence, t)} · {framesLabel(s.frames, settings, t)}
                                             </span>
                                         </div>
-                                    </SwipeToDelete>
+                                    </SwipeRow>
                                     <div className={`drawer--inline${isOpen ? ' open' : ''}`}>
                                         <div className="drawer-body">
                                             {isOpen && (

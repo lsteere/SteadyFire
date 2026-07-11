@@ -28,7 +28,7 @@ import { useT } from '../context/I18nContext.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import CollapseCard from './_collapseCard.jsx';
 import NameInput from './_nameInput.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import { GroupIcon } from '../utils/Icons.jsx';
 
@@ -176,7 +176,7 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
             {myGroups.map((g, i) => (
                 <div key={g.cluster_group_cid}>
                     {i > 0 && <div className="drawer-divider" />}
-                    <SwipeToDelete
+                    <SwipeRow
                         className="drawer-item"
                         disabled={busy}
                         onDelete={() => setPendingRemove(g)}
@@ -188,7 +188,7 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
                             <GroupIcon />
                             <span className="font-md">{g.name}</span>
                         </span>
-                    </SwipeToDelete>
+                    </SwipeRow>
                 </div>
             ))}
 

@@ -19,7 +19,7 @@ import ModalConfirm            from './_modalConfirm.jsx';
 import ConnectionNotice        from './_connectionNotice.jsx';
 import SubsystemStatusStrip     from './_subsystemStatusStrip.jsx';
 import BottomSheet             from './_bottomSheet.jsx';
-import SwipeToDelete           from './_swipeToDelete.jsx';
+import SwipeRow           from './_swipeRow.jsx';
 import CollapseCard            from './_collapseCard.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import { useT }                from '../context/I18nContext.jsx';
@@ -1030,7 +1030,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     {audioDevices.map((device, idx) => {
                         const is_default = defaultDeviceId === device.id;
                         return (
-                            <SwipeToDelete key={device.id ?? idx} className="drawer-item" style={{ gap: 8, alignItems: 'center' }}
+                            <SwipeRow key={device.id ?? idx} className="drawer-item" style={{ gap: 8, alignItems: 'center' }}
                                 onDelete={() => {
                                     setAudioDevices(prev => prev.filter((_, i) => i !== idx));
                                     if (defaultDeviceId === device.id) setDefaultDeviceId(null);
@@ -1069,7 +1069,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                         {audioTestingId === device.alsa_device ? '…' : t('serverconfig.test')}
                                     </button>
                                 </span>
-                            </SwipeToDelete>
+                            </SwipeRow>
                         );
                     })}
 

@@ -41,7 +41,7 @@ import NameInput           from './_nameInput.jsx';
 import ModalConfirm        from './_modalConfirm.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import RoutineList         from './_routineList.jsx';
-import SwipeToDelete       from './_swipeToDelete.jsx';
+import SwipeRow       from './_swipeRow.jsx';
 import DurationPicker      from './_durationPicker.jsx';
 import SchedulePicker      from './_schedulePicker.jsx';
 import ProgramGrid, { maskToDays, daysToMask } from './_programGrid.jsx';
@@ -1471,7 +1471,7 @@ export default function WatchEditPage({
                             return (
                                 <div key={source._key ?? index}>
                                     <div data-source-row={index} style={{ ...getSourceRowStyle(index), ...(srcBroken ? { background: 'rgba(255, 183, 77, 0.07)', borderRadius: 4 } : {}) }}>
-                                        <SwipeToDelete className="item-row"
+                                        <SwipeRow className="item-row"
                                             disabled={!!sourceForm}
                                             onDelete={() => setPendingSourceDeleteIdx(index)}>
                                             <div className="item-header">
@@ -1495,7 +1495,7 @@ export default function WatchEditPage({
                                                     <span className="font-sm" style={{ color: 'var(--palette-amber)' }}>{t('routinelist.broken_missing', { refs: source.target_cid })}</span>
                                                 </div>
                                             )}
-                                        </SwipeToDelete>
+                                        </SwipeRow>
                                     </div>
                                     <div className={`drawer--inline${drawerOpen ? ' open' : ''}`}
                                         onTransitionEnd={() => { if (isClosingS) { setSourceForm(null); setClosingSourceIndex(null); } }}>
@@ -1556,13 +1556,13 @@ export default function WatchEditPage({
                                 const mode = modes.find(m => m.mode_cid === cid);
                                 return (
                                 <div key={cid}>
-                                    <SwipeToDelete className="item-row" onDelete={() => toggleMode(cid)}>
+                                    <SwipeRow className="item-row" onDelete={() => toggleMode(cid)}>
                                         <div className="item-header">
                                             <span className="font-md" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                                                 <ModeGlyph mode={mode} />{mode?.name ?? cid}
                                             </span>
                                         </div>
-                                    </SwipeToDelete>
+                                    </SwipeRow>
                                 </div>
                                 );
                             })}

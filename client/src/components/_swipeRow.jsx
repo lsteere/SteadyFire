@@ -1,9 +1,10 @@
 // ============================================================================
-// _swipeToDelete.jsx
+// _swipeRow.jsx
 // ============================================================================
-// Wraps a single list row so it can be swiped left to delete, revealing a red
-// trash background underneath. Reuses the shared useSwipeToDismiss hook so the
-// gesture behaves identically to the Notes swipe-delete everywhere it's used.
+// Wraps a single list row with horizontal swipe gestures: swipe left to delete
+// (revealing a red trash background), and — when disable/enable are wired up —
+// swipe right to disable and back left to re-enable. Reuses the shared
+// useSwipeRow hook so the gesture behaves identically everywhere it's used.
 //
 // Slide-to-disable (opt-in): when `onDisable`/`onEnable` are supplied the row
 // gains a right-side rest-open detent — slide right until the pause gutter is
@@ -15,9 +16,9 @@
 // caller can pass `className`/`style` to keep the row's existing look.
 
 import { useEffect }         from 'react';
-import { useSwipeToDismiss } from '../hooks/useSwipeToDismiss.js';
+import { useSwipeRow } from '../hooks/useSwipeRow.js';
 import { DeleteIcon, PauseIcon } from '../utils/Icons.jsx';
-import styles                from './_swipeToDelete.module.css';
+import styles                from './_swipeRow.module.css';
 
 // Width of the slide-to-disable reveal gutter (px) — the row rests open by this
 // much when disabled, and a right-slide must fully expose it to commit. Sized to
@@ -28,7 +29,7 @@ const GUTTER = 44;
 // the pause band when a card rests disabled.
 const CONTENT_PAD = 10;
 
-export default function SwipeToDelete({
+export default function SwipeRow({
     onDelete,
     onDisable  = null,
     onEnable   = null,
@@ -41,7 +42,7 @@ export default function SwipeToDelete({
     ...rowProps
 }) {
     const detent = !!(onDisable || onEnable);
-    const swipe  = useSwipeToDismiss(onDelete, {
+    const swipe  = useSwipeRow(onDelete, {
         restOpenPx: detent ? GUTTER : 0,
         open,
         onOpen:     onDisable,
@@ -58,7 +59,12 @@ export default function SwipeToDelete({
         return <div className={className} style={style} {...rowProps}>{children}</div>;
     }
 
-    const restingOpen = detent && open && !swipe.dragging;
+    // Truly "resting open" only when the row is actually parked at the open
+    // detent — not merely `open && !dragging`. After a re-enable swipe the row
+    // snaps to dx=0 immediately, but the controlled `open` prop stays true until
+    // the enable round-trips; gating on the detent position keeps that lag from
+    // yanking the row back to the fully-open layout mid-close.
+    const restingOpen = detent && open && !swipe.dragging && swipe.dx >= GUTTER;
     const active      = swipe.dragging;
 
     return (

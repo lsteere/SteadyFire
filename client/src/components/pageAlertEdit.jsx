@@ -27,7 +27,7 @@ import NameInput    from './_nameInput.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import MessageInput from './_messageInput.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -451,7 +451,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
 
                             return (
                                 <div key={action._key ?? action.action_id ?? index}>
-                                    <SwipeToDelete className="item-row"
+                                    <SwipeRow className="item-row"
                                         disabled={!!actionForm}
                                         onDelete={() => setPendingDeleteIdx(index)}>
                                         <div className="item-header">
@@ -466,7 +466,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                                         <div style={{ paddingLeft: 4 }}>
                                             <span className="font-sm dim">{actionSummary(action, users, audioDevices, t)}</span>
                                         </div>
-                                    </SwipeToDelete>
+                                    </SwipeRow>
                                     <div
                                         className={`drawer--inline${drawerOpen ? ' open' : ''}`}
                                         onTransitionEnd={() => {

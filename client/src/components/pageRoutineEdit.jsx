@@ -29,7 +29,7 @@ import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import ModalConfirm  from './_modalConfirm.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 
@@ -1278,7 +1278,7 @@ export default function RoutineEditPage({
                                     return (
                                         <div key={action._key ?? index}>
                                             <div data-action-row={index} style={getActionRowStyle(index)}>
-                                                <SwipeToDelete className={`item-row${action.is_broken ? ` ${styles.actionBroken}` : ''}`}
+                                                <SwipeRow className={`item-row${action.is_broken ? ` ${styles.actionBroken}` : ''}`}
                                                     disabled={!!actionForm}
                                                     onDelete={() => setPendingDeleteIdx(index)}>
                                                     <div className="item-header">
@@ -1300,7 +1300,7 @@ export default function RoutineEditPage({
                                                         }
                                                         {action.on_error === 'abort' && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
                                                     </div>
-                                                </SwipeToDelete>
+                                                </SwipeRow>
                                             </div>
                                             <div
                                                 className={`drawer--inline${drawerOpen ? ' open' : ''}`}
@@ -1343,7 +1343,7 @@ export default function RoutineEditPage({
                                     const ep = watchSourceEp(trigger);
                                     return (
                                         <div key={cid}>
-                                            <SwipeToDelete className="item-row" onDelete={() => toggleTrigger(cid)}>
+                                            <SwipeRow className="item-row" onDelete={() => toggleTrigger(cid)}>
                                                 <div className="item-header">
                                                     <span className="font-md"
                                                         style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: ep ? 'pointer' : 'default' }}
@@ -1351,7 +1351,7 @@ export default function RoutineEditPage({
                                                         {getWatchIcon(trigger, groupIconByCid, serviceIconByEp)}{trigger?.name ?? cid}
                                                     </span>
                                                 </div>
-                                            </SwipeToDelete>
+                                            </SwipeRow>
                                         </div>
                                     );
                                 })}

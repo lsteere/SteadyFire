@@ -21,7 +21,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
-import SwipeToDelete        from './_swipeToDelete.jsx';
+import SwipeRow        from './_swipeRow.jsx';
 import { DragIcon, AddIcon, AlertIcon, ActionIcon } from '../utils/Icons.jsx';
 import { useT }             from '../context/I18nContext.jsx';
 
@@ -213,7 +213,7 @@ export default function RoutineList({
                     data-placeholder={`${dragAttr}-${index}`}
                     {...{ [`data-${dragAttr}`]: index }}
                     style={{ ...getRowStyle(index), ...(missing ? { background: 'rgba(255, 183, 77, 0.07)', borderRadius: 4 } : {}) }}>
-                    <SwipeToDelete className="item-row" onDelete={() => removeItem(index)}>
+                    <SwipeRow className="item-row" onDelete={() => removeItem(index)}>
                         <div className="item-header">
                             <span className="font-md"
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, ...(canOpen ? { cursor: 'pointer' } : {}) }}
@@ -235,7 +235,7 @@ export default function RoutineList({
                                 <span className="font-sm" style={{ color: 'var(--palette-amber)' }}>{t('routinelist.broken_missing', { refs: missing })}</span>
                             </div>
                         )}
-                    </SwipeToDelete>
+                    </SwipeRow>
                 </div>
                 );
             })}

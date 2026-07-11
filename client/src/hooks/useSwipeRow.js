@@ -1,5 +1,5 @@
 // ============================================================================
-// useSwipeToDismiss.js
+// useSwipeRow.js
 // ============================================================================
 // Returns pointer handlers + a transform style for a row that can be swiped
 // horizontally. A left swipe past `threshold` fires onDismiss(); an optional
@@ -36,7 +36,7 @@
 
 import { useRef, useState, useCallback, useEffect } from 'react';
 
-export function useSwipeToDismiss(
+export function useSwipeRow(
     onDismiss,
     {
         threshold = 80,
@@ -170,7 +170,10 @@ export function useSwipeToDismiss(
             if (baseRef.current > 0) {
                 // Resting open: slide left past the halfway point to close (enable).
                 // d is clamped to [0, restOpenPx] while open, so measure against it.
-                if (d <= restOpenPx / 2) return arm('close');
+                // Snap flush shut first so the row doesn't sit open during a (possibly
+                // slow) enable round-trip before the `open` prop flips — mirrors the
+                // delete branch below.
+                if (d <= restOpenPx / 2)           { set(0); return arm('close'); }
                 return set(restOpenPx);            // not far enough — stay open
             }
             // Resting closed: full right exposure disables; left past threshold deletes.

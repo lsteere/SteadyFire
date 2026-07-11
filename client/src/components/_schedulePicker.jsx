@@ -21,7 +21,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import { AddIcon, EditIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -112,11 +112,11 @@ export default function SchedulePicker({
             )}
             {value.map(cid => (
                 <div key={cid}>
-                    <SwipeToDelete className="item-row" onDelete={() => onChange(value.filter(c => c !== cid))}>
+                    <SwipeRow className="item-row" onDelete={() => onChange(value.filter(c => c !== cid))}>
                         <div className="item-header">
                             <span className="font-md">{nameOf(cid)}</span>
                         </div>
-                    </SwipeToDelete>
+                    </SwipeRow>
                 </div>
             ))}
 

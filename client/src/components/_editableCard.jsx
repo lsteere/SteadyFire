@@ -33,7 +33,7 @@
 
 import { useState } from 'react';
 import Card          from './_card.jsx';
-import SwipeToDelete from './_swipeToDelete.jsx';
+import SwipeRow from './_swipeRow.jsx';
 import CardMenu      from './_cardMenu.jsx';
 import ModalConfirm  from './_modalConfirm.jsx';
 import { EnabledIcon, CopyIcon } from '../utils/Icons.jsx';
@@ -69,7 +69,7 @@ export default function EditableCard({
         finally { setBusy(false); setConfirmOpen(false); }
     }
 
-    // Enable/disable is a slide gesture now (see SwipeToDelete): slide the card
+    // Enable/disable is a slide gesture now (see SwipeRow): slide the card
     // right to disable — it rests slid-open showing the pause icon — and slide it
     // back left to re-enable. The menu keeps an Enable/Disable item as an
     // accessible fallback.
@@ -102,7 +102,7 @@ export default function EditableCard({
     return (
         <>
             <Card
-                as={SwipeToDelete}
+                as={SwipeRow}
                 disabled={!(canDelete || canToggle)}
                 onDelete={canDelete ? onDelete : undefined}
                 onDisable={canToggle && enabled  ? onToggle : undefined}

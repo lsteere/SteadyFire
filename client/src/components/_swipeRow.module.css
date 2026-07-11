@@ -1,7 +1,7 @@
 /* ============================================================================
-   SwipeToDelete.module.css — shared swipe-left-to-delete row chrome.
-   Mirrors the Notes to-do swipe styling so the gesture looks the same
-   everywhere it is reused.
+   _swipeRow.module.css — shared swipe-row chrome (delete gutter + disable
+   pause gutter). Mirrors the Notes to-do swipe styling so the gesture looks
+   the same everywhere it is reused.
    ============================================================================ */
 
 .wrap {

@@ -6,7 +6,7 @@
 // row + the caller's meta children), and a card-right actions region.
 //
 // The root element is polymorphic via `as` so a card can wrap itself in
-// SwipeToDelete (swipe-to-delete) or use a plain <div>; any prop not listed
+// SwipeRow (swipe-to-delete) or use a plain <div>; any prop not listed
 // below (onClick, onDelete, disabled, style, …) is forwarded to that root.
 //
 // This owns layout only — no card knows about commands, menus, or modals here.
@@ -14,7 +14,7 @@
 // by <EditableCard>; richer cards just supply their own `status`/`actions`.
 //
 // Props:
-//   as          — root element/component (default 'div'); pass SwipeToDelete to
+//   as          — root element/component (default 'div'); pass SwipeRow to
 //                 make the whole card swipe-to-delete.
 //   className    — extra class(es) appended after the base "card-layout".
 //   status       — left-edge slot (e.g. the enable/disable status indicator).
