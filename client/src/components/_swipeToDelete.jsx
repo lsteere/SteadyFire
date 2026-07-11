@@ -63,8 +63,10 @@ export default function SwipeToDelete({
 
     return (
         // Clip only while the row is being dragged so its own overflow (menus,
-        // etc.) isn't trapped at rest.
-        <div className={styles.wrap} style={{ overflow: active ? 'hidden' : 'visible' }}>
+        // etc.) isn't trapped at rest. `is-swiping` (while dragging) lets any
+        // sticky header inside fall back to normal flow so the overflow:hidden
+        // clip below can't shove it down onto the first row.
+        <div className={`${styles.wrap}${active ? ' is-swiping' : ''}`} style={{ overflow: active ? 'hidden' : 'visible' }}>
             {/* Left reveal — slide-to-disable pause gutter (sliding right or resting open).
                 Fixed to the gutter width so the icon sits centred in it, not adrift. */}
             {detent && swipe.dx > 0 && (
