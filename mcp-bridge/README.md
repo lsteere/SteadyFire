@@ -9,27 +9,37 @@ hardcoded here.
 
 ## One-time setup
 
+The examples below use the default **SQLite** database (`config.json` → `db.path`,
+`./data/auto.db` in a source checkout, `/opt/rapidfyer/data/auto.db` on an
+install) via the `sqlite3` CLI. For a PostgreSQL install run the same SQL through
+`psql` instead — the statements are DB-neutral.
+
 1. Install deps (isolated from the home server core):
    ```bash
    cd mcp-bridge && npm install
    ```
 
-2. Seed the AI identity + authorization (once):
-   ```bash
-   sudo -u postgres psql -d auto_db -f ../server/data/sql/seed_ai_agent.sql
-   ```
+2. **The `ai-agent` identity is seeded automatically** by migration
+   `0011_seed-ai-agent`, applied at server startup — there is nothing to run.
+   It creates the constrained service account `User-ai-agent` (role `ai`) the
+   bridge authenticates as. (Older hand-provisioned boxes already carry this row;
+   the migration is a no-op there.)
 
 3. Mint a long-lived token for the bridge and keep it secret. Generate a value
-   (e.g. `uuidgen`) and insert it:
-   ```sql
-   -- expires_at / created_at are TEXT (ISO 8601) — plain string literals, DB-neutral.
-   INSERT INTO session_token (token_id, user_id, expires_at, created_at)
-   VALUES ('<SECRET-TOKEN>', 'User-ai-agent', '2099-01-01T00:00:00.000Z', '2026-06-02T00:00:00.000Z');
+   and insert it against the running server's database:
+   ```bash
+   TOKEN=$(uuidgen)
+   sqlite3 ./data/auto.db "INSERT INTO session_token (token_id, user_id, expires_at, created_at)
+     VALUES ('$TOKEN', 'User-ai-agent', '2099-01-01T00:00:00.000Z', '2026-06-02T00:00:00.000Z');"
+   echo "AUTO_MCP_TOKEN=$TOKEN"   # copy this into .env (step below)
    ```
+   `token_id` / `expires_at` / `created_at` are TEXT (ISO 8601) — plain string
+   literals, DB-neutral.
 
-4. Find the `user_id` of the human whose notes the AI should manage:
-   ```sql
-   SELECT user_id, email, display_name FROM user_account WHERE role <> 'ai';
+4. Find the `user_id` of the human whose notes the AI should manage — its
+   `AUTO_MCP_OWNER`. On a single-user home this is just your admin account:
+   ```bash
+   sqlite3 -header ./data/auto.db "SELECT user_id, email, display_name FROM user_account WHERE role <> 'ai';"
    ```
 
 ## Run / register

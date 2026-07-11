@@ -1,6 +1,6 @@
 # RapidFyer
 
-A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices (Matter and Yolink first, with other protocols planned), watches for events through **Watches**, and responds by running **Routines** — a series of Actions you define. It runs on a Raspberry Pi 5 or any mainstream Linux machine.
+A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices (Matter and Yolink first, with other protocols possible), watches for events through **Watches**, and responds by running **Routines** — a series of Actions you define. It runs on a Raspberry Pi 5 or any mainstream Linux machine.
 
 > **Alpha software.** Expect rough edges. Please report problems via GitHub Issues and include the versions shown on the app's System card.
 
@@ -122,6 +122,29 @@ Everything after that is in the app under **Server Config → Voice / TTS**: pic
 In the app: **Server Config → Email (SMTP)** — set host, port, TLS, from-address, and the account password (stored in `.env` for you), then use **Send test email** to verify. Email powers alert notifications and user-invite / password-reset links. Without a password set, the email channel is disabled (logged warning) and everything else still works.
 
 *Config-file equivalent:* `email.*` in `config.json`, `EMAIL_PASSWORD` in `.env`.
+
+## Connect a local AI agent (MCP)
+
+RapidFyer is built to be driven by **local, agentic AI** — not just chatted with in a browser. It exposes its command bus over the **Model Context Protocol (MCP)**, so an AI agent running on (or with access to) your server can read state and act through the same commands the app uses. The tool list is generated from the server's command **manifests** — nothing is hand-exposed — and everything runs under a constrained `ai-agent` identity, so the model only ever sees what it's been granted.
+
+Why local agents rather than a cloud chatbot? A browser chatbot lives in a sandbox in someone else's data center — it has no hands on your machine and no door into your home. A **local agent** (Claude Code, Cursor, Cline, and the growing field of others) runs with your privileges on your box, so it can genuinely *do* things: investigate, connect itself, and operate RapidFyer on your behalf. It's the simplest model to support and the most capable — and because access is explicit and scoped, it stays safe.
+
+**How it works.** A small stdio MCP server ([`mcp-bridge/`](mcp-bridge/)) connects to the running home server as an ordinary WebSocket client under the `ai-agent` user and forwards MCP tool calls to the command bus. Because it's **stdio**, the agent must run **on the same machine** (directly or over SSH). Point your agent at the bridge with the standard `mcpServers` entry:
+
+```json
+{
+  "mcpServers": {
+    "rapidfyer": {
+      "command": "node",
+      "args": ["--env-file=/opt/rapidfyer/.env", "/opt/rapidfyer/current/mcp-bridge/server.js"]
+    }
+  }
+}
+```
+
+**Safety by design.** The `ai-agent` identity is denied every elevated command by a central check in the command bus, and device-control tools are not advertised — v1 exposes a deliberately small, safe set (read flagged notes, read/post the notes chat). You widen what an agent can do explicitly, never by default.
+
+> **Status — advanced / evolving.** Today this is a **self-hosted / source setup**: you provision the `ai-agent` identity and a bridge token by hand and run `npm install` in `mcp-bridge/`. The packaged installer does **not** yet set this up for you, and the bridge is not bundled into `/opt/rapidfyer` releases. See [`mcp-bridge/README.md`](mcp-bridge/README.md) for the current setup steps. On the roadmap: installer provisioning (so the snippet above works out of the box), a broader device-control toolset, and a remote/authenticated endpoint for agents on a *different* machine.
 
 ## Uninstall
 

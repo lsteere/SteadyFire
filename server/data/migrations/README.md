@@ -37,14 +37,18 @@ files apply in ascending numeric order.
   developer-curated lookup data loaded into memory at startup. Ships as product
   data (seeded here in `0002_catalog`). Future catalog edits ship as new
   numbered migrations.
-- **Bucket 2 — user/runtime data** (nodes, routines, triggers, groups, users,
-  …): starts empty on a fresh install; migrations never seed or mutate it.
+- **Bucket 2 — user/runtime data** (nodes, routines, triggers, groups, human
+  users, …): starts empty on a fresh install; migrations never seed or mutate it.
 - **Bucket 3 — system-default rows in shared tables** (alerts, retention,
   sounds, notification channels): seeded with an `INSERT OR IGNORE` conflict
   policy on fixed IDs, so a box that already carries a row keeps its own edits.
   System alerts + their default actions ship in `0009_seed-system-alerts`
   (`alert_.system_key` is a code contract for `Notification.triggerSystem()`).
-  Retention policy, sound library, and notification channels are still pending.
+  The `ai-agent` service account (a fixed-ID `user_account` row the MCP bridge
+  authenticates as — a system identity, not a human user) ships in
+  `0011_seed-ai-agent`; its session token is a per-install secret and is minted
+  per box, never seeded here. Retention policy, sound library, and notification
+  channels are still pending.
 
 ## Changing catalog/table data (authoring workflow)
 
