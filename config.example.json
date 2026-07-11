@@ -3,6 +3,11 @@
     "pwaPort": 8443,
     "matterServerUrl": "ws://localhost:5580/ws",
 
+    "_matter_comment": "Primary protocol adapter (local Matter fabric via matterjs-server + a Thread border router running locally). Enabled by default; set enabled:false for a YoLink-only (or other protocol-only) install to skip the whole Matter stack — it then reports as 'not configured', not down. url overrides matterServerUrl above when set.",
+    "matter": {
+        "enabled": true
+    },
+
     "_yolink_comment": "Second protocol adapter (cloud REST + MQTT). Get UAC id/secret from the YoLink app: Settings > Account > Advanced Settings > User Access Credentials. The secret is a credential — put it in .env as YOLINK_UAC_SECRET, not here.",
     "yolink": {
         "enabled": false,

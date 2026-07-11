@@ -66,6 +66,15 @@ function requireParams(params, fields) {
     }
 }
 
+// Guard for Matter-only operations (commissioning, Wi-Fi / Thread credentials,
+// Bluetooth adapter). When the Matter adapter is disabled via config, app.Matter
+// is null — throw a clean, typed error instead of a raw TypeError.
+function requireMatter(app) {
+    if (!app.Matter) {
+        throw new CommandError(ERRORS.MATTER_NOT_ENABLED, 'Matter adapter is not enabled');
+    }
+}
+
 // Row-level ownership gate: the caller may act on their own user_id; anyone
 // with the user-admin capability may act on anyone. (The command→capability
 // map can't express per-row rules.) `user.caps` is the Set resolved by
@@ -627,18 +636,21 @@ function matterHandlers(app) {
     return {
 
         [COMMANDS.MATTER_SET_WIFI]: async (params, user) => {
+            requireMatter(app);
             requireParams(params, ['ssid', 'password']);
             await app.Matter.setWifiCredentials(params.ssid, params.password);
             return { success: true };
         },
 
         [COMMANDS.MATTER_SET_THREAD]: async (params, user) => {
+            requireMatter(app);
             requireParams(params, ['dataset']);
             await app.Matter.setThreadDataset(params.dataset);
             return { success: true };
         },
 
         [COMMANDS.MATTER_SET_BT_ADAPTER]: async (params, user) => {
+            requireMatter(app);
             const adapter = parseInt(params.adapter, 10);
             if (isNaN(adapter) || adapter < 0) throw new Error('Invalid adapter index');
 
@@ -676,6 +688,7 @@ function matterHandlers(app) {
         },
 
         [COMMANDS.MATTER_COMMISSION]: async (params, user, token, onProgress) => {
+            requireMatter(app);
             requireParams(params, ['setupCode']);
             onProgress?.('Commissioning device...');
             const result  = await app.Matter.commissionWithCode(params.setupCode);
@@ -5394,7 +5407,7 @@ function systemConfigHandlers(app) {
             let matterjs_lib_version    = null;
             let wifi_ssid = null;
             try {
-                const info = await app.Matter.getServerInfo();
+                const info = await app.Matter?.getServerInfo();
                 thread_credentials_set  = !!info?.thread_credentials_set;
                 wifi_credentials_set    = !!info?.wifi_credentials_set;
                 bluetooth_enabled       = !!info?.bluetooth_enabled;

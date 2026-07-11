@@ -23,7 +23,7 @@ const CONFIG_PATH = path.join(__dirname, '..', '..', 'config.json');
 const ENV_PATH    = path.join(__dirname, '..', '..', '.env');
 
 const ALLOWED_ENV_KEYS = ['EMAIL_PASSWORD', 'DB_PASSWORD'];
-const RESTART_KEYS     = ['port', 'pwaPort', 'matterServerUrl', 'db', 'yolink'];
+const RESTART_KEYS     = ['port', 'pwaPort', 'matterServerUrl', 'matter', 'db', 'yolink'];
 
 export class Config {
     constructor(App) {

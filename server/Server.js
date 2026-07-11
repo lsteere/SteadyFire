@@ -318,17 +318,26 @@ class AutoServer {
             // The onConnected callback runs after every successful connect (initial
             // and reconnect) to sync fabric + nodes + endpoints via SyncService.
             // Future: this.Zigbee = new Zigbee(this, { ... }); await this.Zigbee.connect();
-            this.Matter = new Matter(this, {
-                url:         this.config.matterServerUrl,
-                onConnected: () => this.SyncService.syncAdapter(this.Matter),
-            });
-            try {
-                await this.Matter.connect();
-            } catch (error) {
-                // matterjs-server being down must not take down the server —
-                // the adapter's close handler arms the reconnect loop, and
-                // onConnected syncs everything once it comes up.
-                this.log('ERROR', 'Server', `Matter adapter failed to connect (will keep retrying): ${error.message}`);
+            //
+            // Opt-out via config.matter.enabled === false — same adapter contract as
+            // YoLink. Leaving it absent keeps Matter ON (default), so existing installs
+            // are unaffected. A disabled Matter also skips the whole matterjs-server /
+            // border-router stack: HealthMonitor reports it as not_configured, not down.
+            if (this.config.matter?.enabled !== false) {
+                this.Matter = new Matter(this, {
+                    url:         this.config.matter?.url || this.config.matterServerUrl,
+                    onConnected: () => this.SyncService.syncAdapter(this.Matter),
+                });
+                try {
+                    await this.Matter.connect();
+                } catch (error) {
+                    // matterjs-server being down must not take down the server —
+                    // the adapter's close handler arms the reconnect loop, and
+                    // onConnected syncs everything once it comes up.
+                    this.log('ERROR', 'Server', `Matter adapter failed to connect (will keep retrying): ${error.message}`);
+                }
+            } else {
+                this.log('INFO', 'Server', 'Matter adapter disabled (config.matter.enabled = false) — skipping');
             }
 
             // Initialize the YoLink protocol adapter (cloud REST + MQTT) when

@@ -101,6 +101,9 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
         wifi_ssid:              null,
     });
 
+    // Adapter enable/disable (config.matter.enabled, default ON). RESTART_KEY.
+    const [enabledDraft,     setEnabledDraft]     = useState(true);
+
     // Matter Server URL
     const [matterDraft,      setMatterDraft]      = useState({});
     const [matterVersions,   setMatterVersions]   = useState({ server: null, serverLatest: null, lib: null });
@@ -166,6 +169,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                     lib:          result.matterjs_lib_version           ?? null,
                 });
                 setOsUser(result.os_user ?? null);
+                setEnabledDraft(c.matter?.enabled !== false);
                 setMatterDraft({ matterServerUrl: c.matterServerUrl ?? '' });
                 setLoading(false);
             })
@@ -193,9 +197,16 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
     const matterDirty = configRef !== null &&
         JSON.stringify(matterDraft) !== JSON.stringify({ matterServerUrl: configRef.matterServerUrl ?? '' });
 
+    // Adapter enable toggle vs saved value (absent block = enabled).
+    const enabledDirty = configRef !== null && enabledDraft !== (configRef.matter?.enabled !== false);
+
+    // Whether Matter is enabled as SAVED — commissioning cards only make sense
+    // when it is. Toggling the draft doesn't take effect until save + restart.
+    const savedMatterEnabled = configRef === null || configRef.matter?.enabled !== false;
+
     // Half-typed Thread dataset / WiFi credentials count as dirty too — they
     // have their own Save buttons, but typed text is still losable.
-    const anyDirty = matterDirty
+    const anyDirty = matterDirty || enabledDirty
         || (threadEditing && threadDraft.trim().length > 0)
         || (wifiEditing && (wifiDraft.ssid.trim().length > 0 || wifiDraft.password.length > 0));
     const isDirtyRef = useRef(false);
@@ -241,6 +252,18 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
         try {
             await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { matterServerUrl: matterDraft.matterServerUrl } });
             setConfigRef(prev => ({ ...prev, matterServerUrl: matterDraft.matterServerUrl }));
+            setMatterRestarting(true);
+        } catch (e) { setMatterError(e.message || t('common.save_failed')); }
+        finally { setMatterSaving(false); }
+    }
+
+    async function saveEnabled() {
+        setMatterSaving(true); setMatterError('');
+        try {
+            // matter is a RESTART_KEY — the server restarts to (re)build or drop
+            // the adapter. Deep-merge preserves any other matter.* keys (e.g. url).
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { matter: { enabled: enabledDraft } } });
+            setConfigRef(prev => ({ ...prev, matter: { ...(prev?.matter ?? {}), enabled: enabledDraft } }));
             setMatterRestarting(true);
         } catch (e) { setMatterError(e.message || t('common.save_failed')); }
         finally { setMatterSaving(false); }
@@ -328,6 +351,43 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
 
                 {!loading && !loadError && (
                 <>
+
+                {/* ── Adapter (enable) ─────────────────────────────────────── */}
+                <div className="card">
+                    <div className="drawer-section-title" style={{ display: 'flex', alignItems: 'center' }}>
+                        {t('matter.enable_section')} {enabledDirty && <RestartBadge />}
+                    </div>
+
+                    <label className="drawer-item drawer-item--spread">
+                        <span>{t('matter.enable_label')}</span>
+                        <span className="toggle-switch">
+                            <input
+                                type="checkbox"
+                                checked={enabledDraft}
+                                onChange={e => setEnabledDraft(e.target.checked)}
+                            />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'normal' }}>
+                        {t('matter.enable_hint')}
+                    </div>
+
+                    {enabledDirty && (
+                        <div style={{ padding: '0 1rem 0.75rem' }}>
+                            <SaveRow dirty={enabledDirty} saving={matterSaving} onSave={saveEnabled} restarting={matterRestarting} />
+                        </div>
+                    )}
+                </div>
+
+                {!savedMatterEnabled && (
+                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', padding: '0.75rem 1rem', whiteSpace: 'normal' }}>
+                        {t('matter.disabled_notice')}
+                    </div>
+                )}
+
+                {savedMatterEnabled && (<>
 
                 {/* ── Matter Server ────────────────────────────────────────── */}
                 <div className="card">
@@ -661,6 +721,8 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         </span>
                     </div>
                 </div>
+
+                </>)}
 
                 </>
                 )}
