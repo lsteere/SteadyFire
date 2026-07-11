@@ -761,6 +761,23 @@ export class DeviceService {
         return Math.max(1, Math.min(254, Math.round((Number(pct) / 100) * 254)));
     }
 
+    /** How long a curve-driven brightness change should take to ramp, in ms.
+     *  Curve changes are ambient, not interactive, so a slow fade reads better
+     *  than a snap. The value is protocol-neutral (milliseconds); each adapter
+     *  renders it to its own wire unit (Matter → TransitionTime tenths-of-a-
+     *  second) in sendClusterCommand — no Matter specifics leak up here. */
+    static _CURVE_TRANSITION_MS = 5000;
+
+    /** Build the protocol-neutral level-set payload for a curve-driven change:
+     *  the canonical level plus the standing curve ramp duration. One helper so
+     *  all curve call sites stay identical. Adapters translate both fields. */
+    _levelCurveValue(level) {
+        return {
+            level:         this._levelPercentToRaw(level),
+            transition_ms: DeviceService._CURVE_TRANSITION_MS,
+        };
+    }
+
     /** Normalise a resolved on/off value to 'on' | 'off', or null if neither. */
     _onOffState(new_value) {
         const s = String(new_value).toLowerCase();
@@ -959,7 +976,7 @@ export class DeviceService {
             // log. Protocol-neutral — the adapter renders it to the wire.
             await this.processClusterCommand(
                 levelClusterCid, 'MoveToLevel',
-                { level: this._levelPercentToRaw(level), transition_time: 0, options_mask: 0, options_override: 0 },
+                this._levelCurveValue(level),
                 'system', { origin: 'curve' }
             );
         } catch (e) {
@@ -1005,7 +1022,7 @@ export class DeviceService {
             // Already on, so a plain level set suffices (no on/off).
             await this.processClusterCommand(
                 levelClusterCid, 'MoveToLevel',
-                { level: this._levelPercentToRaw(level), transition_time: 0, options_mask: 0, options_override: 0 },
+                this._levelCurveValue(level),
                 'system', { origin: 'curve-follow' }
             );
         } catch (e) {
@@ -1303,7 +1320,7 @@ export class DeviceService {
         return {
             cluster_cid:  levelClusterCid,
             command_name: 'MoveToLevelWithOnOff',
-            value:        { level: this._levelPercentToRaw(level), transition_time: 0, options_mask: 0, options_override: 0 },
+            value:        this._levelCurveValue(level),
             // The brightness is the curve's doing — record CurrentLevel as 'curve'.
             // The on/off side effect keeps the original origin (the routine/trigger
             // that asked to turn the service on), so the log shows on=routine,

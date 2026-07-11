@@ -495,10 +495,29 @@ export class Matter extends ProtocolAdapter {
         return Number(node_id);
     }
 
+    /**
+     * Render a protocol-neutral ramp duration (transition_ms, from the curve
+     * path) onto a LevelControl command as Matter's TransitionTime, whose unit
+     * is 1/10 of a second — the tenths conversion is a Matter detail and stays
+     * here. Also supplies the mandatory Options fields when the caller left them
+     * out. Routine actions carry an explicit TransitionTime from the arg dict
+     * and never set transition_ms, so they pass through untouched.
+     */
+    _applyLevelTransition(payload) {
+        if (payload.transition_ms == null) return payload;
+        const out = { ...payload };
+        out.transitionTime   = Math.round(out.transition_ms / 100);
+        out.optionsMask    ??= 0;
+        out.optionsOverride ??= 0;
+        delete out.transition_ms;
+        return out;
+    }
+
     async sendClusterCommand(cluster_cid, command_name, value = null) {
         let payload = value === null          ? {}
                    : typeof value === 'object' ? this._toCamelCaseKeys(value)
                    : { value };
+        payload = this._applyLevelTransition(payload);
 
         const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
 
