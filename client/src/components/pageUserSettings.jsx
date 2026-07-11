@@ -15,7 +15,9 @@
 //   Quiet Hours Start    time input  (quiet_start HH:MM)
 //   Quiet Hours End      time input  (quiet_end HH:MM)
 //   Notification Prefs   per-event/channel delivery matrix (cardNotificationPrefs)
-//   Developer Mode       toggle  on/off (developer_mode)
+//
+// Account identity, password, Developer Mode, and Sign Out live on the
+// separate Account page (pageAccount.jsx), not here.
 //
 // Props:
 //   open     — whether the page is visible
@@ -30,7 +32,6 @@ import BottomSheet     from './_bottomSheet.jsx';
 import CollapseCard    from './_collapseCard.jsx';
 import NotificationEmail        from './_notificationEmail.jsx';
 import NotificationPrefsCard    from './cardNotificationPrefs.jsx';
-import { userCan, CAP } from '../../../shared/Shared.js';
 import { useT }        from '../context/I18nContext.jsx';
 
 // Lazy-evaluated so we don't block module load on the Intl call
@@ -45,7 +46,7 @@ function getTimezoneOptions() {
 export default function UserSettingsPage({ open, send, onClose }) {
     useBodyScrollLock(open);
 
-    const { user, settings, updateSetting, onSignOut } = useUser();
+    const { settings, updateSetting } = useUser();
     const { t } = useT();
 
     const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -68,21 +69,8 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
             <main className="card-grid">
 
-                {/* ── Account ──────────────────────────────────────────── */}
-                {user?.email && (
-                    <CollapseCard title={t('settings.account')} persistKey="settings-account" defaultExpanded>
-                        <div className="drawer-item drawer-item--spread">
-                            <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>{user.email}</span>
-                            <button
-                                className="btn btn-secondary"
-                                style={{ padding: '4px 14px', fontSize: '0.85rem' }}
-                                onClick={() => onSignOut()}
-                            >
-                                {t('settings.sign_out')}
-                            </button>
-                        </div>
-                    </CollapseCard>
-                )}
+                {/* Account identity + security (email, password, sign out) now
+                    live on their own page — see pageAccount.jsx. */}
 
                 {/* ── Preferences ──────────────────────────────────────── */}
                 <CollapseCard title={t('settings.preferences')} persistKey="settings-preferences" defaultExpanded>
@@ -190,23 +178,8 @@ export default function UserSettingsPage({ open, send, onClose }) {
                         </span>
                     </div>
 
-                    {/* Developer Mode — dev role only. Personal sub-switch that
-                        controls the Developer card on each device page. */}
-                    {userCan(user, CAP.DEV_TOOLS) && <>
-                        <div className="drawer-divider" />
-
-                        <label className="drawer-item drawer-item--spread">
-                            <span>{t('settings.developer_mode')}</span>
-                            <span className="toggle-switch">
-                                <input
-                                    type="checkbox"
-                                    checked={s.developer_mode === 1}
-                                    onChange={e => updateSetting('developer_mode', e.target.checked ? 1 : 0)}
-                                />
-                                <span className="toggle-slider" />
-                            </span>
-                        </label>
-                    </>}
+                    {/* Developer Mode moved to the Account page (pageAccount.jsx),
+                        grouped with the other capability-gated security controls. */}
                 </CollapseCard>
 
                 {/* ── Notifications ────────────────────────────────────── */}

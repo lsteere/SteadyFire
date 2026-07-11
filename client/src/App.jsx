@@ -44,6 +44,7 @@ import CurvesPage                from './components/pageCurves.jsx';
 import CurveEditPage             from './components/pageCurveEdit.jsx';
 import SpecialDatesPage          from './components/pageSpecialDates.jsx';
 import UserSettingsPage          from './components/pageUserSettings.jsx';
+import AccountPage                from './components/pageAccount.jsx';
 import ServerConfigPage          from './components/pageServerConfig.jsx';
 import MatterConfigPage          from './components/pageMatterConfig.jsx';
 import YoLinkConfigPage          from './components/pageYoLinkConfig.jsx';
@@ -876,6 +877,7 @@ export default function App() {
     const openServiceBehaviors      = (node_cid, service) => pushPage({ page: 'service_behaviors', node_cid, service });
     const openGroupBehaviors        = (group) => pushPage({ page: 'service_behaviors', group });
     const openSettingsManager       = () => pushPage({ page: 'settings' });
+    const openAccount               = () => pushPage({ page: 'account' });
     const openAlerts                = () => pushPage({ page: 'alerts' });
     // Open the alert editor page. `alert` is the summary to edit (alert_id null
     // for a new draft). A fresh _editKey forces the keyed editor to remount.
@@ -1009,6 +1011,7 @@ export default function App() {
         onCurvesManager:     guardedNav(openCurvesManager,     'curves'),
         onRoutineManager:    guardedNav(openRoutineManager,    'routine'),
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
+        onAccount:           guardedNav(openAccount,           'account'),
         onAlerts:            guardedNav(openAlerts,            'alerts'),
         onServerConfig:      guardedNav(openServerConfig,      'server_config'),
         onUserAdmin:         guardedNav(openUserAdmin,         'user_admin'),
@@ -1406,6 +1409,9 @@ export default function App() {
 
             case 'settings':
                 return <UserSettingsPage open send={send} onClose={popPage} />;
+
+            case 'account':
+                return <AccountPage open send={send} onClose={popPage} />;
 
             case 'alerts':
                 return (

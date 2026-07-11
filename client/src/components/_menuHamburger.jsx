@@ -13,6 +13,7 @@ import { useT }    from '../context/I18nContext.jsx';
 import { userCan, CAP } from '../../../shared/Shared.js';
 import MenuDropDown from './_menuDropDown.jsx';
 import {
+    AccountIcon,
     ActionIcon,
     DeviceIcon,
     LocationIcon,
@@ -28,7 +29,7 @@ import {
 } from '../utils/Icons.jsx';
 
 export default function MenuHamburger() {
-    const { theme, onToggleTheme, onNotes, onDevices, onLocationManager, onWatchesManager, onSchedulesManager, onCurvesManager, onRoutineManager, onSettingsManager, onServerConfig, onAlerts, onUserAdmin } = useNav();
+    const { theme, onToggleTheme, onNotes, onDevices, onLocationManager, onWatchesManager, onSchedulesManager, onCurvesManager, onRoutineManager, onSettingsManager, onAccount, onServerConfig, onAlerts, onUserAdmin } = useNav();
     const { user, settings } = useUser();
     const { t } = useT();
     const [open, setOpen] = useState(false);
@@ -41,6 +42,10 @@ export default function MenuHamburger() {
 
     return (
         <MenuDropDown trigger={trigger} isOpen={open} onToggle={() => setOpen(o => !o)} onClose={() => setOpen(false)} align="right">
+            <div className="drawer-item" onClick={() => go(onAccount)}>
+                <AccountIcon />{user?.display_name || user?.email || t('menu.account')}
+            </div>
+            <div className="drawer-divider" />
             <div className="drawer-item" onClick={() => go(onNotes)}><NotesIcon />{t('menu.notes')}</div>
             <div className="drawer-divider" />
             {userCan(user, CAP.DEVICE_MANAGE) && (

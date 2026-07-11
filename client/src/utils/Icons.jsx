@@ -225,6 +225,7 @@ export const DatabaseIcon         = (props) => <Glyph d={_d('Database')} {...pro
 export const NetworkIcon          = (props) => <Glyph d={_d('Network')} {...props} />;
 export const UserAdminIcon        = (props) => <Glyph d={_d('Users')} {...props} />;
 export const UserActionIcon       = (props) => <Glyph d={_d('User')} {...props} />;
+export const AccountIcon          = (props) => <Glyph d={_d('User')} {...props} />;
 export const HandIcon             = (props) => <Glyph d={_d('Hand')} {...props} />;
 export const TimerIcon            = (props) => <Glyph d={_d('Timer')} {...props} />;
 export const TokenIcon            = (props) => <Glyph d={_d('Braces')} {...props} />;

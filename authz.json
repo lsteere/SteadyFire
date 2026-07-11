@@ -107,6 +107,7 @@
       "user.auth",
       "user.get",
       "user.update",
+      "user.changePassword",
       "user.logout",
       "notification.inbox.list",
       "notification.inbox.ack",

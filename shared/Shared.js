@@ -153,6 +153,7 @@ export const COMMANDS = {
     USER_AUTH:              'user.auth',
     USER_LOGIN:          'user.login',
     USER_SET_PASSWORD:   'user.setPassword',
+    USER_CHANGE_PASSWORD:'user.changePassword',
     USER_LOGOUT:         'user.logout',
 
     // Groups

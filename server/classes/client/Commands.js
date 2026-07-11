@@ -3899,6 +3899,38 @@ function userHandlers(app) {
             return { user: app.User.parse(updated_user), token };
         },
 
+        // Self-service password change for a logged-in user. Unlike
+        // USER_SET_PASSWORD (invite/reset/bootstrap only), this always verifies
+        // the CURRENT password first, so a hijacked session cannot silently
+        // change it. Row-level: operates solely on the caller's own account.
+        [COMMANDS.USER_CHANGE_PASSWORD]: async (params, user) => {
+            requireParams(params, ['current_password', 'new_password']);
+
+            if (user.password_hash == null) {
+                // Passwordless accounts have no current password to verify —
+                // they must claim via the emailed invite/reset link instead.
+                throw new CommandError(ERRORS.FORBIDDEN,
+                    'No password is set on this account — use the invite/reset link');
+            }
+
+            const valid = await bcrypt.compare(params.current_password, user.password_hash);
+            if (!valid) {
+                throw new CommandError(ERRORS.FORBIDDEN, 'Current password is incorrect');
+            }
+
+            if (typeof params.new_password !== 'string' || params.new_password.length < 8) {
+                throw new CommandError(ERRORS.INVALID_REQUEST,
+                    'New password must be at least 8 characters');
+            }
+
+            const hash = await bcrypt.hash(params.new_password, 12);
+            await app.Database.run(
+                `UPDATE user_account SET password_hash = ? WHERE user_id = ?`,
+                [hash, user.user_id]
+            );
+            return {};
+        },
+
         [COMMANDS.USER_LOGOUT]: async (_params, _user, token) => {
             await app.Session.invalidateToken(token);
             return {};
