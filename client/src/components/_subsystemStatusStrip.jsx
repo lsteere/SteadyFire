@@ -40,10 +40,12 @@ import {
 const POLL_MS = 12000;
 
 // Fixed, theme-independent palette + redundant glyph per state. Colors are the
-// owner's locked scheme: White=Up, Red=Down, Amber=Degraded, Dark gray=Not
-// configured. `ink` is the glyph color drawn on the colored pip.
+// owner's locked scheme: Sage green=Up, Red=Down, Amber=Degraded, Dark gray=Not
+// configured. The ✓/✕ glyphs carry Up/Down redundantly so the green pip never
+// depends on hue (owner is red/green color impaired). `ink` is the glyph color
+// drawn on the colored pip.
 const STATES = {
-    up:             { color: '#ffffff', ink: '#101316', glyph: '✓' },
+    up:             { color: '#9caf88', ink: '#101316', glyph: '✓' },
     down:           { color: '#e5484d', ink: '#ffffff', glyph: '✕' },
     degraded:       { color: '#f5a524', ink: '#101316', glyph: '!' },
     not_configured: { color: '#5a6169', ink: '#cfd3d6', glyph: '–' },
