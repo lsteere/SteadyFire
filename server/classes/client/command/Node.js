@@ -1,0 +1,467 @@
+import { CommandError, requireParams, _buildArgList } from './_shared.js';
+import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
+
+// ============================================================================
+// NODE HANDLERS — protocol-agnostic node management
+// ============================================================================
+
+export function nodeHandlers(app) {
+    return {
+
+        [COMMANDS.NODE_GET_ALL]: async (_params, _user) => {
+            const allNodes     = app.DeviceService.getAllNodes();
+            const allEndpoints = app.DeviceService.getAllEndpoints();
+            const allClusters  = app.DeviceService.getAllClusters();
+            const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
+            const clusterDict  = app.Dictionaries?.CLUSTER_DICT;
+            const commandDict  = app.Dictionaries?.CLUSTER_COMMAND_DICT;
+            const epTypeDict   = app.Dictionaries?.ENDPOINT_TYPE_DICT;
+//            const EXCLUDED     = new Set(['ArmFailSafe', 'CommissioningComplete', 'SetRegulatoryConfig']);
+
+            const nodes = Object.values(allNodes).map(node => {
+                const endpoints = Object.values(allEndpoints)
+                    .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.'))
+                    .map(ep => {
+                        // Collect primary attributes (attribute_id=0) for this endpoint's clusters.
+                        // Skip endpoint 0 — it is the administrative root endpoint, not user-facing.
+                        const primary_attrs = ep.endpoint_id === 0 ? [] : Object.values(allClusters)
+                            .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.') && cl.hasAttribute(0))
+                            .map(cl => ({
+                                cluster_cid:   cl.cluster_cid,
+                                cluster_id:    cl.cluster_id,
+                                endpoint_id:   ep.endpoint_id,
+                                system_name:   attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.system_name ?? null,
+                                type:          attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.type  ?? null,
+                                precision:     attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.precision ?? null,
+                                value:         cl.getAttribute(0),
+                                display_value: cl.getDisplayName(0) ?? String(cl.getAttribute(0) ?? ''),
+                            }))
+                            .filter(a => a.system_name !== null);
+
+                        return {
+                            endpoint_cid:           ep.endpoint_cid,
+                            endpoint_id:            ep.endpoint_id,
+                            endpoint_type_id:       ep.endpoint_type_id,
+                            endpoint_type_revision: ep.endpoint_type_revision,
+                            endpoint_type_name:     ep.endpoint_type_name,
+                            endpoint_type_category: ep.endpoint_type_category,
+                            primary_attrs,
+                        };
+                    });
+
+                // WiFi RSSI from cluster 54 (WiFi Network Diagnostics), attribute 4, on endpoint 0
+                const wifi_cluster = allClusters[node.node_cid + '.0.54'];
+                const wifi_rssi    = wifi_cluster?.getAttribute(4) ?? null;
+
+                const has_commands = Object.values(allEndpoints)
+                    .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.')
+                        && ep.endpoint_id > 0
+                        && !epTypeDict?.[node.protocol]?.[ep.endpoint_type_id]?.suppress_routine)
+                    .some(ep => Object.values(allClusters)
+                        .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.')
+                            && !clusterDict?.[node.protocol]?.[cl.cluster_id]?.suppress_routine)
+                        .some(cl =>
+                            Object.values(commandDict?.[node.protocol]?.[cl.cluster_id] ?? {})
+                                .some(c => c.direction === 'client' && !c.is_provisional && !c.suppress_routine)
+//                                .some(c => c.direction === 'client' && !c.is_provisional && !EXCLUDED.has(c.name) && !c.suppress_routine)
+                            || cl.getAttributeIds().some(attr_id => {
+                                const ad = attrDict?.[node.protocol]?.[cl.cluster_id]?.[attr_id];
+                                return ad?.is_writable === 1 && !ad?.suppress_routine;
+                            })
+                        )
+                    );
+
+                return {
+                    node_cid:     node.node_cid,
+                    node_id:      node.node_id,
+                    protocol:     node.protocol,
+                    vendor_id:    node.vendor_id,
+                    product_name: node.product_name,
+                    status:       node.status,
+                    is_bridge:    node.is_bridge,
+                    wifi_rssi,
+                    has_commands,
+                    endpoints
+                };
+            });
+
+            return { nodes, count: nodes.length };
+        },
+
+        [COMMANDS.NODE_GET]: async (params, user) => {
+            requireParams(params, ['node_cid']);
+
+            const node = app.DeviceService.getNode(params.node_cid);
+            if (!node) {
+                throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.node_cid}`);
+            }
+
+            const allEndpoints = app.DeviceService.getAllEndpoints();
+            const allClusters  = app.DeviceService.getAllClusters();
+            const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
+
+            const endpoints = Object.values(allEndpoints)
+                .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.'))
+                .map(ep => {
+                    const primary_attrs = ep.endpoint_id === 0 ? [] : Object.values(allClusters)
+                        .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.') && cl.hasAttribute(0))
+                        .map(cl => ({
+                            cluster_id:  cl.cluster_id,
+                            system_name: attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.system_name ?? null,
+                            type:        attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.type ?? null,
+                            precision:   attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.precision ?? null,
+                            value:       cl.getAttribute(0),
+                            display_value: cl.getDisplayName(0) ?? String(cl.getAttribute(0) ?? ''),
+                        }))
+                        .filter(a => a.system_name !== null);
+
+                    return {
+                        endpoint_cid:           ep.endpoint_cid,
+                        endpoint_id:            ep.endpoint_id,
+                        endpoint_type_id:       ep.endpoint_type_id,
+                        endpoint_type_revision: ep.endpoint_type_revision,
+                        endpoint_type_name:     ep.endpoint_type_name,
+                        endpoint_type_category: ep.endpoint_type_category,
+                        primary_attrs,
+                    };
+                });
+
+            return {
+                node: {
+                    node_cid:          node.node_cid,
+                    node_id:           node.node_id,
+                    protocol:          node.protocol,
+                    fabric_id:         node.fabric_id,
+                    vendor_name:       node.vendor_name,
+                    product_name:      node.product_name,
+                    status:            node.status,
+                    is_bridge:         node.is_bridge,
+                    date_commissioned: node.date_commissioned,
+                    last_seen:         node.last_seen,
+                    endpoints
+                }
+            };
+        },
+
+        [COMMANDS.NODE_GET_DETAILS]: async (params, user) => {
+            requireParams(params, ['node_cid']);
+
+            const node = app.DeviceService.getNode(params.node_cid);
+            if (!node) {
+                throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.node_cid}`);
+            }
+
+            const allEndpoints  = app.DeviceService.getAllEndpoints();
+            const allClusters   = app.DeviceService.getAllClusters();
+            const clusterDict   = app.Dictionaries?.CLUSTER_DICT;
+            const attrDict      = app.Dictionaries?.ATTRIBUTE_DICT;
+            const commandDict   = app.Dictionaries?.CLUSTER_COMMAND_DICT;
+            const epTypeDict    = app.Dictionaries?.ENDPOINT_TYPE_DICT;
+            const bitDict       = app.Dictionaries?.CLUSTER_BIT_DICT;
+
+            const endpoints = Object.values(allEndpoints)
+                .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.'))
+                .sort((a, b) => a.endpoint_id - b.endpoint_id)
+                .map(ep => {
+                    const clusters = Object.values(allClusters)
+                        .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
+                        .sort((a, b) => a.cluster_id - b.cluster_id)
+                        .map(cl => {
+                            const system_name = clusterDict?.[node.protocol]?.[cl.cluster_id]?.system_name ?? null;
+                            const epAttrDict   = attrDict?.[node.protocol]?.[cl.cluster_id] ?? {};
+                            const bitRows      = bitDict?.[`${node.protocol}_${cl.cluster_id}`] ?? [];
+                            const attributes   = Array.from(cl.Attributes.entries())
+                                .sort((a, b) => a[0] - b[0])
+                                .map(([attribute_id, value]) => {
+                                    const ad = epAttrDict[attribute_id];
+                                    let feature_names = null;
+                                    if (attribute_id === 65532 && bitRows.length > 0) {
+                                        const mask = Number(value ?? 0);
+                                        feature_names = bitRows
+                                            .slice()
+                                            .sort((a, b) => a.bit_position - b.bit_position)
+                                            .map(row => ({
+                                                name:   row.name,
+                                                code:   row.code,
+                                                active: (mask & (1 << row.bit_position)) !== 0,
+                                            }));
+                                    }
+                                    return {
+                                        attribute_id,
+                                        system_name:   ad?.system_name ?? null,
+                                        type:          ad?.type        ?? null,
+                                        is_writable:   ad?.is_writable ?? null,
+                                        value,
+                                        display_name:  cl.getDisplayName(attribute_id) ?? null,
+                                        feature_names,
+                                    };
+                                });
+                            const acceptedIds    = cl.Attributes.get(65529); // AcceptedCommandList
+                            const dictCmds       = Object.values(commandDict?.[node.protocol]?.[cl.cluster_id] ?? {});
+                            const commands = dictCmds
+                                .filter(c => !Array.isArray(acceptedIds) || acceptedIds.includes(c.command_id))
+                                .sort((a, b) => a.command_id - b.command_id)
+                                .map(c => ({ command_id: c.command_id, system_name: c.system_name }));
+                            return {
+                                cluster_cid: cl.cluster_cid,
+                                cluster_id:  cl.cluster_id,
+                                system_name,
+                                revision:     cl.revision,
+                                is_server:    cl.is_server,
+                                attributes,
+                                commands,
+                            };
+                        });
+
+                    const epDictEntry = epTypeDict?.[node.protocol]?.[ep.endpoint_type_id];
+                    return {
+                        endpoint_cid:           ep.endpoint_cid,
+                        endpoint_id:            ep.endpoint_id,
+                        endpoint_type_id:       ep.endpoint_type_id,
+                        endpoint_type_revision: ep.endpoint_type_revision,
+                        endpoint_type_name:     ep.endpoint_type_name,
+                        endpoint_type_category: ep.endpoint_type_category,
+                        system_name:            epDictEntry?.system_name ?? null,
+                        suppress_routine:    epDictEntry?.suppress_routine ? true : undefined,
+                        clusters,
+                    };
+                });
+
+            return {
+                node: {
+                    node_cid:          node.node_cid,
+                    node_id:           node.node_id,
+                    protocol:          node.protocol,
+                    fabric_id:         node.fabric_id,
+                    vendor_id:         node.vendor_id,
+                    vendor_name:       node.vendor_name,
+                    product_name:      node.product_name,
+                    product_id:        node.product_id,
+                    serial_number:     node.serial_number,
+                    date_commissioned: node.date_commissioned,
+                    last_seen:         node.last_seen,
+                    status:            node.status,
+                    endpoints,
+                }
+            };
+        },
+
+        // Returns the control surface for a node: commands and writable attributes
+        // grouped by endpoint → cluster. Used by the Device Control page.
+        [COMMANDS.NODE_GET_CONTROL]: async (params, user) => {
+            requireParams(params, ['node_cid']);
+
+            const node = app.DeviceService.getNode(params.node_cid);
+            if (!node) {
+                throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.node_cid}`);
+            }
+
+            const { protocol } = node;
+            const allEndpoints = app.DeviceService.getAllEndpoints();
+            const allClusters  = app.DeviceService.getAllClusters();
+            const commandDict  = app.Dictionaries?.CLUSTER_COMMAND_DICT;
+            const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
+            const typeDefDict  = app.Dictionaries?.CLUSTER_TYPE_DEF_DICT;
+            const clusterDict  = app.Dictionaries?.CLUSTER_DICT;
+
+            const nodeEndpoints = Object.values(allEndpoints)
+                .filter(ep => {
+                    if (!ep.endpoint_cid.startsWith(node.node_cid + '.') || ep.endpoint_id === 0) return false;
+                    if (params.endpoint_cid) return ep.endpoint_cid === params.endpoint_cid;
+                    return true;
+                })
+                .sort((a, b) => a.endpoint_id - b.endpoint_id);
+
+            const services = [];
+
+            for (const ep of nodeEndpoints) {
+                const epClusters = Object.values(allClusters)
+                    .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.') && cl.is_server)
+                    .sort((a, b) => a.cluster_id - b.cluster_id);
+
+                const clusters = [];
+
+                for (const cl of epClusters) {
+                    const cluster_id      = cl.cluster_id;
+                    const active_features = cl.active_features ?? [];
+
+                    // ── Commands ──────────────────────────────────────────────
+                    const acceptedIds = cl.Attributes.get(65529); // AcceptedCommandList
+                    const dictCmds = Object.values(commandDict?.[protocol]?.[cluster_id] ?? {});
+                    const eligibleCmds = dictCmds.filter(c =>
+                        c.direction === 'client' &&
+                        !c.is_provisional &&
+                        (c.required_feature == null || active_features.includes(c.required_feature)) &&
+                        (!Array.isArray(acceptedIds) || acceptedIds.includes(c.command_id))
+                    ).sort((a, b) => a.command_id - b.command_id);
+
+                    // Fetch all arg rows for this cluster in one query
+                    const argRows = eligibleCmds.length > 0
+                        ? await app.Database.all(
+                            `SELECT * FROM cluster_command_arg_dict
+                             WHERE protocol = ? AND cluster_id = ?
+                             ORDER BY command_id, argument_id`,
+                            [protocol, cluster_id]
+                        )
+                        : [];
+
+                    const argsByCmd = {};
+                    for (const row of argRows) {
+                        if (!argsByCmd[row.command_id]) argsByCmd[row.command_id] = [];
+                        argsByCmd[row.command_id].push(row);
+                    }
+
+                    const commands = [];
+                    for (const c of eligibleCmds) {
+                        const args = await _buildArgList(app, protocol, cluster_id, argsByCmd[c.command_id] || []);
+                        commands.push({ command_id: c.command_id, system_name: c.system_name, args });
+                    }
+
+                    // ── Writable attributes ───────────────────────────────────
+                    const clusterAttrDict = attrDict?.[protocol]?.[cluster_id] ?? {};
+                    const writableAttrEntries = Object.entries(clusterAttrDict)
+                        .filter(([, ad]) => ad.is_writable === 1 && !ad.suppress);
+
+                    const writable_attrs = [];
+                    for (const [attr_id_str, ad] of writableAttrEntries) {
+                        const attribute_id  = parseInt(attr_id_str, 10);
+                        if (!cl.hasAttribute(attribute_id)) continue;
+                        const attribute_cid = `${cl.cluster_cid}.${attribute_id}`;
+                        const currentValue  = cl.getAttribute(attribute_id) ?? null;
+
+                        let options = null;
+                        if (ad.type) {
+                            const typeDef = typeDefDict?.[protocol]?.[cluster_id]?.[ad.type];
+                            if (typeDef?.type_kind === 'enum') {
+                                const valueRows = await app.Database.all(
+                                    `SELECT item_id, name FROM cluster_type_value_dict
+                                     WHERE protocol = ? AND cluster_id = ? AND type = ?
+                                     ORDER BY item_id`,
+                                    [protocol, cluster_id, ad.type]
+                                );
+                                if (valueRows.length > 0) {
+                                    options = valueRows.map(r => ({ value: r.item_id, label: r.name }));
+                                    // Allow the protocol adapter to constrain options based on
+                                    // live device capabilities (e.g. thermostat SystemMode).
+                                    if (app[protocol]?.filterEnumOptions) {
+                                        options = app[protocol].filterEnumOptions(cl, cluster_id, attribute_id, options);
+                                    }
+                                }
+                            }
+                        }
+
+                        // For temperature attrs, live sibling attrs supply min/max
+                        // (DB values are raw wire format and not useful here).
+                        let min_value = null;
+                        let max_value = null;
+                        if (ad.type === 'temperature') {
+                            const Adapter = app[protocol];
+                            const limits  = Adapter?.getAttrLimits?.(cluster_id, attribute_id);
+                            if (limits) {
+                                const liveMin = cl.getAttribute(limits.min_attr_id);
+                                const liveMax = cl.getAttribute(limits.max_attr_id);
+                                if (liveMin != null) min_value = liveMin;
+                                if (liveMax != null) max_value = liveMax;
+                            }
+                        }
+
+                        writable_attrs.push({
+                            attribute_id,
+                            attribute_cid,
+                            system_name:  ad.system_name,
+                            type:         ad.type ?? null,
+                            precision:    ad.precision ?? null,
+                            value:        currentValue,
+                            min_value,
+                            max_value,
+                            is_nullable:  !!ad.is_nullable,
+                            options,
+                        });
+                    }
+
+                    if (commands.length === 0 && writable_attrs.length === 0) continue;
+
+                    clusters.push({
+                        cluster_cid:  cl.cluster_cid,
+                        cluster_id,
+                        system_name: clusterDict?.[protocol]?.[cluster_id]?.system_name ?? null,
+                        commands,
+                        writable_attrs,
+                    });
+                }
+
+                if (clusters.length === 0) continue;
+
+                services.push({
+                    endpoint_cid:       ep.endpoint_cid,
+                    endpoint_id:        ep.endpoint_id,
+                    endpoint_type_id:   ep.endpoint_type_id ?? null,
+                    endpoint_type_name: ep.endpoint_type_name ?? null,
+                    clusters,
+                });
+            }
+
+            return {
+                node_cid: node.node_cid,
+                status:   node.status,
+                services,
+            };
+        },
+
+        [COMMANDS.NODE_REMOVE]: async (params, user) => {
+            requireParams(params, ['node_cid']);
+
+            const node = app.DeviceService.getNode(params.node_cid);
+            if (!node) {
+                throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.node_cid}`);
+            }
+
+            const force = params.force ?? true;
+
+            // Probe mode — return impacts without modifying anything
+            if (!force) {
+                const triggerRows = await app.Database.all(
+                    `SELECT DISTINCT t.trigger_cid, t.name
+                     FROM trigger t
+                     JOIN trigger_source ts ON ts.trigger_cid = t.trigger_cid
+                     WHERE ts.target_cid LIKE ?`,
+                    [`${params.node_cid}.%`]
+                );
+
+                const routineRows = await app.Database.all(
+                    `SELECT DISTINCT r.routine_cid, r.name
+                     FROM routine r
+                     JOIN routine_action ra ON ra.routine_cid = r.routine_cid
+                     WHERE ra.target_cid LIKE ?`,
+                    [`${params.node_cid}.%`]
+                );
+
+                const triggers = triggerRows.map(r => ({ trigger_cid: r.trigger_cid, name: r.name }));
+                const routines = routineRows.map(r => ({ routine_cid: r.routine_cid, name: r.name }));
+
+                return {
+                    confirm_required: triggers.length > 0 || routines.length > 0,
+                    triggers,
+                    routines,
+                };
+            }
+
+            // Execute — remove from protocol adapter, clean up DB, and broadcast.
+            // SyncService.removeNode() is called directly here rather than waiting
+            // for a node_removed event from matterjs-server, which may not arrive
+            // reliably. Event.js will handle the event if it does arrive — running
+            // against already-deleted records is a harmless no-op.
+            const adapter = app[node.protocol];
+            if (!adapter) {
+                throw new CommandError(ERRORS.COMMAND_FAILED,
+                    `No adapter registered for protocol: ${node.protocol}`);
+            }
+
+            await adapter.removeNode(node.node_id);
+            await app.SyncService.removeNode(adapter, node.node_id);
+            app.broadcastEvent(EVENTS.DEVICE_REMOVED, { node_cid: params.node_cid });
+            return { node_cid: params.node_cid };
+        },
+
+    };
+}

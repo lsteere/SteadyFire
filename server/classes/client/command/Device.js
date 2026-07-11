@@ -1,0 +1,459 @@
+import { CommandError, requireParams } from './_shared.js';
+import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
+import { parseId } from '../../../../shared/cid.js';
+import { log } from '../../../../shared/Utils.js';
+
+// ============================================================================
+// DEVICE HANDLERS — user-facing device list (one card per device)
+// ============================================================================
+
+export function deviceHandlers(app) {
+
+    // Assemble a single device payload from a DB row (same shape as getAll).
+    async function _assembleDevice(dev) {
+        const service_rows = await app.Database.all(
+            `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
+                    ss.user_override_seconds, ss.override_indicator_cid,
+                    ss.override_indicator_type, ss.level_curve_cid
+             FROM device_service ds
+             LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid
+             WHERE ds.device_cid = ? ORDER BY ds.sort`,
+            [dev.device_cid]
+        );
+
+        // Order services primary-first (hero = services[0]) and identify the
+        // primary, whose name is the device's display label. Shared rule with
+        // Device.getAll() so the list and single-device paths stay consistent.
+        const { services: ordered_rows, primary } = app.Device.orderServicesPrimaryFirst(service_rows);
+
+        const node        = app.DeviceService.getNode(dev.node_cid);
+        const allClusters = app.DeviceService.getAllClusters();
+        const attrDict    = app.Dictionaries?.ATTRIBUTE_DICT;
+
+        // offline_tier is a persistent, admin-set node flag (not from protocol
+        // sync). offline_since is the timestamp of the last offline transition,
+        // read from the node_status event log (last_seen is not reliable).
+        const node_row    = await app.Database.get(
+            `SELECT offline_tier FROM node WHERE node_cid = ?`, [dev.node_cid]);
+        const offline_since = (node?.status !== 1)
+            ? (await app.Database.get(
+                `SELECT MAX(timestamp) AS ts FROM event_log
+                  WHERE event_type = 'node_status' AND new_value = 'offline' AND target_cid = ?`,
+                [dev.node_cid]))?.ts ?? null
+            : null;
+
+        // Shared builder — keeps this single-device shape identical to Device.getAll().
+        const services = ordered_rows.map(s => app.Device.buildServicePojo(s, allClusters, attrDict));
+
+        // Attach last_changed timestamp to each service (shared with Device.getAll)
+        const epCids = services.filter(s => s.endpoint_id > 0 && s.endpoint_cid).map(s => s.endpoint_cid);
+        const tsMap  = await app.Device.getLastChangedMap(epCids);
+        for (const svc of services) {
+            svc.last_changed = tsMap.get(svc.endpoint_cid) ?? null;
+        }
+
+        return {
+            device_cid:           dev.device_cid,
+            // Multi-service devices carry their own name (device.name); single-
+            // service devices self-label from their one service.
+            name:                 (ordered_rows.length > 1 ? dev.name : primary?.name) ?? null,
+            serial_number:        dev.serial_number ?? null,
+            location_id:          dev.location_id,
+            node_cid:             dev.node_cid,
+            bridge_cid:           dev.bridge_cid,
+            vendor_name:          node?.vendor_name  ?? null,
+            product_name:         node?.product_name ?? null,
+            primary_endpoint_cid: primary?.endpoint_cid ?? null,
+            protocol:             node?.protocol   ?? null,
+            status:               node?.status     ?? 2,
+            last_seen:            node?.last_seen  ?? null,
+            is_bridge:            (node?.is_bridge && dev.bridge_cid == null) ? 1 : 0,
+            offline_tier:         node_row?.offline_tier ?? 'non_critical',
+            offline_since,
+            wifi_rssi:            node ? app.DeviceService.getWifiRssi(dev.node_cid, node?.protocol) : null,
+            is_thread:            node ? app.DeviceService.isThread(dev.node_cid, node?.protocol) : false,
+            battery:             node ? app.DeviceService.getBatteryLevel(dev.node_cid, node?.protocol) : null,
+            services,
+        };
+    }
+
+    return {
+
+        [COMMANDS.DEVICE_GET_ALL]: async (_params, _user) => {
+            const devices = app.Device ? await app.Device.getAll() : [];
+            // Surface each group of services as a synthetic device so the client
+            // renders it through the same card path as a multi-service device.
+            const groups = app.Group ? Object.values(app.Group.getAllGroups()) : [];
+            const groupDevices = groups.map(g => app.Device.buildGroupDevice(g, devices));
+            // Kits are likewise surfaced as synthetic devices (co-location viewports).
+            const kits = app.Kit ? Object.values(app.Kit.getAllKits()) : [];
+            const kitDevices = kits.map(k => app.Device.buildKitDevice(k, devices));
+            return { devices: [...devices, ...groupDevices, ...kitDevices] };
+        },
+
+        // Fetch a single device by device_cid or node_cid (+ optional ep_filter for bridge children).
+        [COMMANDS.DEVICE_GET]: async (params, user) => {
+            // A group of services is synthetic — assemble it from the live device list.
+            if (params.device_cid && app.Group?.getGroup(params.device_cid)) {
+                const group   = app.Group.getGroup(params.device_cid);
+                const devices = await app.Device.getAll();
+                return { device: app.Device.buildGroupDevice(group, devices) };
+            }
+
+            // A kit is likewise synthetic — assemble it from the live device list.
+            if (params.device_cid && app.Kit?.getKit(params.device_cid)) {
+                const kit     = app.Kit.getKit(params.device_cid);
+                const devices = await app.Device.getAll();
+                return { device: app.Device.buildKitDevice(kit, devices) };
+            }
+
+            let device_cid;
+
+            if (params.device_cid) {
+                device_cid = params.device_cid;
+            } else if (params.node_cid) {
+                let row;
+                if (params.ep_filter) {
+                    row = await app.Database.get(
+                        `SELECT d.device_cid FROM device d
+                         JOIN device_service ds ON ds.device_cid = d.device_cid
+                         WHERE d.node_cid = ? AND ds.endpoint_cid = ?
+                         LIMIT 1`,
+                        [params.node_cid, params.ep_filter]
+                    );
+                } else {
+                    row = await app.Database.get(
+                        `SELECT device_cid FROM device WHERE node_cid = ? AND bridge_cid IS NULL LIMIT 1`,
+                        [params.node_cid]
+                    );
+                }
+                if (!row) throw new CommandError(ERRORS.NOT_FOUND, `Device not found for node: ${params.node_cid}`);
+                device_cid = row.device_cid;
+            } else {
+                throw new CommandError(ERRORS.MISSING_PARAMS, 'Missing required: device_cid or node_cid');
+            }
+
+            const dev = await app.Database.get(
+                `SELECT device_cid, name, serial_number, location_id, node_cid, bridge_cid FROM device WHERE device_cid = ?`,
+                [device_cid]
+            );
+            if (!dev) throw new CommandError(ERRORS.NOT_FOUND, `Device not found: ${device_cid}`);
+
+            return { device: await _assembleDevice(dev) };
+        },
+
+        // Patch the device name and/or location_id; broadcasts via Device.setName
+        // (name) or directly (location_id).
+        [COMMANDS.DEVICE_UPDATE]: async (params, user) => {
+            requireParams(params, ['device_cid']);
+
+            const dev_check = await app.Database.get(
+                `SELECT device_cid, node_cid FROM device WHERE device_cid = ?`,
+                [params.device_cid]
+            );
+            if (!dev_check) throw new CommandError(ERRORS.NOT_FOUND, `Device not found: ${params.device_cid}`);
+
+            if (params.name !== undefined) {
+                await app.Device.setName(params.device_cid, params.name);
+            }
+            if (Array.isArray(params.service_order)) {
+                await app.Device.setServiceOrder(params.device_cid, params.service_order);
+            }
+            if (params.location_id !== undefined) {
+                await app.Database.run(
+                    `UPDATE device SET location_id = ? WHERE device_cid = ?`,
+                    [params.location_id, params.device_cid]
+                );
+                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
+                    device_cid:  params.device_cid,
+                    location_id: params.location_id,
+                });
+            }
+            // user_override_seconds is a per-service (service_settings) setting:
+            // how routine/trigger/mode control of that on/off service is suppressed
+            // after the user sets it by hand. NULL = use global default, 0 = disabled,
+            // -1 = toggle (indefinite latch), > 0 = timer window length. Requires endpoint_cid.
+            if (params.user_override_seconds !== undefined) {
+                if (!params.endpoint_cid) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set user_override_seconds');
+                }
+                const secs = params.user_override_seconds;
+                if (secs !== null && (!Number.isInteger(secs) || secs < -1)) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, `Invalid user_override_seconds: ${secs}`);
+                }
+                await app.Database.run(
+                    `INSERT INTO service_settings (endpoint_cid, user_override_seconds) VALUES (?, ?)
+                     ON CONFLICT(endpoint_cid) DO UPDATE SET user_override_seconds = excluded.user_override_seconds`,
+                    [params.endpoint_cid, secs]
+                );
+                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
+                    device_cid:   params.device_cid,
+                    endpoint_cid: params.endpoint_cid,
+                    user_override_seconds: secs,
+                });
+            }
+            // override_indicator_cid is the on/off service (or group) switched on
+            // while a toggle hold is active on this service and off when it releases.
+            // NULL clears it. Requires endpoint_cid.
+            if (params.override_indicator_cid !== undefined) {
+                if (!params.endpoint_cid) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set override_indicator_cid');
+                }
+                const ind_cid  = params.override_indicator_cid || null;
+                const ind_type = params.override_indicator_type === 'group' ? 'group' : 'cluster';
+                await app.Database.run(
+                    `INSERT INTO service_settings (endpoint_cid, override_indicator_cid, override_indicator_type)
+                     VALUES (?, ?, ?)
+                     ON CONFLICT(endpoint_cid) DO UPDATE SET
+                         override_indicator_cid  = excluded.override_indicator_cid,
+                         override_indicator_type = excluded.override_indicator_type`,
+                    [params.endpoint_cid, ind_cid, ind_type]
+                );
+                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
+                    device_cid:              params.device_cid,
+                    endpoint_cid:            params.endpoint_cid,
+                    override_indicator_cid:  ind_cid,
+                    override_indicator_type: ind_type,
+                });
+            }
+            // level_curve_cid assigns a reusable curve (the App.Curve library) to
+            // this service as its "brightness by time of day", or null to clear.
+            // The On-command upgrade and the physical-switch follow-up resolve the
+            // referenced curve to a percent, then scale to the device's level.
+            // Requires endpoint_cid.
+            if (params.level_curve_cid !== undefined) {
+                if (!params.endpoint_cid) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set level_curve_cid');
+                }
+                const curve_cid = params.level_curve_cid || null;
+                if (curve_cid !== null && !app.Curve.getById(curve_cid)) {
+                    throw new CommandError(ERRORS.NOT_FOUND, `Curve not found: ${curve_cid}`);
+                }
+                const prev_curve_cid = app.DeviceService.LEVEL_CURVE_CIDS?.[params.endpoint_cid] ?? null;
+                await app.Database.run(
+                    `INSERT INTO service_settings (endpoint_cid, level_curve_cid) VALUES (?, ?)
+                     ON CONFLICT(endpoint_cid) DO UPDATE SET level_curve_cid = excluded.level_curve_cid`,
+                    [params.endpoint_cid, curve_cid]
+                );
+                app.DeviceService.setLevelCurveCid?.(params.endpoint_cid, curve_cid);
+                // Re-arm the follower for both curves: the newly-assigned one may now
+                // need arming, and a displaced one may have lost its last subscriber.
+                if (prev_curve_cid && prev_curve_cid !== curve_cid) app.CurveFollower?.rearm(prev_curve_cid);
+                if (curve_cid) app.CurveFollower?.rearm(curve_cid);
+                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
+                    device_cid:      params.device_cid,
+                    endpoint_cid:    params.endpoint_cid,
+                    level_curve_cid: curve_cid,
+                });
+            }
+            // service_image is a per-service override of the service's icon.
+            // Stored in the device_service table. NULL clears the override.
+            // Requires endpoint_cid.
+            if (params.service_image !== undefined) {
+                if (!params.endpoint_cid) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set service_image');
+                }
+                const image = params.service_image || null;
+                await app.Database.run(
+                    `UPDATE device_service SET service_image = ? WHERE endpoint_cid = ?`,
+                    [image, params.endpoint_cid]
+                );
+                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
+                    device_cid:    params.device_cid,
+                    endpoint_cid:  params.endpoint_cid,
+                    service_image: image,
+                });
+            }
+            // offline_tier lives on the node (offline alerts are a node concept).
+            if (params.offline_tier !== undefined) {
+                const VALID_TIERS = ['benign', 'non_critical', 'critical'];
+                if (!VALID_TIERS.includes(params.offline_tier)) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, `Invalid offline_tier: ${params.offline_tier}`);
+                }
+                await app.Database.run(
+                    `UPDATE node SET offline_tier = ? WHERE node_cid = ?`,
+                    [params.offline_tier, dev_check.node_cid ?? null]
+                );
+                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
+                    device_cid:   params.device_cid,
+                    offline_tier: params.offline_tier,
+                });
+            }
+
+            const updated = await app.Database.get(
+                `SELECT device_cid, name, serial_number, location_id, node_cid, bridge_cid FROM device WHERE device_cid = ?`,
+                [params.device_cid]
+            );
+
+            return { device: await _assembleDevice(updated) };
+        },
+
+        // Trigger the Identify command on the device's first user-facing endpoint that has cluster 3.
+        [COMMANDS.DEVICE_IDENTIFY]: async (params, user) => {
+            requireParams(params, ['device_cid']);
+
+            const duration = params.duration ?? 10;
+
+            const dev = await app.Database.get(
+                `SELECT node_cid FROM device WHERE device_cid = ?`, [params.device_cid]
+            );
+            if (!dev) throw new CommandError(ERRORS.NOT_FOUND, `Device not found: ${params.device_cid}`);
+
+            const node = app.DeviceService.getNode(dev.node_cid);
+            if (!node) throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${dev.node_cid}`);
+
+            const allClusters = app.DeviceService.getAllClusters();
+
+            // Find first user-facing endpoint (endpoint_id > 0) with the Identify cluster (id=3)
+            const identifyCluster = Object.values(allClusters).find(cl => {
+                if (!cl.cluster_cid.startsWith(node.node_cid + '.') || cl.cluster_id !== 3) return false;
+                return parseId(cl.cluster_cid).endpoint_id > 0;
+            });
+
+            if (!identifyCluster) {
+                throw new CommandError(ERRORS.COMMAND_FAILED, 'No Identify cluster found on this device');
+            }
+
+            const adapter = app[node.protocol];
+            if (!adapter) {
+                throw new CommandError(ERRORS.COMMAND_FAILED, `No adapter for protocol: ${node.protocol}`);
+            }
+
+            await adapter.sendClusterCommand(identifyCluster.cluster_cid, 'Identify', { IdentifyTime: duration });
+
+            return { duration };
+        },
+
+        // Query the event log for attribute_change events on a device, newest first, paginated.
+        // Events are scoped by endpoint_cids — the specific endpoints belonging to this
+        // device. This correctly handles bridge-child devices where multiple devices
+        // share the same node_cid.
+        [COMMANDS.DEVICE_GET_EVENTS]: async (params, user) => {
+            requireParams(params, ['endpoint_cids']);
+
+            const limit         = params.limit  ?? 50;
+            const offset        = params.offset ?? 0;
+            const endpoint_cids = params.endpoint_cids;
+
+            if (!Array.isArray(endpoint_cids) || endpoint_cids.length === 0) {
+                throw new CommandError(ERRORS.MISSING_PARAMS, 'endpoint_cids must be a non-empty array');
+            }
+
+            // node_cids = first 3 segments of each endpoint_cid (Protocol.fabric.node).
+            // Used to include node-level events (online/offline) alongside the
+            // attribute_change rows that match the endpoint prefix.
+            const node_cids = [...new Set(
+                endpoint_cids.map(ep => parseId(ep).node_cid)
+            )];
+
+            const epLikeClause  = endpoint_cids.map(() => 'target_cid LIKE ?').join(' OR ');
+            const nodeInClause  = node_cids.map(() => '?').join(', ');
+            const whereClause   = `(((${epLikeClause}) AND event_type = 'attribute_change')`
+                                + ` OR (target_cid IN (${nodeInClause}) AND event_type = 'node_status'))`;
+            const whereParams   = [...endpoint_cids.map(ep => `${ep}.%`), ...node_cids];
+
+            const [events, countRow] = await Promise.all([
+                app.Database.all(
+                    `SELECT * FROM event_log
+                     WHERE ${whereClause}
+                     ORDER BY timestamp DESC LIMIT ? OFFSET ?`,
+                    [...whereParams, limit, offset]
+                ),
+                app.Database.get(
+                    `SELECT COUNT(*) AS n FROM event_log WHERE ${whereClause}`,
+                    whereParams
+                ),
+            ]);
+
+            const attrDict = app.Dictionaries?.ATTRIBUTE_DICT;
+
+            // Collect unique (protocol, cluster_id, attribute_id) combos for internal_value lookup
+            const lookupKeys = new Map();
+            for (const ev of events) {
+                if (!ev.target_cid || ev.new_value == null) continue;
+                const { protocol, cluster_id, attribute_id, depth } = parseId(ev.target_cid);
+                if (depth < 6) continue;
+                if (isNaN(cluster_id) || isNaN(attribute_id)) continue;
+                const key = `${protocol}|${cluster_id}|${attribute_id}`;
+                if (!lookupKeys.has(key)) lookupKeys.set(key, { protocol, cluster_id, attribute_id });
+            }
+
+            // Fetch display names from cluster_adapter_dict for all relevant attributes
+            const displayMap = new Map();
+            for (const { protocol, cluster_id, attribute_id } of lookupKeys.values()) {
+                const rows = await app.Database.all(
+                    `SELECT internal_value FROM cluster_adapter_dict
+                     WHERE protocol = ? AND cluster_id = ? AND attribute_id = ? AND endpoint_type_id = 0`,
+                    [protocol, cluster_id, attribute_id]
+                );
+                for (const row of rows) {
+                    displayMap.set(`${protocol}|${cluster_id}|${attribute_id}|${row.internal_value}`, row.internal_value);
+                }
+            }
+
+            // Enrich each event with attribute metadata. node_status rows take
+            // a fixed shape so the generic event renderer can display them
+            // without special-casing on the client.
+            const enriched = events.map(ev => {
+                if (ev.event_type === 'node_status') {
+                    const display = ev.new_value
+                        ? ev.new_value.charAt(0).toUpperCase() + ev.new_value.slice(1)
+                        : null;
+                    return { ...ev, attr_name: 'Connection', display_value: display };
+                }
+                if (!ev.target_cid) return ev;
+                const { protocol, cluster_id, attribute_id, depth } = parseId(ev.target_cid);
+                if (depth < 6) return ev;
+                if (isNaN(cluster_id) || isNaN(attribute_id)) return ev;
+                const attrEntry    = attrDict?.[protocol]?.[cluster_id]?.[attribute_id];
+                const attr_name    = attrEntry?.system_name ?? null;
+                const attr_type    = attrEntry?.type ?? null;
+                const dispKey      = `${protocol}|${cluster_id}|${attribute_id}|${ev.new_value}`;
+                const display_value = displayMap.get(dispKey) ?? null;
+                return { ...ev, attr_name, attr_type, display_value };
+            });
+
+            return { events: enriched, total: countRow?.n ?? 0 };
+        },
+
+        // Returns the current primary-attribute state for every cluster in the
+        // in-memory index. Used by the client on reconnect to sync device card
+        // values without re-fetching all seven data sets from scratch.
+        [COMMANDS.DEVICE_SYNC_STATE]: async (_params, _user) => {
+            const allEndpoints = app.DeviceService.getAllEndpoints();
+            const allClusters  = app.DeviceService.getAllClusters();
+            const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
+            const states = [];
+
+            // Emit one state per primary-attr entry the card renders — reusing
+            // buildPrimaryAttrs so extras (include_with_primary, e.g. thermostat
+            // setpoints) are covered, not just each cluster's primary attribute.
+            for (const ep of Object.values(allEndpoints)) {
+                if (ep.endpoint_id === 0) continue;  // skip root endpoint — not user-facing
+
+                for (const attr of app.Device.buildPrimaryAttrs(ep, allClusters, attrDict)) {
+                    if (attr.value === null || attr.value === undefined) continue;
+                    states.push({
+                        endpoint_cid:  ep.endpoint_cid,
+                        cluster_cid:   attr.cluster_cid,
+                        attribute_id:  attr.attribute_id,
+                        value:         attr.value,
+                        hot_value:     attr.hot_value ?? null,
+                        display_value: attr.display_value ?? String(attr.value),
+                    });
+                }
+            }
+
+            // Attach last_changed per endpoint so a reconnect/reload refreshes the
+            // card timestamp too — not just the value. Without this the client
+            // keeps the stale cached last_changed on every reconnect.
+            const tsMap = await app.Device.getLastChangedMap([...new Set(states.map(s => s.endpoint_cid))]);
+            for (const s of states) {
+                s.last_changed = tsMap.get(s.endpoint_cid) ?? null;
+            }
+
+            return { states };
+        },
+
+    };
+}

@@ -1,0 +1,514 @@
+import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueOptions } from './_shared.js';
+import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
+import { parseId, buildId } from '../../../../shared/cid.js';
+import { buildUUID } from '../../../../shared/Utils.js';
+import path from 'path';
+
+// ============================================================================
+// ROUTINE HANDLERS — routine queries
+// ============================================================================
+
+export function routineHandlers(app) {
+    return {
+
+        // ----------------------------------------------------------------
+        // Queries
+        // ----------------------------------------------------------------
+
+        [COMMANDS.ROUTINE_GET_ALL]: async (_params, _user) => {
+            const routines = await app.Database.all(
+                `SELECT * FROM routine ORDER BY name`
+            );
+
+            for (const routine of routines) {
+                routine.actions = await app.Database.all(
+                    `SELECT * FROM routine_action
+                     WHERE routine_cid = ?
+                     ORDER BY execution_order`,
+                    [routine.routine_cid]
+                );
+            }
+
+            return { routines };
+        },
+
+        [COMMANDS.ROUTINE_GET]: async (params, user) => {
+            requireParams(params, ['routine_cid']);
+
+            const routine = await app.Database.get(
+                `SELECT * FROM routine WHERE routine_cid = ?`,
+                [params.routine_cid]
+            );
+
+            if (!routine) {
+                throw new CommandError(ERRORS.NOT_FOUND, `Routine not found: ${params.routine_cid}`);
+            }
+
+            routine.actions = await app.Database.all(
+                `SELECT * FROM routine_action
+                 WHERE routine_cid = ?
+                 ORDER BY execution_order`,
+                [params.routine_cid]
+            );
+
+            return { routine };
+        },
+
+        // Returns trigger_cids for all triggers that include this routine.
+        [COMMANDS.ROUTINE_GET_TRIGGERS]: async (params, user) => {
+            requireParams(params, ['routine_cid']);
+            const rows = await app.Database.all(
+                `SELECT DISTINCT owner_cid AS trigger_cid FROM action
+                 WHERE action_cid = ? AND owner_cid LIKE 'Trig.%'`,
+                [params.routine_cid]
+            );
+            return { trigger_cids: rows.map(r => r.trigger_cid) };
+        },
+
+        // Returns a unified flat list of commands and writable attributes for an endpoint.
+        // Both are tagged with a kind field ('command' | 'attribute') so the client can
+        // branch internally without exposing the distinction to the user.
+        [COMMANDS.ROUTINE_GET_ENDPOINT_ACTIONS]: async (params, user) => {
+            requireParams(params, ['endpoint_cid']);
+
+            const { endpoint_cid } = params;
+            const { protocol }     = parseId(endpoint_cid);
+            const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
+            const commandDict      = app.Dictionaries?.CLUSTER_COMMAND_DICT;
+            const attrDict         = app.Dictionaries?.ATTRIBUTE_DICT;
+
+            const allClusters = app.DeviceService.getAllClusters();
+            const epClusters  = Object.values(allClusters)
+                .filter(cl => cl.cluster_cid.startsWith(endpoint_cid + '.'));
+
+            if (epClusters.length === 0) return { actions: [] };
+
+            // ── Command entries ───────────────────────────────────────────────
+            const commandActions = [];
+            for (const cl of epClusters) {
+                const clusterEntry = clusterDict?.[protocol]?.[cl.cluster_id];
+                if (clusterEntry?.suppress_routine) continue;
+                const cluster_name    = clusterEntry?.system_name ?? null;
+                const active_features = cl.active_features ?? [];
+                const dictCmds        = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
+                for (const cmd of dictCmds) {
+                    if (cmd.direction !== 'client' || cmd.is_provisional) continue;
+                    if (cmd.suppress_routine) continue;
+                    if (cmd.required_feature != null && !active_features.includes(cmd.required_feature)) continue;
+                    commandActions.push({
+                        kind:        'command',
+                        cluster_cid: cl.cluster_cid,
+                        cluster_name,
+                        command_id:  cmd.command_id,
+                        action_name: cmd.system_name,
+                        description: cmd.description ?? null,
+                    });
+                }
+            }
+
+            // ── Attribute entries ─────────────────────────────────────────────
+            const epRow = await app.Database.get(
+                `SELECT endpoint_type_id FROM endpoint WHERE endpoint_cid = ?`,
+                [endpoint_cid]
+            );
+
+            const attrActions = [];
+            if (epRow) {
+                const { endpoint_type_id } = epRow;
+
+                const supportedAttrs = new Set();
+                for (const Cluster of epClusters) {
+                    for (const attr_id of Cluster.getAttributeIds()) {
+                        supportedAttrs.add(`${Cluster.cluster_id}.${attr_id}`);
+                    }
+                }
+
+                const cluster_ids = epClusters.map(cl => cl.cluster_id);
+
+                const rows = await _resolveEndpointAttrRows(app, {
+                    endpoint_type_id, protocol, cluster_ids, kind: 'routine', supportedAttrs,
+                });
+
+                for (const attr of _groupAttrValueOptions(rows)) {
+                    attrActions.push({
+                        kind:           'attribute',
+                        cluster_cid:    buildId(endpoint_cid, attr.cluster_id),
+                        cluster_name:   attr.cluster_name,
+                        attribute_id:   attr.attribute_id,
+                        action_name:    attr.attribute_name,
+                        value_category: attr.value_options.length > 0 ? 'discrete' : 'numeric',
+                        value_options:  attr.value_options,
+                    });
+                }
+            }
+
+            const actions = [...commandActions, ...attrActions]
+                .sort((a, b) => (a.action_name ?? '').localeCompare(b.action_name ?? ''));
+
+            return { actions };
+        },
+
+        // Returns the intersection of actionable commands and writable attributes
+        // across all members of a group. Only actions supported by every member
+        // are returned, so the routine can safely target the whole group.
+        //
+        // Response shape matches ROUTINE_GET_ENDPOINT_ACTIONS so the client
+        // can use the same rendering path.
+        [COMMANDS.ROUTINE_GET_GROUP_ACTIONS]: async (params, user) => {
+            requireParams(params, ['cluster_group_cid']);
+
+            const group = app.Group.getGroup(params.cluster_group_cid);
+            if (!group) throw new CommandError(ERRORS.NOT_FOUND, `Group not found: ${params.cluster_group_cid}`);
+            if (group.members.length === 0) return { actions: [] };
+
+            const memberSet    = new Set(group.members);
+            const clusterDict  = app.Dictionaries?.CLUSTER_DICT;
+            const commandDict  = app.Dictionaries?.CLUSTER_COMMAND_DICT;
+            const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
+            const allClusters  = app.DeviceService.getAllClusters();
+
+            // Collect the unique endpoint_cids across all members so we can
+            // load actions per endpoint, then filter to group members only.
+            const uniqueEpCids = [...new Set(
+                group.members.map(cid => parseId(cid).endpoint_cid)
+            )];
+
+            // ── Build per-member action sets ──────────────────────────────────
+            // For each member, collect the set of (action_name) strings it supports.
+            // We intersect these at the end to find universally-supported actions.
+
+            // memberActionNames[cluster_cid] = Set of action_names
+            const memberActionNames = new Map();
+
+            // Also keep the full action objects from the first member we encounter
+            // for each action_name — used to build the final response.
+            const actionByName = new Map();
+
+            for (const ep_cid of uniqueEpCids) {
+                const { protocol } = parseId(ep_cid);
+                const epClusters   = Object.values(allClusters)
+                    .filter(cl => cl.cluster_cid.startsWith(ep_cid + '.') && memberSet.has(cl.cluster_cid));
+
+                for (const cl of epClusters) {
+                    const names = new Set();
+
+                    // Commands
+                    const clusterEntry    = clusterDict?.[protocol]?.[cl.cluster_id];
+                    if (!clusterEntry?.suppress_routine) {
+                        const cluster_name    = clusterEntry?.system_name ?? null;
+                        const active_features = cl.active_features ?? [];
+                        const dictCmds        = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
+                        for (const cmd of dictCmds) {
+                            if (cmd.direction !== 'client' || cmd.is_provisional) continue;
+                            if (cmd.suppress_routine) continue;
+                            if (cmd.required_feature != null && !active_features.includes(cmd.required_feature)) continue;
+                            names.add(cmd.system_name);
+                            if (!actionByName.has(cmd.system_name)) {
+                                actionByName.set(cmd.system_name, {
+                                    kind:        'command',
+                                    cluster_cid: cl.cluster_cid,
+                                    cluster_name,
+                                    command_id:  cmd.command_id,
+                                    action_name: cmd.system_name,
+                                    description: cmd.description ?? null,
+                                });
+                            }
+                        }
+                    }
+
+                    // Writable attributes — load from DB for this endpoint
+                    const epRow = await app.Database.get(
+                        `SELECT endpoint_type_id FROM endpoint WHERE endpoint_cid = ?`,
+                        [ep_cid]
+                    );
+                    if (epRow) {
+                        const supportedAttrs = new Set(cl.getAttributeIds().map(id => `${cl.cluster_id}.${id}`));
+                        const rows = await _resolveEndpointAttrRows(app, {
+                            endpoint_type_id: epRow.endpoint_type_id, protocol,
+                            cluster_ids: [cl.cluster_id], kind: 'routine', supportedAttrs,
+                        });
+
+                        for (const attr of _groupAttrValueOptions(rows)) {
+                            const actionName = attr.attribute_name;
+                            names.add(actionName);
+                            if (!actionByName.has(actionName)) {
+                                actionByName.set(actionName, {
+                                    kind:           'attribute',
+                                    cluster_cid:    buildId(ep_cid, attr.cluster_id),
+                                    cluster_name:   attr.cluster_name,
+                                    attribute_id:   attr.attribute_id,
+                                    action_name:    actionName,
+                                    value_category: attr.value_options.length > 0 ? 'discrete' : 'numeric',
+                                    value_options:  attr.value_options,
+                                });
+                            }
+                        }
+                    }
+
+                    memberActionNames.set(cl.cluster_cid, names);
+                }
+            }
+
+            // ── Intersect across all members ──────────────────────────────────
+            // Start with all action names from the first member, then remove any
+            // name not supported by every subsequent member.
+            let intersection = null;
+            for (const names of memberActionNames.values()) {
+                if (intersection === null) {
+                    intersection = new Set(names);
+                } else {
+                    for (const name of intersection) {
+                        if (!names.has(name)) intersection.delete(name);
+                    }
+                }
+            }
+
+            if (!intersection || intersection.size === 0) return { actions: [] };
+
+            const actions = [...intersection]
+                .map(name => actionByName.get(name))
+                .filter(Boolean)
+                .sort((a, b) => (a.action_name ?? '').localeCompare(b.action_name ?? ''));
+
+            return { actions };
+        },
+
+        // ----------------------------------------------------------------
+        // CRUD
+        // ----------------------------------------------------------------
+
+        // Create a routine. Optional actions array saved in the same transaction.
+        [COMMANDS.ROUTINE_CREATE]: async (params, user) => {
+            requireParams(params, ['name']);
+
+            const routine_cid = buildUUID('Rout');
+            const now         = new Date().toISOString();
+
+            await app.Database.transaction(async (tx) => {
+                await tx.run(
+                    `INSERT INTO routine (routine_cid, name, description, enabled, created_at)
+                     VALUES (?, ?, ?, 1, ?)`,
+                    [routine_cid, params.name.trim(), params.description?.trim() ?? null, now]
+                );
+                for (let i = 0; i < (params.actions?.length ?? 0); i++) {
+                    const a = params.actions[i];
+                    await tx.run(
+                        `INSERT INTO routine_action
+                             (routine_cid, execution_order, action_type, target_cid,
+                              command, params, delay_ms,
+                              target_routine_cid, on_error)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        [routine_cid, i + 1, a.action_type,
+                         a.target_cid ?? null, a.command ?? null, a.params ?? null,
+                         a.delay_ms ?? null,
+                         a.target_routine_cid ?? null, a.on_error ?? 'continue']
+                    );
+                }
+            });
+
+            return { routine_cid };
+        },
+
+        // Update routine. If actions is provided, existing actions are replaced entirely.
+        [COMMANDS.ROUTINE_UPDATE]: async (params, user) => {
+            requireParams(params, ['routine_cid', 'name']);
+
+            await app.Database.transaction(async (tx) => {
+                await tx.run(
+                    `UPDATE routine
+                     SET name = ?, description = ?, enabled = ?
+                     WHERE routine_cid = ?`,
+                    [
+                        params.name.trim(),
+                        params.description?.trim() ?? null,
+                        params.enabled !== undefined ? (params.enabled ? 1 : 0) : 1,
+                        params.routine_cid
+                    ]
+                );
+
+                if (params.actions !== undefined) {
+                    await tx.run(
+                        `DELETE FROM routine_action WHERE routine_cid = ?`,
+                        [params.routine_cid]
+                    );
+                    for (let i = 0; i < params.actions.length; i++) {
+                        const a = params.actions[i];
+                        await tx.run(
+                            `INSERT INTO routine_action
+                                 (routine_cid, execution_order, action_type, target_cid,
+                                  command, params, delay_ms,
+                                  target_routine_cid, on_error)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            [params.routine_cid, i + 1, a.action_type,
+                             a.target_cid ?? null, a.command ?? null, a.params ?? null,
+                             a.delay_ms ?? null,
+                             a.target_routine_cid ?? null, a.on_error ?? 'continue']
+                        );
+                    }
+                }
+            });
+
+            return { routine_cid: params.routine_cid };
+        },
+
+        [COMMANDS.ROUTINE_DELETE]: async (params, user) => {
+            requireParams(params, ['routine_cid']);
+
+            const force = params.force ?? true;
+
+            if (!force) {
+                const triggerRows = await app.Database.all(
+                    `SELECT DISTINCT t.trigger_cid, t.name
+                     FROM trigger t
+                     JOIN action a ON a.owner_cid = t.trigger_cid
+                     WHERE a.action_cid = ?`,
+                    [params.routine_cid]
+                );
+
+                const callerRows = await app.Database.all(
+                    `SELECT DISTINCT r.routine_cid, r.name
+                     FROM routine r
+                     JOIN routine_action ra ON ra.routine_cid = r.routine_cid
+                     WHERE ra.action_type = 'run_routine'
+                       AND ra.target_routine_cid = ?`,
+                    [params.routine_cid]
+                );
+
+                const triggers = triggerRows.map(r => ({ trigger_cid: r.trigger_cid, name: r.name }));
+                const routines = callerRows.map(r  => ({ routine_cid: r.routine_cid, name: r.name }));
+
+                return {
+                    confirm_required: triggers.length > 0 || routines.length > 0,
+                    triggers,
+                    routines,
+                };
+            }
+
+            await app.Routine.flagActionsBrokenByRoutine(app.Database, params.routine_cid);
+            await app.Database.run(`DELETE FROM routine_action  WHERE routine_cid = ?`, [params.routine_cid]);
+            await app.Database.run(`DELETE FROM action          WHERE action_cid = ?`, [params.routine_cid]);
+            await app.Database.run(`DELETE FROM routine         WHERE routine_cid = ?`, [params.routine_cid]);
+
+            return { routine_cid: params.routine_cid };
+        },
+
+        // ----------------------------------------------------------------
+        // Action management
+        // ----------------------------------------------------------------
+
+        [COMMANDS.ROUTINE_ACTION_UPSERT]: async (params, user) => {
+            requireParams(params, ['routine_cid', 'execution_order', 'action_type']);
+
+            await app.Database.run(
+                `INSERT INTO routine_action
+                     (routine_cid, execution_order, action_type, target_cid,
+                      command, params, delay_ms,
+                      target_routine_cid, on_error)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT (routine_cid, execution_order) DO UPDATE SET
+                     action_type        = excluded.action_type,
+                     target_cid         = excluded.target_cid,
+                     command            = excluded.command,
+                     params             = excluded.params,
+                     delay_ms           = excluded.delay_ms,
+                     target_routine_cid = excluded.target_routine_cid,
+                     on_error           = excluded.on_error`,
+                [
+                    params.routine_cid,
+                    params.execution_order,
+                    params.action_type,
+                    params.target_cid            ?? null,
+                    params.command               ?? null,
+                    params.params                ?? null,
+                    params.delay_ms              ?? null,
+                    params.target_routine_cid    ?? null,
+                    params.on_error              ?? 'continue'
+                ]
+            );
+
+            return {
+                routine_cid:     params.routine_cid,
+                execution_order: params.execution_order
+            };
+        },
+
+        [COMMANDS.ROUTINE_ACTION_REORDER]: async (params, user) => {
+            requireParams(params, ['routine_cid', 'order']);
+
+            // order is an array of { old_order, new_order }
+            // Use a temp offset to avoid primary key conflicts during swap
+            const offset = 10000;
+            for (const item of params.order) {
+                await app.Database.run(
+                    `UPDATE routine_action SET execution_order = ?
+                     WHERE routine_cid = ? AND execution_order = ?`,
+                    [item.new_order + offset, params.routine_cid, item.old_order]
+                );
+            }
+            for (const item of params.order) {
+                await app.Database.run(
+                    `UPDATE routine_action SET execution_order = ?
+                     WHERE routine_cid = ? AND execution_order = ?`,
+                    [item.new_order, params.routine_cid, item.new_order + offset]
+                );
+            }
+
+            return { routine_cid: params.routine_cid };
+        },
+
+        [COMMANDS.ROUTINE_ACTION_DELETE]: async (params, user) => {
+            requireParams(params, ['routine_cid', 'execution_order']);
+
+            await app.Database.run(
+                `DELETE FROM routine_action
+                 WHERE routine_cid = ? AND execution_order = ?`,
+                [params.routine_cid, params.execution_order]
+            );
+
+            return {
+                routine_cid:     params.routine_cid,
+                execution_order: params.execution_order
+            };
+        },
+
+        // ----------------------------------------------------------------
+        // Execution
+        // ----------------------------------------------------------------
+
+        [COMMANDS.ROUTINE_RUN]: async (params, user) => {
+            requireParams(params, ['routine_cid']);
+
+            await app.Routine.executeRoutine(params.routine_cid);
+
+            return { routine_cid: params.routine_cid, status: 'complete' };
+        },
+
+        [COMMANDS.ROUTINE_TOGGLE]: async (params, user) => {
+            requireParams(params, ['routine_cid']);
+            const { routine_cid } = params;
+            const row = await app.Database.get(
+                'SELECT enabled FROM routine WHERE routine_cid=?', [routine_cid]
+            );
+            if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'Routine not found');
+            const enabled = row.enabled ? 0 : 1;
+            await app.Database.run(
+                'UPDATE routine SET enabled=? WHERE routine_cid=?', [enabled, routine_cid]
+            );
+            return { routine_cid, enabled };
+        },
+
+        [COMMANDS.ROUTINE_DRY_RUN]: async (params, user) => {
+            requireParams(params, ['routine_cid']);
+
+            // Dry run is awaited — the caller wants the full result synchronously
+            const context = app.Routine._buildDefaultContext(
+                params.routine_cid, true  // dry_run = true
+            );
+
+            await app.Routine.executeRoutine(params.routine_cid, context);
+
+            return { routine_cid: params.routine_cid, status: 'dry_run_complete' };
+        },
+
+    };
+}

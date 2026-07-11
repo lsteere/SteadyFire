@@ -1,0 +1,83 @@
+import { CommandError, requireParams } from './_shared.js';
+import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
+import { buildUUID } from '../../../../shared/Utils.js';
+
+// ============================================================================
+// KIT HANDLERS — co-location viewports of dissimilar services (display only).
+// Mirrors the group member-management contract, but members are ENDPOINTS
+// (endpoint_cid) and a kit is never a trigger/routine target, so there is no
+// candidate filter, no homogeneity rule, and no delete impact probe.
+// ============================================================================
+export function kitHandlers(app) {
+    return {
+
+        [COMMANDS.KIT_CREATE]: async (params, user) => {
+            requireParams(params, ['name']);
+            const cid = buildUUID('Kit');
+            const kit = await app.Kit.createKit(cid, params.name);
+            app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
+            return { kit };
+        },
+
+        [COMMANDS.KIT_UPDATE]: async (params, user) => {
+            requireParams(params, ['kit_cid', 'name']);
+            const kit = await app.Kit.updateKit(params.kit_cid, { name: params.name });
+            // Name-only change — patch the synthetic device in place on clients.
+            app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
+                device_cid: params.kit_cid,
+                name:       params.name,
+            });
+            return { kit };
+        },
+
+        [COMMANDS.KIT_DELETE]: async (params, user) => {
+            requireParams(params, ['kit_cid']);
+            const force = params.force ?? true;
+
+            // A kit is never a trigger/routine target, so a delete never breaks
+            // automation. The probe pass mirrors GROUP_DELETE's shape so the
+            // client can reuse the same confirm flow, but it always reports clear.
+            if (!force) {
+                return { confirm_required: false, triggers: [], routines: [] };
+            }
+
+            await app.Kit.deleteKit(params.kit_cid);
+            app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
+            return { kit_cid: params.kit_cid };
+        },
+
+        [COMMANDS.KIT_ADD_MEMBER]: async (params, user) => {
+            requireParams(params, ['kit_cid', 'endpoint_cid']);
+
+            const kit = app.Kit.getKit(params.kit_cid);
+            if (!kit) throw new CommandError(ERRORS.NOT_FOUND, `Kit not found: ${params.kit_cid}`);
+
+            if (!app.DeviceService.getEndpoint(params.endpoint_cid)) {
+                throw new CommandError(ERRORS.NOT_FOUND, `Endpoint not found: ${params.endpoint_cid}`);
+            }
+
+            await app.Kit.addMember(params.kit_cid, params.endpoint_cid);
+            app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
+            return { kit: app.Kit.getKit(params.kit_cid) };
+        },
+
+        [COMMANDS.KIT_REMOVE_MEMBER]: async (params, user) => {
+            requireParams(params, ['kit_cid', 'endpoint_cid']);
+            await app.Kit.removeMember(params.kit_cid, params.endpoint_cid);
+            app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
+            return { kit: app.Kit.getKit(params.kit_cid) };
+        },
+
+        [COMMANDS.KIT_REORDER_MEMBERS]: async (params, user) => {
+            requireParams(params, ['kit_cid', 'member_order']);
+
+            const kit = app.Kit.getKit(params.kit_cid);
+            if (!kit) throw new CommandError(ERRORS.NOT_FOUND, `Kit not found: ${params.kit_cid}`);
+
+            await app.Kit.reorderMembers(params.kit_cid, params.member_order);
+            app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
+            return { kit: app.Kit.getKit(params.kit_cid) };
+        },
+
+    };
+}

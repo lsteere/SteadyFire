@@ -1,0 +1,254 @@
+// ============================================================================
+// SYSTEM CONFIG HANDLERS — admin-only access to config.json and .env
+// ============================================================================
+
+import { requireParams, getLatestRelease, isNewerVersion } from './_shared.js';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { log } from '../../../../shared/Utils.js';
+import os from 'os';
+import { exec } from 'child_process';
+import { promises as fsp } from 'fs';
+import path from 'path';
+
+export function systemConfigHandlers(app) {
+    function execAsync(cmd) {
+        return new Promise((resolve, reject) => {
+            exec(cmd, (err, stdout, stderr) => {
+                if (err) reject(new Error(stderr || err.message));
+                else resolve(stdout);
+            });
+        });
+    }
+
+    return {
+
+        [COMMANDS.SYSTEM_CONFIG_GET]: async (_params, user) => {
+            let thread_credentials_set  = false;
+            let wifi_credentials_set    = false;
+            let bluetooth_enabled       = false;
+            let matterjs_server_version = null;
+            let matterjs_lib_version    = null;
+            let wifi_ssid = null;
+            try {
+                const info = await app.Matter?.getServerInfo();
+                thread_credentials_set  = !!info?.thread_credentials_set;
+                wifi_credentials_set    = !!info?.wifi_credentials_set;
+                bluetooth_enabled       = !!info?.bluetooth_enabled;
+                wifi_ssid               = info?.wifi_ssid ?? null;
+            } catch { /* Matter not connected — leave defaults */ }
+
+            const server_path = app.config.matterjs_server_path;
+            if (server_path) {
+                // matterjs-server version: read from git tag (works for git-checkout installs)
+                try {
+                    matterjs_server_version = await new Promise((resolve, reject) => {
+                        exec('git describe --tags --always', { cwd: server_path, timeout: 2000 },
+                            (err, stdout) => err ? reject(err) : resolve(stdout.trim()));
+                    });
+                } catch { /* not a git repo or git unavailable */ }
+
+                // matter.js library version: read from node_modules
+                try {
+                    const pkg_path = path.join(server_path, 'node_modules', '@matter', 'main', 'package.json');
+                    const pkg      = JSON.parse(await fsp.readFile(pkg_path, 'utf8'));
+                    matterjs_lib_version = pkg.version ?? null;
+                } catch { /* path not found or unreadable */ }
+            }
+
+            // Redact the YoLink UAC secret — it persists in config.json but must
+            // never be shipped to a client. Expose only whether it is set, so the
+            // page can render it as a write-only field (mirrors the password flags).
+            const safe_config = JSON.parse(JSON.stringify(app.config));
+            const yolink_secret_is_set = !!safe_config.yolink?.uac_secret;
+            if (safe_config.yolink) safe_config.yolink.uac_secret = '';
+
+            // Own-app update notice — release repo is configurable, check can
+            // be disabled entirely via update_check.enabled = false.
+            const update_check       = app.config.update_check ?? {};
+            const app_latest_version = update_check.enabled === false
+                ? null
+                : await getLatestRelease(update_check.repo ?? 'lsteere/RapidFyer');
+
+            return {
+                config: safe_config,
+                // The LAN URL used to build invite / reset / deep-link emails.
+                // Auto-detected at runtime (no user input) unless overridden by
+                // config.invite.public_url; shown read-only on the config page.
+                public_url_effective:     app.getPublicUrl(),
+                email_password_is_set:    !!process.env.EMAIL_PASSWORD,
+                db_password_is_set:       !!process.env.DB_PASSWORD,
+                yolink_secret_is_set,
+                thread_credentials_set,
+                wifi_credentials_set,
+                wifi_ssid,
+                bluetooth_enabled,
+                app_version:      app.version ?? null,
+                os_user:          os.userInfo().username,
+                app_latest_version,
+                app_update_available: isNewerVersion(app.version, app_latest_version),
+                schema_version:   app.Migrator?.schemaVersion ?? null,
+                matterjs_server_version,
+                matterjs_server_latest_version: await getLatestRelease('matter-js/matterjs-server'),
+                matterjs_lib_version,
+            };
+        },
+
+        [COMMANDS.SYSTEM_CONFIG_SET]: async (params, user) => {
+            requireParams(params, ['patch']);
+            await app.Config.write(params.patch);
+            return {};
+        },
+
+        [COMMANDS.SYSTEM_ENV_SET]: async (params, user) => {
+            requireParams(params, ['key', 'value']);
+            await app.Config.writeEnv(params.key, params.value);
+            return {};
+        },
+
+        // Resolve a free-text place (city / ZIP / address) to candidate
+        // coordinates via OpenStreetMap Nominatim. The SERVER performs the
+        // lookup, so it works even though the browser cannot use the
+        // Geolocation API over plain HTTP. Returns up to 5 candidates for the
+        // user to disambiguate; the chosen lat/lon is saved via CONFIG_SET.
+        [COMMANDS.SYSTEM_GEOCODE]: async (params, user) => {
+            requireParams(params, ['query']);
+            const query = String(params.query).trim();
+            if (!query) return { results: [] };
+
+            const url = 'https://nominatim.openstreetmap.org/search'
+                + `?q=${encodeURIComponent(query)}&format=jsonv2&limit=5&addressdetails=1`;
+            let rows;
+            try {
+                const res = await fetch(url, {
+                    headers: { 'User-Agent': 'auto-home-server/1.0 (home automation)' },
+                    signal:  AbortSignal.timeout(8000),
+                });
+                if (!res.ok) throw new Error(`Geocoding service returned ${res.status}`);
+                rows = await res.json();
+            } catch (err) {
+                if (err.name === 'TimeoutError' || err.name === 'AbortError') {
+                    throw new Error('Geocoding timed out — check the server\'s internet connection');
+                }
+                throw new Error(`Geocoding failed: ${err.message}`);
+            }
+
+            const results = (Array.isArray(rows) ? rows : []).map(r => ({
+                label:     r.display_name,
+                latitude:  Math.round(parseFloat(r.lat) * 10000) / 10000,
+                longitude: Math.round(parseFloat(r.lon) * 10000) / 10000,
+            })).filter(r => Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
+
+            return { results };
+        },
+
+        [COMMANDS.SYSTEM_EMAIL_TEST]: async (_params, user) => {
+            if (!app.Notification._emailTransporter) {
+                throw new Error('Email not configured');
+            }
+            const cfg = app.config.email;
+            await app.Notification._emailTransporter.sendMail({
+                from:    cfg.from || cfg.user,
+                to:      cfg.user,
+                subject: 'Rapidfyer SMTP Test',
+                text:    'SMTP configuration is working correctly.',
+            });
+            return { sent_to: cfg.user };
+        },
+
+        [COMMANDS.SYSTEM_BT_INFO_GET]: async (_params, user) => {
+            return await new Promise((resolve) => {
+                exec('hciconfig', (error, stdout) => {
+                    if (error || !stdout) { resolve({ adapters: [] }); return; }
+                    const adapters = [];
+                    const blocks = stdout.split(/(?=^hci\d+:)/m).filter(Boolean);
+                    for (const block of blocks) {
+                        const nameMatch    = block.match(/^(hci\d+):/m);
+                        const busMatch     = block.match(/Bus:\s+(\w+)/);
+                        const addressMatch = block.match(/BD Address:\s+([0-9A-Fa-f:]+)/);
+                        const up           = /\bUP\b/.test(block);
+                        if (nameMatch) adapters.push({
+                            name:    nameMatch[1],
+                            bus:     busMatch?.[1]     ?? 'Unknown',
+                            address: addressMatch?.[1] ?? 'Unknown',
+                            up,
+                        });
+                    }
+                    resolve({ adapters });
+                });
+            });
+        },
+
+        [COMMANDS.SYSTEM_OTBR_DATASET_GET]: async (_params, user) => {
+            const dataset = await new Promise((resolve, reject) => {
+                exec('sudo ot-ctl dataset active -x', (error, stdout, stderr) => {
+                    if (error) {
+                        const msg = stderr || error.message || '';
+                        if (msg.includes('password') || msg.includes('Permission') || msg.includes('NOPASSWD')) {
+                            const err = new Error('PERMISSION_DENIED');
+                            err.code  = 'PERMISSION_DENIED';
+                            reject(err);
+                        } else {
+                            reject(new Error(msg || 'Failed to read Thread dataset'));
+                        }
+                        return;
+                    }
+                    const hex = stdout.trim().split('\n')[0].trim();
+                    if (!hex || !/^[0-9a-fA-F]+$/.test(hex)) {
+                        reject(new Error('Unexpected output from ot-ctl — is OTBR running?'));
+                        return;
+                    }
+                    resolve(hex);
+                });
+            });
+            return { dataset };
+        },
+
+        [COMMANDS.SYSTEM_PIPER_MODEL_LIST]: async (_params, user) => {
+            const voices_dir = app.config.piper_voices_dir;
+            if (!voices_dir) return { models: [] };
+            try {
+                const files = await fsp.readdir(voices_dir);
+                const models = files
+                    .filter(f => f.endsWith('.onnx'))
+                    .map(f => ({
+                        name: f.slice(0, -5).replace(/[_-]/g, ' ').trim(),
+                        path: path.join(voices_dir, f),
+                    }))
+                    .sort((a, b) => a.name.localeCompare(b.name));
+                return { models };
+            } catch (err) {
+                log(app, 'WARN', 'Config', `Could not read piper voices dir "${voices_dir}": ${err.message}`);
+                return { models: [] };
+            }
+        },
+
+        [COMMANDS.SYSTEM_APLAY_ENUMERATE]: async (_params, user) => {
+
+            let stdout;
+            try {
+                stdout = await execAsync('aplay -l 2>/dev/null');
+            } catch {
+                return { devices: [] };
+            }
+
+            // card N: shortname [Friendly Card Name], device M: shortname [Friendly Device Name]
+            const line_re = /^card\s+(\d+):\s+[^\[]*\[([^\]]+)\],\s+device\s+(\d+):/;
+            const devices = [];
+            for (const line of stdout.split('\n')) {
+                const m = line.match(line_re);
+                if (!m) continue;
+                const card_num   = parseInt(m[1], 10);
+                const name       = m[2].trim();
+                const device_num = parseInt(m[3], 10);
+                devices.push({
+                    card_num,
+                    device_num,
+                    name,
+                    alsa_device: `hw:${card_num},${device_num}`,
+                });
+            }
+            return { devices };
+        },
+
+    };
+}

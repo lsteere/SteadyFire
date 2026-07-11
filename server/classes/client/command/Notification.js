@@ -1,0 +1,331 @@
+import { CommandError, requireParams, requireSelfOrAdmin } from './_shared.js';
+import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
+import { buildUUID } from '../../../../shared/Utils.js';
+
+// ============================================================================
+// NOTIFICATION HANDLERS
+// ============================================================================
+
+export function notificationHandlers(app) {
+    return {
+
+        // ---- Notification inbox (home-page ack card) -------------------
+        [COMMANDS.NOTIFICATION_INBOX_LIST]: async (_params, user) => {
+            const notifications = await app.Notification.getInbox(user);
+            return { notifications };
+        },
+
+        [COMMANDS.NOTIFICATION_ACK]: async (params, user) => {
+            requireParams(params, ['log_id']);
+            const ok = await app.Notification.ack(params.log_id, user);
+            return { ok };
+        },
+
+        [COMMANDS.NOTIFICATION_ACK_ALL]: async (_params, user) => {
+            const acked = await app.Notification.ackAll(user);
+            return { acked };
+        },
+
+        [COMMANDS.NOTIFICATION_TEST]: async (params, user) => {
+            requireParams(params, ['channel_type']);
+            // user_id is required for user-targeted channels (email) but not for audio
+            if (params.channel_type !== 'audio') {
+                requireParams(params, ['user_id']);
+            }
+            const force   = params.force ?? true;
+            const options = {
+                sound_type:  params.sound_type,
+                text:        params.text,
+                sound_id:    params.sound_id,
+                alsa_device: params.alsa_device ?? null,
+                piper_model: params.piper_model ?? null,
+                volume:      params.volume      ?? null,
+            };
+            return await app.Notification.test(params.channel_type, params.user_id ?? null, force, options);
+        },
+
+        [COMMANDS.NOTIFICATION_SOUND_LIST]: async (_params, _user) => {
+            const sounds = [...app.Notification.SOUNDS.values()];
+            return { sounds };
+        },
+
+        [COMMANDS.NOTIFICATION_TRIGGER]: async (params, user) => {
+            requireParams(params, ['alert_id']);
+            await app.Notification.trigger(params.alert_id, params.context ?? {});
+            return {};
+        },
+
+        [COMMANDS.NOTIFICATION_CHANNEL_LIST]: async (params, user) => {
+            requireParams(params, ['user_id']);
+            requireSelfOrAdmin(params.user_id, user);
+            const channels = await app.Database.all(
+                `SELECT * FROM notification_channel WHERE user_id = ? ORDER BY channel_type`,
+                [params.user_id]
+            );
+            return { channels };
+        },
+
+        [COMMANDS.NOTIFICATION_CHANNEL_SET]: async (params, user) => {
+            requireParams(params, ['user_id', 'channel_type', 'address']);
+            requireSelfOrAdmin(params.user_id, user);
+            const is_active = params.is_active ?? 1;
+            await app.Database.run(
+                `INSERT INTO notification_channel (user_id, channel_type, address, is_active)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT (user_id, channel_type)
+                 DO UPDATE SET address = EXCLUDED.address, is_active = EXCLUDED.is_active`,
+                [params.user_id, params.channel_type, params.address, is_active]
+            );
+            await app.Notification._loadChannels();
+            return {};
+        },
+
+        [COMMANDS.NOTIFICATION_PREF_LIST]: async (params, user) => {
+            requireParams(params, ['user_id']);
+            requireSelfOrAdmin(params.user_id, user);
+            const prefs = await app.Database.all(
+                `SELECT * FROM notification_pref WHERE user_id = ? ORDER BY channel_type, event_type`,
+                [params.user_id]
+            );
+            return { prefs };
+        },
+
+        [COMMANDS.NOTIFICATION_PREF_SET]: async (params, user) => {
+            requireParams(params, ['user_id', 'event_type', 'channel_type']);
+            requireSelfOrAdmin(params.user_id, user);
+            const min_priority = params.min_priority ?? 'normal';
+            const is_active    = params.is_active ?? 1;
+            await app.Database.run(
+                `INSERT INTO notification_pref (user_id, event_type, channel_type, min_priority, is_active)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT (user_id, event_type, channel_type)
+                 DO UPDATE SET min_priority = EXCLUDED.min_priority, is_active = EXCLUDED.is_active`,
+                [params.user_id, params.event_type, params.channel_type, min_priority, is_active]
+            );
+            await app.Notification._loadPrefs();
+            return {};
+        },
+
+        [COMMANDS.ALERT_LIST]: async (_params, _user) => {
+            const alerts = await app.Database.all(
+                `SELECT a.*,
+                        CASE WHEN a.system_key IS NOT NULL THEN 1 ELSE 0 END AS is_system
+                   FROM alert_ a
+                  ORDER BY a.name`
+            );
+            return { alerts };
+        },
+
+        [COMMANDS.ALERT_GET]: async (params, user) => {
+            requireParams(params, ['alert_id']);
+            const alert = await app.Database.get(
+                `SELECT a.*,
+                        CASE WHEN a.system_key IS NOT NULL THEN 1 ELSE 0 END AS is_system
+                   FROM alert_ a
+                  WHERE a.alert_id = ?`,
+                [params.alert_id]
+            );
+            if (!alert) throw new Error(`Alert not found: ${params.alert_id}`);
+            const actions = await app.Database.all(
+                `SELECT * FROM alert_action WHERE alert_id = ? ORDER BY action_id`,
+                [params.alert_id]
+            );
+            return { alert, actions };
+        },
+
+        [COMMANDS.ALERT_CREATE]: async (params, user) => {
+            requireParams(params, ['name']);
+            const alert_id        = buildUUID('Alert');
+            const name            = params.name;
+            const description     = params.description    ?? null;
+            const priority        = params.priority       ?? 'normal';
+            const is_emergency    = params.is_emergency   ?? 0;
+            const message_template = params.message_template ?? null;
+            const actions         = params.actions        ?? [];
+
+            await app.Database.transaction(async (db) => {
+                await db.run(
+                    `INSERT INTO alert_ (alert_id, name, description, priority, is_emergency, message_template, is_active)
+                     VALUES (?, ?, ?, ?, ?, ?, 1)`,
+                    [alert_id, name, description, priority, is_emergency, message_template]
+                );
+                for (const action of actions) {
+                    const action_id = buildUUID('Action');
+                    await db.run(
+                        `INSERT INTO alert_action
+                            (action_id, alert_id, action_type, user_id, target_users, target_role,
+                             subject_template, sound_type, sound_id, volume, audio_device_id, is_active)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+                        [
+                            action_id,
+                            alert_id,
+                            action.action_type,
+                            action.user_id         ?? null,
+                            action.target_users    ?? 'specific',
+                            action.target_role     ?? null,
+                            action.subject_template ?? null,
+                            action.sound_type      ?? null,
+                            action.sound_id        ?? null,
+                            action.volume          ?? null,
+                            action.audio_device_id ?? null,
+                        ]
+                    );
+                }
+            });
+
+            await app.Notification._loadAlerts();
+            await app.Notification._loadSystemAlerts();
+            await app.Notification._loadAlertActions();
+            return { alert_id };
+        },
+
+        [COMMANDS.ALERT_UPDATE]: async (params, user) => {
+            requireParams(params, ['alert_id']);
+            const fields = [];
+            const values = [];
+
+            if (params.name             !== undefined) { fields.push(`name = ?`);             values.push(params.name); }
+            if (params.description      !== undefined) { fields.push(`description = ?`);      values.push(params.description); }
+            if (params.priority         !== undefined) { fields.push(`priority = ?`);         values.push(params.priority); }
+            if (params.is_emergency     !== undefined) { fields.push(`is_emergency = ?`);     values.push(params.is_emergency); }
+            if (params.is_active        !== undefined) { fields.push(`is_active = ?`);        values.push(params.is_active); }
+            if (params.message_template !== undefined) { fields.push(`message_template = ?`); values.push(params.message_template); }
+
+            if (fields.length === 0) return {};
+
+            values.push(params.alert_id);
+            await app.Database.run(
+                `UPDATE alert_ SET ${fields.join(', ')} WHERE alert_id = ?`,
+                values
+            );
+            await app.Notification._loadAlerts();
+            return {};
+        },
+
+        [COMMANDS.ALERT_DELETE]: async (params, user) => {
+            requireParams(params, ['alert_id']);
+            // System alert packages are wired to stable keys (node.offline,
+            // system.error, …) — deleting one would cascade away its actions
+            // and permanently silence that event.
+            const sys = await app.Database.get(
+                `SELECT 1 FROM alert_ WHERE alert_id = ? AND system_key IS NOT NULL`,
+                [params.alert_id]
+            );
+            if (sys) {
+                throw new CommandError(ERRORS.INVALID_OPERATION,
+                    'System alerts cannot be deleted — deactivate them instead');
+            }
+            await app.Database.run(
+                `DELETE FROM alert_ WHERE alert_id = ?`,
+                [params.alert_id]
+            );
+            // Remove this alert's links from any owner (triggers + modes).
+            await app.Database.run(
+                `DELETE FROM action WHERE action_cid = ?`,
+                [params.alert_id]
+            );
+            await app.Notification._loadAlerts();
+            await app.Notification._loadSystemAlerts();
+            await app.Notification._loadAlertActions();
+            return {};
+        },
+
+        [COMMANDS.ALERT_ACTION_UPSERT]: async (params, user) => {
+            requireParams(params, ['alert_id', 'action_type']);
+
+            const is_update = !!params.action_id;
+            const action_id = is_update ? params.action_id : buildUUID('Action');
+
+            if (is_update) {
+                await app.Database.run(
+                    `UPDATE alert_action SET
+                        action_type      = ?,
+                        target_users     = ?,
+                        target_role      = ?,
+                        user_id          = ?,
+                        audio_device_id  = ?,
+                        sound_type       = ?,
+                        sound_id         = ?,
+                        subject_template = ?,
+                        volume           = ?
+                     WHERE action_id = ?`,
+                    [
+                        params.action_type,
+                        params.target_users     ?? 'specific',
+                        params.target_role      ?? null,
+                        params.user_id          ?? null,
+                        params.audio_device_id  ?? null,
+                        params.sound_type       ?? null,
+                        params.sound_id         ?? null,
+                        params.subject_template ?? null,
+                        params.volume           ?? null,
+                        action_id,
+                    ]
+                );
+            } else {
+                await app.Database.run(
+                    `INSERT INTO alert_action
+                        (action_id, alert_id, action_type, target_users, target_role,
+                         user_id, audio_device_id, sound_type, sound_id, subject_template, volume, is_active)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+                    [
+                        action_id,
+                        params.alert_id,
+                        params.action_type,
+                        params.target_users     ?? 'specific',
+                        params.target_role      ?? null,
+                        params.user_id          ?? null,
+                        params.audio_device_id  ?? null,
+                        params.sound_type       ?? null,
+                        params.sound_id         ?? null,
+                        params.subject_template ?? null,
+                        params.volume           ?? null,
+                    ]
+                );
+            }
+
+            await app.Notification._loadAlertActions();
+            const row = await app.Database.get(
+                `SELECT * FROM alert_action WHERE action_id = ?`, [action_id]
+            );
+            return { action: row };
+        },
+
+        [COMMANDS.ALERT_ACTION_DELETE]: async (params, user) => {
+            requireParams(params, ['action_id']);
+
+            const action = await app.Database.get(
+                `SELECT alert_id FROM alert_action WHERE action_id = ?`, [params.action_id]
+            );
+            if (!action) throw new CommandError(ERRORS.NOT_FOUND, 'Action not found');
+
+            await app.Database.run(
+                `DELETE FROM alert_action WHERE action_id = ?`, [params.action_id]
+            );
+            await app.Notification._loadAlertActions();
+            return { action_id: params.action_id };
+        },
+
+        [COMMANDS.ALERT_ACTION_TOGGLE]: async (params, user) => {
+            requireParams(params, ['action_id', 'is_active']);
+
+            await app.Database.run(
+                `UPDATE alert_action SET is_active = ? WHERE action_id = ?`,
+                [params.is_active, params.action_id]
+            );
+            await app.Notification._loadAlertActions();
+            return { action_id: params.action_id, is_active: params.is_active };
+        },
+
+        [COMMANDS.ALERT_TEST]: async (params, user) => {
+            requireParams(params, ['alert_id']);
+
+            // Use a Proxy as context so any {token} in the message template
+            // renders as the token name itself rather than an unresolved placeholder.
+            const context = new Proxy({}, { get: (_, key) => String(key) });
+            await app.Notification.trigger(params.alert_id, context);
+            return {};
+        },
+
+    };
+}

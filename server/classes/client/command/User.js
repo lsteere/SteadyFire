@@ -1,0 +1,342 @@
+import { CommandError, requireParams, requireSelfOrAdmin, isBootstrapWindow } from './_shared.js';
+import { COMMANDS, ERRORS, EVENTS, CAP } from '../../../../shared/Shared.js';
+import { log } from '../../../../shared/Utils.js';
+import bcrypt from 'bcrypt';
+import path from 'path';
+
+// ============================================================================
+// USER HANDLERS — user account and settings
+// ============================================================================
+
+
+// Build the password-set link a user clicks from an invite/reset email.
+// Both kinds use the same ?invite=<token> param — the token's kind is known
+// server-side, so the client needs only one landing path.
+function _buildInviteLink(app, token) {
+    const base = app.getPublicUrl();
+    return `${base}/?invite=${token}`;
+}
+
+// Send an invite (new account) or reset (admin forced) email with the link.
+async function _sendInviteEmail(app, recipient, token, kind) {
+    const link    = _buildInviteLink(app, token);
+    const isReset = kind === 'reset';
+    const subject = isReset
+        ? 'Rapidfyer — reset your password'
+        : 'Rapidfyer — you have been invited';
+    const intro = isReset
+        ? 'An administrator has reset your Rapidfyer password. Use the link below to set a new one:'
+        : 'You have been invited to Rapidfyer home automation. Use the link below to set your password and sign in:';
+    const text = `${intro}\n\n${link}\n\nThis link will expire. If you did not expect this email, you can safely ignore it.`;
+    await app.Notification.sendDirectEmail({ to: recipient, subject, text });
+}
+
+export function userHandlers(app) {
+    return {
+
+        // Find or create user.
+        // - email provided: look up by email; create if new. (PWA login flow)
+        // - user_id provided: existing behavior — load by UUID.
+        // - neither: create anonymous user. (fallback)
+        [COMMANDS.USER_GET_ALL]: async (_params, user) => {
+            const rows = await app.Database.all(
+                `SELECT user_id, email, display_name, role,
+                        created_at, last_seen_at, last_login_at
+                   FROM user_account ORDER BY email`
+            );
+            return { users: rows };
+        },
+
+        [COMMANDS.USER_AUTH]: async (params, user) => {
+            return { user: app.User.parse(user) };
+        },
+
+        [COMMANDS.USER_GET]: async (params, user) => {
+            // Pure lookup — NEVER creates an account. Account creation is
+            // admin-only and invite-gated via USER_CREATE. A baseline user may
+            // read only their own row; admins may read anyone.
+            let row;
+            if (params?.email) {
+                const email = String(params.email).trim().toLowerCase();
+                row = await app.Database.get(
+                    `SELECT * FROM user_account WHERE email = ?`, [email]
+                );
+            } else {
+                row = await app.Database.get(
+                    `SELECT * FROM user_account WHERE user_id = ?`, [params?.user_id ?? '']
+                );
+            }
+            if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'User not found');
+            requireSelfOrAdmin(row.user_id, user);
+            return { user: app.User.parse(row) };
+        },
+
+        [COMMANDS.USER_CREATE]: async (params, user) => {
+            requireParams(params, ['email']);
+            const email = String(params.email).trim().toLowerCase();
+            if (!email.includes('@')) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'A valid email is required');
+            }
+            const role  = params.role || 'user';
+            const parts = role.split('&').filter(Boolean);
+            const validRoles = new Set(app.Authz.validRoles());
+            if (parts.length === 0 || !parts.every(p => validRoles.has(p))) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Invalid role value');
+            }
+
+            let new_user;
+            try {
+                new_user = await app.User.createInvited(email, role, params.display_name ?? null);
+            } catch (err) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, err.message);
+            }
+
+            // Send the invite email. If it fails, roll the account back so the
+            // admin can retry cleanly (the token cascades away with the user).
+            const token = await app.Session.createInviteToken(new_user.user_id, 'invite');
+            try {
+                await _sendInviteEmail(app, email, token, 'invite');
+            } catch (err) {
+                await app.User.delete(new_user.user_id).catch(() => {});
+                throw new CommandError(ERRORS.INTERNAL_ERROR,
+                    `User created but invite email failed: ${err.message}`);
+            }
+
+            return { user: new_user };
+        },
+
+        [COMMANDS.USER_UPDATE]: async (params, user) => {
+            requireParams(params, ['user_id']);
+            requireSelfOrAdmin(params.user_id, user);
+            let result_user = null;
+            if (params.settings) {
+                result_user = await app.User.update(params.user_id, params.settings);
+            }
+            if (params.display_name !== undefined || params.email !== undefined) {
+                result_user = await app.User.updateProfile(params.user_id, {
+                    display_name: params.display_name,
+                    email:        params.email,
+                });
+            }
+            if (!result_user) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Nothing to update');
+            }
+            return { user: result_user };
+        },
+
+        [COMMANDS.USER_UPDATE_ROLE]: async (params, user) => {
+            requireParams(params, ['target_user_id', 'role']);
+            const parts = params.role ? params.role.split('&').filter(Boolean) : [];
+            const validRoles = new Set(app.Authz.validRoles());
+            if (!parts.every(p => validRoles.has(p))) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Invalid role value');
+            }
+            const updated = await app.User.updateRole(params.target_user_id, params.role);
+            // Broadcast so the affected user's open sessions update their
+            // capabilities/UI live, without needing to log out and back in. The
+            // server already enforces the new role on every request; this just
+            // keeps the client UI in sync immediately. Send the resolved caps so
+            // capability-based UI gates update without recomputing the policy.
+            app.broadcastEvent(EVENTS.USER_ROLE_CHANGED, {
+                user_id: params.target_user_id,
+                role:    updated.role,
+                caps:    [...app.Authz.capsForRole(updated.role)],
+            });
+            return { user: updated };
+        },
+
+        [COMMANDS.USER_DELETE]: async (params, user) => {
+            requireParams(params, ['user_id']);
+            if (params.user_id === user.user_id) {
+                throw new CommandError(ERRORS.FORBIDDEN, 'You cannot delete your own account');
+            }
+            // Refuse to delete the last account that can administer users
+            // (self-lockout guard). Capability-based so any future role that
+            // grants user-admin counts, not just the literal 'admin' token.
+            const target = await app.User.getById(params.user_id);
+            if (target && app.Authz.hasCap(target.role, CAP.USER_ADMIN)) {
+                const rows = await app.Database.all(`SELECT role FROM user_account`);
+                const admin_count = rows.filter(
+                    r => app.Authz.hasCap(r.role, CAP.USER_ADMIN)
+                ).length;
+                if (admin_count <= 1) {
+                    throw new CommandError(ERRORS.FORBIDDEN, 'Cannot delete the last admin');
+                }
+            }
+            await app.User.delete(params.user_id);
+            return {};
+        },
+
+        [COMMANDS.USER_FORCE_RESET]: async (params, user) => {
+            requireParams(params, ['target_user_id']);
+            const target = await app.User.getById(params.target_user_id);
+            if (!target) {
+                throw new CommandError(ERRORS.NOT_FOUND, 'User not found');
+            }
+            if (!target.email) {
+                throw new CommandError(ERRORS.INVALID_REQUEST,
+                    'User has no email address — cannot send a reset link');
+            }
+
+            // Send the email before the destructive changes: if email fails we
+            // haven't locked the user out (their existing password still works).
+            const token = await app.Session.createInviteToken(target.user_id, 'reset');
+            await _sendInviteEmail(app, target.email, token, 'reset');
+
+            await app.User.clearPassword(target.user_id);
+            await app.Session.invalidateAllForUser(target.user_id);
+            return {};
+        },
+
+        // Lets the login page decide, before any submission, whether the
+        // password box would be meaningful — during first-run bootstrap it
+        // isn't (see USER_LOGIN below), and showing it there just confuses
+        // whoever is claiming the very first account.
+        [COMMANDS.SYSTEM_BOOTSTRAP_STATUS]: async () => {
+            return { bootstrap: await isBootstrapWindow(app) };
+        },
+
+        [COMMANDS.USER_LOGIN]: async (params) => {
+            // `password` is intentionally NOT required here: during first-run
+            // bootstrap (see below) any submitted password is ignored, so the
+            // login page omits the field entirely rather than ask for one
+            // that does nothing.
+            requireParams(params, ['email']);
+
+            const email = params.email.trim().toLowerCase();
+            let user = await app.Database.get(
+                `SELECT * FROM user_account WHERE email = ?`, [email]
+            );
+
+            const bootstrap = await isBootstrapWindow(app);
+
+            if (!user) {
+                // Invite-only: an unknown email is rejected once the system is
+                // live. Only during genuine first-run bootstrap do we mint the
+                // very first account from this email and hand it the full owner
+                // role, then send it to password setup.
+                if (!bootstrap) {
+                    throw new CommandError(ERRORS.NOT_FOUND, 'User not found');
+                }
+                user = await app.User.getOrCreateByEmail(email);
+                await app.User.updateRole(user.user_id, 'user&puser&admin&dev');
+                return { needs_password_setup: true, user_id: user.user_id };
+            }
+
+            if (user.password_hash == null) {
+                // Passwordless account. The ONLY way to set a password is the
+                // emailed invite/reset link — except during first-run bootstrap.
+                // We do NOT leak the user_id or offer open setup otherwise.
+                if (bootstrap) {
+                    return { needs_password_setup: true, user_id: user.user_id };
+                }
+                throw new CommandError(ERRORS.FORBIDDEN,
+                    'Check your email for the link to set your password. ' +
+                    'Ask an admin to resend the invite if it has expired.');
+            }
+
+            requireParams(params, ['password']);
+            const valid = await bcrypt.compare(params.password, user.password_hash);
+            if (!valid) {
+                throw new CommandError(ERRORS.FORBIDDEN, 'Invalid password');
+            }
+
+            const token = await app.Session.createToken(user.user_id);
+            return { user: app.User.parse(user), token };
+        },
+
+        [COMMANDS.USER_SET_PASSWORD]: async (params) => {
+            requireParams(params, ['new_password']);
+
+            // Two ways in:
+            //   1. invite_token — the normal path; the token identifies the user,
+            //      so only the email recipient can claim/reset the account.
+            //   2. user_id (tokenless) — allowed ONLY during genuine first-run
+            //      bootstrap (no account has a password yet). Once the system is
+            //      live this path is closed, so a passwordless account can only
+            //      ever be claimed via its emailed invite/reset link.
+            let user_id = params.user_id;
+            if (params.invite_token) {
+                const invite = await app.Session.validateInviteToken(params.invite_token);
+                user_id = invite.user_id;
+            }
+            if (!user_id) {
+                throw new CommandError(ERRORS.INVALID_REQUEST,
+                    'Missing user_id or invite_token');
+            }
+
+            const user = await app.Database.get(
+                `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
+            );
+            if (!user) {
+                throw new CommandError(ERRORS.NOT_FOUND, 'User not found');
+            }
+
+            if (!params.invite_token) {
+                if (user.password_hash != null) {
+                    throw new CommandError(ERRORS.FORBIDDEN,
+                        'Password already set — use change password flow');
+                }
+                // Tokenless claim is permitted only while bootstrapping the very
+                // first account. Once any account has a password, the account
+                // must be claimed using its emailed invite/reset link.
+                if (!(await isBootstrapWindow(app))) {
+                    throw new CommandError(ERRORS.FORBIDDEN,
+                        'This account must be claimed using its emailed invite link');
+                }
+            }
+
+            const hash = await bcrypt.hash(params.new_password, 12);
+            await app.Database.run(
+                `UPDATE user_account SET password_hash = ? WHERE user_id = ?`,
+                [hash, user_id]
+            );
+            // Single-use: consume every invite/reset token for the account.
+            await app.Session.clearInviteTokens(user_id);
+
+            const updated_user = await app.Database.get(
+                `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
+            );
+            const token = await app.Session.createToken(updated_user.user_id);
+            return { user: app.User.parse(updated_user), token };
+        },
+
+        // Self-service password change for a logged-in user. Unlike
+        // USER_SET_PASSWORD (invite/reset/bootstrap only), this always verifies
+        // the CURRENT password first, so a hijacked session cannot silently
+        // change it. Row-level: operates solely on the caller's own account.
+        [COMMANDS.USER_CHANGE_PASSWORD]: async (params, user) => {
+            requireParams(params, ['current_password', 'new_password']);
+
+            if (user.password_hash == null) {
+                // Passwordless accounts have no current password to verify —
+                // they must claim via the emailed invite/reset link instead.
+                throw new CommandError(ERRORS.FORBIDDEN,
+                    'No password is set on this account — use the invite/reset link');
+            }
+
+            const valid = await bcrypt.compare(params.current_password, user.password_hash);
+            if (!valid) {
+                throw new CommandError(ERRORS.FORBIDDEN, 'Current password is incorrect');
+            }
+
+            if (typeof params.new_password !== 'string' || params.new_password.length < 8) {
+                throw new CommandError(ERRORS.INVALID_REQUEST,
+                    'New password must be at least 8 characters');
+            }
+
+            const hash = await bcrypt.hash(params.new_password, 12);
+            await app.Database.run(
+                `UPDATE user_account SET password_hash = ? WHERE user_id = ?`,
+                [hash, user.user_id]
+            );
+            return {};
+        },
+
+        [COMMANDS.USER_LOGOUT]: async (_params, _user, token) => {
+            await app.Session.invalidateToken(token);
+            return {};
+        },
+
+    };
+}
