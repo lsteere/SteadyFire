@@ -15,7 +15,8 @@
 #   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --user NAME       user the services run as (default: the invoking user)
 #   --matter-ref REF  matterjs-server git ref to install (default: main)
-#   --no-matter       skip matterjs-server setup
+#   --no-matter       skip matterjs-server setup (also disables the Matter
+#                     adapter in a freshly-created config.json)
 #   --no-systemd      skip unit creation/start (also skips the root check)
 #   --no-start        create units but do not enable/start them
 #
@@ -118,16 +119,25 @@ fi
 
 if [ ! -f "$PREFIX/config.json" ]; then
     say "Creating config.json from template (SQLite, data under $PREFIX/data)"
+    [ "$NO_MATTER" -eq 1 ] && say "  --no-matter: disabling the Matter adapter (config.matter.enabled = false)"
     node -e '
         const fs   = require("fs");
         const conf = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
         conf.db = { type: "sqlite", path: process.argv[2] + "/data/auto.db" };
+        // Keep the app in step with the install choice: skipping the middleware
+        // means Matter should boot disabled ("not configured"), not down. Only
+        // on a fresh config — an existing config is left for the in-app toggle.
+        if (process.argv[4] === "1") conf.matter = { ...(conf.matter || {}), enabled: false };
         fs.writeFileSync(process.argv[3], JSON.stringify(conf, null, 4));
-    ' "$RELEASE_DIR/config.example.json" "$PREFIX" "$PREFIX/config.json"
+    ' "$RELEASE_DIR/config.example.json" "$PREFIX" "$PREFIX/config.json" "$NO_MATTER"
 fi
 
 wire_release "$RELEASE_DIR"
 activate_release "$VERSION"
+
+# Trim old release dirs (keep newest 3, never the active one) — same as
+# update.sh, so re-running the installer to update doesn't let releases pile up.
+prune_releases 3
 
 # ============================================================================
 # MATTERJS-SERVER (Matter middleware — its own service, its own upstream)
