@@ -28,7 +28,7 @@ import { spawn }             from 'child_process';
 import { Transform }         from 'stream';
 import fs                    from 'fs';
 import nodemailer            from 'nodemailer';
-import { log, buildUUID }    from '../../../shared/Utils.js';
+import { log, buildUUID, scrubCids } from '../../../shared/Utils.js';
 import { EVENTS }            from '../../../shared/Shared.js';
 
 // Alert/pref priority ladder for min_priority comparisons in _isSuppressed().
@@ -613,8 +613,8 @@ export class Notification {
 
         const cfg     = this.App.config.email;
         const from    = cfg.from || cfg.user;
-        const subject = this._resolveTts(action.subject_template || alert.name, context);
-        let   body    = this._resolveTts(alert.message_template  || alert.name, context);
+        const subject = await this._renderText(action.subject_template || alert.name, context);
+        let   body    = await this._renderText(alert.message_template  || alert.name, context);
 
         // Every alert carries the time it fired, alongside the message.
         body += `\n\nTime: ${new Date().toLocaleString()}`;
@@ -715,6 +715,15 @@ export class Notification {
         return template.replace(/\{(\w+)\}/g, (match, key) => {
             return context[key] !== undefined ? String(context[key]) : match;
         });
+    }
+
+    /**
+     * Resolve a template, then scrub any cids to their "service - location - …"
+     * names via the same central resolver logs use — the single chokepoint for
+     * user-facing alert text across every channel (email, in-app, audio).
+     */
+    async _renderText(template, context) {
+        return scrubCids(this.App, this._resolveTts(template, context));
     }
 
     /**
@@ -940,7 +949,7 @@ export class Notification {
         const { sound_type, sound_id, tts_template, volume, context, alsa_device, piper_model, start_silence_ms } = audio_payload;
 
         if (sound_type === 'tts') {
-            const text = this._resolveTts(tts_template || '', context);
+            const text = await this._renderText(tts_template || '', context);
             if (!text) throw new Error('TTS text is empty after template resolution');
             await this._playTts(text, volume, alsa_device ?? null, piper_model ?? null, start_silence_ms ?? 0);
             return;
@@ -1118,9 +1127,9 @@ export class Notification {
      * Channel sender: post a stored alert to the in-app inbox.
      */
     async _sendAppNotification(action, alert, context) {
-        const message = this._resolveTts(alert.message_template || alert.name || '', context);
+        const message = await this._renderText(alert.message_template || alert.name || '', context);
         await this.postAppNotification({
-            title:      alert.name,
+            title:      await this._renderText(alert.name || '', context),
             message,
             priority:   alert.priority,
             event_type: context.event_type ?? 'alert',
