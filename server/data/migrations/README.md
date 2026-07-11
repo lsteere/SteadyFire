@@ -102,7 +102,6 @@ Caveats:
 | 0001 | `0001_baseline.sqlite.sql` | Full schema as of adoption (SQLite). |
 | 0002 | `0002_catalog.sqlite.sql`  | Developer-curated product catalog (Bucket 1). |
 | 0003 | `0003_drop-endpoint-type-dead-columns.sqlite.sql` | Remove unused columns from endpoint_type_dict. |
-| 0004 | `0004_service-image-overrides.sqlite/postgresql.sql` | Add service_image columns for three-level image override. |
 
 ## ⚠️ Dict table customization
 
@@ -120,12 +119,4 @@ This pattern lets users upgrade without losing their customizations. TBD: implem
 `0001`/`0002` currently ship **SQLite only** — SQLite is the alpha-default,
 turnkey path. A fresh PostgreSQL install is **not yet supported** (the runner
 will find no `postgres`/generic variant for these versions and skip them).
-Before PG fresh-installs are supported, add:
 
-- `0001_baseline.postgres.sql` — regenerated from the *current* PG schema
-  (`server/data/sql/pg_schema.sql` is stale as of the SQLite migration).
-- `0002_catalog.postgres.sql` — same catalog, with SQLite integer booleans
-  (`0`/`1`) converted to PG `false`/`true` for boolean-typed columns.
-
-Existing PostgreSQL deployments are unaffected — they adopt at head like any
-other pre-migration database.
