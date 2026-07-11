@@ -3,8 +3,8 @@
 // ============================================================================
 // The notes agent (claude -p) is a COLD START every run: it re-ingests the
 // system prompt, CLAUDE.md, the MCP tool catalogue and the agent prompt — all
-// uncached. Firing it every 30 min when there's nothing to do is the single
-// biggest source of wasted tokens. This script answers, over a plain WS call
+// uncached. Spawning it for a wake that has nothing to do is pure wasted
+// tokens. This script answers, over a plain WS call
 // (no model), the same question the agent's prompt asks in Step 2:
 //
 //   Is there anything NEWER than the agent's last reply to act on?

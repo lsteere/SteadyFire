@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # ============================================================================
-# notes-agent.sh — scheduled, unattended notes triage agent
+# notes-agent.sh — on-demand notes triage agent
 # ============================================================================
 # Runs Claude Code headless in the repo to triage flagged notes and (only when a
 # note's reply approves AND the working tree is clean) implement the change and
-# commit it to main, one atomic commit per note. Driven by the
-# auto-notes-agent.timer systemd unit (every 30 min).
+# commit it to main, one atomic commit per note. Spawned on demand by the server
+# when a human posts to the Notes chat (Commands._triggerNotesAgent) — there is
+# no timer; the agent runs only when you talk to it.
 #
 # Safety model:
 #   • Tools are restricted (note tools + read/edit + a small git allowlist, NO
@@ -59,9 +60,9 @@ exec 3>&- 2>/dev/null || true
 
 # ── Run gate ─────────────────────────────────────────────────────────────────
 # Cheap, non-LLM check (one WS round-trip): is there anything newer than the
-# agent's last reply to act on? Most 30-min ticks have nothing, and skipping the
-# claude spawn here avoids a full uncached cold-start run — the dominant token
-# cost. The gate also picks the model tier:
+# agent's last reply to act on? A wake can race an already-handled post, so
+# skipping the claude spawn here avoids a full uncached cold-start run — the
+# dominant token cost. The gate also picks the model tier:
 #   idle    → nothing new; skip entirely.
 #   propose → new flagged items only; this run can only propose (read-only),
 #             never apply, so a cheaper model is safe.

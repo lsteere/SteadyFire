@@ -3,8 +3,8 @@
 Runs Claude Code **headless** on the Pi to converse about flagged notes.
 **Triggered by chat:** when the user posts a message in the Notes chat
 (`chat.post`), the server wakes this script (debounced ~4s; `flock` prevents
-overlapping runs). The optional systemd timer (below) adds unattended scheduled
-pickup; the chat post is the primary trigger.
+overlapping runs). The chat post is the only trigger — the agent comes alive
+when you talk to it, and idles otherwise.
 
 The loop (all via the chat thread — `chat_get` to read, `chat_post` to reply):
 
@@ -26,7 +26,6 @@ revertable commit on `main`, the same way you commit interactively.
   on failure (e.g. usage limit) posts a ⚠️ notice to the chat via `chat-post.mjs`.
 - `chat-post.mjs` — tiny WS helper the wrapper uses to post a failure/notice
   message independent of the (possibly dead) agent.
-- `systemd/auto-notes-agent.service` / `.timer` — optional 30-min schedule.
 
 ## Safety
 - **Tools are restricted** (note_getFlagged + chat_get/chat_post + Read/Grep/Glob/
@@ -46,32 +45,15 @@ revertable commit on `main`, the same way you commit interactively.
   `AUTO_MCP_OWNER`, `mcp-bridge` deps installed). See `../mcp-bridge/README.md`.
 - The `claude` CLI is logged in as user `lsteere`.
 
-## Install the timer (OPTIONAL — only for unattended scheduled pickup)
-```bash
-sudo cp /home/lsteere/auto/scripts/systemd/auto-notes-agent.{service,timer} /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now auto-notes-agent.timer
-```
-
-## Operate
-```bash
-systemctl status auto-notes-agent.timer      # next run / state
-systemctl list-timers auto-notes-agent.timer
-sudo systemctl start auto-notes-agent.service # run once now
-tail -f /home/lsteere/auto/logs/notes-agent.log
-journalctl -u auto-notes-agent.service -e
-sudo systemctl disable --now auto-notes-agent.timer  # stop scheduling
-```
-
-## Test by hand first (recommended)
-Run the wrapper directly and watch the log before enabling the timer:
+## Test by hand
+Run the wrapper directly and watch the log:
 ```bash
 /home/lsteere/auto/scripts/notes-agent.sh
 tail -n 50 /home/lsteere/auto/logs/notes-agent.log
 ```
 
 ## Tuning
-- **Cadence:** edit `OnUnitActiveSec` in the `.timer`, then
-  `sudo systemctl daemon-reload && sudo systemctl restart auto-notes-agent.timer`.
-- **Model/cost:** add `--model sonnet` (or `opus`) to the `claude` call in
-  `notes-agent.sh` to control which model the runs use.
+- **Model/cost:** the wrapper picks the model per run from the gate tier
+  (`notes-agent-gate.mjs`) — a cheaper model when a run can only propose, the
+  strong model when it may apply. Adjust the `MODEL_ID` choices in
+  `notes-agent.sh` to change which models are used.
