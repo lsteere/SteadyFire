@@ -363,6 +363,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         <Header title={t('devices.title')} onClose={onClose} onAdd={addAction ? () => addAction() : undefined} />
         {renderTabs()}
         <main className="card-grid">
+            {view !== 'kits' && (
             <div className="grid-toolbar">
                 <button
                     className="drawer-toggle"
@@ -379,6 +380,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                     onClick={() => { setFilterOpen(true); setSortOpen(false); }}
                 />
             </div>
+            )}
 
             <BottomSheet
                 open={sortOpen}
