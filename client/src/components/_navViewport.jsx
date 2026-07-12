@@ -24,11 +24,20 @@
 // stack) so React preserves its instance — it slides out showing real content,
 // not a remounted blank — then it is dropped when the animation ends.
 
-import { useRef, useState, useLayoutEffect } from 'react';
+import { useRef, useState, useLayoutEffect, Suspense } from 'react';
 
 const DURATION = 300; // keep in sync with the nav-* keyframes in index.css
 
 const keyOf = (d, i) => `${i}-${d.page}${d._editKey ? `-${d._editKey}` : ''}`;
+
+// Shown while a lazy-loaded page chunk is fetched (route pages are code-split in
+// App.jsx). Per-pane so only the incoming page shows the spinner — the covered
+// page stays visible behind it. Reuses the shell's .connection-spinner.
+const PageFallback = () => (
+    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', padding: '2rem' }}>
+        <div className="connection-spinner" />
+    </div>
+);
 
 export default function NavViewport({ stack, renderPage }) {
     const prevRef         = useRef(stack);
@@ -89,7 +98,9 @@ export default function NavViewport({ stack, renderPage }) {
                 const key = keyOf(descriptor, i);
                 return (
                     <div key={key} className={paneClass(key)} {...(active ? null : { inert: '' })}>
-                        {renderPage(descriptor, active)}
+                        <Suspense fallback={<PageFallback />}>
+                            {renderPage(descriptor, active)}
+                        </Suspense>
                     </div>
                 );
             })}
@@ -98,7 +109,9 @@ export default function NavViewport({ stack, renderPage }) {
                 finished sliding out. Rendered last so it sits on top. */}
             {exiting && (
                 <div key={exiting.key} className={paneClass(exiting.key)} inert="">
-                    {renderPage(exiting.descriptor, false)}
+                    <Suspense fallback={<PageFallback />}>
+                        {renderPage(exiting.descriptor, false)}
+                    </Suspense>
                 </div>
             )}
         </>

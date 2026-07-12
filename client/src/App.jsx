@@ -8,7 +8,7 @@
 //   • Page navigation via a single page stack
 //   • Toast notifications
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
 import { COMMANDS, EVENTS } from '../../shared/Shared.js';
 import { parseId }          from '../../shared/cid.js';
@@ -25,38 +25,44 @@ import SetPasswordPage    from './components/pageSetPassword.jsx';
 
 import Header                    from './components/_header.jsx';
 import ConnectionNotice          from './components/_connectionNotice.jsx';
-import DevicesPage               from './components/pageDevices.jsx';
-import HomePage                  from './components/pageHome.jsx';
-import ModalCommission           from './components/_modalCommission.jsx';
-import ServiceDetailPage         from './components/pageServiceDetail.jsx';
-import ContainerDetailPage       from './components/pageContainerDetail.jsx';
-import DevicePropertiesPage      from './components/pageDeviceProperties.jsx';
-import DeviceControlPage         from './components/pageDeviceControl.jsx';
-import WatchManagerPage          from './components/pageWatches.jsx';
-import LocationManagerPage       from './components/pageLocations.jsx';
-import RoutineManagerPage        from './components/pageRoutines.jsx';
-import RoutineEditPage           from './components/pageRoutineEdit.jsx';
-import WatchEditPage             from './components/pageWatchEdit.jsx';
-import ServiceBehaviorsPage      from './components/pageServiceBehaviors.jsx';
-import ScheduleManagerPage       from './components/pageSchedules.jsx';
-import ScheduleEditPage          from './components/pageScheduleEdit.jsx';
-import CurvesPage                from './components/pageCurves.jsx';
-import CurveEditPage             from './components/pageCurveEdit.jsx';
-import SpecialDatesPage          from './components/pageSpecialDates.jsx';
-import UserSettingsPage          from './components/pageUserSettings.jsx';
-import AccountPage                from './components/pageAccount.jsx';
-import ServerConfigPage          from './components/pageServerConfig.jsx';
-import MatterConfigPage          from './components/pageMatterConfig.jsx';
-import YoLinkConfigPage          from './components/pageYoLinkConfig.jsx';
-import UserAdminPage             from './components/pageUserAdmin.jsx';
-import UserEditPage              from './components/pageUserEdit.jsx';
-import AlertsPage               from './components/pageAlerts.jsx';
-import AlertEditPage            from './components/pageAlertEdit.jsx';
-import ModeEditPage             from './components/pageModeEdit.jsx';
-import NotesPage                 from './components/pageNotes.jsx';
 import Toast                     from './components/_toast.jsx';
 import QuickCaptureFab           from './components/_quickCaptureFab.jsx';
 import NavViewport              from './components/_navViewport.jsx';
+
+// Route pages are lazy-loaded — each becomes its own chunk fetched on first
+// navigation, keeping the initial bundle small. The Suspense boundary lives in
+// _navViewport.jsx. LoginPage/SetPasswordPage stay eager (auth entry, rendered
+// before the shell). ModalCommission is lazy too, which pulls the jsqr QR
+// library into its chunk so it only loads when the commission modal opens.
+const DevicesPage          = lazy(() => import('./components/pageDevices.jsx'));
+const HomePage             = lazy(() => import('./components/pageHome.jsx'));
+const ModalCommission      = lazy(() => import('./components/_modalCommission.jsx'));
+const ServiceDetailPage    = lazy(() => import('./components/pageServiceDetail.jsx'));
+const ContainerDetailPage  = lazy(() => import('./components/pageContainerDetail.jsx'));
+const DevicePropertiesPage = lazy(() => import('./components/pageDeviceProperties.jsx'));
+const DeviceControlPage    = lazy(() => import('./components/pageDeviceControl.jsx'));
+const WatchManagerPage     = lazy(() => import('./components/pageWatches.jsx'));
+const LocationManagerPage  = lazy(() => import('./components/pageLocations.jsx'));
+const RoutineManagerPage   = lazy(() => import('./components/pageRoutines.jsx'));
+const RoutineEditPage      = lazy(() => import('./components/pageRoutineEdit.jsx'));
+const WatchEditPage        = lazy(() => import('./components/pageWatchEdit.jsx'));
+const ServiceBehaviorsPage = lazy(() => import('./components/pageServiceBehaviors.jsx'));
+const ScheduleManagerPage  = lazy(() => import('./components/pageSchedules.jsx'));
+const ScheduleEditPage     = lazy(() => import('./components/pageScheduleEdit.jsx'));
+const CurvesPage           = lazy(() => import('./components/pageCurves.jsx'));
+const CurveEditPage        = lazy(() => import('./components/pageCurveEdit.jsx'));
+const SpecialDatesPage     = lazy(() => import('./components/pageSpecialDates.jsx'));
+const UserSettingsPage     = lazy(() => import('./components/pageUserSettings.jsx'));
+const AccountPage          = lazy(() => import('./components/pageAccount.jsx'));
+const ServerConfigPage     = lazy(() => import('./components/pageServerConfig.jsx'));
+const MatterConfigPage     = lazy(() => import('./components/pageMatterConfig.jsx'));
+const YoLinkConfigPage     = lazy(() => import('./components/pageYoLinkConfig.jsx'));
+const UserAdminPage        = lazy(() => import('./components/pageUserAdmin.jsx'));
+const UserEditPage         = lazy(() => import('./components/pageUserEdit.jsx'));
+const AlertsPage           = lazy(() => import('./components/pageAlerts.jsx'));
+const AlertEditPage        = lazy(() => import('./components/pageAlertEdit.jsx'));
+const ModeEditPage         = lazy(() => import('./components/pageModeEdit.jsx'));
+const NotesPage            = lazy(() => import('./components/pageNotes.jsx'));
 
 import { applyClusterStateToEndpoints, applyClusterStateToDevices, nodeCidOf, firstServiceEpFilter } from './utils/helpers.js';
 import { useNavStack, STACK_KEY } from './hooks/useNavStack.js';
