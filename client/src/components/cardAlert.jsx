@@ -20,7 +20,7 @@
 
 import { useState } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { RunIcon, LockIcon } from '../utils/Icons.jsx';
+import { RunIcon, LockIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { PRIORITY_STYLE } from '../utils/priority.js';
 import EditableCard from './_editableCard.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -82,7 +82,7 @@ export default function CardAlert({ alert, send, onOpenEdit, onDelete, onUpdate,
             enabled={!!alert.is_active}
             name={alert.name}
             nameAccessories={<>
-                {!!alert.is_system && <LockIcon />}
+                {!!alert.is_system && <LockIcon size={ICON_SIZE_SM} />}
                 {!!alert.is_emergency && <PriorityBadge priority="emergency" />}
                 {!!alert.is_system && (
                     <span style={{ fontSize: '0.72rem', fontWeight: 600, padding: '1px 7px', borderRadius: 10, background: 'var(--surface2)', color: 'var(--text-muted)' }}>{t('cardalert.system')}</span>
