@@ -40,10 +40,18 @@
 /* Current ⇄ Archived view toggle (mirrors the .tab pattern used elsewhere). */
 .viewTabs {
     display: flex;
+    align-items: center;
     gap: 4px;
     padding: 6px 12px;
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
+}
+
+/* Right-aligned action area on the tab line (Filter on Current, Sort on Archived). */
+.tabActions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
 }
 
 .tab {

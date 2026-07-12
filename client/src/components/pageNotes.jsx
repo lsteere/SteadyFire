@@ -937,14 +937,6 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
             title={t('nav.notes')}
             onClose={onClose}
             onAdd={view === 'current' ? () => setTypeSheetOpen(true) : undefined}
-            actions={view === 'current' ? (
-                <FilterButton
-                    count={filters.length}
-                    flashing={filterFlashing}
-                    title={t('notes.filter')}
-                    onClick={() => setFilterSheetOpen(true)}
-                />
-            ) : undefined}
         >
             {isDev && <NotesChat send={send} connected={connected} user={user} flagCount={flagCount} />}
 
@@ -957,6 +949,24 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                     className={`${styles.tab}${view === 'archived' ? ' ' + styles.tabActive : ''}`}
                     onClick={() => setView('archived')}
                 >{t('notes.tab_archived')}</button>
+                <div className={styles.tabActions}>
+                    {view === 'current' ? (
+                        <FilterButton
+                            count={filters.length}
+                            flashing={filterFlashing}
+                            title={t('notes.filter')}
+                            onClick={() => setFilterSheetOpen(true)}
+                        />
+                    ) : (
+                        <button
+                            className="drawer-toggle"
+                            onClick={() => setArchiveSortOpen(true)}
+                            title={t('notes.sort')}
+                        >
+                            <SortIcon />{` = ${t(`notes.sort_${archiveSort === 'name' ? 'card_name' : 'archive_date'}`)}`}
+                        </button>
+                    )}
+                </div>
             </div>
 
             {view === 'archived' ? (
@@ -974,15 +984,6 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                             <p>{t('notes.nothing_archived_hint')}</p>
                         </div>
                     ) : (<>
-                        <div className="grid-toolbar">
-                            <button
-                                className="drawer-toggle"
-                                onClick={() => setArchiveSortOpen(true)}
-                                title={t('notes.sort')}
-                            >
-                                <SortIcon />{` = ${t(`notes.sort_${archiveSort === 'name' ? 'card_name' : 'archive_date'}`)}`}
-                            </button>
-                        </div>
                         {sortArchived(archived, archivedItems, archiveSort).map(entry => (
                             entry.kind === 'card'
                                 ? <ArchivedCard key={`c-${entry.card.card_id}`} card={entry.card} onUnarchive={() => unarchive(entry.card)} />
