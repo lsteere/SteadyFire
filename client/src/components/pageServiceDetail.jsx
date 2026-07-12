@@ -23,7 +23,7 @@ import {
     deviceCardStatus,
     formatElapsedSince,
 } from '../utils/helpers.js';
-import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
+import { EndpointIcon, DeviceBadges, ServiceOptionIcon } from './_deviceComponents.jsx';
 import Header                          from './_header.jsx';
 import BottomSheet, { ADD_LOCATION, locationOptions }  from './_bottomSheet.jsx';
 import Sheet                           from './_sheet.jsx';
@@ -1209,14 +1209,25 @@ export default function ServiceDetailPage({
                     // Labels come from the centralized location-aware resolver
                     // (useLabel().fromCid) so a service with no user-set name shows
                     // "Type (Location)" — never the raw cid.
+                    // Dedup by on_off_cluster_cid — the same service can surface
+                    // under more than one entry in `devices`, which would list it
+                    // multiple times in the picklist.
+                    const indicatorByCid = new Map();
+                    for (const d of devices || []) {
+                        for (const s of d.services || []) {
+                            if (s.on_off_cluster_cid && !indicatorByCid.has(s.on_off_cluster_cid)) {
+                                indicatorByCid.set(s.on_off_cluster_cid, {
+                                    value: s.on_off_cluster_cid,
+                                    label: label.fromCid(s.on_off_cluster_cid).qualified,
+                                    icon:  <ServiceOptionIcon icon_name={s.icon_name} />,
+                                });
+                            }
+                        }
+                    }
                     const indicatorOptions = [
                         { value: '', label: t('detail.indicator_none') },
-                        ...(devices || []).flatMap(d => (d.services || [])
-                            .filter(s => s.on_off_cluster_cid)
-                            .map(s => ({
-                                value: s.on_off_cluster_cid,
-                                label: label.fromCid(s.on_off_cluster_cid).qualified,
-                            }))),
+                        ...[...indicatorByCid.values()]
+                            .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })),
                     ];
                     const indicatorLabel = (svc) => {
                         const cid = svc.override_indicator_cid ?? null;
@@ -1291,10 +1302,10 @@ export default function ServiceDetailPage({
                                             style={{ cursor: 'pointer' }}
                                             onClick={() => setIndicatorSheetSvc(svc)}
                                         >
-                                            <span className="dim">{t('detail.hold_indicator')}</span>
-                                            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                                <span className="font-md">{indicatorLabel(svc)}</span>
-                                                <ForwardIcon />
+                                            <span className="dim" style={{ flexShrink: 0 }}>{t('detail.hold_indicator')}</span>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
+                                                <span className="font-md" style={{ whiteSpace: 'normal', textAlign: 'right', wordBreak: 'break-word', minWidth: 0 }}>{indicatorLabel(svc)}</span>
+                                                <span style={{ flexShrink: 0, display: 'inline-flex' }}><ForwardIcon /></span>
                                             </span>
                                         </div>
                                     )}
