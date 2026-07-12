@@ -89,9 +89,6 @@ export default function CurvesPage({ open, active = true, send, onClose, onOpenC
     return (
         <Page open={open} title={t('nav.curves')} onClose={onClose} onAdd={() => onOpenCurveEdit(null)}>
             <main className="card-grid">
-                <div className="grid-section-header font-lg">
-                    <span className="font-sm dim" style={{ display: 'block', fontWeight: 'normal' }}>{t('curves.hint')}</span>
-                </div>
                 {renderCurves()}
             </main>
 
