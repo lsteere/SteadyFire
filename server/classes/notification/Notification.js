@@ -300,6 +300,12 @@ export class Notification {
             : 'node.online';
 
         await this.triggerSystem(key, {
+            // Expose the canonical {triggering_device_name} token (the only
+            // "Device Name" token in the picker / TEMPLATE_TOKENS) alongside the
+            // legacy {node_name} the seeded templates use, so a user who edits an
+            // offline/online alert with the documented token gets the name, not
+            // the literal placeholder.
+            triggering_device_name: context.node_name,
             ...context,
             allowed_channels:   allowed,
             bypass_suppression: bypass,
@@ -1092,8 +1098,8 @@ export class Notification {
             await this.App.Database.run(
                 `INSERT INTO notification_log
                     (log_id, user_id, alert_id, channel_type, event_type,
-                     title, message, priority, status, error_msg, sent_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                     title, message, priority, status, error_msg, sent_at, target_cid)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     log_id,
                     log_entry.user_id   ?? null,
@@ -1106,6 +1112,7 @@ export class Notification {
                     log_entry.status,
                     log_entry.error_msg ?? null,
                     sent_at,
+                    log_entry.target_cid ?? null,
                 ]
             );
             return log_id;
@@ -1135,14 +1142,38 @@ export class Notification {
             event_type: context.event_type ?? 'alert',
             alert_id:   alert.alert_id ?? null,
             user_id:    action?.user_id ?? null,
+            target_cid: this._targetCidFromContext(context),
         });
+    }
+
+    /**
+     * The composite ID the notification is "about", for the in-app inbox's
+     * tap-to-open deep link. Picks the most specific navigable subject the
+     * execution context carries, in priority order:
+     *
+     *   1. context.target_cid    — an explicit override from the caller
+     *   2. triggering_group_cid  — the group whose member fired the watch
+     *   3. triggering_cluster_cid— the service (endpoint) whose attribute fired
+     *   4. node_cid              — the device (offline/online system alerts)
+     *   5. routine_cid           — the routine that posted the notification
+     *
+     * Returns null when nothing navigable is present (row stays non-clickable).
+     * The client's navigateToCid() resolves the cid's kind and opens its page.
+     */
+    _targetCidFromContext(context = {}) {
+        return context.target_cid
+            ?? context.triggering_group_cid
+            ?? context.triggering_cluster_cid
+            ?? context.node_cid
+            ?? context.routine_cid
+            ?? null;
     }
 
     /**
      * Persist an in-app notification and broadcast it to connected clients.
      * Reusable by both the channel sender and routine "app notification" actions.
      */
-    async postAppNotification({ title, message, priority = 'normal', event_type = 'alert', alert_id = null, user_id = null }) {
+    async postAppNotification({ title, message, priority = 'normal', event_type = 'alert', alert_id = null, user_id = null, target_cid = null }) {
         const log_id = await this._log({
             user_id,
             alert_id,
@@ -1152,11 +1183,12 @@ export class Notification {
             message,
             priority,
             status:       'delivered',
+            target_cid,
         });
         if (!log_id) return null;
 
         this.App.Client?.broadcastEvent(EVENTS.NOTIFICATION_POSTED, {
-            log_id, title, message, priority, event_type,
+            log_id, title, message, priority, event_type, target_cid,
         });
         return log_id;
     }
@@ -1167,7 +1199,7 @@ export class Notification {
     async getInbox(user) {
         const isAdmin = this._userHasRole(user?.user_id, 'admin');
         return this.App.Database.all(
-            `SELECT log_id, alert_id, event_type, title, message, priority, sent_at
+            `SELECT log_id, alert_id, event_type, title, message, priority, sent_at, target_cid
              FROM notification_log
              WHERE channel_type = 'app_notification' AND acked_at IS NULL
                ${isAdmin ? '' : "AND event_type <> 'system'"}

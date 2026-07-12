@@ -38,7 +38,7 @@
 //   - Automation triggers or events
 // ============================================================================
 
-import { log }                      from '../../../shared/Utils.js';
+import { log, cidName }             from '../../../shared/Utils.js';
 import { buildId }                  from '../../../shared/cid.js';
 import { EVENTS }                   from '../../../shared/Shared.js';
 import { Node as NodeDef }          from './Node.js';
@@ -271,18 +271,17 @@ export class SyncService {
         this.App.DeviceService.clearIndexByFabric(Adapter.Fabric.fabric_cid);
 
         for (const Node_Info of node_list) {
-            const node_cid       = buildId(Adapter.protocol, Adapter.Fabric.fabric_id, Node_Info.node_id);
-            const current_status = tracked_nodes.get(node_cid);
+            const node_cid = buildId(Adapter.protocol, Adapter.Fabric.fabric_id, Node_Info.node_id);
 
             // Mark this node as seen — remove from tracking set regardless of availability
             tracked_nodes.delete(node_cid);
 
-            // Node is reachable. If it was OFFLINE, restore it before syncing.
-            // _handleNodeRestored() clears broken flags and sets status to ONLINE.
-            if (current_status === 2) {
-                log(this.App, 'INFO', 'SyncService._syncNodes', `Node returned to fabric: ${node_cid}`);
-                await this._handleNodeRestored(node_cid);
-            }
+            // NOTE: presence in the commissioned-node list says nothing about
+            // reachability — getNodeList() returns every commissioned node,
+            // including unreachable ones. Restoring an OFFLINE node here fired a
+            // false "back online" alert (immediately followed by an "offline"
+            // one) on every boot. _syncNode() below owns the restore: it checks
+            // Node_Info.available and restores only a genuinely reachable node.
 
             try {
                 // Cache is already primed by getNodeList() — _syncNode() can
@@ -428,9 +427,9 @@ export class SyncService {
             return;
         }
 
-        // Node is reachable. If it was OFFLINE (incremental path), restore it first.
-        // In the full sync path, _handleNodeRestored() ran in _syncNodes() before
-        // this call, so current_status will already be 1 and this is a no-op.
+        // Node is reachable. If it was OFFLINE, restore it before syncing —
+        // this is THE restore path for both full and incremental sync (the
+        // availability flag is only known here, so _syncNodes() cannot do it).
         const wasOffline = current_status === 2;
         if (wasOffline) {
             await this._handleNodeRestored(Node.node_cid);
@@ -589,7 +588,33 @@ export class SyncService {
         }
     }
 
+    /**
+     * Guarantee a node is present in the DeviceService index, hydrating it
+     * (plus its endpoints) from the database when missing. The offline/restore
+     * handlers can fire while the index is empty or partial — during the boot
+     * full-sync window (clearIndexByFabric has run, re-indexing hasn't) — and
+     * everything downstream that renders a user-facing name (cidName, scrubCids)
+     * resolves through the index. Without this, those alerts show the raw cid.
+     *
+     * @param {string} node_cid
+     */
+    async _ensureNodeIndexed(node_cid) {
+        if (this.App.DeviceService.getNode(node_cid)) return;
+
+        const row = await this.App.Database.get(
+            'SELECT * FROM node WHERE node_cid = ?', [node_cid]);
+        if (!row) return;   // unknown node — nothing to hydrate
+
+        const Node = new NodeDef(row);
+        this.App.DeviceService.indexNode(Node);
+        await this._indexEndpointsFromDatabase(Node);
+    }
+
     async _handleNodeOffline(node_cid) {
+        // The handler mutates the indexed Node and renders a user-facing name —
+        // make sure the node is resolvable even mid-boot-sync.
+        await this._ensureNodeIndexed(node_cid);
+
         // The device's tier sets both how loudly we log and how (or whether) the
         // user is notified. benign = INFO (offline is normal), non_critical =
         // WARN, critical = ERROR. The tier-driven offline alert fires below, so
@@ -629,8 +654,11 @@ export class SyncService {
 
         this.App.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, status: 2, offline_tier: tier });
 
-        const offline_names = await this.App.Device.getName({ node_cid });
-        const offline_name  = offline_names.length > 0 ? offline_names.join(', ') : node_cid;
+        // Derive the node's display label (service type + location) the same way
+        // the UI and log scrubber do. device_service.name is NULL by design until
+        // a user renames, so getName() would yield nothing here and the alert
+        // would print the raw cid — cidName resolves to a real name instead.
+        const offline_name = await cidName(this.App, node_cid);
 
         // Channels per tier come from the house offline_policy (config), not from
         // hard-coded rules. benign stays silent.
@@ -651,6 +679,9 @@ export class SyncService {
      * @param {string} node_cid
      */
     async _handleNodeRestored(node_cid) {
+        // Same mid-boot-sync guard as _handleNodeOffline.
+        await this._ensureNodeIndexed(node_cid);
+
         log(this.App, 'INFO', 'SyncService._handleNodeRestored', `Restoring node: ${node_cid}`);
 
         this._restoringNodes.add(node_cid);
@@ -689,8 +720,8 @@ export class SyncService {
 
         this.App.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, status: 1, offline_tier: tier });
 
-        const online_names = await this.App.Device.getName({ node_cid });
-        const online_name  = online_names.length > 0 ? online_names.join(', ') : node_cid;
+        // Same derived-label resolution as the offline path (see _handleNodeOffline).
+        const online_name = await cidName(this.App, node_cid);
 
         // Recovery notification follows the same tier policy as offline. Most
         // tiers stay quiet on recovery (no "back online" ping); critical

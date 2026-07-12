@@ -61,7 +61,7 @@ function reorder(arr, from, to) {
 // button, plus Ack-all in the header. Hidden when empty. System alerts (admin-
 // only; the server already filters) are flagged with a SYSTEM tag.
 
-function NotificationsCard({ notifications, onAck, onAckAll }) {
+function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
     const { t } = useT();
     const { settings } = useUser();
     if (!notifications || notifications.length === 0) return null;
@@ -79,14 +79,24 @@ function NotificationsCard({ notifications, onAck, onAckAll }) {
                 </button>
             </div>
             <div className="card">
-                {notifications.map(n => (
+                {notifications.map(n => {
+                    const canOpen = !!n.target_cid && !!onOpen;
+                    return (
                     <div key={n.log_id} className="drawer-item drawer-item--spread">
-                        <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                        <div
+                            style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere', cursor: canOpen ? 'pointer' : 'default' }}
+                            role={canOpen ? 'button' : undefined}
+                            tabIndex={canOpen ? 0 : undefined}
+                            title={canOpen ? t('home.notification_open') : undefined}
+                            onClick={canOpen ? () => onOpen(n.target_cid) : undefined}
+                            onKeyDown={canOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(n.target_cid); } } : undefined}
+                        >
                             <span className="font-md">
                                 {n.event_type === 'system' && (
                                     <span className="font-xs" style={{ color: 'var(--palette-amber)', marginRight: 6 }}>{t('home.system_tag')}</span>
                                 )}
                                 {n.title}
+                                {canOpen && <span className="font-xs dim" style={{ marginLeft: 6 }} aria-hidden="true">›</span>}
                             </span>
                             {n.message && <span className="font-sm dim">{n.message}</span>}
                             {n.sent_at && <span className="font-xs dim">{formatDateTime(n.sent_at, settings)}</span>}
@@ -99,7 +109,8 @@ function NotificationsCard({ notifications, onAck, onAckAll }) {
                             {t('home.ack')}
                         </button>
                     </div>
-                ))}
+                    );
+                })}
             </div>
         </>
     );
@@ -129,6 +140,7 @@ export default function HomePage({
     onRoutinesChange,
     onTriggersChange,
     onOpenRoutineEdit,
+    onOpenNotification,
     user,
 }) {
     const { settings } = useUser();
@@ -456,7 +468,7 @@ export default function HomePage({
         return (
             <main className="card-grid">
                 {modeBar}
-                <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} />
+                <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onOpenNotification} />
                 <div className="empty-state">
                     <h2>{t('home.no_favourites')}</h2>
                     <p>{t('home.fav_hint_1')}<FavoriteIcon />{t('home.fav_hint_2')}</p>

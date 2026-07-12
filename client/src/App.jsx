@@ -874,6 +874,30 @@ export default function App() {
         controlTarget: opts?.controlTarget ?? null,
         _editKey:     Date.now(),
     });
+    // Open whatever a notification is "about" (its target_cid): a device/service,
+    // a group, or a routine — the client twin of the server's
+    // _targetCidFromContext. Routes by cid kind (Rout./Group./protocol-prefixed
+    // device cid). Silently no-ops for an absent or no-longer-existing target so
+    // a stale notification can never land on a blank page.
+    const navigateToCid = (cid) => {
+        if (!cid) return;
+        const { type_id, node_cid, endpoint_cid } = parseId(cid);
+        if (type_id === 'Rout') {
+            if ((routines || []).some(r => r.routine_cid === cid)) openRoutineEdit(cid);
+            return;
+        }
+        if (type_id === 'Group') {
+            if ((groups || []).some(g => g.cluster_group_cid === cid)) openDeviceOrService(null, null, cid);
+            return;
+        }
+        // Otherwise a protocol device/service cid: land on that service (or the
+        // device's first service when the target is only node-deep, e.g. an
+        // offline/online alert).
+        if (node_cid && (devices || []).some(d => d.node_cid === node_cid)) {
+            openDeviceOrService(node_cid, endpoint_cid ?? null);
+        }
+    };
+
     const openServiceBehaviors      = (node_cid, service) => pushPage({ page: 'service_behaviors', node_cid, service });
     const openGroupBehaviors        = (group) => pushPage({ page: 'service_behaviors', group });
     const openSettingsManager       = () => pushPage({ page: 'settings' });
@@ -1069,6 +1093,7 @@ export default function App() {
                         onRoutinesChange={setRoutines}
                         onTriggersChange={setTriggers}
                         onOpenRoutineEdit={openRoutineEdit}
+                        onOpenNotification={navigateToCid}
                         user={user}
                     />
                 );
