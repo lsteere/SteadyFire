@@ -34,6 +34,7 @@ import { useState, useEffect, useRef } from 'react';
 import { flushSync, createPortal } from 'react-dom';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useT } from '../context/I18nContext.jsx';
+import { locationPathFull } from '../utils/helpers.js';
 
 // Shared "Clear Filters" action row for filter sheets. Prepend it to the
 // options list so it sits at the top; `active` = whether any filter is set
@@ -54,6 +55,25 @@ export const clearFiltersOption = (active) =>
 //   ...newItemOption(ADD_SCHEDULE, t('noun.schedule'), !!onCreateSchedule)
 export const newItemOption = (value, noun, enabled = true) =>
     enabled ? [{ value, labelKey: 'picker.new_item', labelVars: { noun }, action: true, atTop: true }] : [];
+
+// Shared location-picker options: "— No location —" first, then every location
+// by its full " › " path, alphabetical. Pass addNew:true to include the
+// "＋ New location…" action row (value = ADD_LOCATION) — only for hosts that
+// can push the location editor.
+export const ADD_LOCATION = '__add_location__';
+export function locationOptions(locations, t, { addNew = false } = {}) {
+    const opts = [{ value: null, label: t('detail.no_location') }];
+    for (const loc of (locations || [])) {
+        opts.push({ value: loc.location_id, label: locationPathFull(loc.location_id, locations) });
+    }
+    opts.sort((a, b) => {
+        if (a.value === null) return -1;
+        if (b.value === null) return 1;
+        return a.label.localeCompare(b.label);
+    });
+    if (addNew) opts.push(...newItemOption(ADD_LOCATION, t('noun.location')));
+    return opts;
+}
 
 export default function BottomSheet({ open, title, options, value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, scrollToActive = false }) {
     const { t } = useT();

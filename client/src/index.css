@@ -520,7 +520,9 @@ header h1 {
     position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.5);
-    z-index: 500;
+    /* Above .modal-overlay (1000): sheets can be opened FROM a modal (e.g. the
+       commissioning setup panel's location picker); the reverse never happens. */
+    z-index: 1100;
     display: flex;
     align-items: flex-end;
 }
@@ -1650,6 +1652,10 @@ textarea:focus { border-color: var(--accent); }
     display: flex;
     flex-direction: column;
     gap: 16px;
+    /* A modal taller than the viewport (e.g. commissioning a many-service
+       device) scrolls inside itself instead of clipping. */
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
 }
 
 .modal p  { color: var(--text-muted); line-height: 1.5; }

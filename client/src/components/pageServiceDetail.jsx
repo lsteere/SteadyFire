@@ -25,7 +25,7 @@ import {
 } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
 import Header                          from './_header.jsx';
-import BottomSheet, { newItemOption }  from './_bottomSheet.jsx';
+import BottomSheet, { ADD_LOCATION, locationOptions }  from './_bottomSheet.jsx';
 import Sheet                           from './_sheet.jsx';
 import EventLogSection                 from './_eventLogSection.jsx';
 import BehaviorsSection                 from './_behaviorsSection.jsx';
@@ -69,30 +69,8 @@ function locationPath(location_id, locations) {
     return parts.length > 0 ? parts.join(' › ') : null;
 }
 
-// Sentinel value for the "add new location" action row in the location picker.
-const ADD_LOCATION = '__add_location__';
-
-function buildLocationOptions(locations, t) {
-    const opts = [{ value: null, label: t('detail.no_location') }];
-    for (const loc of (locations || [])) {
-        const parts = [];
-        let current = loc;
-        while (current) {
-            parts.unshift(current.name);
-            current = locations.find(l => l.location_id === current.parent_id);
-        }
-        opts.push({ value: loc.location_id, label: parts.join(' › ') });
-    }
-    opts.sort((a, b) => {
-        if (a.value === null) return -1;
-        if (b.value === null) return 1;
-        return a.label.localeCompare(b.label);
-    });
-    // Hoisted to the top: tappable action row that opens the location editor
-    // (action: true → no checkmark, doesn't auto-close the sheet).
-    opts.push(...newItemOption(ADD_LOCATION, t('noun.location')));
-    return opts;
-}
+// Location picker options come from the shared locationOptions() builder in
+// _bottomSheet.jsx; this page adds the "＋ New location…" row (addNew: true).
 
 // ---- LevelSlider ------------------------------------------------------------
 // Vertical brightness slider for Level Control endpoints (cluster 8).
@@ -909,7 +887,7 @@ export default function ServiceDetailPage({
                 <BottomSheet
                     open={locationSheetOpen}
                     title={t('detail.location')}
-                    options={buildLocationOptions(locations, t)}
+                    options={locationOptions(locations, t, { addNew: true })}
                     value={device.location_id}
                     onSelect={handleLocationSelect}
                     onClose={() => setLocationSheetOpen(false)}

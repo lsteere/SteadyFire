@@ -3,6 +3,11 @@
 // ============================================================================
 // Handles both QR scanning and manual code entry for Matter commissioning.
 //
+// After a successful commission, a setup panel always offers optional service
+// names and a device location. Services whose label would collide with a
+// same-type twin (a sibling on this device, or an existing service that would
+// share the same location) carry an amber nudge urging a name.
+//
 // Camera strategy:
 //   • Enumerates rear-facing cameras on open, scores them to prefer main lens.
 //   • Restores the previously-selected camera via localStorage.
@@ -11,9 +16,10 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import jsQR from 'jsqr';
-import { extractSetupCode, OFFLINE_TIERS } from '../utils/helpers.js';
+import { extractSetupCode, OFFLINE_TIERS, serviceLabel, locationPathParts, locationPathFull } from '../utils/helpers.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 
+import BottomSheet, { locationOptions } from './_bottomSheet.jsx';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import styles from './_modalCommission.module.css';
 import { useT } from '../context/I18nContext.jsx';
@@ -61,7 +67,7 @@ const CAMERA_AVAILABLE =
     window.isSecureContext &&
     !!navigator.mediaDevices?.getUserMedia;
 
-export default function Commission({ open, onClose, onCommission, newlyCommissionedDevice, send }) {
+export default function Commission({ open, onClose, onCommission, newlyCommissionedDevice, send, devices = [], locations = [] }) {
     const { t } = useT();
     useBodyScrollLock(open);
 
@@ -73,9 +79,11 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
     const [busy,         setBusy]         = useState(false);
     const [multipleCams, setMultipleCams] = useState(false);
 
-    // Post-commission state — drives the optional service-naming panel.
+    // Post-commission state — drives the service setup panel (names + location).
     const [commissioned, setCommissioned] = useState(false);
-    const [nameInputs,   setNameInputs]   = useState({});  // endpoint_cid → input string
+    const [nameInputs,   setNameInputs]   = useState({});    // endpoint_cid → input string
+    const [locationId,   setLocationId]   = useState(null);  // buffered — saved with the names
+    const [locSheetOpen, setLocSheetOpen] = useState(false);
     const [savingNames,  setSavingNames]  = useState(false);
     const [tier,         setTier]         = useState('non_critical');  // offline_tier picker
 
@@ -255,54 +263,64 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
         }
     }
 
-    // ── Same-type-group detection for the optional naming panel ───────────
-    // Build the list of services on the new device that share their endpoint
-    // type with at least one sibling. Defaults are auto-numbered.
-    const sameTypeServices = (() => {
+    // ── Post-commission setup panel ────────────────────────────────────────
+    // Every service on the new device gets an optional name input, plus one
+    // shared location pick for the device. A service is flagged as a twin when
+    // the label resolver would have to fall back to a bare ordinal to tell it
+    // apart: a sibling on this device shares its base label (power-strip case),
+    // or an existing service elsewhere has the same base label AND the same
+    // location path. Recomputed against the buffered location pick, so choosing
+    // a distinct room clears the nudge live.
+    const newServices = (() => {
         if (!commissioned || !newlyCommissionedDevice?.services) return [];
-        const counts = new Map();
-        for (const s of newlyCommissionedDevice.services) {
-            const key = s.endpoint_type_name || s.icon_name || t('device.service');
-            counts.set(key, (counts.get(key) || 0) + 1);
+        const myPath = locationPathParts(locationId, locations).join(' › ');
+
+        // Peer universe — mirrors LabelContext's svcEntries: real devices only,
+        // excluding the new device itself.
+        const peers = [];
+        for (const d of (devices || [])) {
+            if (d.is_group || d.is_kit || d.device_cid === newlyCommissionedDevice.device_cid) continue;
+            for (const s of (d.services || [])) {
+                if (!s.endpoint_cid) continue;
+                peers.push({
+                    baseLabel: serviceLabel(s),
+                    path:      locationPathParts(s.location_id ?? d.location_id ?? null, locations).join(' › '),
+                });
+            }
         }
-        const numbering = new Map();
-        return newlyCommissionedDevice.services
-            .filter(s => {
-                const key = s.endpoint_type_name || s.icon_name || t('device.service');
-                return counts.get(key) > 1;
-            })
-            .map(s => {
-                const key = s.endpoint_type_name || s.icon_name || t('device.service');
-                const n   = (numbering.get(key) || 0) + 1;
-                numbering.set(key, n);
-                return {
-                    endpoint_cid: s.endpoint_cid,
-                    type_name:    key,
-                    default_name: s.name || `${key} ${n}`,
-                };
-            });
+
+        const services = newlyCommissionedDevice.services.filter(s => s.endpoint_cid);
+        const typeCounts = new Map();
+        for (const s of services) {
+            const label = serviceLabel(s);
+            typeCounts.set(label, (typeCounts.get(label) || 0) + 1);
+        }
+        return services.map(s => {
+            const label = serviceLabel(s);
+            return {
+                endpoint_cid: s.endpoint_cid,
+                type_name:    label,
+                sibling_twin: typeCounts.get(label) > 1,
+                peer_twin:    peers.some(p => p.baseLabel === label && p.path === myPath),
+            };
+        });
     })();
 
-    // Seed name inputs the first time a same-type group becomes visible.
-    useEffect(() => {
-        if (sameTypeServices.length === 0) return;
-        setNameInputs(prev => {
-            if (Object.keys(prev).length > 0) return prev;
-            const seeded = {};
-            for (const s of sameTypeServices) seeded[s.endpoint_cid] = s.default_name;
-            return seeded;
-        });
-    }, [sameTypeServices.length]);  // eslint-disable-line react-hooks/exhaustive-deps
-
-    async function saveNames() {
+    async function saveSetup() {
         setSavingNames(true);
         try {
-            for (const s of sameTypeServices) {
+            for (const s of newServices) {
                 const value = (nameInputs[s.endpoint_cid] || '').trim();
                 if (!value) continue;
                 await send(COMMANDS.ENDPOINT_RENAME, {
                     endpoint_cid: s.endpoint_cid,
                     name:         value,
+                });
+            }
+            if (locationId != null && newlyCommissionedDevice?.device_cid) {
+                await send(COMMANDS.DEVICE_UPDATE, {
+                    device_cid:  newlyCommissionedDevice.device_cid,
+                    location_id: locationId,
                 });
             }
         } finally {
@@ -322,6 +340,8 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
         camIndexRef.current = 0;
         setCommissioned(false);
         setNameInputs({});
+        setLocationId(null);
+        setLocSheetOpen(false);
         onClose();
     }
 
@@ -337,6 +357,8 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
         setBusy(false);
         setCommissioned(false);
         setNameInputs({});
+        setLocationId(null);
+        setLocSheetOpen(false);
         setTier('non_critical');
         // Small delay to allow the video element to mount
         const t = CAMERA_AVAILABLE ? setTimeout(startScanner, 50) : null;
@@ -423,21 +445,41 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                     {statusMsg}
                 </div>
 
-                {/* Optional service naming panel (post-commission) */}
-                {commissioned && sameTypeServices.length > 0 && (
+                {/* Service setup panel (post-commission) — optional names and a
+                    device location, always offered. The amber nudge appears on a
+                    service that a same-type twin would otherwise reduce to a bare
+                    ordinal, and clears once a name is typed (or a location pick
+                    resolves the collision). */}
+                {commissioned && newServices.length > 0 && (
                     <div className={styles.namingPanel}>
                         <h3 className="font-md">{t('commission.name_services')}</h3>
-                        {sameTypeServices.map(s => (
+                        <label className={styles.nameRow}>
+                            <span className={styles.nameRowLabel}>{t('detail.location')}</span>
+                            <button type="button" className="btn btn-secondary" onClick={() => setLocSheetOpen(true)}>
+                                {locationId != null ? locationPathFull(locationId, locations) : t('detail.no_location')}
+                            </button>
+                        </label>
+                        {newServices.map(s => (
                             <label key={s.endpoint_cid} className={styles.nameRow}>
                                 <span className={styles.nameRowLabel}>{s.type_name}</span>
                                 <input
                                     type="text"
-                                    value={nameInputs[s.endpoint_cid] ?? s.default_name}
+                                    placeholder={t('commission.optional_name')}
+                                    value={nameInputs[s.endpoint_cid] ?? ''}
                                     onChange={e => setNameInputs(prev => ({
                                         ...prev,
                                         [s.endpoint_cid]: e.target.value,
                                     }))}
                                 />
+                                {(s.sibling_twin || s.peer_twin) && !(nameInputs[s.endpoint_cid] || '').trim() && (
+                                    <span className={styles.twinNudge}>
+                                        ⚠ {s.sibling_twin
+                                            ? t('commission.twin_sibling', { type: s.type_name })
+                                            : (locationId != null
+                                                ? t('commission.twin_in_location', { type: s.type_name, location: locationPathFull(locationId, locations) })
+                                                : t('commission.twin_no_location', { type: s.type_name }))}
+                                    </span>
+                                )}
                             </label>
                         ))}
                     </div>
@@ -489,7 +531,7 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                             )}
                         </>
                     )}
-                    {commissioned && sameTypeServices.length > 0 && (
+                    {commissioned && newServices.length > 0 && (
                         <>
                             <button
                                 className="btn btn-secondary"
@@ -500,14 +542,14 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                             </button>
                             <button
                                 className="btn btn-primary"
-                                onClick={saveNames}
+                                onClick={saveSetup}
                                 disabled={savingNames}
                             >
-                                {savingNames ? t('common.saving') : t('commission.save_names')}
+                                {savingNames ? t('common.saving') : t('common.save')}
                             </button>
                         </>
                     )}
-                    {commissioned && sameTypeServices.length === 0 && (
+                    {commissioned && newServices.length === 0 && (
                         <button
                             className="btn btn-primary"
                             onClick={handleClose}
@@ -517,6 +559,16 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                     )}
                 </div>
             </div>
+
+            <BottomSheet
+                open={locSheetOpen}
+                title={t('detail.location')}
+                options={locationOptions(locations, t)}
+                value={locationId}
+                onSelect={v => setLocationId(v)}
+                onClose={() => setLocSheetOpen(false)}
+                searchable showCancel scrollToActive
+            />
         </div>
     );
 }

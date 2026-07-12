@@ -44,3 +44,14 @@
 .nameRow     { display: flex; flex-direction: column; gap: 4px; }
 .nameRowLabel { color: var(--text-muted); font-size: 0.85em; }
 .nameRow input { width: 100%; }
+
+/* Ambiguity nudge under a name input — amber callout paired with the ⚠ glyph
+   and explicit text (never colour alone). */
+.twinNudge {
+    font-size: 0.85em;
+    color: var(--palette-amber);
+    background: var(--palette-amber-bg);
+    border: 1px solid var(--palette-amber-border);
+    border-radius: 6px;
+    padding: 4px 8px;
+}

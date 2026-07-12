@@ -1128,6 +1128,8 @@ export default function App() {
                         onCommission={handleCommission}
                         newlyCommissionedDevice={newlyCommissionedDevice}
                         send={send}
+                        devices={devices}
+                        locations={locations}
                     />
                 );
 
