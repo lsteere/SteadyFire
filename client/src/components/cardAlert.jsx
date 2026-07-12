@@ -83,7 +83,7 @@ export default function CardAlert({ alert, send, onOpenEdit, onDelete, onUpdate,
             name={alert.name}
             nameAccessories={<>
                 {!!alert.is_system && <LockIcon />}
-                <PriorityBadge priority={alert.is_emergency ? 'emergency' : 'normal'} />
+                {!!alert.is_emergency && <PriorityBadge priority="emergency" />}
                 {!!alert.is_system && (
                     <span style={{ fontSize: '0.72rem', fontWeight: 600, padding: '1px 7px', borderRadius: 10, background: 'var(--surface2)', color: 'var(--text-muted)' }}>{t('cardalert.system')}</span>
                 )}
