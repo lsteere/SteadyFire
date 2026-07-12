@@ -164,6 +164,7 @@ const _FILE_MAP = {
     NodeHardwareOutline: 'node-hardware-outline',
     Save:                'save',
     SliderVertical:      'git-commit-vertical',
+    Repeat:              'repeat',
 };
 
 // Pulls the inner markup out of a raw <svg> string. The files are pre-cleaned
@@ -343,10 +344,28 @@ export function ProtoBadge({ protocol, className = 'card-icon' }) {
     return <span className={className}>{protocol}</span>;
 }
 
-// ThreadBadge renders the Thread logo for devices on a Thread network.
-export function ThreadBadge({ isThread, className = 'card-icon' }) {
+// ThreadBadge renders the Thread logo for devices on a Thread network. When the
+// node takes part in mesh routing it carries a small "repeat" pip in the corner,
+// coloured by its role: amber = 'active' (Router/Leader, forwarding traffic now),
+// sage = 'standby' (REED, router-capable and promoted only when the mesh needs
+// it). The pip is a distinct glyph shape and the tooltip names the state, so the
+// distinction never leans on hue alone. repeaterRole null → no pip.
+export function ThreadBadge({ isThread, repeaterRole = null, className = 'card-icon' }) {
     if (!isThread) return null;
-    return <img src={threadLogoSvg} className={className} alt="Thread" title="Thread" />;
+    if (repeaterRole !== 'active' && repeaterRole !== 'standby') {
+        return <img src={threadLogoSvg} className={className} alt="Thread" title="Thread" />;
+    }
+    const label = repeaterRole === 'active'
+        ? 'Thread repeater (active)'
+        : 'Thread repeater (standby)';
+    return (
+        <span className={`thread-badge--repeater thread-badge--repeater-${repeaterRole}`} title={label} aria-label={label}>
+            <img src={threadLogoSvg} className={className} alt="" />
+            <span className="thread-repeater-pip" aria-hidden="true">
+                <Glyph d={_d('Repeat')} size={10} strokeWidth={2.5} />
+            </span>
+        </span>
+    );
 }
 
 // ── Mode icons ────────────────────────────────────────────────────────────────

@@ -988,6 +988,35 @@ header h1 {
     color: var(--text-muted);
 }
 
+/* ── Thread-repeater badge: Thread logo + "repeat" pip ── */
+/* A Thread node that takes part in mesh routing carries a small repeat pip in
+   the corner: a filled disc in the role colour with a dark glyph, matching the
+   subsystem status pip. Role colour = amber (#f5a524) for an active Router/
+   Leader, sage (#9caf88) for a standby REED (router-capable). Both hues match
+   the subsystem status strip; the distinct glyph shape + the tooltip carry the
+   meaning, so it never depends on hue alone. The 2px --card-bg ring makes the
+   disc read as a cutout over the logo. */
+.thread-badge--repeater {
+    position: relative;
+    display: inline-flex;
+}
+.thread-badge--repeater-active  { --repeater-color: #f5a524; }  /* Router/Leader — routing now */
+.thread-badge--repeater-standby { --repeater-color: #9caf88; }  /* REED — router-capable, on standby */
+.thread-repeater-pip {
+    position: absolute;
+    right: -8px;
+    bottom: -7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+    line-height: 0;
+    background: var(--repeater-color);
+    --icon-color: #101316;   /* dark glyph on the light-ish disc, like the status pip */
+    border: 2px solid var(--card-bg, var(--surface));
+    border-radius: 50%;
+}
+
 /* ── Card left/right layout ── */
 .card-layout {
     display: flex;

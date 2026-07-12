@@ -118,7 +118,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     >
                     {hasTop && (
                         <div className="row-actions">
-                            {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} wifiRssi={sa.wifiRssi} battery={sa.battery} online={online} />}
+                            {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} wifiRssi={sa.wifiRssi} battery={sa.battery} online={online} />}
                             {favorite && (
                                 <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
                                     <FavoriteButton cid={favorite.cid} favorites={favorite.favorites} onToggle={() => favorite.onToggle(favorite.cid, { exclusiveWith: favorite.exclusiveWith })} />

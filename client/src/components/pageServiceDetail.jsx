@@ -869,6 +869,7 @@ export default function ServiceDetailPage({
                         <DeviceBadges
                             protocol={device.protocol}
                             isThread={device.is_thread}
+                            repeaterRole={device.repeater_role}
                             wifiRssi={device.wifi_rssi}
                             battery={device.battery}
                             online={online}

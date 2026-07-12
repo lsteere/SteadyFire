@@ -203,14 +203,14 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
 // the favorite/actions (not inside the title), so a long title that wraps can't
 // drag the badges onto a second line away from the favorite. Renders nothing
 // when there's nothing to show.
-export function DeviceBadges({ protocol, isThread = false, wifiRssi = null, battery = null, online = true }) {
+export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, wifiRssi = null, battery = null, online = true }) {
     const showWifi    = online && wifiRssi != null;
     const showBattery = online && battery != null;
     if (!protocol && !isThread && !showWifi && !showBattery) return null;
     return (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
             {protocol && <ProtoBadge protocol={protocol} />}
-            <ThreadBadge isThread={isThread} />
+            <ThreadBadge isThread={isThread} repeaterRole={repeaterRole} />
             {showWifi && <WifiIcon rssi={wifiRssi} protocol={protocol} />}
             {showBattery && <BatteryIndicator percent={battery} />}
         </span>

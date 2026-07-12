@@ -704,6 +704,7 @@ export class Device {
             const protocol  = node?.protocol  ?? null;
             const wifi_rssi = node ? this.App.DeviceService.getWifiRssi(dev.node_cid, protocol) : null;
             const is_thread = node ? this.App.DeviceService.isThread(dev.node_cid, protocol)   : false;
+            const repeater_role = is_thread ? this.App.DeviceService.threadRepeaterRole(dev.node_cid, protocol) : null;
             const battery   = node ? this.App.DeviceService.getBatteryLevel(dev.node_cid, protocol) : null;
 
             const is_bridge = dev.is_bridge;
@@ -733,6 +734,7 @@ export class Device {
                 offline_tier:         tierByNode.get(dev.node_cid) ?? 'non_critical',
                 wifi_rssi,
                 is_thread,
+                repeater_role,
                 battery,
                 services,
             });
@@ -827,6 +829,7 @@ export class Device {
                 status:             dev.status,
                 protocol:           dev.protocol ?? null,
                 is_thread:          dev.is_thread ?? null,
+                repeater_role:      dev.repeater_role ?? null,
                 battery:            dev.battery ?? null,
                 wifi_rssi:          dev.wifi_rssi ?? null,
                 offline_since:      dev.offline_since ?? null,
@@ -892,6 +895,7 @@ export class Device {
                 status:        dev.status,
                 protocol:      dev.protocol ?? null,
                 is_thread:     dev.is_thread ?? null,
+                repeater_role: dev.repeater_role ?? null,
                 battery:       dev.battery ?? null,
                 wifi_rssi:     dev.wifi_rssi ?? null,
                 offline_since: dev.offline_since ?? null,

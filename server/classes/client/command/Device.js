@@ -72,6 +72,7 @@ export function deviceHandlers(app) {
             offline_since,
             wifi_rssi:            node ? app.DeviceService.getWifiRssi(dev.node_cid, node?.protocol) : null,
             is_thread:            node ? app.DeviceService.isThread(dev.node_cid, node?.protocol) : false,
+            repeater_role:        node ? app.DeviceService.threadRepeaterRole(dev.node_cid, node?.protocol) : null,
             battery:             node ? app.DeviceService.getBatteryLevel(dev.node_cid, node?.protocol) : null,
             services,
         };

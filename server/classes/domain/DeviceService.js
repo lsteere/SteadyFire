@@ -291,6 +291,7 @@ export class DeviceService {
     _wifiClusterId   = null;
     _wifiRssiAttrId  = null;
     _threadClusterId = null;
+    _threadRoleAttrId = null;
     _powerClusterId  = null;
     _batPercentAttrId = null;
     _batChargeAttrId  = null;
@@ -345,15 +346,61 @@ export class DeviceService {
      */
     isThread(node_cid, protocol) {
         if (!protocol) return false;
+        const cluster_id = this._threadDiagClusterId(protocol);
+        if (cluster_id === -1) return false;
+        return !!this.CLUSTERS[`${node_cid}.0.${cluster_id}`];
+    }
 
+    /**
+     * Classify a Thread node's part in the mesh from its
+     * ThreadNetworkDiagnostics RoutingRole attribute:
+     *   'active'  — Router or Leader: actively forwarding traffic for the mesh.
+     *   'standby' — REED (Router-Eligible End Device): mains-powered and capable
+     *               of routing, promoted to Router by the mesh only when needed.
+     *   null      — not a repeater ((Sleepy)EndDevice), or the role is unknown.
+     *
+     * Cluster/attribute ids and role tokens are resolved by dictionary name so
+     * no Matter-specific ids are hardcoded here. The value is captured at node
+     * sync and is not pushed live, so it reflects the role as of the last sync —
+     * sufficient for a badge.
+     *
+     * @param {string} node_cid
+     * @param {string} protocol
+     * @returns {'active'|'standby'|null}
+     */
+    threadRepeaterRole(node_cid, protocol) {
+        if (!protocol) return null;
+        const cluster_id = this._threadDiagClusterId(protocol);
+        if (cluster_id === -1) return null;
+
+        if (this._threadRoleAttrId === null) {
+            const attrDict = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id] ?? {};
+            this._threadRoleAttrId = Object.values(attrDict).find(a => a.system_name === 'RoutingRole')?.attribute_id ?? -1;
+        }
+        if (this._threadRoleAttrId === -1) return null;
+
+        const Cluster = this.CLUSTERS[`${node_cid}.0.${cluster_id}`];
+        const role = Cluster?.getAttribute(this._threadRoleAttrId);
+        if (role === 'Router' || role === 'Leader') return 'active';
+        if (role === 'REED') return 'standby';
+        return null;
+    }
+
+    /**
+     * Resolve (and cache) the ThreadNetworkDiagnostics cluster id for a
+     * protocol by system_name; -1 when the protocol has no such cluster.
+     * Shared by isThread() and isThreadRepeater().
+     *
+     * @param {string} protocol
+     * @returns {number}
+     */
+    _threadDiagClusterId(protocol) {
         if (this._threadClusterId === null) {
             const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
             const entry = Object.values(clusterDict).find(c => c.system_name === 'ThreadNetworkDiagnostics');
             this._threadClusterId = entry?.cluster_id ?? -1;
         }
-        if (this._threadClusterId === -1) return false;
-
-        return !!this.CLUSTERS[`${node_cid}.0.${this._threadClusterId}`];
+        return this._threadClusterId;
     }
 
     /**
