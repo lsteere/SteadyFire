@@ -62,11 +62,14 @@ export class ValueResolver {
         const ep_type_id = endpoint_type_id ?? this.app.DeviceService?.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
 
         if (!Attribute_) {
-            // Manufacturer-specific attributes use the upper 16 bits of the 32-bit
-            // attribute_id as a vendor prefix. Standard Matter attribute IDs are
-            // always ≤ 0xFFFD (ClusterRevision). Anything > 0xFFFF is a vendor
-            // extension that won't be in our dictionary by design — skip silently.
-            if (attribute_id > 0xFFFF) return null;
+            // Manufacturer-specific clusters and attributes carry a non-zero
+            // vendor code in the upper 16 bits of their 32-bit id (e.g. Eve's
+            // 0x130AFC01). Standard Matter cluster and attribute ids are always
+            // ≤ 0xFFFF. Anything above that — whether it's the cluster or the
+            // attribute (including a standard global attribute reported on a
+            // vendor cluster) — is a vendor extension that won't be in our
+            // dictionary by design, so skip it silently instead of warning.
+            if (cluster_id > 0xFFFF || attribute_id > 0xFFFF) return null;
             log(this.app, 'MISSING_DATA', 'ValueResolver.resolve',
                 `attribute_dict: protocol=${protocol} cluster_id=${cluster_id} attribute_id=${attribute_id}`
             );
