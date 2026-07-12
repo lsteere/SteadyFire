@@ -74,14 +74,15 @@ export default function CurvesPage({ open, active = true, send, onClose, onOpenC
         return curves.map(curve => {
             const key = curve._local_key ?? curve.curve_cid;
             return (
-                <CardCurve
-                    key={key}
-                    curve={curve}
-                    send={send}
-                    onOpenEdit={c => onOpenCurveEdit({ curve: c })}
-                    onDelete={() => probeDelete(curve)}
-                    onDuplicate={dup => setCurves(prev => [...prev, dup])}
-                />
+                <div key={key} className="card">
+                    <CardCurve
+                        curve={curve}
+                        send={send}
+                        onOpenEdit={c => onOpenCurveEdit({ curve: c })}
+                        onDelete={() => probeDelete(curve)}
+                        onDuplicate={dup => setCurves(prev => [...prev, dup])}
+                    />
+                </div>
             );
         });
     }
