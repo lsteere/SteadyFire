@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<svg viewBox="130 40 140 204" width="140" height="204" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter id="glow" x="-0.6" y="-0.6" width="2.2" height="2.2">
+      <feGaussianBlur stdDeviation="2.4" result="b"></feGaussianBlur>
+      <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+    </filter>
+    <radialGradient id="btnG" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#ef5a4a" stop-opacity="0.55"></stop>
+      <stop offset="60%" stop-color="#ef5a4a" stop-opacity="0.14"></stop>
+      <stop offset="100%" stop-color="#ef5a4a" stop-opacity="0"></stop>
+    </radialGradient>
+  </defs>
+  <path d="M200 70 C232 70 246 96 248 132 C250 168 246 210 224 226 C214 233 186 233 176 226 C154 210 150 168 152 132 C154 96 168 70 200 70 Z" fill="#b3f9ce" stroke="#5dc6b2" stroke-width="4" stroke-linejoin="round"></path>
+  <circle cx="200" cy="112" r="34" fill="none" stroke="#5dc6b2" stroke-width="4"></circle>
+  <circle cx="200" cy="112" r="30" fill="url(#btnG)"></circle>
+  <rect x="185" y="97" width="30" height="30" rx="9" fill="none" stroke="#ef5a4a" stroke-width="4.5" filter="url(#glow)"></rect>
+  
+  <g fill="none" stroke="#ef5a4a" stroke-width="4" stroke-linecap="round" filter="url(#glow)">
+    <path d="M187 62 q 13 -9 26 0"></path>
+    <path d="M179 50 q 21 -13 42 0"></path>
+  </g>
+</svg>

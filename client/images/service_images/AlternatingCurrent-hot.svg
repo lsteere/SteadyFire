@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<svg viewBox="122 72 156 156" width="156" height="156" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter id="glow" x="-0.3" y="-0.3" width="1.6" height="1.6">
+      <feGaussianBlur stdDeviation="2.6" result="b"></feGaussianBlur>
+      <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+    </filter>
+    <radialGradient id="acG" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#ef5a4a" stop-opacity="0.55"></stop>
+      <stop offset="60%" stop-color="#ef5a4a" stop-opacity="0.12"></stop>
+      <stop offset="100%" stop-color="#ef5a4a" stop-opacity="0"></stop>
+    </radialGradient>
+  </defs>
+  <circle cx="200" cy="150" r="66" fill="#b3f9ce" stroke="#5dc6b2" stroke-width="4"></circle>
+  <circle cx="200" cy="150" r="60" fill="url(#acG)"></circle>
+  <path d="M 158 150 q 10.5 -30 21 0 q 10.5 30 21 0 q 10.5 -30 21 0 q 10.5 30 21 0" fill="none" stroke="#ef5a4a" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"></path>
+</svg>

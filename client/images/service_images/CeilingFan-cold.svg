@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="112 52 152 152.5"
+   width="152"
+   height="152.5"
+   version="1.1"
+   id="svg12"
+   sodipodi:docname="CeilingFan-cold.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview12"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     showgrid="true"
+     inkscape:zoom="4.6395349"
+     inkscape:cx="75.977444"
+     inkscape:cy="75.223058"
+     inkscape:window-width="2560"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg12">
+    <inkscape:grid
+       id="grid13"
+       units="px"
+       originx="0"
+       originy="0"
+       spacingx="1"
+       spacingy="1"
+       empcolor="#0099e5"
+       empopacity="0.30196078"
+       color="#0099e5"
+       opacity="0.14901961"
+       empspacing="5"
+       enabled="true"
+       visible="true" />
+  </sodipodi:namedview>
+  <defs
+     id="defs5">
+    <filter
+       id="glow"
+       x="-0.041776516"
+       y="-0.041776516"
+       width="1.083553"
+       height="1.083553">
+      <feGaussianBlur
+         stdDeviation="0.00054924511"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
+    </filter>
+    <radialGradient
+       id="spinG"
+       cx="200"
+       cy="150"
+       r="76"
+       fx="200"
+       fy="150"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="translate(-12.000005,-22)">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop2" />
+      <stop
+         offset="55%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.06"
+         id="stop3" />
+      <stop
+         offset="82%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.28"
+         id="stop4" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop5" />
+    </radialGradient>
+    <filter
+       id="filter13"
+       x="-0.060774994"
+       y="-0.14244834"
+       width="1.12155"
+       height="1.2848967">
+      <feGaussianBlur
+         stdDeviation="2.965289"
+         result="b"
+         id="feGaussianBlur12" />
+      <feMerge
+         id="feMerge13">
+        <feMergeNode
+           in="b"
+           id="feMergeNode12" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode13" />
+      </feMerge>
+    </filter>
+  </defs>
+  <g
+     fill="#b3f9ce"
+     stroke="#5dc6b2"
+     stroke-width="4"
+     stroke-linejoin="round"
+     stroke-linecap="round"
+     id="g9"
+     transform="translate(-12.000005,-22)"
+     style="fill:#b3f9ce;fill-opacity:0">
+    <path
+       d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
+       transform="rotate(36,200,150)"
+       id="path5"
+       style="fill:#b3f9ce;fill-opacity:0" />
+    <path
+       d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
+       transform="rotate(108,200,150)"
+       id="path6"
+       style="fill:#b3f9ce;fill-opacity:0" />
+    <path
+       d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
+       transform="rotate(180,200,150)"
+       id="path7"
+       style="fill:#b3f9ce;fill-opacity:0" />
+    <path
+       d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
+       transform="rotate(-108,200,150)"
+       id="path8"
+       style="fill:#b3f9ce;fill-opacity:0" />
+    <path
+       d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
+       transform="rotate(-36,200,150)"
+       id="path9"
+       style="fill:#b3f9ce;fill-opacity:0" />
+  </g>
+  <circle
+     cx="188"
+     cy="128"
+     r="6"
+     fill="#ef5a4a"
+     stroke="none"
+     filter="url(#glow)"
+     id="circle12"
+     transform="matrix(2.4999818,0,0,2.4999794,-282.18774,-191.82709)"
+     style="mix-blend-mode:normal;fill:#5bc5b1;fill-opacity:1;filter:url(#glow);stroke:#5dc6b2;stroke-opacity:1" />
+</svg>
