@@ -190,7 +190,9 @@ export function triggerHandlers(app) {
             const triggers = await app.Database.all(
                 `SELECT t.*,
                         (SELECT COUNT(*) FROM action a
-                         WHERE a.owner_cid = t.trigger_cid) AS routine_count
+                         WHERE a.owner_cid = t.trigger_cid
+                            OR a.owner_cid IN (SELECT source_cid FROM trigger_source
+                                               WHERE trigger_cid = t.trigger_cid)) AS routine_count
                  FROM trigger t
                  ORDER BY t.is_broken ASC, t.name ASC`
             );
