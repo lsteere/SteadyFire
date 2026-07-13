@@ -77,5 +77,18 @@ awk -v lib="$STAGE/deploy/_lib.sh" '
 ' "$STAGE/deploy/install.sh" > "$OUTDIR/install.sh"
 bash -n "$OUTDIR/install.sh" || fail "Standalone install.sh failed syntax check."
 say "Wrote $OUTDIR/install.sh (standalone)"
+
+# --- Changelog (third asset) -------------------------------------------------
+# Generated from git history of the real repo (the staged archive has no .git),
+# spanning the previous tag → the packaged ref. Review/trim before publishing.
+CHANGELOG="$OUTDIR/CHANGELOG-$VERSION.md"
+{
+    echo "## v$VERSION — $(date +%Y-%m-%d)"
+    echo
+    "$ROOT/deploy/changelog.sh" "" "$REF"
+} > "$CHANGELOG"
+say "Wrote $CHANGELOG ($(grep -c '^- ' "$CHANGELOG") changes)"
+
 say ""
-say "Publish with: gh release create v$VERSION $OUT $OUTDIR/install.sh --title v$VERSION --notes '<changelog>'"
+say "Review $CHANGELOG, then publish with:"
+say "  gh release create v$VERSION $OUT $OUTDIR/install.sh --title v$VERSION --notes-file $CHANGELOG"
