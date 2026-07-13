@@ -296,12 +296,13 @@ export function routineHandlers(app) {
                         `INSERT INTO routine_action
                              (routine_cid, execution_order, action_type, target_cid,
                               command, params, delay_ms,
-                              target_routine_cid, on_error)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                              target_routine_cid, on_error, enabled)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                         [routine_cid, i + 1, a.action_type,
                          a.target_cid ?? null, a.command ?? null, a.params ?? null,
                          a.delay_ms ?? null,
-                         a.target_routine_cid ?? null, a.on_error ?? 'continue']
+                         a.target_routine_cid ?? null, a.on_error ?? 'continue',
+                         a.enabled === 0 ? 0 : 1]
                     );
                 }
             });
@@ -337,12 +338,13 @@ export function routineHandlers(app) {
                             `INSERT INTO routine_action
                                  (routine_cid, execution_order, action_type, target_cid,
                                   command, params, delay_ms,
-                                  target_routine_cid, on_error)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                  target_routine_cid, on_error, enabled)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                             [params.routine_cid, i + 1, a.action_type,
                              a.target_cid ?? null, a.command ?? null, a.params ?? null,
                              a.delay_ms ?? null,
-                             a.target_routine_cid ?? null, a.on_error ?? 'continue']
+                             a.target_routine_cid ?? null, a.on_error ?? 'continue',
+                             a.enabled === 0 ? 0 : 1]
                         );
                     }
                 }

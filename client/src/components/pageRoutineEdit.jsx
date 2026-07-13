@@ -291,6 +291,7 @@ export default function RoutineEditPage({
             delay_ms:             a.delay_ms             ?? null,
             target_routine_cid:   a.target_routine_cid   ?? null,
             on_error:             a.on_error             ?? 'continue',
+            enabled:              a.enabled === 0 ? 0 : 1,
         }));
         try {
             let cid = auto.routine_cid;
@@ -328,6 +329,7 @@ export default function RoutineEditPage({
         return JSON.stringify((list || []).map(a => [
             a.action_type, a.target_cid ?? null, a.command ?? null, a.params ?? null,
             a.delay_ms ?? null, a.target_routine_cid ?? null, a.on_error ?? 'continue',
+            a.enabled === 0 ? 0 : 1,
         ]));
     }
 
@@ -460,6 +462,12 @@ export default function RoutineEditPage({
             .map((a, i) => ({ ...a, execution_order: i + 1 }));
         setEditActions(remaining);
         setPendingDeleteIdx(null);
+    }
+
+    // Hold (disable) / resume (enable) an action — buffered like every other
+    // edit; the flag persists on Save and the runtime skips held steps.
+    function setActionEnabled(index, on) {
+        setEditActions(prev => prev.map((a, i) => i === index ? { ...a, enabled: on ? 1 : 0 } : a));
     }
 
     // ── Action form helpers ───────────────────────────────────────────────────
@@ -1280,7 +1288,10 @@ export default function RoutineEditPage({
                                             <div data-action-row={index} style={getActionRowStyle(index)}>
                                                 <SwipeRow className={`item-row${action.is_broken ? ` ${styles.actionBroken}` : ''}`}
                                                     disabled={!!actionForm}
-                                                    onDelete={() => setPendingDeleteIdx(index)}>
+                                                    onDelete={() => setPendingDeleteIdx(index)}
+                                                    onDisable={action.enabled !== 0 ? () => setActionEnabled(index, false) : undefined}
+                                                    onEnable={action.enabled === 0 ? () => setActionEnabled(index, true)  : undefined}
+                                                    open={action.enabled === 0}>
                                                     <div className="item-header">
                                                         <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
                                                             onClick={() => {

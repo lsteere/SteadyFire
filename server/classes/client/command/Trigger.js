@@ -126,8 +126,8 @@ export function triggerHandlers(app) {
         for (let i = 0; i < actions.length; i++) {
             await tx.run(
                 `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled)
-                 VALUES (?, ?, ?, ?, 1)`,
-                [owner_cid, actions[i].id, on_event, i + 1]
+                 VALUES (?, ?, ?, ?, ?)`,
+                [owner_cid, actions[i].id, on_event, i + 1, actions[i].enabled === 0 ? 0 : 1]
             );
         }
     }
@@ -159,12 +159,13 @@ export function triggerHandlers(app) {
                         enabled, created_at, evaluation_order, comparison_operator, threshold_value,
                         fire_mode, hold_duration_seconds, recurring_interval_minutes, max_repeats,
                         time_spec)
-                 VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     source_cid, trigger_cid,
                     s.target_cid ?? null,
                     s.target_type ?? (isSchedule ? 'moment' : 'cluster'),
                     isSchedule ? null : (s.internal_value ?? null),
+                    s.enabled === 0 ? 0 : 1,
                     now, i + 1,
                     isSchedule ? null : (s.comparison_operator ?? 'eq'),
                     s.threshold_value ?? null,

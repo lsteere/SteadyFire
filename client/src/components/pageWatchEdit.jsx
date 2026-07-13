@@ -65,11 +65,12 @@ function sigOf({ name, mode, sources, sourceLogic, modeCids, scheduleCids, routi
         name:     (name || '').trim(),
         mode,
         sources:  (sources || []).map(s => [s.target_cid, s.internal_value, s.comparison_operator ?? 'eq', s.threshold_value ?? null,
-                                             s.fire_mode ?? 'change', s.hold_duration_seconds ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null]),
+                                             s.fire_mode ?? 'change', s.hold_duration_seconds ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
+                                             s.enabled === 0 ? 0 : 1]),
         logic:    sourceLogic,
         modes:    [...(modeCids || [])].sort(),
         scheds:   [...(scheduleCids || [])].sort(),
-        routines: (routines || []).map(r => [r.kind ?? 'routine', r.kind === 'alert' ? r.alert_id : r.routine_cid]),
+        routines: (routines || []).map(r => [r.kind ?? 'routine', r.kind === 'alert' ? r.alert_id : r.routine_cid, r.enabled === 0 ? 0 : 1]),
         program:  (programRows || []).map(rowSig),
     });
 }
@@ -101,8 +102,8 @@ function _specOnly(spec) {
 }
 function _runItemToLinked(a) {
     return a.kind === 'alert'
-        ? { kind: 'alert',   alert_id:    a.action_cid ?? a.alert_id,    name: a.name, execution_order: a.execution_order }
-        : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order };
+        ? { kind: 'alert',   alert_id:    a.action_cid ?? a.alert_id,    name: a.name, execution_order: a.execution_order, enabled: a.enabled }
+        : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order, enabled: a.enabled };
 }
 // Build program rows from a watch's schedule sources. A schedule source's own
 // per-source run (s.run) wins; a migrated single-source watch with no per-source
@@ -325,8 +326,8 @@ export default function WatchEditPage({
                     const full = result.trigger;
                     // Merge linked routines + alerts into one ordered action list.
                     const acts = [
-                        ...(full.routines || []).map(r => ({ kind: 'routine', routine_cid: r.routine_cid, name: r.name, execution_order: r.execution_order })),
-                        ...(full.alerts   || []).map(a => ({ kind: 'alert',   alert_id: a.alert_id,       name: a.name, execution_order: a.execution_order })),
+                        ...(full.routines || []).map(r => ({ kind: 'routine', routine_cid: r.routine_cid, name: r.name, execution_order: r.execution_order, enabled: r.enabled })),
+                        ...(full.alerts   || []).map(a => ({ kind: 'alert',   alert_id: a.alert_id,       name: a.name, execution_order: a.execution_order, enabled: a.enabled })),
                     ].sort((x, y) => (x.execution_order ?? 0) - (y.execution_order ?? 0)).map(it => ({ ...it, _key: nextAutoKey() }));
                     // The source list holds DEVICE sources (change/hold) each
                     // carrying its own fire_mode + hold params; schedule sources
@@ -601,7 +602,7 @@ export default function WatchEditPage({
 
         if (activeAttrCategory === 'numeric') {
             return {
-                target_cid, target_type: sourceType, enabled: 1,
+                target_cid, target_type: sourceType,
                 internal_value:      pickerNumericValue,
                 comparison_operator: pickerOperator,
                 threshold_value:     NEEDS_HI.has(pickerOperator) ? pickerNumericValueHi : null,
@@ -610,7 +611,7 @@ export default function WatchEditPage({
             };
         }
         return {
-            target_cid, target_type: sourceType, enabled: 1,
+            target_cid, target_type: sourceType,
             internal_value:      pickerValue,
             comparison_operator: 'eq',
             threshold_value:     null,
@@ -623,9 +624,11 @@ export default function WatchEditPage({
     function applySourceForm(list) {
         const built = buildSourceFromForm();
         if (sourceForm.mode === 'edit') {
+            // Preserve the source's held/enabled state across an edit — `built`
+            // deliberately omits `enabled`, so the existing flag on `s` survives.
             return list.map((s, i) => i === sourceForm.index ? { ...s, ...built } : s);
         }
-        return [...list, { ...built, evaluation_order: list.length + 1, _key: nextSourceKey() }];
+        return [...list, { ...built, enabled: 1, evaluation_order: list.length + 1, _key: nextSourceKey() }];
     }
 
     function saveSourceForm() {
@@ -650,6 +653,12 @@ export default function WatchEditPage({
             .map((s, i) => ({ ...s, evaluation_order: i + 1 }));
         setEditSources(remaining);
         setPendingSourceDeleteIdx(null);
+    }
+
+    // Hold (disable) / resume (enable) a condition — buffered like every other
+    // edit; the flag persists on Save and the matcher skips held sources.
+    function setSourceEnabled(index, on) {
+        setEditSources(prev => prev.map((s, i) => i === index ? { ...s, enabled: on ? 1 : 0 } : s));
     }
 
     function toggleMode(mode_cid) {
@@ -995,8 +1004,9 @@ export default function WatchEditPage({
 
     // Map a row's linked run items → the server `actions` shape.
     const toActions = (list) => (list || []).map(it => ({
-        kind: it.kind ?? 'routine',
-        id:   (it.kind === 'alert') ? it.alert_id : it.routine_cid,
+        kind:    it.kind ?? 'routine',
+        id:      (it.kind === 'alert') ? it.alert_id : it.routine_cid,
+        enabled: it.enabled === 0 ? 0 : 1,
     }));
 
     // ── Save ──────────────────────────────────────────────────────────────────
@@ -1056,6 +1066,7 @@ export default function WatchEditPage({
                 hold_duration_seconds:      s.fire_mode === 'hold' ? (s.hold_duration_seconds ?? 0) : null,
                 recurring_interval_minutes: s.fire_mode === 'hold' ? (s.recurring_interval_minutes ?? null) : null,
                 max_repeats:                s.fire_mode === 'hold' ? (s.max_repeats ?? null) : null,
+                enabled:                    s.enabled === 0 ? 0 : 1,
             }));
             actions = toActions(editRoutines);
             name = nameValue.trim()
@@ -1473,7 +1484,10 @@ export default function WatchEditPage({
                                     <div data-source-row={index} style={{ ...getSourceRowStyle(index), ...(srcBroken ? { background: 'rgba(255, 183, 77, 0.07)', borderRadius: 4 } : {}) }}>
                                         <SwipeRow className="item-row"
                                             disabled={!!sourceForm}
-                                            onDelete={() => setPendingSourceDeleteIdx(index)}>
+                                            onDelete={() => setPendingSourceDeleteIdx(index)}
+                                            onDisable={source.enabled !== 0 ? () => setSourceEnabled(index, false) : undefined}
+                                            onEnable={source.enabled === 0 ? () => setSourceEnabled(index, true)  : undefined}
+                                            open={source.enabled === 0}>
                                             <div className="item-header">
                                                 <span className="font-md" style={{ flex: 1, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
                                                     onClick={() => {
@@ -1526,6 +1540,7 @@ export default function WatchEditPage({
                             alerts={alerts}
                             linked={editRoutines}
                             label={t('watchedit.run_label')}
+                            holdable
                             onChange={setEditRoutines}
                             onOpenRoutine={onOpenRoutine}
                             active={active}

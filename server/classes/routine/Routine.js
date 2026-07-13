@@ -129,6 +129,12 @@ export class Routine {
             let actionsRun = 0;
             let actionsSkipped = 0;
             for (const action of actions) {
+                // Held (disabled) actions are skipped but keep their slot/order —
+                // the user parked this step without deleting it.
+                if (action.enabled === 0) {
+                    actionsSkipped++;
+                    continue;
+                }
                 if (action.is_broken) {
                     log(this.app, 'WARN', 'Routine',
                         `Skipping broken action [order ${action.execution_order}] ` +

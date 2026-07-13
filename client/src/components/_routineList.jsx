@@ -38,6 +38,11 @@ const ADD_ALERT   = '__add_alert__';
 
 export default function RoutineList({
     routines, alerts = [], linked, label, onChange,
+    // Opt-in: slide a linked row right to HOLD (disable) it — the item stays in
+    // the list but the runtime skips it (action.enabled = 0). Only the watch Run
+    // list wires this today; callers whose save path doesn't persist `enabled`
+    // leave it off so the gesture never half-works.
+    holdable = false,
     // Tapping a linked routine row opens that routine in its editor (optional —
     // the row name becomes tappable only when this is supplied). Receives the
     // routine_cid. Alerts are not affected.
@@ -159,6 +164,12 @@ export default function RoutineList({
         );
     }
 
+    // Hold (disable) / resume (enable) a linked item — buffered like the rest of
+    // the list; the flag persists on the caller's Save and the runtime skips it.
+    function setItemEnabled(index, on) {
+        onChange(linked.map((a, i) => i === index ? { ...a, enabled: on ? 1 : 0 } : a));
+    }
+
     // Full routine lookup so a linked routine that is broken can be flagged
     // inline — the same way the routine editor flags a broken action.
     const routineByCid = new Map((routines || []).map(r => [r.routine_cid, r]));
@@ -213,7 +224,10 @@ export default function RoutineList({
                     data-placeholder={`${dragAttr}-${index}`}
                     {...{ [`data-${dragAttr}`]: index }}
                     style={{ ...getRowStyle(index), ...(missing ? { background: 'rgba(255, 183, 77, 0.07)', borderRadius: 4 } : {}) }}>
-                    <SwipeRow className="item-row" onDelete={() => removeItem(index)}>
+                    <SwipeRow className="item-row" onDelete={() => removeItem(index)}
+                        onDisable={holdable && item.enabled !== 0 ? () => setItemEnabled(index, false) : undefined}
+                        onEnable={holdable && item.enabled === 0 ? () => setItemEnabled(index, true)  : undefined}
+                        open={holdable && item.enabled === 0}>
                         <div className="item-header">
                             <span className="font-md"
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, ...(canOpen ? { cursor: 'pointer' } : {}) }}
