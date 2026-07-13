@@ -36,6 +36,10 @@ import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useT } from '../context/I18nContext.jsx';
 import { locationPathFull } from '../utils/helpers.js';
 
+// Any picklist with more than this many real (selectable) rows auto-shows the
+// search box, even without the `searchable` prop. Header/action rows don't count.
+const _SEARCH_THRESHOLD = 12;
+
 // Shared "Clear Filters" action row for filter sheets. Prepend it to the
 // options list so it sits at the top; `active` = whether any filter is set
 // (the row is omitted when nothing is filtered). Compare a tapped value against
@@ -145,7 +149,13 @@ export default function BottomSheet({ open, title, options, value, values, onSel
     // Cancel / overlay dismissals discard; fall back to onClose when no onCancel.
     const dismiss = onCancel ?? onClose;
 
-    const matchedOptions = searchable && search.trim()
+    // Show the search box when the caller opts in, or automatically once the
+    // list exceeds the threshold (counting only real selectable rows, not
+    // category headers or action rows like "＋ New…"/"Clear Filters").
+    const showSearch = searchable
+        || options.filter(o => !o.header && !o.action).length > _SEARCH_THRESHOLD;
+
+    const matchedOptions = showSearch && search.trim()
         ? options.filter(o => o.action || (!o.header && optLabel(o).toLowerCase().includes(search.toLowerCase())))
         : options;
 
@@ -174,7 +184,7 @@ export default function BottomSheet({ open, title, options, value, values, onSel
                         {showCancel && <button className="bottom-sheet-cancel" onClick={dismiss}>{t('common.cancel')}</button>}
                     </span>
                 </div>
-                {searchable && (
+                {showSearch && (
                     <div style={{ padding: '6px 12px 4px' }}>
                         <input
                             className="row-name-input"
