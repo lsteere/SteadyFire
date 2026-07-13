@@ -10,7 +10,7 @@
 // toggle clusters every device that shares a bridge under one container card,
 // keyed by the bridge's device_cid (device.is_bridge / device.bridge_cid).
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import DeviceSummary from './cardDevice.jsx';
 import Header from './_header.jsx';
 import SwipeRow from './_swipeRow.jsx';
@@ -18,7 +18,7 @@ import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from './_bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
 import { deviceLabel, deviceCardStatus, nodeCidOf } from '../utils/helpers.js';
-import { loadFilters, saveFilters } from '../utils/localPrefs.js';
+import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { useUser }            from '../context/UserContext.js';
 import { SortIcon } from '../utils/Icons.jsx';
 import { useFilterFlash } from '../hooks/useFilterFlash.js';
@@ -34,8 +34,13 @@ function deviceTypeName(device) {
 // Devices-page filter selections are a purely local UI preference: a JSON array
 // of prefix-encoded values (grp:/loc:/typ:) in localStorage. Persisted via the
 // shared loadFilters/saveFilters helpers (utils/localPrefs.js) — the same ones
-// the notes header filters use.
+// the notes header filters use. Keyed per tab so Devices/Groups keep independent
+// selections (Kits has no toolbar).
 const _DEVICE_FILTERS_KEY = 'auto_devices_filters';
+const _filtersKey = view => `${_DEVICE_FILTERS_KEY}:${view}`;
+// Devices' sort is the server-synced `devices_sort` setting (cross-device);
+// Groups keeps its own local-only sort so the two tabs never share/clobber.
+const _GROUPS_SORT_KEY = 'auto_groups_sort';
 
 export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onNewGroup, onNewKit, showToast }) {
     if (!open) return null;
@@ -103,15 +108,33 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         }
     }
 
-    // Persist the chosen sort order as the user's new default.
+    // The saved sort for a tab: Devices reads the server-synced default; Groups
+    // (and Kits, which has no toolbar) read the local-only Groups sort.
+    const savedSortFor = v => v === 'devices' ? (settings?.devices_sort ?? 'name') : loadString(_GROUPS_SORT_KEY, 'name');
+
+    // Persist the chosen sort order for the active tab only.
     function changeSort(opt) {
         setSortBy(opt);
         setSortOpen(false);
-        if (updateSetting && opt !== settings?.devices_sort) updateSetting('devices_sort', opt).catch(() => {});
+        if (view === 'devices') {
+            if (updateSetting && opt !== settings?.devices_sort) updateSetting('devices_sort', opt).catch(() => {});
+        } else {
+            saveString(_GROUPS_SORT_KEY, opt);
+        }
     }
-    // Recall the saved filter selections (prefix-encoded array → location/type Sets).
-    const [selectedLocations, setSelectedLocations] = useState(() => new Set(loadFilters(_DEVICE_FILTERS_KEY).filter(v => v.startsWith('loc:')).map(v => v.slice(4))));
-    const [selectedTypes,     setSelectedTypes]     = useState(() => new Set(loadFilters(_DEVICE_FILTERS_KEY).filter(v => v.startsWith('typ:')).map(v => v.slice(4))));
+    // Recall the saved filter selections for the active tab (prefix-encoded array
+    // → location/type Sets). Initial view is always 'devices'.
+    const [selectedLocations, setSelectedLocations] = useState(() => new Set(loadFilters(_filtersKey(view)).filter(v => v.startsWith('loc:')).map(v => v.slice(4))));
+    const [selectedTypes,     setSelectedTypes]     = useState(() => new Set(loadFilters(_filtersKey(view)).filter(v => v.startsWith('typ:')).map(v => v.slice(4))));
+
+    // On tab switch, reload that tab's own sort + filter selections so each tab
+    // shows and persists only its own settings.
+    useEffect(() => {
+        setSortBy(savedSortFor(view));
+        const saved = loadFilters(_filtersKey(view));
+        setSelectedLocations(new Set(saved.filter(v => v.startsWith('loc:')).map(v => v.slice(4))));
+        setSelectedTypes(new Set(saved.filter(v => v.startsWith('typ:')).map(v => v.slice(4))));
+    }, [view]);
 
     // Flash the filter icon on open when persisted filters are already active.
     const filterFlashing = useFilterFlash(open,
@@ -239,7 +262,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     // Persist the filter categories as one prefix-encoded array — the same
     // encoding used by filterValues below for the bottom sheet.
     function persistFilters(locations, types) {
-        saveFilters(_DEVICE_FILTERS_KEY, [
+        saveFilters(_filtersKey(view), [
             ...[...locations].map(n => `loc:${n}`),
             ...[...types].map(n => `typ:${n}`),
         ]);
@@ -266,7 +289,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     function clearFilters() {
         setSelectedLocations(new Set());
         setSelectedTypes(new Set());
-        saveFilters(_DEVICE_FILTERS_KEY, []);
+        saveFilters(_filtersKey(view), []);
     }
 
     // ── Filter bottom-sheet model ────────────────────────────────────────────

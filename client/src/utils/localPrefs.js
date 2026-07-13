@@ -31,6 +31,24 @@ export function saveFilters(key, filters) {
     } catch { /* ignore */ }
 }
 
+// ── String preference (single enum/string value) ─────────────────────────────
+// One persisted string choice (e.g. a per-tab sort order). A missing value
+// returns `fallback`.
+export function loadString(key, fallback = '') {
+    try {
+        const v = localStorage.getItem(key);
+        return v == null ? fallback : v;
+    } catch {
+        return fallback;
+    }
+}
+
+export function saveString(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch { /* ignore */ }
+}
+
 // ── Collapse state ({ [id]: true }; absence = expanded) ───────────────────────
 // A map of the ids the user has collapsed. Holds only collapsed entries, so an
 // absent id reads as expanded.
