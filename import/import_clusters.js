@@ -225,16 +225,15 @@ async function upsert_cluster(client, cluster_id, cluster) {
     const pascal_name  = space_to_pascal(to_str(cluster.name));
     await client.query(`
         INSERT INTO cluster_dict
-            (protocol, cluster_id, name, define, domain, description, revision, is_deprecated, system_name)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8)
+            (protocol, cluster_id, name, define, domain, description, revision, is_deprecated)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, 0)
         ON CONFLICT (protocol, cluster_id) DO UPDATE SET
             name          = EXCLUDED.name,
             define        = EXCLUDED.define,
             domain        = EXCLUDED.domain,
             description   = EXCLUDED.description,
             revision      = EXCLUDED.revision,
-            is_deprecated = 0,
-            system_name   = EXCLUDED.system_name
+            is_deprecated = 0
     `, [
         PROTOCOL,
         cluster_id,
@@ -242,8 +241,7 @@ async function upsert_cluster(client, cluster_id, cluster) {
         to_str(cluster.define),
         to_str(cluster.domain),
         to_str(cluster.description),
-        revision,
-        pascal_name
+        revision
     ]);
     counts.clusters++;
 }
@@ -273,61 +271,40 @@ async function upsert_attributes(client, cluster_id, cluster) {
         // Skip universal attributes — handled by fan-out at server init
         if (attribute_id >= UNIVERSAL_FLOOR) continue;
 
-        const is_deprecated = attr.deprecateConform !== undefined ? 1 : 0;
         const raw_name = (typeof attr['#text'] === 'string')
             ? attr['#text'].trim()
             : (attr['@_name'] || '').trim();
         const name = raw_name || define_to_pascal(attr['@_define']) || null;
 
-        // Derive write_privilege from nested <access> element if present
-        const access_nodes = ensure_array(attr.access);
-        const write_access = access_nodes.find(a => a['@_op'] === 'write');
-        const write_privilege = write_access ? write_access['@_privilege'] : null;
-
         const type = attr['@_type'] || null;
 
         await client.query(`
             INSERT INTO attribute_dict
-                (protocol, cluster_id, attribute_id, name, define, type, entry_type,
-                 min_value, max_value, default_value, is_writable,
-                 is_optional, is_nullable, is_deprecated, write_privilege, notes,
-                 system_name)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+                (protocol, cluster_id, attribute_id, name, type,
+                 min_value, max_value, is_writable,
+                 is_optional, is_nullable)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
             ON CONFLICT (protocol, cluster_id, attribute_id) DO UPDATE SET
                 name            = EXCLUDED.name,
-                define          = EXCLUDED.define,
                 type            = EXCLUDED.type,
-                entry_type      = EXCLUDED.entry_type,
                 min_value       = EXCLUDED.min_value,
                 max_value       = EXCLUDED.max_value,
-                default_value   = EXCLUDED.default_value,
                 is_writable     = EXCLUDED.is_writable,
                 is_optional     = EXCLUDED.is_optional,
-                is_nullable     = EXCLUDED.is_nullable,
-                is_deprecated   = EXCLUDED.is_deprecated,
-                write_privilege = EXCLUDED.write_privilege,
-                notes           = EXCLUDED.notes,
-                system_name     = EXCLUDED.system_name
+                is_nullable     = EXCLUDED.is_nullable
                 -- unit, value_category, multiplier, precision,
-                -- conversion_type, access are NOT updated here
+                -- conversion_type are NOT updated here
         `, [
             PROTOCOL,
             cluster_id,
             attribute_id,
             name,
-            attr['@_define']       || null,
             type,
-            attr['@_entryType']    || null,
             to_int(attr['@_min']),
             to_int(attr['@_max']),
-            to_int(attr['@_default']),
             attr['@_writable']     === 'true' ? 1 : 0,
             attr['@_optional']     === 'true' ? 1 : 0,
-            attr['@_isNullable']   === 'true' ? 1 : 0,
-            is_deprecated,
-            write_privilege,
-            null,  // notes — spec does not provide these, hand-curated only
-            name   // system_name — always the PascalCase name
+            attr['@_isNullable']   === 'true' ? 1 : 0
         ]);
         counts.attributes++;
 
@@ -651,17 +628,15 @@ async function upsert_commands(client, cluster_id, cluster) {
         await client.query(`
             INSERT INTO cluster_command_dict
                 (protocol, cluster_id, command_id, name, direction,
-                 is_optional, is_provisional, description, required_feature,
-                 system_name)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                 is_optional, is_provisional, description, required_feature)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
             ON CONFLICT (protocol, cluster_id, command_id) DO UPDATE SET
                 name             = EXCLUDED.name,
                 direction        = EXCLUDED.direction,
                 is_optional      = EXCLUDED.is_optional,
                 is_provisional   = EXCLUDED.is_provisional,
                 description      = EXCLUDED.description,
-                required_feature = EXCLUDED.required_feature,
-                system_name      = EXCLUDED.system_name
+                required_feature = EXCLUDED.required_feature
         `, [
             PROTOCOL,
             cluster_id,
@@ -671,8 +646,7 @@ async function upsert_commands(client, cluster_id, cluster) {
             cmd['@_optional'] === 'true' ? 1 : 0,
             cmd.provisionalConform !== undefined ? 1 : 0,
             cmd.description?.trim() || null,
-            required_feature,
-            cmd['@_name']    || null  // system_name — always the PascalCase name
+            required_feature
         ]);
         counts.commands++;
 
@@ -780,7 +754,7 @@ async function upsert_adapter_dict(client, cluster_id, cluster_type_items, attri
         }
 
         // ── Struct or Array — mark complex, no adapter rows ───
-        if (type_kind === 'struct' || attr.entry_type || (!type_kind && !type)) {
+        if (type_kind === 'struct' || type?.toLowerCase() === 'array' || (!type_kind && !type)) {
             await set_value_category(attribute_id, 'complex');
 
             continue;
@@ -962,7 +936,6 @@ async function load_cluster_type_data(client, cluster_id) {
         SELECT
             ad.attribute_id,
             ad.type,
-            ad.entry_type,
             ctd.type_kind
         FROM attribute_dict ad
         LEFT JOIN cluster_type_def_dict ctd
@@ -1157,26 +1130,25 @@ async function process_file(client, file_path) {
 // ─────────────────────────────────────────────────────────────
 async function upsert_universal_sentinel(client) {
     const UNIVERSAL_ATTRS = [
-        { attribute_id: 65528, name: 'GeneratedCommandList', type: 'array',    entry_type: 'command_id' },
-        { attribute_id: 65529, name: 'AcceptedCommandList',  type: 'array',    entry_type: 'command_id' },
-        { attribute_id: 65531, name: 'AttributeList',        type: 'array',    entry_type: 'attrib_id'  },
-        { attribute_id: 65532, name: 'FeatureMap',           type: 'bitmap32', entry_type: null         },
-        { attribute_id: 65533, name: 'ClusterRevision',      type: 'int16u',   entry_type: null         },
+        { attribute_id: 65528, name: 'GeneratedCommandList', type: 'array'    },
+        { attribute_id: 65529, name: 'AcceptedCommandList',  type: 'array'    },
+        { attribute_id: 65531, name: 'AttributeList',        type: 'array'    },
+        { attribute_id: 65532, name: 'FeatureMap',           type: 'bitmap32' },
+        { attribute_id: 65533, name: 'ClusterRevision',      type: 'int16u'   },
     ];
 
     for (const attr of UNIVERSAL_ATTRS) {
         await client.query(`
             INSERT INTO attribute_dict
-                (protocol, cluster_id, attribute_id, name, type, entry_type,
-                 is_writable, is_optional, is_nullable, is_deprecated,
+                (protocol, cluster_id, attribute_id, name, type,
+                 is_writable, is_optional, is_nullable,
                  value_category)
-            VALUES ($1, 0, $2, $3, $4, $5, 0, 0, 0, 0, 'ignore')
+            VALUES ($1, 0, $2, $3, $4, 0, 0, 0, 'ignore')
             ON CONFLICT (protocol, cluster_id, attribute_id) DO UPDATE SET
                 name           = EXCLUDED.name,
                 type           = EXCLUDED.type,
-                entry_type     = EXCLUDED.entry_type,
                 value_category = EXCLUDED.value_category
-        `, [PROTOCOL, attr.attribute_id, attr.name, attr.type, attr.entry_type]);
+        `, [PROTOCOL, attr.attribute_id, attr.name, attr.type]);
     }
 
     console.log(`  Upserted ${UNIVERSAL_ATTRS.length} universal attribute sentinel rows (cluster_id=0)`);

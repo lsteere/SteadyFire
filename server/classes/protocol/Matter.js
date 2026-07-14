@@ -344,12 +344,6 @@ export class Matter extends ProtocolAdapter {
                     return null;
                 }
 
-//                if (this.app.Dictionaries.CLUSTER_DICT?.[this.protocol]?.[cluster_id]?.suppress_display) {
-//                    log(this.app, 'DEBUG', 'Matter.normalizeMessage',
-//                        `Ignored cluster_id=${cluster_id} node=${node_id} endpoint=${endpoint_id}`);
-//                    return null;
-//                }
-
                 log(this.app, 'DEBUG', 'Matter.normalizeMessage',
                     `event=${message.event}: node_id=${node_id}: endpoint_id=${endpoint_id}: ` +
                     `cluster_id=${cluster_id}: attribute_id=${attribute_id}: value=${raw_value}`
