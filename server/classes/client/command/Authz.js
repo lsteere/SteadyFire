@@ -124,12 +124,15 @@ export function authzHandlers(app) {
             if (!has_admin) fail('This change would leave no account able to administer users');
 
             // ── Transactional replace + live re-load ────────────────────────
-            await app.Database.transaction(async () => {
-                await app.Database.run(`DELETE FROM authz_role_grant`);
-                await app.Database.run(`DELETE FROM authz_command`);
-                await app.Database.run(`DELETE FROM authz_role`);
+            // Use the transaction's own tx handle for every write — calling
+            // app.Database.run() here would re-enter the write-serialization
+            // chain the transaction already occupies and deadlock it.
+            await app.Database.transaction(async (tx) => {
+                await tx.run(`DELETE FROM authz_role_grant`);
+                await tx.run(`DELETE FROM authz_command`);
+                await tx.run(`DELETE FROM authz_role`);
                 for (const r of roles) {
-                    await app.Database.run(
+                    await tx.run(
                         `INSERT INTO authz_role (role_name, extends_role, is_assignable, tier)
                          VALUES (?, ?, ?, ?)`,
                         [r.role_name, r.extends_role ?? null, r.is_assignable ? 1 : 0, r.tier]);
@@ -140,12 +143,12 @@ export function authzHandlers(app) {
                     const key = `${g.role_name} ${g.capability}`;
                     if (seen_grants.has(key)) continue;
                     seen_grants.add(key);
-                    await app.Database.run(
+                    await tx.run(
                         `INSERT INTO authz_role_grant (role_name, capability) VALUES (?, ?)`,
                         [g.role_name, g.capability]);
                 }
                 for (const c of commands) {
-                    await app.Database.run(
+                    await tx.run(
                         `INSERT INTO authz_command (command, capability) VALUES (?, ?)`,
                         [c.command, c.capability]);
                 }
