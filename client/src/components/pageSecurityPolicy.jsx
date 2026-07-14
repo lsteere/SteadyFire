@@ -266,7 +266,9 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                 <div className="drawer-item" style={{ cursor: 'pointer', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}
                                     onClick={() => setGrantsSheetRole(r.role_name)}>
                                     <span className="dim">{t('securitypolicy.grants')}</span>
-                                    <span className="font-sm">
+                                    {/* .drawer-item is nowrap by default — this list is
+                                        arbitrarily long, so let it wrap. */}
+                                    <span className="font-sm" style={{ whiteSpace: 'normal', overflowWrap: 'break-word', minWidth: 0, width: '100%' }}>
                                         {(grants[r.role_name] ?? []).length
                                             ? [...(grants[r.role_name] ?? [])].sort().join(', ')
                                             : t('securitypolicy.no_grants')}
@@ -291,7 +293,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                     {i > 0 && <div className="drawer-divider" />}
                                     <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }}
                                         onClick={() => setCapSheetCommand(command)}>
-                                        <div style={{ minWidth: 0 }}>
+                                        <div style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'break-word' }}>
                                             <div className="name">{command}</div>
                                             {!knownSet.has(command) && (
                                                 <div className="font-sm" style={{ color: 'var(--warning, #d99a2b)' }}>
