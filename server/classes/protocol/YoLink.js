@@ -68,8 +68,12 @@ export class YoLink extends ProtocolAdapter {
     static REQUEST_TIMEOUT_MS      = 15_000;
     static PING_TIMEOUT_MS         = 8_000;
     static RECONNECT_DELAY_MS      = 5_000;
-    // YoLink returns "Device is busy" (code 020104) when a command lands while the
-    // device is mid-operation; brief backoff + a couple retries clears it.
+    // Transient command failures worth a brief backoff + a couple retries:
+    //   020104 "Device is busy"          — a command landed mid-operation
+    //   000201 "Cannot connect to the device" — cloud momentarily couldn't reach it
+    //                                           (radio drop / hub congestion / waking)
+    // Both usually clear on a second attempt a moment later.
+    static RETRYABLE_RE            = /\b(020104|000201)\b|busy|cannot connect/i;
     static BUSY_RETRY_MS           = 1_200;
     static BUSY_MAX_ATTEMPTS       = 3;
     // Brightness sends are coalesced to the latest value and throttled to this
@@ -662,14 +666,15 @@ export class YoLink extends ProtocolAdapter {
         return this._sendCommand(Device, command);
     }
 
-    /** Send one command with bounded "Device is busy" retry. Used for inline
-     *  (On/Off) sends where a genuine failure should propagate to the caller. */
+    /** Send one command with bounded retry on transient failures (busy / cannot
+     *  connect). Used for inline (On/Off) sends where a genuine, non-transient
+     *  failure should propagate to the caller. */
     async _sendCommand(Device, command) {
         for (let attempt = 1; ; attempt++) {
             try {
                 return await this._sendCommandOnce(Device, command);
             } catch (err) {
-                if (/busy/i.test(err.message) && attempt < YoLink.BUSY_MAX_ATTEMPTS) {
+                if (YoLink.RETRYABLE_RE.test(err.message) && attempt < YoLink.BUSY_MAX_ATTEMPTS) {
                     await new Promise(r => setTimeout(r, YoLink.BUSY_RETRY_MS));
                     continue;
                 }
@@ -725,11 +730,11 @@ export class YoLink extends ProtocolAdapter {
                     await this._sendCommandOnce(Device, command);
                     if (sender.target === command) sender.target = null;   // delivered (unless superseded)
                 } catch (err) {
-                    const busy = /busy/i.test(err.message);
-                    if (busy && ++sender.busy < YoLink.LEVEL_MAX_BUSY) {
+                    const transient = YoLink.RETRYABLE_RE.test(err.message);
+                    if (transient && ++sender.busy < YoLink.LEVEL_MAX_BUSY) {
                         // Keep the target — the throttle interval doubles as the
-                        // busy backoff; the latest level is retried next cycle.
-                        log(this.app, 'DEBUG', 'YoLink.level', `${Device.deviceId} busy — retry latest (${sender.busy})`);
+                        // backoff; the latest level is retried next cycle.
+                        log(this.app, 'DEBUG', 'YoLink.level', `${Device.deviceId} transient (${err.message}) — retry latest (${sender.busy})`);
                     } else {
                         log(this.app, 'WARN', 'YoLink.level',
                             `Brightness set failed for ${Device.deviceId}: ${err.message}`);
