@@ -626,8 +626,9 @@ export class Device {
 
         const has_trigger_attrs = this.hasTriggerAttrs(ep, allClusters, attrDict);
 
-        const dict_type_name = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id]?.name ?? null;
-        const dict_type_image = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id]?.service_image ?? null;
+        const dict_type_entry = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id];
+        const dict_type_name  = dict_type_entry?.name ?? null;
+        const dict_type_image = dict_type_entry?.service_image ?? null;
 
         return {
             endpoint_cid:           ep.endpoint_cid,
@@ -641,6 +642,9 @@ export class Device {
             has_trigger_attrs,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
             service_image:          service_image ?? dict_type_image ?? null,  // Three-level override
+            // Type-level flag (endpoint_type_dict): pin the hot icon variant
+            // whenever online, regardless of the primary attribute's hot_value.
+            icon_always_hot:        !!dict_type_entry?.icon_always_hot,
             ...override,
         };
     }

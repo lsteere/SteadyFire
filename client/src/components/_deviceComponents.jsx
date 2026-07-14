@@ -129,9 +129,13 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
 
     // Boolean attributes (contacts, lights, presence, etc.) carry hot_value 0 or 1
     // and drive the icon themselves. Non-boolean attributes have hot_value = null;
-    // for those, show the hot icon whenever the device is online.
+    // for those, show the hot icon whenever the device is online. Types flagged
+    // icon_always_hot (endpoint_type_dict, e.g. ElectricalSensor, GarageDoor)
+    // also pin the hot variant while online, ignoring any per-value hot_value.
     const rawHotValue       = primaryAttr?.hot_value ?? null;
-    const effectiveHotValue = rawHotValue !== null ? rawHotValue : (online ? 1 : null);
+    const effectiveHotValue = (svc.icon_always_hot || rawHotValue === null)
+        ? (online ? 1 : null)
+        : rawHotValue;
 
     // Resolve the EXACT image URL for the current hot/cold state and key the
     // missing-image cache by that URL, so a missing variant only falls back for
