@@ -33,11 +33,9 @@ export function endpointHandlers(app) {
                 const wifi_cluster = allClusters[`${node_cid}.0.54`];
                 const has_commands = Object.values(allEndpoints)
                     .filter(ep => ep.endpoint_cid.startsWith(node_cid + '.')
-                        && ep.endpoint_id > 0
-                        && !epTypeDict?.[node.protocol]?.[ep.endpoint_type_id]?.suppress_routine)
+                        && ep.endpoint_id > 0)
                     .some(ep => Object.values(allClusters)
-                        .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.')
-                            && !clusterDict?.[node.protocol]?.[cl.cluster_id]?.suppress_routine)
+                        .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
                         .some(cl =>
                             Object.values(commandDict?.[node.protocol]?.[cl.cluster_id] ?? {})
                                 .some(c => c.direction === 'client' && !c.is_provisional && !c.suppress_routine)
@@ -73,7 +71,7 @@ export function endpointHandlers(app) {
                     endpoint_type_name:     ep.endpoint_type_name     ?? null,
                     endpoint_type_category: ep.endpoint_type_category ?? null,
                     name:                   nameByEp.get(ep.endpoint_cid) ?? null,
-                    icon_name:              epTypeDict?.[ep.protocol]?.[ep.endpoint_type_id]?.system_name ?? null,
+                    icon_name:              epTypeDict?.[ep.protocol]?.[ep.endpoint_type_id]?.name ?? null,
                     protocol:               ep.protocol,
                     status:                 nd.status                 ?? 2,
                     wifi_rssi:              nd.wifi_rssi              ?? null,
@@ -142,7 +140,7 @@ export function endpointHandlers(app) {
                 .sort((a, b) => a.command_id - b.command_id)
                 .map(c => ({
                     command_id:  c.command_id,
-                    system_name: c.system_name,
+                    system_name: c.name,
                     description: c.description ?? null,
                     is_optional: c.is_optional ?? 0,
                 }));
@@ -168,8 +166,7 @@ export function endpointHandlers(app) {
             const commands = [];
             for (const cl of clusters) {
                 const clusterEntry   = clusterDict?.[protocol]?.[cl.cluster_id];
-                if (clusterEntry?.suppress_routine) continue;
-                const cluster_name   = clusterEntry?.system_name ?? null;
+                const cluster_name   = clusterEntry?.name ?? null;
                 const active_features = cl.active_features ?? [];
                 const dictCmds       = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
                 for (const cmd of dictCmds) {
@@ -181,7 +178,7 @@ export function endpointHandlers(app) {
                         cluster_cid:  cl.cluster_cid,
                         cluster_name,
                         command_id:   cmd.command_id,
-                        command_name: cmd.system_name,
+                        command_name: cmd.name,
                         description:  cmd.description ?? null,
                     });
                 }

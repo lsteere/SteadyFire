@@ -87,8 +87,7 @@ export function routineHandlers(app) {
             const commandActions = [];
             for (const cl of epClusters) {
                 const clusterEntry = clusterDict?.[protocol]?.[cl.cluster_id];
-                if (clusterEntry?.suppress_routine) continue;
-                const cluster_name    = clusterEntry?.system_name ?? null;
+                const cluster_name    = clusterEntry?.name ?? null;
                 const active_features = cl.active_features ?? [];
                 const dictCmds        = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
                 for (const cmd of dictCmds) {
@@ -100,7 +99,7 @@ export function routineHandlers(app) {
                         cluster_cid: cl.cluster_cid,
                         cluster_name,
                         command_id:  cmd.command_id,
-                        action_name: cmd.system_name,
+                        action_name: cmd.name,
                         description: cmd.description ?? null,
                     });
                 }
@@ -194,25 +193,23 @@ export function routineHandlers(app) {
 
                     // Commands
                     const clusterEntry    = clusterDict?.[protocol]?.[cl.cluster_id];
-                    if (!clusterEntry?.suppress_routine) {
-                        const cluster_name    = clusterEntry?.system_name ?? null;
-                        const active_features = cl.active_features ?? [];
-                        const dictCmds        = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
-                        for (const cmd of dictCmds) {
-                            if (cmd.direction !== 'client' || cmd.is_provisional) continue;
-                            if (cmd.suppress_routine) continue;
-                            if (cmd.required_feature != null && !active_features.includes(cmd.required_feature)) continue;
-                            names.add(cmd.system_name);
-                            if (!actionByName.has(cmd.system_name)) {
-                                actionByName.set(cmd.system_name, {
-                                    kind:        'command',
-                                    cluster_cid: cl.cluster_cid,
-                                    cluster_name,
-                                    command_id:  cmd.command_id,
-                                    action_name: cmd.system_name,
-                                    description: cmd.description ?? null,
-                                });
-                            }
+                    const cluster_name    = clusterEntry?.name ?? null;
+                    const active_features = cl.active_features ?? [];
+                    const dictCmds        = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
+                    for (const cmd of dictCmds) {
+                        if (cmd.direction !== 'client' || cmd.is_provisional) continue;
+                        if (cmd.suppress_routine) continue;
+                        if (cmd.required_feature != null && !active_features.includes(cmd.required_feature)) continue;
+                        names.add(cmd.name);
+                        if (!actionByName.has(cmd.name)) {
+                            actionByName.set(cmd.name, {
+                                kind:        'command',
+                                cluster_cid: cl.cluster_cid,
+                                cluster_name,
+                                command_id:  cmd.command_id,
+                                action_name: cmd.name,
+                                description: cmd.description ?? null,
+                            });
                         }
                     }
 

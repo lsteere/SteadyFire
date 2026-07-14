@@ -106,7 +106,7 @@ export class Device {
         if (node.is_bridge) {
             const endpointTypeDict = this.App.Dictionaries?.ENDPOINT_TYPE_DICT;
             const aggregatorTypeId = Object.values(endpointTypeDict?.[node.protocol] ?? {})
-                .find(e => e.system_name === 'Aggregator')?.endpoint_type_id ?? null;
+                .find(e => e.name === 'Aggregator')?.endpoint_type_id ?? null;
             const aggregator = aggregatorTypeId != null
                 ? endpoints.find(ep => ep.endpoint_type_id === aggregatorTypeId)
                 : null;
@@ -475,7 +475,6 @@ export class Device {
      */
     buildPrimaryAttrs(ep, allClusters, attrDict) {
         const epTypeEntry = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id];
-        if (epTypeEntry?.suppress_all) return [];
 
         // Explicit primary-cluster mapping per endpoint type (from endpoint_type_dict).
         // null when the type hasn't been seeded yet — client falls back to the
@@ -489,7 +488,7 @@ export class Device {
 
             const clusterAttrs      = attrDict?.[ep.protocol]?.[cl.cluster_id] ?? {};
             const clusterDictEntry  = this.App.Dictionaries?.CLUSTER_DICT?.[ep.protocol]?.[cl.cluster_id];
-            const cluster_system_name = clusterDictEntry?.system_name ?? null;
+            const cluster_system_name = clusterDictEntry?.name ?? null;
             const is_utility        = !!clusterDictEntry?.is_utility;
             const is_primary        = primary_cluster_id != null && cl.cluster_id === primary_cluster_id;
             const primaryAttrDef    = clusterAttrs[0] ?? null;  // attribute_id 0 = primary
@@ -497,14 +496,14 @@ export class Device {
             // Primary attribute entry — only when the cluster actually exposes
             // attribute 0. Diagnostic clusters (e.g. Wi-Fi RSSI, cluster 54 attr 4)
             // have no primary attr but still carry telemetry extras below.
-            if (cl.hasPrimaryAttribute() && primaryAttrDef?.system_name) {
+            if (cl.hasPrimaryAttribute() && primaryAttrDef?.name) {
                 result.push({
                     cluster_cid:         cl.cluster_cid,
                     cluster_id:          cl.cluster_id,
                     cluster_system_name,
                     endpoint_id:         ep.endpoint_id,
                     attribute_id:        primaryAttrDef.attribute_id ?? 0,
-                    system_name:         primaryAttrDef.system_name,
+                    system_name:         primaryAttrDef.name,
                     is_utility,
                     is_primary,
                     is_telemetry:        this.App.TelemetryLog.isTelemetry(primaryAttrDef),
@@ -533,7 +532,7 @@ export class Device {
                     cluster_system_name,
                     endpoint_id:         ep.endpoint_id,
                     attribute_id:        attrDef.attribute_id,
-                    system_name:         attrDef.system_name,
+                    system_name:         attrDef.name,
                     is_utility,
                     is_primary,
                     is_telemetry:        this.App.TelemetryLog.isTelemetry(attrDef),

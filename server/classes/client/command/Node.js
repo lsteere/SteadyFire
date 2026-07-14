@@ -30,7 +30,7 @@ export function nodeHandlers(app) {
                                 cluster_cid:   cl.cluster_cid,
                                 cluster_id:    cl.cluster_id,
                                 endpoint_id:   ep.endpoint_id,
-                                system_name:   attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.system_name ?? null,
+                                system_name:   attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.name ?? null,
                                 type:          attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.type  ?? null,
                                 precision:     attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.precision ?? null,
                                 value:         cl.getAttribute(0),
@@ -55,11 +55,9 @@ export function nodeHandlers(app) {
 
                 const has_commands = Object.values(allEndpoints)
                     .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.')
-                        && ep.endpoint_id > 0
-                        && !epTypeDict?.[node.protocol]?.[ep.endpoint_type_id]?.suppress_routine)
+                        && ep.endpoint_id > 0)
                     .some(ep => Object.values(allClusters)
-                        .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.')
-                            && !clusterDict?.[node.protocol]?.[cl.cluster_id]?.suppress_routine)
+                        .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
                         .some(cl =>
                             Object.values(commandDict?.[node.protocol]?.[cl.cluster_id] ?? {})
                                 .some(c => c.direction === 'client' && !c.is_provisional && !c.suppress_routine)
@@ -107,7 +105,7 @@ export function nodeHandlers(app) {
                         .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.') && cl.hasAttribute(0))
                         .map(cl => ({
                             cluster_id:  cl.cluster_id,
-                            system_name: attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.system_name ?? null,
+                            system_name: attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.name ?? null,
                             type:        attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.type ?? null,
                             precision:   attrDict?.[ep.protocol]?.[cl.cluster_id]?.[0]?.precision ?? null,
                             value:       cl.getAttribute(0),
@@ -167,7 +165,7 @@ export function nodeHandlers(app) {
                         .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
                         .sort((a, b) => a.cluster_id - b.cluster_id)
                         .map(cl => {
-                            const system_name = clusterDict?.[node.protocol]?.[cl.cluster_id]?.system_name ?? null;
+                            const system_name = clusterDict?.[node.protocol]?.[cl.cluster_id]?.name ?? null;
                             const epAttrDict   = attrDict?.[node.protocol]?.[cl.cluster_id] ?? {};
                             const bitRows      = bitDict?.[`${node.protocol}_${cl.cluster_id}`] ?? [];
                             const attributes   = Array.from(cl.Attributes.entries())
@@ -188,7 +186,7 @@ export function nodeHandlers(app) {
                                     }
                                     return {
                                         attribute_id,
-                                        system_name:   ad?.system_name ?? null,
+                                        system_name:   ad?.name ?? null,
                                         type:          ad?.type        ?? null,
                                         is_writable:   ad?.is_writable ?? null,
                                         value,
@@ -201,7 +199,7 @@ export function nodeHandlers(app) {
                             const commands = dictCmds
                                 .filter(c => !Array.isArray(acceptedIds) || acceptedIds.includes(c.command_id))
                                 .sort((a, b) => a.command_id - b.command_id)
-                                .map(c => ({ command_id: c.command_id, system_name: c.system_name }));
+                                .map(c => ({ command_id: c.command_id, system_name: c.name }));
                             return {
                                 cluster_cid: cl.cluster_cid,
                                 cluster_id:  cl.cluster_id,
@@ -221,8 +219,7 @@ export function nodeHandlers(app) {
                         endpoint_type_revision: ep.endpoint_type_revision,
                         endpoint_type_name:     ep.endpoint_type_name,
                         endpoint_type_category: ep.endpoint_type_category,
-                        system_name:            epDictEntry?.system_name ?? null,
-                        suppress_routine:    epDictEntry?.suppress_routine ? true : undefined,
+                        system_name:            epDictEntry?.name ?? null,
                         clusters,
                     };
                 });
@@ -314,7 +311,7 @@ export function nodeHandlers(app) {
                     const commands = [];
                     for (const c of eligibleCmds) {
                         const args = await _buildArgList(app, protocol, cluster_id, argsByCmd[c.command_id] || []);
-                        commands.push({ command_id: c.command_id, system_name: c.system_name, args });
+                        commands.push({ command_id: c.command_id, system_name: c.name, args });
                     }
 
                     // ── Writable attributes ───────────────────────────────────
@@ -368,7 +365,7 @@ export function nodeHandlers(app) {
                         writable_attrs.push({
                             attribute_id,
                             attribute_cid,
-                            system_name:  ad.system_name,
+                            system_name:  ad.name,
                             type:         ad.type ?? null,
                             precision:    ad.precision ?? null,
                             value:        currentValue,
@@ -384,7 +381,7 @@ export function nodeHandlers(app) {
                     clusters.push({
                         cluster_cid:  cl.cluster_cid,
                         cluster_id,
-                        system_name: clusterDict?.[protocol]?.[cluster_id]?.system_name ?? null,
+                        system_name: clusterDict?.[protocol]?.[cluster_id]?.name ?? null,
                         commands,
                         writable_attrs,
                     });

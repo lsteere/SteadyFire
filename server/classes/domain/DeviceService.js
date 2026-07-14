@@ -299,7 +299,7 @@ export class DeviceService {
     /**
      * Return the WiFi RSSI value for a node from the in-memory cluster index.
      * Looks up WiFiNetworkDiagnostics cluster and its Rssi attribute by
-     * system_name so no cluster or attribute IDs are hardcoded here.
+     * name so no cluster or attribute IDs are hardcoded here.
      *
      * @param {string} node_cid
      * @param {string} protocol
@@ -310,14 +310,14 @@ export class DeviceService {
 
         if (this._wifiClusterId === null) {
             const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
-            const entry = Object.values(clusterDict).find(c => c.system_name === 'Wi-FiNetworkDiagnostics');
+            const entry = Object.values(clusterDict).find(c => c.name === 'Wi-FiNetworkDiagnostics');
             this._wifiClusterId = entry?.cluster_id ?? -1;
         }
         if (this._wifiClusterId === -1) return null;
 
         if (this._wifiRssiAttrId === null) {
             const attrDict = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[this._wifiClusterId] ?? {};
-            const entry = Object.values(attrDict).find(a => a.system_name === 'RSSI');
+            const entry = Object.values(attrDict).find(a => a.name === 'RSSI');
             this._wifiRssiAttrId = entry?.attribute_id ?? -1;
         }
         if (this._wifiRssiAttrId === -1) return null;
@@ -338,7 +338,7 @@ export class DeviceService {
     /**
      * True when a node communicates over Thread, detected by the presence of a
      * ThreadNetworkDiagnostics cluster on its root endpoint. The cluster id is
-     * resolved by system_name so no Matter-specific id is hardcoded here.
+     * resolved by name so no Matter-specific id is hardcoded here.
      *
      * @param {string} node_cid
      * @param {string} protocol
@@ -375,7 +375,7 @@ export class DeviceService {
 
         if (this._threadRoleAttrId === null) {
             const attrDict = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id] ?? {};
-            this._threadRoleAttrId = Object.values(attrDict).find(a => a.system_name === 'RoutingRole')?.attribute_id ?? -1;
+            this._threadRoleAttrId = Object.values(attrDict).find(a => a.name === 'RoutingRole')?.attribute_id ?? -1;
         }
         if (this._threadRoleAttrId === -1) return null;
 
@@ -388,7 +388,7 @@ export class DeviceService {
 
     /**
      * Resolve (and cache) the ThreadNetworkDiagnostics cluster id for a
-     * protocol by system_name; -1 when the protocol has no such cluster.
+     * protocol by name; -1 when the protocol has no such cluster.
      * Shared by isThread() and isThreadRepeater().
      *
      * @param {string} protocol
@@ -397,7 +397,7 @@ export class DeviceService {
     _threadDiagClusterId(protocol) {
         if (this._threadClusterId === null) {
             const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
-            const entry = Object.values(clusterDict).find(c => c.system_name === 'ThreadNetworkDiagnostics');
+            const entry = Object.values(clusterDict).find(c => c.name === 'ThreadNetworkDiagnostics');
             this._threadClusterId = entry?.cluster_id ?? -1;
         }
         return this._threadClusterId;
@@ -407,7 +407,7 @@ export class DeviceService {
      * Return a node's battery level as a 0–100 percent, or null when the node
      * has no battery PowerSource. PowerSource may sit on any endpoint (not just
      * root), so every endpoint is checked. Cluster/attribute ids are resolved by
-     * system_name so no Matter-specific ids are hardcoded here.
+     * name so no Matter-specific ids are hardcoded here.
      *
      * Prefers BatPercentRemaining (reported in half-percent units, 0–200, so
      * halved); falls back to the coarse BatChargeLevel enum (0 OK / 1 Warning /
@@ -422,11 +422,11 @@ export class DeviceService {
 
         if (this._powerClusterId === null) {
             const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
-            const entry = Object.values(clusterDict).find(c => c.system_name === 'PowerSource');
+            const entry = Object.values(clusterDict).find(c => c.name === 'PowerSource');
             this._powerClusterId = entry?.cluster_id ?? -1;
             const attrDict = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[this._powerClusterId] ?? {};
-            this._batPercentAttrId = Object.values(attrDict).find(a => a.system_name === 'BatPercentRemaining')?.attribute_id ?? -1;
-            this._batChargeAttrId  = Object.values(attrDict).find(a => a.system_name === 'BatChargeLevel')?.attribute_id ?? -1;
+            this._batPercentAttrId = Object.values(attrDict).find(a => a.name === 'BatPercentRemaining')?.attribute_id ?? -1;
+            this._batChargeAttrId  = Object.values(attrDict).find(a => a.name === 'BatChargeLevel')?.attribute_id ?? -1;
         }
         if (this._powerClusterId === -1) return null;
 
@@ -500,8 +500,8 @@ export class DeviceService {
         );
 
         const { protocol, cluster_id } = parsed;
-        const cluster_system_name   = this.app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.system_name ?? null;
-        const attribute_system_name = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.system_name ?? null;
+        const cluster_system_name   = this.app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? null;
+        const attribute_system_name = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.name ?? null;
 
         this.app.broadcastEvent(EVENTS.CLUSTER_STATE_CHANGE, {
             attribute_cid,

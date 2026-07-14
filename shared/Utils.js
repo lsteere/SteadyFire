@@ -39,13 +39,13 @@ export function buildUUID(type) {
 //   fabric    → protocol name                      "YoLink"
 //   node      → service type - location            "Motion Sensor - Kitchen"
 //   endpoint  → service type - location            "Motion Sensor - Kitchen"
-//   cluster   → ... - cluster system_name          "... - OccupancySensing"
-//   attribute → ... - attribute system_name        "... - OccupancySensing - Occupancy"
+//   cluster   → ... - cluster name                 "... - OccupancySensing"
+//   attribute → ... - attribute name               "... - OccupancySensing - Occupancy"
 //
 // (ASCII " - " separator on purpose: a multibyte glyph mojibakes to "Â-" the
 // moment any non-UTF-8-clean transport touches the string.)
 // Service type uses PascalCase spacing (MotionSensor → "Motion Sensor"); cluster
-// and attribute use their raw dictionary system_name verbatim. Every lookup is
+// and attribute use their raw dictionary name verbatim. Every lookup is
 // off the in-memory indexes except location (one async DB read). A CID that
 // resolves to nothing we own is returned unchanged — so scrubbing free-form text
 // (scrubCids) can never mangle a non-cid token that merely looks like one.
@@ -133,14 +133,14 @@ export async function cidName(app, cid) {
     const location = await app?.Location?.labelForNode?.(node_cid);
     if (location) segments.push(location);
 
-    // --- Cluster segment (raw dictionary system_name) ---
+    // --- Cluster segment (raw dictionary name) ---
     if (depth >= 5) {
-        segments.push(dict?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.system_name || String(cluster_id));
+        segments.push(dict?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name || String(cluster_id));
     }
-    // --- Attribute segment (raw dictionary system_name) ---
+    // --- Attribute segment (raw dictionary name) ---
     if (depth >= 6) {
         segments.push(
-            dict?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.system_name || String(attribute_id)
+            dict?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.name || String(attribute_id)
         );
     }
 

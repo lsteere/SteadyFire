@@ -199,7 +199,7 @@ export function timerHandlers(app) {
                 to,
                 granularity,
                 unit: attrDef?.unit ?? null,
-                name: attrDef?.system_name ?? attrDef?.name ?? null,
+                name: attrDef?.name ?? null,
                 series,
             };
         },

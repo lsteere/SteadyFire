@@ -26,8 +26,6 @@ export function groupHandlers(app) {
                     const cl = allClusters[cluster_cid];
                     if (!cl) return false;
                     const { protocol } = parseId(cluster_cid);
-                    const clusterEntry = clusterDict?.[protocol]?.[cl.cluster_id];
-                    if (clusterEntry?.suppress_routine) return false;
                     const active_features = cl.active_features ?? [];
                     const dictCmds = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
                     return dictCmds.some(cmd =>
@@ -42,7 +40,7 @@ export function groupHandlers(app) {
                 const firstMember = g.members?.[0];
                 if (firstMember) {
                     const { protocol, cluster_id } = parseId(firstMember);
-                    cluster_system_name = clusterDict?.[protocol]?.[cluster_id]?.system_name ?? null;
+                    cluster_system_name = clusterDict?.[protocol]?.[cluster_id]?.name ?? null;
                 }
 
                 return { ...g, has_commands, cluster_system_name };
@@ -209,7 +207,7 @@ export function groupHandlers(app) {
                 const ep_type = epTypeDict?.[protocol]?.[endpoint?.endpoint_type_id];
                 if (ep_type?.class !== 'Simple') continue;
 
-                const cluster_name = app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.system_name ?? String(cluster_id);
+                const cluster_name = app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? String(cluster_id);
                 const device_name  = nameByEndpoint.get(endpoint_cid) || node?.product_name || node_cid;
                 const service_name = endpoint?.endpoint_type_name || endpoint_cid;
 

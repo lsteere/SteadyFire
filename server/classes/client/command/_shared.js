@@ -315,9 +315,9 @@ export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol
         `SELECT cluster_id, cluster_name, attribute_id, attribute_name, inbound_value, internal_value
          FROM (
              SELECT ad.cluster_id,
-                    cd.system_name  AS cluster_name,
+                    cd.name  AS cluster_name,
                     ad.attribute_id,
-                    ad.system_name  AS attribute_name,
+                    ad.name  AS attribute_name,
                     cad.inbound_value,
                     cad.internal_value,
                     ROW_NUMBER() OVER (

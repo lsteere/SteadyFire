@@ -90,13 +90,13 @@ controller). Add rows only for genuinely new canonical structure.
 
 A valve has no standard Matter device type, so — exactly like the garage
 controller (`61006`) — give it a **YoLink-private synthetic type id** (use the
-high private range; `61007` here). Template: `yolink_garage_dict.sql`.
+high private range; `61007` here). See the example below.
 
 ```sql
 -- New endpoint type for the valve (models open/close as On/Off).
 INSERT INTO endpoint_type_dict
-    (protocol, endpoint_type_id, name, class, code_name, scope, system_name, primary_cluster_id)
-VALUES ('YoLink', 61007, 'Valve', 'Simple', 'YL-valve', 'Endpoint', 'Valve', 6)
+    (protocol, endpoint_type_id, name, class, scope, primary_cluster_id)
+VALUES ('YoLink', 61007, 'Valve', 'Simple', 'Endpoint', 6)
 ON CONFLICT (protocol, endpoint_type_id) DO NOTHING;
 
 -- Which clusters that endpoint type carries.
@@ -119,9 +119,11 @@ ON CONFLICT (protocol, cluster_id, attribute_id, inbound_value, endpoint_type_id
 ```
 
 > **When you'd touch `cluster_dict` / `attribute_dict` too:** only if the type
-> introduces a canonical cluster/attribute nothing else uses yet. Copy the shape
-> from `yolink_thsensor_dict.sql` (numeric measurement) or `yolink_garage_dict.sql`
-> (mapped boolean). Set `attribute_dict.value_category` = `mapped` (enum, resolved
+> introduces a canonical cluster/attribute nothing else uses yet. Follow the
+> shape of existing rows in those tables (see the catalog seed in migration
+> `0002_catalog.sqlite.sql`) — a numeric measurement (e.g. `TemperatureMeasurement`)
+> or a mapped boolean (e.g. `BooleanState`). Set `attribute_dict.value_category`
+> = `mapped` (enum, resolved
 > via `cluster_adapter_dict`), `numeric` (scaled via `multiplier`/`precision`), or
 > `ignore`; set `is_telemetry=1` for values that should chart.
 

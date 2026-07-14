@@ -843,7 +843,7 @@ export class SyncService {
         // Endpoint_List items do not carry a protocol field, so ep.protocol is unavailable.
         const endpointTypeDict = this.App.Dictionaries?.ENDPOINT_TYPE_DICT;
         const aggregatorTypeId = Object.values(endpointTypeDict?.[Node.protocol] ?? {})
-            .find(e => e.system_name === 'Aggregator')?.endpoint_type_id ?? null;
+            .find(e => e.name === 'Aggregator')?.endpoint_type_id ?? null;
         const isBridge = aggregatorTypeId != null &&
             Endpoint_List.some(ep => ep.endpoint_type_id === aggregatorTypeId);
         if (isBridge && !Node.is_bridge) {
@@ -873,11 +873,6 @@ export class SyncService {
             // Pass effective_type_id so ValueResolver can select the correct
             // adapter row even before the endpoint is indexed into DeviceService.
             await this._syncClusters(Adapter, Node, Ep_Info.endpoint_id, effective_type_id ?? 0);
-
-            // Infrastructure endpoint types (suppress_all) are not user-facing — skip
-            const epTypeEntry = this.App.Dictionaries
-                ?.ENDPOINT_TYPE_DICT?.[Node.protocol]?.[effective_type_id];
-            if (epTypeEntry?.suppress_all) continue;
 
             if (effective_type_id == null) {
                 log(this.App, 'WARN', 'SyncService', `Endpoint type missing for ${endpoint_cid} — skipped`);

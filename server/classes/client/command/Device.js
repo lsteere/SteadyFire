@@ -407,7 +407,7 @@ export function deviceHandlers(app) {
                 if (depth < 6) return ev;
                 if (isNaN(cluster_id) || isNaN(attribute_id)) return ev;
                 const attrEntry    = attrDict?.[protocol]?.[cluster_id]?.[attribute_id];
-                const attr_name    = attrEntry?.system_name ?? null;
+                const attr_name    = attrEntry?.name ?? null;
                 const attr_type    = attrEntry?.type ?? null;
                 const dispKey      = `${protocol}|${cluster_id}|${attribute_id}|${ev.new_value}`;
                 const display_value = displayMap.get(dispKey) ?? null;
