@@ -73,25 +73,35 @@ const CACHE_VERSION_KEY = CACHE_PREFIX + 'version';
 
 // Wipe the cache if a schema-incompatible build is loaded. Anything cached
 // under the previous version is unreadable to the new code, so drop it once.
-if (sessionStorage.getItem(CACHE_VERSION_KEY) !== CACHE_VERSION) {
+if (localStorage.getItem(CACHE_VERSION_KEY) !== CACHE_VERSION) {
     clearCache();
-    sessionStorage.setItem(CACHE_VERSION_KEY, CACHE_VERSION);
+    localStorage.setItem(CACHE_VERSION_KEY, CACHE_VERSION);
 }
 
+// The app cache is backed by localStorage (not sessionStorage) so it survives a
+// full browser restart / PWA relaunch — otherwise the signed-in `user` is lost
+// on restart and, while offline, the app can't re-auth to recover it, so every
+// user-scoped view (notes, favorites, …) renders empty. Session-scoped state
+// that must reset each launch (hasConnectedBefore, the nav stack) uses
+// sessionStorage directly and is intentionally NOT routed through here.
 function readCache(key, fallback) {
     try {
-        const raw = sessionStorage.getItem(CACHE_PREFIX + key);
+        const raw = localStorage.getItem(CACHE_PREFIX + key);
         return raw === null ? fallback : JSON.parse(raw);
     } catch { return fallback; }
 }
 function writeCache(key, value) {
-    try { sessionStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value)); } catch {}
+    try { localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value)); } catch {}
 }
 // Drop every cached value (device data, user, hasConnectedBefore, …). Used on a
-// schema-version bump and on sign-out.
+// schema-version bump and on sign-out. Clears both stores: the cache proper
+// lives in localStorage, but the session-scoped hasConnectedBefore flag shares
+// CACHE_PREFIX in sessionStorage and must be wiped on sign-out too.
 function clearCache() {
-    for (const k of Object.keys(sessionStorage)) {
-        if (k.startsWith(CACHE_PREFIX)) sessionStorage.removeItem(k);
+    for (const store of [localStorage, sessionStorage]) {
+        for (const k of Object.keys(store)) {
+            if (k.startsWith(CACHE_PREFIX)) store.removeItem(k);
+        }
     }
 }
 
@@ -185,8 +195,8 @@ export default function App() {
     }, [theme]);
 
     // ---- User account & settings -------------------------------------------
-    // Cached in sessionStorage so a PWA reload restores instantly and the next
-    // WS connect takes the lightweight reconnect branch.
+    // Cached (localStorage, via readCache) so a reload or full restart restores
+    // identity instantly and the app works offline before the WS can re-auth.
     const [user,       setUser]       = useState(() => readCache('user', null));
     const [needsLogin, setNeedsLogin] = useState(false);
     const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
