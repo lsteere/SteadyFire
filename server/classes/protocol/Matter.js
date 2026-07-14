@@ -50,7 +50,10 @@ import { Fabric }                 from '../domain/Fabric.js';
 const execAsync = promisify(exec);
 
 export class Matter extends ProtocolAdapter {
-    static TIMEOUT_MS         = 60000;
+    static TIMEOUT_MS         = 60000;   // command round-trip (commissioning can be slow)
+    static CONNECT_TIMEOUT_MS = 10000;   // WS handshake to a local matterjs-server — must fail
+                                         // fast so a hung server doesn't stall each reconnect
+                                         // (or boot) for a full command-timeout cycle.
     static RECONNECT_DELAY_MS = 5000;
 
     // OTBR (Thread border router) systemd service — a Matter/Thread transport
@@ -113,6 +116,13 @@ export class Matter extends ProtocolAdapter {
         // Fabric domain object -- populated by connect()
         this.Fabric = null;
 
+        // Last-known server_info, cached so getServerInfo() never has to make a
+        // blocking round-trip. Seeded at connect() and refreshed by the
+        // server_info_updated event. A status/config read must never hang on
+        // matterjs-server being unresponsive — that's exactly the condition
+        // those reads exist to reveal.
+        this._serverInfo = null;
+
         // Called after every successful connect (initial and reconnect).
         // Assigned by the orchestrator (Server.js) so Matter doesn't need to
         // know about SyncService or any other app-level component.
@@ -139,7 +149,7 @@ export class Matter extends ProtocolAdapter {
             const connectionTimeout = setTimeout(() => {
                 this._Ws.close();
                 reject(new Error('Connection timeout'));
-            }, this.constructor.TIMEOUT_MS);
+            }, this.constructor.CONNECT_TIMEOUT_MS);
 
             this._Ws.on('open', async () => {
                 clearTimeout(connectionTimeout);
@@ -153,6 +163,7 @@ export class Matter extends ProtocolAdapter {
 
                 try {
                     const Server_Info = await this.sendCommand('server_info');
+                    this._serverInfo  = Server_Info;
                     const fabric_id   = String(Server_Info.compressed_fabric_id);
                     const fabric_cid = buildId(this.protocol, fabric_id);
 
@@ -180,7 +191,12 @@ export class Matter extends ProtocolAdapter {
 
             this._Ws.on('error', (error) => {
                 clearTimeout(connectionTimeout);
-                log(this.app, 'ERROR', 'Matter.connect', 'Connection error', error);
+                // Transient/self-healing: the reconnect loop retries and
+                // HealthMonitor surfaces matter state in the status strip
+                // (matter is deliberately alerting:false). Don't also raise a
+                // generic System Error on every retry while the server is down.
+                log(this.app, 'ERROR', 'Matter.connect', 'Connection error', error,
+                    { suppress_alert: true });
                 reject(error);
             });
 
@@ -390,6 +406,9 @@ export class Matter extends ProtocolAdapter {
             }
 
             case 'server_info_updated':
+                // Keep the getServerInfo() cache fresh so status/config reads
+                // reflect credential/bluetooth changes without a round-trip.
+                this._serverInfo = { ...(this._serverInfo || {}), ...raw };
                 return {
                     event:                 'server_info_updated',
                     wifi_credentials_set:  !!raw?.wifi_credentials_set,
@@ -1199,8 +1218,11 @@ export class Matter extends ProtocolAdapter {
     // CONVENIENCE / STATE
     // ========================================================================
 
-    async getServerInfo() {
-        return await this.sendCommand('server_info');
+    // Returns the cached server_info — seeded at connect() and kept fresh by the
+    // server_info_updated event. Never makes a round-trip, so status/config reads
+    // can't hang when matterjs-server is unresponsive. null until first connect.
+    getServerInfo() {
+        return this._serverInfo;
     }
 
     async setWifiCredentials(ssid, password) {

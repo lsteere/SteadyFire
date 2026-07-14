@@ -329,12 +329,19 @@ class AutoServer {
                     onConnected: () => this.SyncService.syncAdapter(this.Matter),
                 });
                 try {
+                    // Awaited so the initial Matter sync (onConnected) populates
+                    // the device index before override-hold restoration below,
+                    // which resolves each hold's on/off cluster from that index.
+                    // Bounded by CONNECT_TIMEOUT_MS: a hung matterjs-server fails
+                    // this in ~10s (not a full command-timeout), so boot proceeds.
                     await this.Matter.connect();
                 } catch (error) {
                     // matterjs-server being down must not take down the server —
                     // the adapter's close handler arms the reconnect loop, and
-                    // onConnected syncs everything once it comes up.
-                    this.log('ERROR', 'Server', `Matter adapter failed to connect (will keep retrying): ${error.message}`);
+                    // onConnected syncs everything once it comes up. WARN (not
+                    // ERROR) so the expected retry doesn't fire a System Error
+                    // alert; connect() already logged the underlying failure.
+                    this.log('WARN', 'Server', `Matter adapter not yet connected (will keep retrying): ${error.message}`);
                 }
             } else {
                 this.log('INFO', 'Server', 'Matter adapter disabled (config.matter.enabled = false) — skipping');
