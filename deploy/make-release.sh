@@ -7,11 +7,13 @@
 #
 #   ref     git ref to package (default: HEAD). For real releases use a tag,
 #           e.g. deploy/make-release.sh v0.2.0
+#   -o      output directory (default: releases/<version>/). All three assets
+#           for a release land together in that per-version subdirectory.
 #
 # Produces rapidfyer-<version>.tar.gz where <version> comes from
 # server/package.json at the packaged ref. The tarball contains only runtime
 # files: server/, shared/, client/dist/ (built here, so users never need the
-# client toolchain), deploy/, config.example.json, authz.json, README.md,
+# client toolchain), deploy/, config.example.json, README.md,
 # LICENSE (when present).
 #
 # Dev-only directories are excluded via export-ignore rules in .gitattributes
@@ -21,7 +23,7 @@
 set -euo pipefail
 
 REF="HEAD"
-OUTDIR="."
+OUTDIR=""   # default deferred to releases/<version>/ once VERSION is known
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) OUTDIR="$2"; shift 2 ;;
@@ -42,6 +44,10 @@ git -C "$ROOT" archive --format=tar "$REF" | tar -x -C "$STAGE"
 VERSION=$(node -p "require('$STAGE/server/package.json').version")
 say "Packaging version $VERSION"
 
+# Default the output to a per-version subdir under releases/; -o still overrides.
+[ -n "$OUTDIR" ] || OUTDIR="$ROOT/releases/$VERSION"
+mkdir -p "$OUTDIR"
+
 # --- Build the client (ships pre-built; testers never run vite) -------------
 say "Building client..."
 (cd "$STAGE/client" && npm ci --no-audit --no-fund --loglevel=error && npm run build)
@@ -56,7 +62,7 @@ rm -rf "$STAGE/package.json" "$STAGE/package-lock.json"
 
 # --- Manifest check: refuse to ship a broken artifact ------------------------
 for f in server/Server.js server/package.json server/data/migrations/0001_baseline.sqlite.sql \
-         shared/Shared.js client/dist/index.html config.example.json authz.json \
+         shared/Shared.js client/dist/index.html config.example.json \
          deploy/install.sh deploy/update.sh deploy/_lib.sh \
          deploy/systemd/rapidfyer-server.service.template; do
     [ -e "$STAGE/$f" ] || fail "Manifest check failed: $f missing from release."
@@ -91,4 +97,4 @@ say "Wrote $CHANGELOG ($(grep -c '^- ' "$CHANGELOG") changes)"
 
 say ""
 say "Review $CHANGELOG, then publish with:"
-say "  gh release create v$VERSION $OUT $OUTDIR/install.sh --title v$VERSION --notes-file $CHANGELOG"
+say "  gh release create v$VERSION \"$OUT\" \"$OUTDIR/install.sh\" --title v$VERSION --notes-file \"$CHANGELOG\""

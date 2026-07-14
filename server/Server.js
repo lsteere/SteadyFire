@@ -247,7 +247,7 @@ class AutoServer {
             await this.Dictionaries.loadAllDictionaries();
 
             // Initialize authorization policy (roles + command capabilities).
-            // Loaded from authz.json into memory, like the dictionaries.
+            // Loaded from the authz_* tables into memory, like the dictionaries.
             this.Authz = new Authz(this);
             await this.Authz.load();
 

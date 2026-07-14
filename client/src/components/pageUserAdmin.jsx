@@ -27,6 +27,7 @@ import { useT }                from '../context/I18nContext.jsx';
 export default function UserAdminPage({ open, active = true, onClose, send, onOpenEdit, showToast }) {
     const { t } = useT();
     const [users,   setUsers]   = useState([]);
+    const [roles,   setRoles]   = useState([]);   // assignable roles, policy-driven (authz_role)
     const [loading, setLoading] = useState(false);
     const [loadErr, setLoadErr] = useState(null);
 
@@ -40,7 +41,7 @@ export default function UserAdminPage({ open, active = true, onClose, send, onOp
         setLoading(true);
         setLoadErr(null);
         send(COMMANDS.USER_GET_ALL)
-            .then(result => setUsers(result.users || []))
+            .then(result => { setUsers(result.users || []); setRoles(result.roles || []); })
             .catch(() => setLoadErr(t('useradmin.load_failed')))
             .finally(() => setLoading(false));
     }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,7 +60,7 @@ export default function UserAdminPage({ open, active = true, onClose, send, onOp
     }
 
     return (
-        <Page open={open} title={t('nav.user_admin')} onClose={onClose} onAdd={() => onOpenEdit(null)}>
+        <Page open={open} title={t('nav.user_admin')} onClose={onClose} onAdd={() => onOpenEdit(null, roles)}>
 
             <main className="card-grid">
 
@@ -81,7 +82,7 @@ export default function UserAdminPage({ open, active = true, onClose, send, onOp
                     <div key={account.user_id} className="card">
                         <CardUser
                             account={account}
-                            onOpenEdit={onOpenEdit}
+                            onOpenEdit={acct => onOpenEdit(acct, roles)}
                             onDelete={setPendingDelete}
                         />
                     </div>

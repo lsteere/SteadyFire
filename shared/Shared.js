@@ -416,7 +416,7 @@ export function buildEvent(event, data = {}) {
 // ========================================================================
 
 // Capability vocabulary — the granular permissions that gates check. These
-// mirror the capability names in authz.json (the server's policy). UI gates
+// mirror the capability names in the authz_* policy tables. UI gates
 // reference these constants instead of bare strings or role names, so adding a
 // role never requires touching a gate.
 export const CAP = {
@@ -436,7 +436,7 @@ export const CAP = {
 };
 
 // Client-side capability gate. `user.caps` is the resolved capability list the
-// server sends with the user object (computed from authz.json by Authz.js).
+// server sends with the user object (computed from the policy by Authz.js).
 // This is UI-only — the server re-checks the capability on every request.
 //
 //   userCan(user, CAP.SYSTEM_ADMIN) → true/false

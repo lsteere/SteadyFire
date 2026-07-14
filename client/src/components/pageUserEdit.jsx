@@ -33,14 +33,6 @@ import NameInput    from './_nameInput.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
-// All valid privilege values, in display order.
-const PRIVILEGES = [
-    { value: 'user',  label: 'user'  },
-    { value: 'puser', label: 'puser' },
-    { value: 'admin', label: 'admin' },
-    { value: 'dev',   label: 'dev'   },
-];
-
 function parseRole(roleStr)  { return new Set((roleStr || '').split('&').filter(Boolean)); }
 function serializeRole(set)  { return [...set].join('&'); }
 
@@ -68,7 +60,7 @@ function RoleChip({ label, active, disabled, onClick, title }) {
     );
 }
 
-export default function UserEditPage({ open, initialAccount, send, onSaved, showToast, onClose, navGuardRef, active }) {
+export default function UserEditPage({ open, initialAccount, roleOptions = [], send, onSaved, showToast, onClose, navGuardRef, active }) {
     const { t }         = useT();
     const { user }      = useUser();
     const currentUserId = user?.user_id;
@@ -76,6 +68,11 @@ export default function UserEditPage({ open, initialAccount, send, onSaved, show
 
     const isNew  = !initialAccount?.user_id;
     const isSelf = initialAccount?.user_id === currentUserId;
+
+    // Role picker options are policy-driven (authz_role.is_assignable), passed
+    // down from the admin page's USER_GET_ALL fetch. Any token already on the
+    // account is kept visible so an unlisted role is never silently dropped.
+    const privileges = [...new Set([...roleOptions, ...parseRole(initialAccount?.role)])];
 
     // ── Editor state — buffered until Save ─────────────────────────────────────
     const [nameValue,  setNameValue]  = useState('');
@@ -248,19 +245,19 @@ export default function UserEditPage({ open, initialAccount, send, onSaved, show
                         <div className="field">
                             <label className="dim">{t('useredit.privileges')}</label>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                                {PRIVILEGES.map(p => {
-                                    const active   = editRoles.has(p.value);
-                                    const disabled = saving || (isSelf && p.value === 'admin' && active);
+                                {privileges.map(p => {
+                                    const active   = editRoles.has(p);
+                                    const disabled = saving || (isSelf && p === 'admin' && active);
                                     return (
                                         <RoleChip
-                                            key={p.value}
-                                            label={p.label}
+                                            key={p}
+                                            label={p}
                                             active={active}
                                             disabled={disabled}
-                                            onClick={() => toggleEditRole(p.value)}
-                                            title={disabled && isSelf && p.value === 'admin'
+                                            onClick={() => toggleEditRole(p)}
+                                            title={disabled && isSelf && p === 'admin'
                                                 ? t('useredit.cannot_remove_admin')
-                                                : t('useredit.toggle', { name: p.label })}
+                                                : t('useredit.toggle', { name: p })}
                                         />
                                     );
                                 })}

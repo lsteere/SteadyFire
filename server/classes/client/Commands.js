@@ -124,11 +124,11 @@ export class Commands {
             }
 
             // First-line authorization (FAIL-CLOSED): every command requires a
-            // capability (authz.json), checked against the caller's CURRENT
-            // capability set (resolved fresh by validateToken from their role).
-            // This is the single source of truth for command access — handlers
-            // do not repeat capability checks. A command not listed in the
-            // policy defaults to the policy's commandDefault (system.admin), so
+            // capability (authz_command table), checked against the caller's
+            // CURRENT capability set (resolved fresh by validateToken from
+            // their role). This is the single source of truth for command
+            // access — handlers do not repeat capability checks. A command not
+            // listed in the policy defaults to system.admin (fail-closed), so
             // an unclassified command is locked down rather than silently
             // exposed. Row-level rules that a command→capability map cannot
             // express (e.g. "only your own user") are enforced in the handler.

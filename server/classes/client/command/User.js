@@ -44,7 +44,9 @@ export function userHandlers(app) {
                         created_at, last_seen_at, last_login_at
                    FROM user_account ORDER BY email`
             );
-            return { users: rows };
+            // Assignable roles (authz_role.is_assignable) ride along so the
+            // role picker is policy-driven — never hardcoded in the client.
+            return { users: rows, roles: app.Authz.validRoles() };
         },
 
         [COMMANDS.USER_AUTH]: async (params, user) => {
@@ -219,7 +221,9 @@ export function userHandlers(app) {
                     throw new CommandError(ERRORS.NOT_FOUND, 'User not found');
                 }
                 user = await app.User.getOrCreateByEmail(email);
-                await app.User.updateRole(user.user_id, 'user&puser&admin&dev');
+                // Top tier of the role ladder (dev ⊃ admin ⊃ user) — the
+                // box's first account is its owner/developer.
+                await app.User.updateRole(user.user_id, 'dev');
                 return { needs_password_setup: true, user_id: user.user_id };
             }
 

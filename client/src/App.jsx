@@ -927,7 +927,7 @@ export default function App() {
     const openUserAdmin             = () => pushPage({ page: 'user_admin' });
     // Open the user editor page. `account` is the user to edit (user_id null for
     // a new invite draft). A fresh _editKey forces the keyed editor to remount.
-    const openUserEdit              = (account = null) => pushPage({ page: 'user_edit', account, _editKey: Date.now() });
+    const openUserEdit              = (account = null, roles = []) => pushPage({ page: 'user_edit', account, roles, _editKey: Date.now() });
 
     // ---- Mode actions ------------------------------------------------------
 
@@ -1556,6 +1556,7 @@ export default function App() {
                     <UserEditPage
                         open
                         initialAccount={d.account ?? null}
+                        roleOptions={d.roles ?? []}
                         send={send}
                         showToast={showToast}
                         onClose={popPage}
