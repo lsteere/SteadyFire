@@ -218,7 +218,11 @@ export class PwaServer {
     async _handleCommand(ws, message) {
         const { id, command, params = {} } = message;
 
-        log(this.app, 'DEBUG', 'PwaServer', `${command}`);
+        // system.ping is a 10s transport liveness probe — suppress it from the
+        // debug log the way ClientConnector does, or it drowns everything else.
+        if (command !== 'system.ping') {
+            log(this.app, 'DEBUG', 'PwaServer', `${command}`);
+        }
 
         try {
             const data = await this.app.Commands.handle(
