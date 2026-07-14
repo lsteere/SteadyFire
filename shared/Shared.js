@@ -156,6 +156,10 @@ export const COMMANDS = {
     USER_CHANGE_PASSWORD:'user.changePassword',
     USER_LOGOUT:         'user.logout',
 
+    // Authorization policy (Security Policy editor — dev tools)
+    AUTHZ_GET:              'authz.get',
+    AUTHZ_UPDATE:           'authz.update',
+
     // Groups
     GROUP_GET_ALL:              'group.getAll',
     GROUP_GET:                  'group.get',

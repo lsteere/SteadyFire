@@ -55,6 +55,7 @@ const SpecialDatesPage     = lazy(() => import('./components/pageSpecialDates.js
 const UserSettingsPage     = lazy(() => import('./components/pageUserSettings.jsx'));
 const AccountPage          = lazy(() => import('./components/pageAccount.jsx'));
 const ServerConfigPage     = lazy(() => import('./components/pageServerConfig.jsx'));
+const SecurityPolicyPage   = lazy(() => import('./components/pageSecurityPolicy.jsx'));
 const MatterConfigPage     = lazy(() => import('./components/pageMatterConfig.jsx'));
 const YoLinkConfigPage     = lazy(() => import('./components/pageYoLinkConfig.jsx'));
 const UserAdminPage        = lazy(() => import('./components/pageUserAdmin.jsx'));
@@ -134,6 +135,7 @@ const PAGE_COMMAND = {
     server_config:     COMMANDS.SYSTEM_CONFIG_GET,
     matter_config:     COMMANDS.SYSTEM_CONFIG_GET,
     yolink_config:     COMMANDS.SYSTEM_CONFIG_GET,
+    security_policy:   COMMANDS.AUTHZ_GET,
     user_admin:        COMMANDS.USER_GET_ALL,
     user_edit:         COMMANDS.USER_GET_ALL,
 };
@@ -1573,8 +1575,21 @@ export default function App() {
                         onOpenMatter={() => pushPage({ page: 'matter_config' })}
                         onOpenYoLink={() => pushPage({ page: 'yolink_config' })}
                         onOpenSpecialDates={openSpecialDates}
+                        onOpenSecurityPolicy={() => pushPage({ page: 'security_policy' })}
                         navGuardRef={navGuardRef}
                         active={active}
+                    />
+                );
+
+            case 'security_policy':
+                return (
+                    <SecurityPolicyPage
+                        open
+                        send={send}
+                        onClose={popPage}
+                        navGuardRef={navGuardRef}
+                        active={active}
+                        showToast={showToast}
                     />
                 );
 

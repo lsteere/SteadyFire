@@ -21,6 +21,7 @@ import SubsystemStatusStrip     from './_subsystemStatusStrip.jsx';
 import BottomSheet             from './_bottomSheet.jsx';
 import SwipeRow           from './_swipeRow.jsx';
 import CollapseCard            from './_collapseCard.jsx';
+import Gate                    from './_gate.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
@@ -203,7 +204,7 @@ function normalizePolicy(raw) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function ServerConfigPage({ open, send, onClose, connStatus, onOpenMatter, onOpenYoLink, onOpenSpecialDates, navGuardRef, active }) {
+export default function ServerConfigPage({ open, send, onClose, connStatus, onOpenMatter, onOpenYoLink, onOpenSpecialDates, onOpenSecurityPolicy, navGuardRef, active }) {
     const { user } = useUser();
     const { t } = useT();
 
@@ -808,6 +809,20 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
                     </div>
                 </CollapseCard>
+
+                {/* ── Security (dev tools — Gate hides it below dev) ───────── */}
+                <Gate run={COMMANDS.AUTHZ_GET}>
+                    <CollapseCard title={t('serverconfig.security')} persistKey="serverconfig.security">
+                        <div
+                            className="drawer-item drawer-item--spread"
+                            onClick={onOpenSecurityPolicy}
+                            style={{ cursor: 'pointer' }}
+                        >
+                            <span>{t('serverconfig.security_policy')}</span>
+                            <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
+                        </div>
+                    </CollapseCard>
+                </Gate>
 
                 {/* ── Database ─────────────────────────────────────────────── */}
                 {/* Hidden during the alpha (SQLite-only). Flip to `true` to restore the

@@ -28,6 +28,7 @@ import { triggerHandlers }       from './command/Trigger.js';
 import { timerHandlers }         from './command/Timer.js';
 import { routineHandlers }       from './command/Routine.js';
 import { userHandlers }          from './command/User.js';
+import { authzHandlers }         from './command/Authz.js';
 import { favoriteHandlers }      from './command/Favorite.js';
 import { noteHandlers }          from './command/Note.js';
 import { notificationHandlers }  from './command/Notification.js';
@@ -67,6 +68,7 @@ export class Commands {
         this.register(timerHandlers(this.app));
         this.register(routineHandlers(this.app));
         this.register(userHandlers(this.app));
+        this.register(authzHandlers(this.app));
         this.register(favoriteHandlers(this.app));
         this.register(noteHandlers(this.app));
         this.register(notificationHandlers(this.app));

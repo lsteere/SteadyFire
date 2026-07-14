@@ -54,39 +54,50 @@ export class Authz {
         this._cmdCap = new Map();
         for (const r of cmd_rows) this._cmdCap.set(r.command, r.capability);
 
-        // role -> { extends, grants } definitions + tier/ladder maps
-        const defs = {};
+        // tier/ladder maps
         this._roleTier = new Map();
         this._onLadder = new Set();
         for (const r of role_rows) {
-            defs[r.role_name] = { extends: r.extends_role, grants: [] };
             this._roleTier.set(r.role_name, r.tier);
             if (r.is_assignable) this._onLadder.add(r.role_name);
         }
-        for (const g of grant_rows) defs[g.role_name]?.grants.push(g.capability);
 
         this._roles      = role_rows.map(r => r.role_name);
         this._assignable = role_rows.filter(r => r.is_assignable).map(r => r.role_name);
 
         // role -> Set(capabilities), resolving `extends` transitively
-        this._roleCaps = new Map();
+        this._roleCaps = Authz.resolveRoleCaps(role_rows, grant_rows);
+
+        this._roleCmds = new Map();     // re-derived lazily from the fresh policy
+
+        log(this.app, 'INFO', 'Authz',
+            `Loaded policy: ${this._roles.length} role(s), ${this._cmdCap.size} command(s)`);
+    }
+
+    // Pure resolver: role/grant rows -> Map(role_name -> Set(capability)),
+    // expanding `extends` transitively (cycles resolve to what was gathered
+    // before the revisit — validate cycles separately where they must be
+    // rejected). Shared by load() and by authz.update, which validates a DRAFT
+    // policy with exactly the semantics the live loader will apply.
+    static resolveRoleCaps(role_rows, grant_rows) {
+        const defs = {};
+        for (const r of role_rows) defs[r.role_name] = { extends: r.extends_role, grants: [] };
+        for (const g of grant_rows) defs[g.role_name]?.grants.push(g.capability);
+
+        const caps = new Map();
         const resolve = (name, seen = new Set()) => {
-            if (this._roleCaps.has(name)) return this._roleCaps.get(name);
+            if (caps.has(name)) return caps.get(name);
             if (seen.has(name)) return new Set();           // cycle guard
             seen.add(name);
             const def = defs[name] ?? {};
             const set = new Set();
             if (def.extends) for (const c of resolve(def.extends, seen)) set.add(c);
             for (const c of (def.grants ?? [])) set.add(c);
-            this._roleCaps.set(name, set);
+            caps.set(name, set);
             return set;
         };
-        for (const name of this._roles) resolve(name);
-
-        this._roleCmds = new Map();     // re-derived lazily from the fresh policy
-
-        log(this.app, 'INFO', 'Authz',
-            `Loaded policy: ${this._roles.length} role(s), ${this._cmdCap.size} command(s)`);
+        for (const name of Object.keys(defs)) resolve(name);
+        return caps;
     }
 
     // Capability set for a role (empty set for an unknown role — fail closed).
