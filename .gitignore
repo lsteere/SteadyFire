@@ -21,6 +21,5 @@ mcp-bridge/node_modules/
 logs/
 
 # Release artifacts produced by deploy/make-release.sh (published via gh, never committed)
-/rapidfyer-*.tar.gz
-/install.sh
-/CHANGELOG-*.md
+# One subdirectory per version: releases/<version>/{tarball,install.sh,CHANGELOG-<version>.md}
+/releases/

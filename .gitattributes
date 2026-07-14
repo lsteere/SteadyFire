@@ -11,8 +11,5 @@ server/tools/              export-ignore
 server/data/sql/           export-ignore
 server/data/yolink/        export-ignore
 CLAUDE.md                  export-ignore
-MissingDictData.sql        export-ignore
-postgresql_setup.sh        export-ignore
-update_matter_dict_data.sh export-ignore
 .gitattributes             export-ignore
 .gitignore                 export-ignore

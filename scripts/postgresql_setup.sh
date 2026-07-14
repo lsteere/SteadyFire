@@ -9,7 +9,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG="$SCRIPT_DIR/config.json"
+CONFIG="$SCRIPT_DIR/../config.json"   # config.json lives at the repo root
 
 # ---- Validate prerequisites -------------------------------------------------
 
@@ -115,20 +115,11 @@ ENDSQL
 
 echo "Schema access granted."
 
-# ---- Apply schema -----------------------------------------------------------
-# Run as the app role so it owns all tables from the start.
-
-echo "Applying schema..."
-PGPASSWORD="$DB_PASS" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" \
-    -v ON_ERROR_STOP=1 < "$SCRIPT_DIR/schema.sql"
-echo "Schema applied."
-
-# ---- Apply seed data --------------------------------------------------------
-
-echo "Applying seed data..."
-PGPASSWORD="$DB_PASS" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" \
-    -v ON_ERROR_STOP=1 < "$SCRIPT_DIR/seed.sql"
-echo "Seed data applied."
+# ---- Schema ------------------------------------------------------------------
+# No manual schema/seed load here: the server applies its versioned migration
+# stream (server/data/migrations/, run by Migrator.js) automatically at startup.
+# This script only provisions the role and database; the tables appear on first
+# server launch.
 
 # ---- Update config.json with the new password -------------------------------
 
