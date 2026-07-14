@@ -36,6 +36,7 @@ export class Authz {
         this._cmdCap     = new Map();   // command -> required capability
         this._roles      = [];          // all declared role names
         this._assignable = [];          // roles offered to human accounts, least → most privileged
+        this._roleCmds   = new Map();   // role -> [commands] (memoized from _cmdCap × _roleCaps)
     }
 
     // Load + resolve the policy tables into in-memory maps. Called once at
@@ -82,6 +83,8 @@ export class Authz {
         };
         for (const name of this._roles) resolve(name);
 
+        this._roleCmds = new Map();     // re-derived lazily from the fresh policy
+
         log(this.app, 'INFO', 'Authz',
             `Loaded policy: ${this._roles.length} role(s), ${this._cmdCap.size} command(s)`);
     }
@@ -114,6 +117,24 @@ export class Authz {
         if (role === target_role) return true;
         if (!this._onLadder.has(role) || !this._onLadder.has(target_role)) return false;
         return this._roleTier.get(role) <= this._roleTier.get(target_role);
+    }
+
+    // Every policy-listed command this role may run — the client-side twin of
+    // the command gate in Commands.handle(). Sent to the client with the user
+    // object so UI gates (canRun / <Gate>) key on the same policy the server
+    // enforces. Commands absent from the policy are absent here too: they
+    // fail closed server-side, so the UI hides them for everyone.
+    allowedCommands(role) {
+        const key = String(role || '');
+        let cmds = this._roleCmds.get(key);
+        if (!cmds) {
+            const caps = this.capsForRole(key);
+            cmds = [...this._cmdCap]
+                .filter(([, cap]) => caps.has(cap))
+                .map(([command]) => command);
+            this._roleCmds.set(key, cmds);
+        }
+        return cmds;
     }
 
     // Role names that may be assigned to human accounts (machine identities

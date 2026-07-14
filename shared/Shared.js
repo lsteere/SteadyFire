@@ -446,6 +446,19 @@ export function userCan(user, cap) {
     return Array.isArray(user?.caps) && user.caps.includes(cap);
 }
 
+// Client-side command gate — the preferred gate for UI tied to a specific
+// command (menu items, pages, buttons). `user.allowed_commands` is the
+// resolved command list the server sends with the user object
+// (Authz.allowedCommands), so hiding/showing follows the exact policy the
+// server enforces. UI-only — the server re-checks on every request.
+//
+//   canRun(user, COMMANDS.TRIGGER_GET_ALL) → true/false
+//   canRun(user, undefined/null)           → true
+export function canRun(user, command) {
+    if (!command) return true;
+    return Array.isArray(user?.allowed_commands) && user.allowed_commands.includes(command);
+}
+
 // ========================================================================
 // UTILITIES
 // ========================================================================

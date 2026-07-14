@@ -6,7 +6,7 @@
 // ep_filter (a tap on a service card); otherwise shows the whole device.
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS, formatPascalCase, formatDurationHMS, userCan, CAP } from '../../../shared/Shared.js';
+import { COMMANDS, formatPascalCase, formatDurationHMS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
 import { useUser }                     from '../context/UserContext.js';
 import { useLabel }                    from '../context/LabelContext.jsx';
@@ -836,7 +836,7 @@ export default function ServiceDetailPage({
 
                 <PageHero
                     label={heroLabel}
-                    editable={!!device}
+                    editable={!!device && canRun(user, COMMANDS.ENDPOINT_RENAME)}
                     editing={editingName}
                     value={nameInput}
                     onChange={setNameInput}
@@ -861,7 +861,14 @@ export default function ServiceDetailPage({
                     being retired. Groups have no underlying node, so skip.
                     (Identity badges now sit in the hero name row via DeviceBadges.) */}
                 {!isGroup && (<>
-                <div className={styles.locationRow} style={{ cursor: 'pointer' }} onClick={() => setLocationSheetOpen(true)}>
+                {/* Reassigning the location sends DEVICE_UPDATE, so the row is
+                    only tappable when policy allows it; the location text (and
+                    the identify button, which is device.control) stay for all. */}
+                <div
+                    className={styles.locationRow}
+                    style={{ cursor: canRun(user, COMMANDS.DEVICE_UPDATE) ? 'pointer' : 'default' }}
+                    onClick={canRun(user, COMMANDS.DEVICE_UPDATE) ? () => setLocationSheetOpen(true) : undefined}
+                >
                     {online && hasIdentify ? (
                         <button
                             className="btn btn-icon"
@@ -987,7 +994,7 @@ export default function ServiceDetailPage({
                     )}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                         {/* Timer — opens the timer sheet; accent + countdown when one is set. */}
-                        {!isGroup && targetClusterCid && (
+                        {!isGroup && targetClusterCid && canRun(user, COMMANDS.TIMER_SET) && (
                             <button
                                 className={styles.iconBtn}
                                 title={t('detail.timer')}
@@ -1154,7 +1161,7 @@ export default function ServiceDetailPage({
                     #10/#11). Groups keep the original single Watches section —
                     their sources are group-shaped, not per-endpoint. A memberless
                     group has no anchor endpoint, so skip it then. */}
-                {!isGroup && (
+                {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_TRIGGERS) && (
                     <BehaviorsSection
                         device={device}
                         triggers={triggers}
@@ -1167,7 +1174,7 @@ export default function ServiceDetailPage({
                 {/* Groups — join/leave this service to/from cluster groups. Only
                     for real-device services (groups are typed on a node's cluster);
                     needs a scoped endpoint to know which service is the subject. */}
-                {!isGroup && targetService?.endpoint_cid && (
+                {!isGroup && targetService?.endpoint_cid && canRun(user, COMMANDS.GROUP_ADD_MEMBER) && (
                     <GroupMembershipPicker
                         endpoint_cid={targetService.endpoint_cid}
                         primaryClusterCid={targetPrimaryAttr?.cluster_cid ?? null}
@@ -1194,7 +1201,7 @@ export default function ServiceDetailPage({
                     BottomSheet picklist row. House policy per offline tier is set
                     in Server Config; this picks the tier. Admin-only; not shown for
                     groups (no node, so no offline tier). */}
-                {!isGroup && userCan(user, CAP.DEVICE_MANAGE) && (() => {
+                {!isGroup && canRun(user, COMMANDS.DEVICE_UPDATE) && (() => {
                     const tier        = device.offline_tier ?? 'non_critical';
                     const activeTier  = OFFLINE_TIERS.find(x => x.key === tier) ?? OFFLINE_TIERS[1];
                     // User override is offered per on/off service.

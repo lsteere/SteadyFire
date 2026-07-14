@@ -296,9 +296,11 @@ export class UserService {
     _parse(row) {
         const parsed = this._parseSettings(row.settings);
         const out = { ...row, settings: { ...defaultSettings(), ...parsed } };
-        // Resolved capability list for client-side UI gating. The server still
-        // re-checks every request from the role string; this is convenience only.
-        out.caps = this.app.Authz ? [...this.app.Authz.capsForRole(row.role)] : [];
+        // Resolved capability list + allowed-command list for client-side UI
+        // gating (userCan / canRun). The server still re-checks every request
+        // from the role string; these are convenience only.
+        out.caps             = this.app.Authz ? [...this.app.Authz.capsForRole(row.role)] : [];
+        out.allowed_commands = this.app.Authz ? this.app.Authz.allowedCommands(row.role)  : [];
         return out;
     }
 }

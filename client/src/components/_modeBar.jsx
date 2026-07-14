@@ -16,6 +16,7 @@ import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { useLongPress }      from '../hooks/useLongPress.js';
 import { getModeIcon, EditIcon, AddIcon, SaveIcon } from '../utils/Icons.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
+import Gate         from './_gate.jsx';
 import styles       from './_modeBar.module.css';
 import { useT }     from '../context/I18nContext.jsx';
 
@@ -160,13 +161,18 @@ export default function ModeBar({
                     ><AddIcon /></button>
                 )}
 
-                <button
-                    className="btn btn-icon"
-                    title={editMode ? t('common.done') : t('modebar.edit_modes')}
-                    onClick={() => setEditMode(e => !e)}
-                >
-                    {editMode ? <SaveIcon /> : <EditIcon />}
-                </button>
+                {/* Entering edit mode (reorder/delete/add/open editor) is a step
+                    beyond activating — gate it on the editing command in case
+                    policy ever splits mode.set from mode.update. */}
+                <Gate run={COMMANDS.MODE_UPDATE}>
+                    <button
+                        className="btn btn-icon"
+                        title={editMode ? t('common.done') : t('modebar.edit_modes')}
+                        onClick={() => setEditMode(e => !e)}
+                    >
+                        {editMode ? <SaveIcon /> : <EditIcon />}
+                    </button>
+                </Gate>
             </div>
 
             <ModalConfirm

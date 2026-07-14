@@ -10,7 +10,8 @@ import { useState } from 'react';
 import { useNav }  from '../context/NavContext.js';
 import { useUser } from '../context/UserContext.js';
 import { useT }    from '../context/I18nContext.jsx';
-import { userCan, CAP } from '../../../shared/Shared.js';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
+import Gate         from './_gate.jsx';
 import MenuDropDown from './_menuDropDown.jsx';
 import {
     AccountIcon,
@@ -30,7 +31,7 @@ import {
 
 export default function MenuHamburger() {
     const { theme, onToggleTheme, onNotes, onDevices, onLocationManager, onWatchesManager, onSchedulesManager, onCurvesManager, onRoutineManager, onSettingsManager, onAccount, onServerConfig, onAlerts, onUserAdmin } = useNav();
-    const { user, settings } = useUser();
+    const { user } = useUser();
     const { t } = useT();
     const [open, setOpen] = useState(false);
 
@@ -48,38 +49,40 @@ export default function MenuHamburger() {
             <div className="drawer-divider" />
             <div className="drawer-item" onClick={() => go(onNotes)}><NotesIcon />{t('menu.notes')}</div>
             <div className="drawer-divider" />
-            {userCan(user, CAP.DEVICE_MANAGE) && (
+            <Gate run={COMMANDS.LOCATION_UPDATE}>
                 <div className="drawer-item" onClick={() => go(onLocationManager)}><LocationIcon />{t('menu.locations')}</div>
-            )}
+            </Gate>
             <div className="drawer-item" onClick={() => go(onDevices)}><DeviceIcon />{t('menu.devices')}</div>
-            <div className="drawer-item" onClick={() => go(onRoutineManager)}><ActionIcon />{t('menu.routines')}</div>
-            {userCan(user, CAP.WATCH_AUTHOR) && (
+            <Gate run={COMMANDS.ROUTINE_UPDATE}>
+                <div className="drawer-item" onClick={() => go(onRoutineManager)}><ActionIcon />{t('menu.routines')}</div>
+            </Gate>
+            <Gate run={COMMANDS.TRIGGER_GET_ALL}>
                 <div className="drawer-item" onClick={() => go(onWatchesManager)}><TriggerIcon />{t('menu.watches')}</div>
-            )}
-            {userCan(user, CAP.WATCH_AUTHOR) && (
+            </Gate>
+            <Gate run={COMMANDS.ALERT_LIST}>
                 <div className="drawer-item" onClick={() => go(onAlerts)}><AlertIcon />{t('menu.alerts')}</div>
-            )}
-            {userCan(user, CAP.WATCH_AUTHOR) && (
+            </Gate>
+            <Gate run={COMMANDS.CURVE_GET_ALL}>
                 <div className="drawer-item" onClick={() => go(onCurvesManager)}><CurveIcon />{t('menu.curves')}</div>
-            )}
-            {userCan(user, CAP.WATCH_AUTHOR) && (
+            </Gate>
+            <Gate run={COMMANDS.SCHEDULE_GET_ALL}>
                 <div className="drawer-item" onClick={() => go(onSchedulesManager)}><ScheduleIcon />{t('menu.schedules')}</div>
-            )}
+            </Gate>
             <div className="drawer-divider" />
             <div className="drawer-item" onClick={() => go(onSettingsManager)}><SettingsIcon />{t('menu.settings')}</div>
-            {(userCan(user, CAP.USER_ADMIN) || userCan(user, CAP.SYSTEM_ADMIN)) && (
+            {(canRun(user, COMMANDS.USER_GET_ALL) || canRun(user, COMMANDS.SYSTEM_CONFIG_GET)) && (
                 <>
                     <div className="drawer-divider" />
-                    {userCan(user, CAP.USER_ADMIN) && (
+                    <Gate run={COMMANDS.USER_GET_ALL}>
                         <div className="drawer-item" onClick={() => go(onUserAdmin)}>
                             <UserAdminIcon />{t('menu.user_admin')}
                         </div>
-                    )}
-                    {userCan(user, CAP.SYSTEM_ADMIN) && (
+                    </Gate>
+                    <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
                         <div className="drawer-item" onClick={() => go(onServerConfig)}>
                             <ServerConfigIcon />{t('menu.server_admin')}
                         </div>
-                    )}
+                    </Gate>
                 </>
             )}
         </MenuDropDown>

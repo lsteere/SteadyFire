@@ -10,8 +10,10 @@
 import { useState, useEffect } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
+import { useUser } from '../context/UserContext.js';
 import { formatElapsedSince } from '../utils/helpers.js';
 import { parseId } from '../../../shared/cid.js';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
 
 // ── formatCountdown ─────────────────────────────────────────────────────────
 // fire_at may be an epoch-ms number or an ISO/Date string.
@@ -60,6 +62,7 @@ export function buildHoldCountdowns(triggers, routines) {
 export default function ActiveTimerCard({ timers, holds, manualHolds, devices, groups, onCancel, onCancelHold, onReleaseHold, onNavigate }) {
     const { t } = useT();
     const { fromCid } = useLabel();
+    const { user } = useUser();
     // Tick once per second to keep countdowns live.
     const [, setTick] = useState(0);
     useEffect(() => {
@@ -95,6 +98,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                     : t('home.timer_turns',     { action: tm.action, time: formatCountdown(tm.fire_at, t) }),
                 navCid:   (tm.target_type !== 'group' && navDevice) ? navDevice.node_cid : null,
                 onCancel: () => onCancel(tm.timer_cid),
+                command:  COMMANDS.TIMER_CANCEL,
             };
         }),
         ...(holds || []).map(hd => {
@@ -107,6 +111,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                 subtitle: t('home.hold_subtitle', { name: hd.name, time: formatCountdown(hd.fire_at, t) }),
                 navCid:   navDevice ? navDevice.node_cid : null,
                 onCancel: () => onCancelHold(hd.trigger_cid, hd.member_cluster_cid),
+                command:  COMMANDS.TRIGGER_HOLD_CANCEL,
             };
         }),
         // Manual (toggle) holds: indefinite, so they count UP from when engaged
@@ -120,6 +125,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                 navCid:      navDevice ? navDevice.node_cid : null,
                 onCancel:    () => onReleaseHold(mh.cluster_cid),
                 cancelLabel: 'home.release',
+                command:     COMMANDS.OVERRIDE_HOLD_RELEASE,
             };
         }),
     ];
@@ -144,13 +150,20 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                             <div className="name font-lg">{item.title}</div>
                             <div className="font-sm dim" style={{ whiteSpace: 'normal' }}>{item.subtitle}</div>
                         </div>
-                        <button
-                            className="btn btn-secondary"
-                            style={{ fontSize: '0.75rem', padding: '2px 10px', flexShrink: 0 }}
-                            onClick={e => { e.stopPropagation(); item.onCancel(); }}
-                        >
-                            {t(item.cancelLabel || 'common.cancel')}
-                        </button>
+                        {/* Cancel/release is policy-gated per row — the three row
+                            kinds route to different commands (timer.cancel /
+                            trigger.hold.cancel / override.hold.release), so e.g. a
+                            plain user can release their own manual hold but not
+                            cancel a watch hold. */}
+                        {canRun(user, item.command) && (
+                            <button
+                                className="btn btn-secondary"
+                                style={{ fontSize: '0.75rem', padding: '2px 10px', flexShrink: 0 }}
+                                onClick={e => { e.stopPropagation(); item.onCancel(); }}
+                            >
+                                {t(item.cancelLabel || 'common.cancel')}
+                            </button>
+                        )}
                     </div>
                 ))}
             </div>

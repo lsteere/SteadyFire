@@ -16,6 +16,7 @@ import { FavoriteIcon, DragIcon } from '../utils/Icons.jsx';
 import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
 import { useDoubleTap } from '../hooks/useDoubleTap.js';
 import ModeBar from './_modeBar.jsx';
+import Gate    from './_gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns } from './_activeTimerCard.jsx';
 
@@ -448,16 +449,20 @@ export default function HomePage({
 
     // ── Mode bar ───────────────────────────────────────────────────────────────
 
+    // Mode activation (and everything else the bar offers) is authoring-tier
+    // policy, so the whole bar is hidden from accounts that can't run mode.set.
     const modeBar = hideModes ? null : (
-        <ModeBar
-            modes={modes}
-            activeModeCid={activeModeCid}
-            onModeActivate={onModeActivate}
-            onModeDeactivate={onModeDeactivate}
-            onModesChange={onModesChange}
-            onOpenModeEdit={onOpenModeEdit}
-            send={send}
-        />
+        <Gate run={COMMANDS.MODE_SET}>
+            <ModeBar
+                modes={modes}
+                activeModeCid={activeModeCid}
+                onModeActivate={onModeActivate}
+                onModeDeactivate={onModeDeactivate}
+                onModesChange={onModesChange}
+                onOpenModeEdit={onOpenModeEdit}
+                send={send}
+            />
+        </Gate>
     );
 
     // ── Empty state ────────────────────────────────────────────────────────────

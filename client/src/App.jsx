@@ -10,7 +10,7 @@
 
 import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
-import { COMMANDS, EVENTS } from '../../shared/Shared.js';
+import { COMMANDS, EVENTS, canRun } from '../../shared/Shared.js';
 import { parseId }          from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
@@ -103,6 +103,43 @@ function clearCache() {
             if (k.startsWith(CACHE_PREFIX)) store.removeItem(k);
         }
     }
+}
+
+// ---- Route guard ------------------------------------------------------------
+// Central page → command requirement map, the navigation twin of the per-item
+// menu gates. A page keyed to a command the user can't run (canRun over the
+// policy-resolved allowed_commands list) can't be pushed, restored from a
+// cached stack, or kept after a live role downgrade. Pages absent from the map
+// are open to every signed-in user. UI-only — the server still rejects every
+// command the page would send.
+const PAGE_COMMAND = {
+    commission:        COMMANDS.MATTER_COMMISSION,
+    container:         COMMANDS.GROUP_UPDATE,
+    control:           COMMANDS.NODE_GET_CONTROL,
+    properties:        COMMANDS.NODE_GET_DETAILS,
+    location:          COMMANDS.LOCATION_UPDATE,
+    routine:           COMMANDS.ROUTINE_UPDATE,
+    routine_edit:      COMMANDS.ROUTINE_UPDATE,
+    service_behaviors: COMMANDS.ROUTINE_GET_TRIGGERS,
+    watches:           COMMANDS.TRIGGER_GET_ALL,
+    watch_edit:        COMMANDS.TRIGGER_GET_ALL,
+    schedules:         COMMANDS.SCHEDULE_GET_ALL,
+    schedule_edit:     COMMANDS.SCHEDULE_GET_ALL,
+    curves:            COMMANDS.CURVE_GET_ALL,
+    curve_edit:        COMMANDS.CURVE_GET_ALL,
+    special_dates:     COMMANDS.CALENDAR_GET_ALL,
+    alerts:            COMMANDS.ALERT_LIST,
+    alert_edit:        COMMANDS.ALERT_LIST,
+    mode_edit:         COMMANDS.MODE_UPDATE,
+    server_config:     COMMANDS.SYSTEM_CONFIG_GET,
+    matter_config:     COMMANDS.SYSTEM_CONFIG_GET,
+    yolink_config:     COMMANDS.SYSTEM_CONFIG_GET,
+    user_admin:        COMMANDS.USER_GET_ALL,
+    user_edit:         COMMANDS.USER_GET_ALL,
+};
+
+function pageAllowed(user, descriptor) {
+    return canRun(user, PAGE_COMMAND[descriptor?.page]);
 }
 
 export default function App() {
@@ -330,12 +367,27 @@ export default function App() {
     // depends on App connection + endpoint state.
     const {
         pageStack,
-        pushPage,
+        pushPage: pushPageUnguarded,
         popPage,
         goHome,
         applyRestoredStack,
         navGuardRef,
     } = useNavStack();
+
+    // Route guard, entry side: refuse to push a page the user's policy doesn't
+    // allow (see PAGE_COMMAND). Every navigation in the app funnels through
+    // this wrapper — App's open* helpers and pages via useNav().pushPage.
+    const pushPage = (descriptor) => {
+        if (!pageAllowed(user, descriptor)) return;
+        pushPageUnguarded(descriptor);
+    };
+
+    // Route guard, backstop: if the stack ever contains a forbidden page —
+    // a stale cached stack restored from a previous role, or a live role
+    // downgrade while the page is open — collapse to home.
+    useEffect(() => {
+        if (user && pageStack.some(p => !pageAllowed(user, p))) goHome();
+    }, [user, pageStack]);
 
     // Upsert a saved routine into the list so other surfaces stay in sync.
     // A brand-new routine also arms the action pickers' "＋ New routine…" return.
@@ -633,7 +685,10 @@ export default function App() {
             // every request regardless of this client-side update.
             setUser(prev =>
                 prev && prev.user_id === data.user_id
-                    ? { ...prev, role: data.role, caps: data.caps ?? prev.caps }
+                    ? { ...prev,
+                        role:             data.role,
+                        caps:             data.caps             ?? prev.caps,
+                        allowed_commands: data.allowed_commands ?? prev.allowed_commands }
                     : prev
             );
         } else if (event === EVENTS.ADAPTER_INFO_UPDATED) {
@@ -659,7 +714,12 @@ export default function App() {
     // Fires every authenticated data load. Called after USER_AUTH succeeds,
     // and after login or first-time password-set. Never called when there is
     // no valid session — every command here requires authentication.
-    function loadAuthenticatedData(user_id) {
+    // Takes the freshly-authed user object (not App state — the setUser from
+    // the same tick hasn't landed yet) so policy-gated fetches can consult
+    // canRun: a plain user's session skips the authoring lists it is not
+    // allowed to read instead of firing guaranteed-FORBIDDEN requests.
+    function loadAuthenticatedData(authed_user) {
+        const user_id = authed_user.user_id;
         send(COMMANDS.FAVORITE_GET_ALL, { user_id })
             .then(result => {
                 setFavorites(new Set(result.cids));
@@ -687,12 +747,16 @@ export default function App() {
         send(COMMANDS.ROUTINE_GET_ALL)
             .then(result => setRoutines(result.routines || []))
             .catch(() => {});
-        send(COMMANDS.ALERT_LIST, {})
-            .then(result => setAlerts(result.alerts || []))
-            .catch(() => {});
-        send(COMMANDS.TRIGGER_GET_ALL)
-            .then(result => setTriggers(result.triggers || []))
-            .catch(() => {});
+        if (canRun(authed_user, COMMANDS.ALERT_LIST)) {
+            send(COMMANDS.ALERT_LIST, {})
+                .then(result => setAlerts(result.alerts || []))
+                .catch(() => {});
+        }
+        if (canRun(authed_user, COMMANDS.TRIGGER_GET_ALL)) {
+            send(COMMANDS.TRIGGER_GET_ALL)
+                .then(result => setTriggers(result.triggers || []))
+                .catch(() => {});
+        }
     }
 
     function onConnected() {
@@ -731,7 +795,7 @@ export default function App() {
                 setUser(result.user);
                 setTheme(result.user.settings.theme);
                 localStorage.setItem('theme', result.user.settings.theme);
-                loadAuthenticatedData(result.user.user_id);
+                loadAuthenticatedData(result.user);
             })
             .catch(() => {
                 setToken(null);
@@ -771,7 +835,7 @@ export default function App() {
         setNeedsLogin(false);
         setTheme(loggedInUser.settings.theme);
         localStorage.setItem('theme', loggedInUser.settings.theme);
-        loadAuthenticatedData(loggedInUser.user_id);
+        loadAuthenticatedData(loggedInUser);
     }
 
     async function handleSignOut() {
@@ -794,7 +858,7 @@ export default function App() {
         inviteTokenRef.current = null;
         setTheme(loggedInUser.settings.theme);
         localStorage.setItem('theme', loggedInUser.settings.theme);
-        loadAuthenticatedData(loggedInUser.user_id);
+        loadAuthenticatedData(loggedInUser);
     }
 
     // ---- Properties save ---------------------------------------------------
@@ -1129,9 +1193,9 @@ export default function App() {
                         locations={locations}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
-                        onAddDevice={() => pushPage({ page: 'commission' })}
-                        onNewGroup={handleNewGroup}
-                        onNewKit={handleNewKit}
+                        onAddDevice={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined}
+                        onNewGroup={canRun(user, COMMANDS.GROUP_CREATE) ? handleNewGroup : undefined}
+                        onNewKit={canRun(user, COMMANDS.KIT_CREATE) ? handleNewKit : undefined}
                         showToast={showToast}
                     />
                 );

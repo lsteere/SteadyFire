@@ -133,12 +133,14 @@ export function userHandlers(app) {
             // Broadcast so the affected user's open sessions update their
             // capabilities/UI live, without needing to log out and back in. The
             // server already enforces the new role on every request; this just
-            // keeps the client UI in sync immediately. Send the resolved caps so
-            // capability-based UI gates update without recomputing the policy.
+            // keeps the client UI in sync immediately. Send the resolved caps
+            // and allowed commands so capability/command UI gates update
+            // without recomputing the policy.
             app.broadcastEvent(EVENTS.USER_ROLE_CHANGED, {
-                user_id: params.target_user_id,
-                role:    updated.role,
-                caps:    [...app.Authz.capsForRole(updated.role)],
+                user_id:          params.target_user_id,
+                role:             updated.role,
+                caps:             [...app.Authz.capsForRole(updated.role)],
+                allowed_commands: app.Authz.allowedCommands(updated.role),
             });
             return { user: updated };
         },
