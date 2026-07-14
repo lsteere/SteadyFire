@@ -97,7 +97,7 @@ export class ProtocolAdapter {
                 break;
 
             case 'server_info_updated':
-                this.app.Client?.broadcastEvent(EVENTS.ADAPTER_INFO_UPDATED, {
+                this.app.broadcastEvent(EVENTS.ADAPTER_INFO_UPDATED, {
                     wifi_credentials_set:   Normalized.wifi_credentials_set,
                     thread_credentials_set: Normalized.thread_credentials_set,
                     bluetooth_enabled:      Normalized.bluetooth_enabled,

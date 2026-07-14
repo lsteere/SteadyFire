@@ -1187,7 +1187,7 @@ export class Notification {
         });
         if (!log_id) return null;
 
-        this.App.Client?.broadcastEvent(EVENTS.NOTIFICATION_POSTED, {
+        this.App.broadcastEvent(EVENTS.NOTIFICATION_POSTED, {
             log_id, title, message, priority, event_type, target_cid,
         });
         return log_id;
@@ -1222,7 +1222,7 @@ export class Notification {
             `UPDATE notification_log SET acked_at = ?, acked_by = ?
              WHERE log_id = ? AND acked_at IS NULL`,
             [new Date().toISOString(), user?.user_id ?? null, log_id]);
-        this.App.Client?.broadcastEvent(EVENTS.NOTIFICATION_ACKED, { log_id });
+        this.App.broadcastEvent(EVENTS.NOTIFICATION_ACKED, { log_id });
         return true;
     }
 
@@ -1236,7 +1236,7 @@ export class Notification {
              WHERE channel_type = 'app_notification' AND acked_at IS NULL
                ${isAdmin ? '' : "AND event_type <> 'system'"}`,
             [new Date().toISOString(), user?.user_id ?? null]);
-        this.App.Client?.broadcastEvent(EVENTS.NOTIFICATION_ACKED, { all: true });
+        this.App.broadcastEvent(EVENTS.NOTIFICATION_ACKED, { all: true });
         return result?.changes ?? 0;
     }
 }

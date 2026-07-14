@@ -20,8 +20,15 @@
 import { useEffect, useRef, useCallback } from 'react';
 import CONFIG from '../config.js';
 
-// const WS_URL = `wss://${location.hostname}:${CONFIG.wsPort}`;
-const WS_URL = `ws://${location.hostname}:${CONFIG.wsPort}`;
+// Connect to the same origin the PWA was served from, so the socket always
+// follows wherever the server is reachable — no baked-in port to drift when
+// pwaPort is changed in Server Config, and it rides a single HTTPS origin
+// (e.g. a Tailscale/reverse-proxy 443 endpoint) without mixed-content issues.
+// In Vite dev the app is served from a different origin than the server, so
+// fall back to the explicit dev port from CONFIG.
+const WS_URL = import.meta.env.DEV
+    ? `ws://${location.hostname}:${CONFIG.wsPort}`
+    : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
 
 const PROBE_TIMEOUT_MS    = 2000;  // ping must respond within this on focus
 const FAST_RECONNECT_MS   = 250;   // first reconnect attempts

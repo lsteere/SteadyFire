@@ -20,7 +20,7 @@
 // Does NOT know about:
 //   - How triggers are matched or modifiers evaluated (that's Trigger)
 //   - Protocol wire formats (that's the protocol adapter)
-//   - WebSocket clients directly (uses app.Client.broadcastEvent)
+//   - WebSocket clients directly (uses app.broadcastEvent)
 // ============================================================================
 
 import { log, buildUUID } from '../../../shared/Utils.js';

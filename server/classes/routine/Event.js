@@ -360,12 +360,12 @@ export class Event {
             case 'node_added':
             case 'node_updated':
                 await this.app.SyncService.syncNodeById(adapter, node_id);
-                this.app.Client?.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, { event, node_id, protocol });
+                this.app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, { event, node_id, protocol });
                 break;
 
             case 'node_removed':
                 await this.app.SyncService.removeNode(adapter, node_id);
-                this.app.Client?.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, { event, node_id, protocol });
+                this.app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, { event, node_id, protocol });
                 break;
 
             default:

@@ -101,7 +101,7 @@ export class Config {
     }
 
     async restart() {
-        this.App.Client?.broadcastEvent(EVENTS.SYSTEM_RESTARTING, {});
+        this.App.broadcastEvent(EVENTS.SYSTEM_RESTARTING, {});
         log(this.App, 'INFO', 'Config', 'Restarting server...');
         setTimeout(() => process.exit(0), 500);
     }

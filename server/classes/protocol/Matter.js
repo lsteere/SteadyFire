@@ -187,7 +187,7 @@ export class Matter extends ProtocolAdapter {
             this._Ws.on('close', () => {
                 log(this.app, 'WARN', 'Matter.connect', 'Disconnected');
                 this._connected = 0;
-                this.app.Client?.broadcastEvent(EVENTS.ADAPTER_DISCONNECTED, { protocol: this.protocol });
+                this.app.broadcastEvent(EVENTS.ADAPTER_DISCONNECTED, { protocol: this.protocol });
                 if (!this._disconnecting) this._scheduleReconnect();
             });
         });

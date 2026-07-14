@@ -311,7 +311,7 @@ export class YoLink extends ProtocolAdapter {
             });
             client.on('close', () => {
                 if (!this._disconnecting) {
-                    this.app.Client?.broadcastEvent(EVENTS.ADAPTER_DISCONNECTED, { protocol: this.protocol });
+                    this.app.broadcastEvent(EVENTS.ADAPTER_DISCONNECTED, { protocol: this.protocol });
                 }
             });
 

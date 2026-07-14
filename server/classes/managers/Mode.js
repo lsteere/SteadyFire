@@ -83,7 +83,7 @@ export class Mode {
 
         log(this.app, 'INFO', 'Mode', `Mode changed to: ${mode?.name}`);
 
-        this.app.Client?.broadcastEvent(EVENTS.MODE_CHANGED, { mode });
+        this.app.broadcastEvent(EVENTS.MODE_CHANGED, { mode });
 
         return mode;
     }
@@ -103,7 +103,7 @@ export class Mode {
 
         log(this.app, 'INFO', 'Mode', 'Active mode cleared');
 
-        this.app.Client?.broadcastEvent(EVENTS.MODE_CHANGED, { mode: null });
+        this.app.broadcastEvent(EVENTS.MODE_CHANGED, { mode: null });
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
@@ -159,7 +159,7 @@ export class Mode {
         await this.app.Database.run(`DELETE FROM mode WHERE mode_cid = ?`, [mode_cid]);
         log(this.app, 'INFO', 'Mode', `Mode deleted: ${mode.name}`);
         if (mode.is_active) {
-            this.app.Client?.broadcastEvent(EVENTS.MODE_CHANGED, { mode: null });
+            this.app.broadcastEvent(EVENTS.MODE_CHANGED, { mode: null });
         }
     }
 
