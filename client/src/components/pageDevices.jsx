@@ -42,6 +42,42 @@ const _filtersKey = view => `${_DEVICE_FILTERS_KEY}:${view}`;
 // Groups keeps its own local-only sort so the two tabs never share/clobber.
 const _GROUPS_SORT_KEY = 'auto_groups_sort';
 
+// One device card in the grid. Lives at module scope — defined inside
+// DevicesPage it would be a new component type on every render, making React
+// unmount/remount every card (and refire each control's mount effects, e.g.
+// the temperature sensor's telemetry fetch) on every device-list update.
+function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorite, onControl, onProperties, onRemove, showToast }) {
+    const { t } = useT();
+    // For bridge children the properties screen still keys off the underlying
+    // node + the specific bridged endpoint, so we forward both.
+    const ep_filter = (device.bridge_cid || device.is_bridge)
+        ? device.services?.[0]?.endpoint_cid ?? null
+        : null;
+    // Groups and kits have no node_cid — navigate by their device_cid instead.
+    const group_cid = (device.is_group || device.is_kit) ? device.device_cid : null;
+    // Bridged children can't be removed individually (see BRIDGED_CHILD_MSG);
+    // swiping one explains why instead of deleting.
+    const isBridgedChild = !!device.bridge_cid && !device.is_bridge;
+    return (
+        <div className="card" data-status={deviceCardStatus(device)}>
+            <SwipeRow onDelete={isBridgedChild
+                ? () => showToast?.(t('devices.bridged_child_msg'))
+                : () => onRemove(device)}>
+                <DeviceSummary
+                    device={device}
+                    send={send}
+                    locations={locations}
+                    onControl={() => onControl(device.node_cid, ep_filter, group_cid)}
+                    onProperties={() => onProperties(device.node_cid, ep_filter, group_cid)}
+                    onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
+                    favorites={favorites}
+                    onToggleFavorite={onToggleFavorite}
+                />
+            </SwipeRow>
+        </div>
+    );
+}
+
 export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onNewGroup, onNewKit, showToast }) {
     if (!open) return null;
     const { settings, updateSetting } = useUser();
@@ -347,40 +383,6 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         renderItems = sectioned;
     }
 
-    // -------------------------------------------------------------------------
-    // Render helpers
-    // -------------------------------------------------------------------------
-    function DeviceCardWrapper({ device }) {
-        // For bridge children the properties screen still keys off the underlying
-        // node + the specific bridged endpoint, so we forward both.
-        const ep_filter = (device.bridge_cid || device.is_bridge)
-            ? device.services?.[0]?.endpoint_cid ?? null
-            : null;
-        // Groups and kits have no node_cid — navigate by their device_cid instead.
-        const group_cid = (device.is_group || device.is_kit) ? device.device_cid : null;
-        // Bridged children can't be removed individually (see BRIDGED_CHILD_MSG);
-        // swiping one explains why instead of deleting.
-        const isBridgedChild = !!device.bridge_cid && !device.is_bridge;
-        return (
-            <div className="card" data-status={deviceCardStatus(device)}>
-                <SwipeRow onDelete={isBridgedChild
-                    ? () => showToast?.(t('devices.bridged_child_msg'))
-                    : () => requestRemove(device)}>
-                    <DeviceSummary
-                        device={device}
-                        send={send}
-                        locations={locations}
-                        onControl={() => onControl(device.node_cid, ep_filter, group_cid)}
-                        onProperties={() => onProperties(device.node_cid, ep_filter, group_cid)}
-                        onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
-                        favorites={favorites}
-                        onToggleFavorite={onToggleFavorite}
-                    />
-                </SwipeRow>
-            </div>
-        );
-    }
-
     return (
         <div className="drawer-container--fullscreen">
         <Header title={t('devices.title')} onClose={onClose} onAdd={addAction ? () => addAction() : undefined} />
@@ -441,7 +443,18 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                     );
                 }
                 return (
-                    <DeviceCardWrapper key={item.key} device={item.device} />
+                    <DeviceCardWrapper
+                        key={item.key}
+                        device={item.device}
+                        send={send}
+                        locations={locations}
+                        favorites={favorites}
+                        onToggleFavorite={onToggleFavorite}
+                        onControl={onControl}
+                        onProperties={onProperties}
+                        onRemove={requestRemove}
+                        showToast={showToast}
+                    />
                 );
             })}
         </main>
