@@ -16,3 +16,14 @@ createRoot(document.getElementById('root')).render(
         <App />
     </I18nProvider>
 );
+
+// Register the app-shell service worker for offline support and faster loads.
+// Only in a production build AND a secure context: `serviceWorker` is absent
+// over plain HTTP (non-localhost), so LAN-HTTP users skip it silently and keep
+// today's exact behaviour. Gating on PROD keeps the SW from caching dev assets
+// when running Vite on localhost.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+}
