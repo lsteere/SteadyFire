@@ -28,8 +28,6 @@ import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
 import PasswordInput from './_passwordInput.jsx';
 
-function parseRole(roleStr) { return (roleStr || '').split('&').filter(Boolean); }
-
 export default function AccountPage({ open, send, onClose }) {
     const { t, tError }  = useT();
     const { user, settings, updateSetting, onSignOut } = useUser();
@@ -46,7 +44,6 @@ export default function AccountPage({ open, send, onClose }) {
     if (!open) return null;
 
     const s          = settings ?? {};
-    const roles      = parseRole(user?.role);
     const created    = formatDateTime(user?.created_at,    s) ?? '—';
     const lastActive = formatDateTime(user?.last_seen_at,  s) ?? '—';
     const lastLogin  = user?.last_login_at
@@ -106,16 +103,12 @@ export default function AccountPage({ open, send, onClose }) {
 
                     <div className="drawer-item drawer-item--spread">
                         <span>{t('account.privileges')}</span>
-                        <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                            {roles.length
-                                ? roles.map(r => (
-                                    <span key={r} style={{
-                                        padding: '2px 10px', fontSize: '0.75rem', borderRadius: 4,
-                                        border: '1px solid var(--border)', color: 'var(--text-muted)',
-                                    }}>{r}</span>
-                                  ))
-                                : <span className="dim">—</span>}
-                        </span>
+                        {user?.role
+                            ? <span style={{
+                                  padding: '2px 10px', fontSize: '0.75rem', borderRadius: 4,
+                                  border: '1px solid var(--border)', color: 'var(--text-muted)',
+                              }}>{user.role}</span>
+                            : <span className="dim">—</span>}
                     </div>
 
                     <div className="drawer-divider" />

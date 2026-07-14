@@ -7,10 +7,17 @@
 // capabilities; adding a role (giving it capabilities) makes every existing
 // gate work for it with zero code changes.
 //
+// Roles form a numeric TIER ladder (authz_role.tier, 1 = most privileged:
+// dev=1, admin=2, user=3). role_name is only a label; anything that needs
+// "at least admin" compares tiers via roleAtLeast(), never string names.
+// Off-ladder machine identities ('ai', is_assignable = 0) match only
+// themselves. Each account holds exactly ONE role token.
+//
 // The policy lives in three database tables (authz_role, authz_role_grant,
-// authz_command — seeded in migration 0013) and is loaded into memory once at
-// startup, exactly like the *_dict tables. It is never queried at request
-// time; a future policy editor re-applies changes by calling load() again.
+// authz_command — seeded in migration 0013, tiered in 0014) and is loaded
+// into memory once at startup, exactly like the *_dict tables. It is never
+// queried at request time; a future policy editor re-applies changes by
+// calling load() again.
 //
 // Unlisted commands fail closed to _DEFAULT_CAP. This is a code contract, not
 // stored data — persisting it would make the fail-closed invariant editable.
@@ -23,18 +30,20 @@ const _DEFAULT_CAP = 'system.admin';
 export class Authz {
     constructor(app) {
         this.app         = app;
-        this._roleCaps   = new Map();   // role token -> Set(capability)
-        this._cmdCap     = new Map();   // command   -> required capability
+        this._roleCaps   = new Map();   // role -> Set(capability)
+        this._roleTier   = new Map();   // role -> numeric tier (1 = highest)
+        this._onLadder   = new Set();   // assignable roles participate in tier comparisons
+        this._cmdCap     = new Map();   // command -> required capability
         this._roles      = [];          // all declared role names
-        this._assignable = [];          // roles offered to human accounts, in sort order
+        this._assignable = [];          // roles offered to human accounts, least → most privileged
     }
 
     // Load + resolve the policy tables into in-memory maps. Called once at
     // startup; call again after a policy edit to re-apply without a restart.
     async load() {
         const role_rows  = await this.app.Database.all(
-            `SELECT role_name, extends_role, is_assignable, sort_order
-               FROM authz_role ORDER BY sort_order`);
+            `SELECT role_name, extends_role, is_assignable, tier
+               FROM authz_role ORDER BY tier DESC`);
         const grant_rows = await this.app.Database.all(
             `SELECT role_name, capability FROM authz_role_grant`);
         const cmd_rows   = await this.app.Database.all(
@@ -44,9 +53,15 @@ export class Authz {
         this._cmdCap = new Map();
         for (const r of cmd_rows) this._cmdCap.set(r.command, r.capability);
 
-        // role -> { extends, grants } definitions
+        // role -> { extends, grants } definitions + tier/ladder maps
         const defs = {};
-        for (const r of role_rows) defs[r.role_name] = { extends: r.extends_role, grants: [] };
+        this._roleTier = new Map();
+        this._onLadder = new Set();
+        for (const r of role_rows) {
+            defs[r.role_name] = { extends: r.extends_role, grants: [] };
+            this._roleTier.set(r.role_name, r.tier);
+            if (r.is_assignable) this._onLadder.add(r.role_name);
+        }
         for (const g of grant_rows) defs[g.role_name]?.grants.push(g.capability);
 
         this._roles      = role_rows.map(r => r.role_name);
@@ -71,13 +86,9 @@ export class Authz {
             `Loaded policy: ${this._roles.length} role(s), ${this._cmdCap.size} command(s)`);
     }
 
-    // Union capability set for a stored role string ('&'-joined tokens).
-    capsForRole(role_str) {
-        const set = new Set();
-        for (const tok of String(role_str || '').split('&').filter(Boolean)) {
-            for (const c of (this._roleCaps.get(tok) ?? [])) set.add(c);
-        }
-        return set;
+    // Capability set for a role (empty set for an unknown role — fail closed).
+    capsForRole(role) {
+        return this._roleCaps.get(String(role || '')) ?? new Set();
     }
 
     // Capability required to run a command (fail-closed default for unlisted).
@@ -85,19 +96,28 @@ export class Authz {
         return this._cmdCap.get(command) ?? _DEFAULT_CAP;
     }
 
-    // Does this role string grant the capability the command needs?
-    can(role_str, command) {
-        return this.capsForRole(role_str).has(this.requiredCap(command));
+    // Does this role grant the capability the command needs?
+    can(role, command) {
+        return this.capsForRole(role).has(this.requiredCap(command));
     }
 
-    // Does this role string hold a specific capability? (row-level gates)
-    hasCap(role_str, cap) {
+    // Does this role hold a specific capability? (row-level gates)
+    hasCap(role, cap) {
         if (!cap) return true;
-        return this.capsForRole(role_str).has(cap);
+        return this.capsForRole(role).has(cap);
+    }
+
+    // Ladder comparison: does `role` sit at or above `target_role`?
+    // "admin or above" ⇒ roleAtLeast(user.role, 'admin'). Off-ladder
+    // identities (e.g. 'ai') and unknown roles match only themselves.
+    roleAtLeast(role, target_role) {
+        if (role === target_role) return true;
+        if (!this._onLadder.has(role) || !this._onLadder.has(target_role)) return false;
+        return this._roleTier.get(role) <= this._roleTier.get(target_role);
     }
 
     // Role names that may be assigned to human accounts (machine identities
-    // like 'ai' are declared but not assignable), in display order.
+    // like 'ai' are declared but not assignable), least → most privileged.
     validRoles() {
         return this._assignable;
     }

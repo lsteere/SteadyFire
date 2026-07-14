@@ -39,10 +39,10 @@ export function chatHandlers(app) {
         };
     }
 
-    // Resolve who is posting: callers whose role includes 'ai' (the agent via the
+    // Resolve who is posting: callers holding the 'ai' role (the agent via the
     // bridge, and the wrapper) post as the AI side; everyone else as the user.
     function _isAgent(user) {
-        return (user?.role || '').split('&').filter(Boolean).includes('ai');
+        return user?.role === 'ai';
     }
 
     return {

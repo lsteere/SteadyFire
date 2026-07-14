@@ -79,10 +79,8 @@ export function userHandlers(app) {
             if (!email.includes('@')) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'A valid email is required');
             }
-            const role  = params.role || 'user';
-            const parts = role.split('&').filter(Boolean);
-            const validRoles = new Set(app.Authz.validRoles());
-            if (parts.length === 0 || !parts.every(p => validRoles.has(p))) {
+            const role = params.role || 'user';
+            if (!app.Authz.validRoles().includes(role)) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Invalid role value');
             }
 
@@ -128,9 +126,7 @@ export function userHandlers(app) {
 
         [COMMANDS.USER_UPDATE_ROLE]: async (params, user) => {
             requireParams(params, ['target_user_id', 'role']);
-            const parts = params.role ? params.role.split('&').filter(Boolean) : [];
-            const validRoles = new Set(app.Authz.validRoles());
-            if (!parts.every(p => validRoles.has(p))) {
+            if (!app.Authz.validRoles().includes(params.role)) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Invalid role value');
             }
             const updated = await app.User.updateRole(params.target_user_id, params.role);

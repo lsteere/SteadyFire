@@ -453,13 +453,14 @@ export class Notification {
     // ========================================================================
 
     /**
-     * Returns true if the user has the given role.
-     * Role column supports compound values separated by '&' (e.g. 'admin&dev').
+     * Returns true if the user sits at or above the given role on the tier
+     * ladder — targeting 'admin' also reaches 'dev'. Off-ladder identities
+     * (e.g. 'ai') match only themselves. Ladder logic lives in Authz.
      */
     _userHasRole(user_id, role) {
         const user = this.USERS.get(user_id);
         if (!user || !user.role) return false;
-        return user.role.split('&').includes(role);
+        return this.App.Authz.roleAtLeast(user.role, role);
     }
 
     /**

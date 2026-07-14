@@ -33,10 +33,7 @@ import NameInput    from './_nameInput.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
-function parseRole(roleStr)  { return new Set((roleStr || '').split('&').filter(Boolean)); }
-function serializeRole(set)  { return [...set].join('&'); }
-
-// Shared chip-toggle button for privileges.
+// Shared chip button for the role picker (single-select).
 function RoleChip({ label, active, disabled, onClick, title }) {
     return (
         <button
@@ -70,14 +67,15 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
     const isSelf = initialAccount?.user_id === currentUserId;
 
     // Role picker options are policy-driven (authz_role.is_assignable), passed
-    // down from the admin page's USER_GET_ALL fetch. Any token already on the
-    // account is kept visible so an unlisted role is never silently dropped.
-    const privileges = [...new Set([...roleOptions, ...parseRole(initialAccount?.role)])];
+    // down from the admin page's USER_GET_ALL fetch. An account's current role
+    // is kept visible even if unlisted, so it is never silently dropped.
+    const privileges = [...new Set([...roleOptions,
+        ...(initialAccount?.role ? [initialAccount.role] : [])])];
 
     // ── Editor state — buffered until Save ─────────────────────────────────────
     const [nameValue,  setNameValue]  = useState('');
     const [emailValue, setEmailValue] = useState('');
-    const [editRoles,  setEditRoles]  = useState(() => new Set(['user']));
+    const [editRole,   setEditRole]   = useState('user');
     const [saving,     setSaving]     = useState(false);
     const [error,      setError]      = useState(null);
     const [resetOpen,  setResetOpen]  = useState(false);
@@ -87,31 +85,20 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
     // ── (Re)load state from the account on open ────────────────────────────────
     useEffect(() => {
         if (!open) return;
-        const roles = isNew ? new Set(['user']) : parseRole(initialAccount?.role);
+        const role = isNew ? 'user' : (initialAccount?.role || 'user');
         setNameValue(initialAccount?.display_name ?? '');
         setEmailValue(initialAccount?.email ?? '');
-        setEditRoles(roles);
+        setEditRole(role);
         setError(null);
-        loadedSig.current = `${(initialAccount?.display_name ?? '').trim()}|${(initialAccount?.email ?? '').trim()}|${serializeRole(roles)}`;
+        loadedSig.current = `${(initialAccount?.display_name ?? '').trim()}|${(initialAccount?.email ?? '').trim()}|${role}`;
     }, [open, initialAccount?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    function toggleEditRole(priv) {
-        // Self-lockout guard — admin cannot remove their own admin flag.
-        if (isSelf && priv === 'admin' && editRoles.has('admin')) return;
-        setEditRoles(prev => {
-            const next = new Set(prev);
-            if (next.has(priv)) next.delete(priv);
-            else                next.add(priv);
-            return next;
-        });
-    }
 
     // ── Save ───────────────────────────────────────────────────────────────────
     async function saveEditor() {
         const email = emailValue.trim().toLowerCase();
         if (!email.includes('@')) { setError(t('useredit.invalid_email')); return; }
         const name = nameValue.trim() || null;
-        const role = serializeRole(editRoles) || 'user';
+        const role = editRole || 'user';
 
         setSaving(true);
         setError(null);
@@ -158,7 +145,7 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
     }
 
     // ── Dirty tracking + unsaved-changes guard ─────────────────────────────────
-    const currentSig = `${nameValue.trim()}|${emailValue.trim().toLowerCase() === (initialAccount?.email ?? '').toLowerCase() ? (initialAccount?.email ?? '').trim() : emailValue.trim()}|${serializeRole(editRoles)}`;
+    const currentSig = `${nameValue.trim()}|${emailValue.trim().toLowerCase() === (initialAccount?.email ?? '').toLowerCase() ? (initialAccount?.email ?? '').trim() : emailValue.trim()}|${editRole}`;
     const isDirty    = open && currentSig !== loadedSig.current;
     const isDirtyRef = useRef(false);
     useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
@@ -246,18 +233,21 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
                             <label className="dim">{t('useredit.privileges')}</label>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                                 {privileges.map(p => {
-                                    const active   = editRoles.has(p);
-                                    const disabled = saving || (isSelf && p === 'admin' && active);
+                                    // Single-select ladder tier. Self-lockout guard:
+                                    // you can never change your own role (the server
+                                    // additionally protects the last user-admin).
+                                    const active   = editRole === p;
+                                    const disabled = saving || isSelf;
                                     return (
                                         <RoleChip
                                             key={p}
                                             label={p}
                                             active={active}
                                             disabled={disabled}
-                                            onClick={() => toggleEditRole(p)}
-                                            title={disabled && isSelf && p === 'admin'
-                                                ? t('useredit.cannot_remove_admin')
-                                                : t('useredit.toggle', { name: p })}
+                                            onClick={() => setEditRole(p)}
+                                            title={isSelf
+                                                ? t('useredit.cannot_change_own_role')
+                                                : t('useredit.select', { name: p })}
                                         />
                                     );
                                 })}
