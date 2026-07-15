@@ -30,8 +30,8 @@ const RANGES = [
 ];
 
 // SVG viewBox geometry (responsive: width 100%, fixed aspect via viewBox).
-const W = 600, H = 400;
-const PAD = { top: 12, right: 12, bottom: 22, left: 40 };
+const W = 600, H = 420;
+const PAD = { top: 12, right: 12, bottom: 54, left: 40 };
 
 // Ranges that span across year boundaries — X labels include a 2-digit year so
 // a repeated month/day (e.g. "7/8" a year apart) is unambiguous.
@@ -78,11 +78,16 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
     // stays in raw values — C→F is affine, so the shape is identical; only the
     // axis labels and unit need to reflect the chosen scale.
     const fmtLabel = v => formatAttributeValue(v, type, settings) ?? fmtNum(v);
-    const dispUnit = type === 'temperature'
-        ? (settings?.temperature === 'F' ? '°F' : '°C')
-        : unit;
     const [data,     setData]     = useState(null);
     const [loading,  setLoading]  = useState(false);
+
+    // Display unit: temperature follows the user's °F/°C setting; every other
+    // type takes the server-resolved unit from the series response (already
+    // scaled to base units by the attribute's multiplier), with the optional
+    // `unit` prop as an override. Server-sourced so no page has to plumb units.
+    const dispUnit = type === 'temperature'
+        ? (settings?.temperature === 'F' ? '°F' : '°C')
+        : (unit ?? data?.unit ?? null);
 
     useEffect(() => {
         let cancelled = false;
@@ -153,9 +158,20 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
                                   fontSize="20" fill="currentColor" fillOpacity="0.55">{fmtLabel(v)}</text>
                         </g>
                     ))}
+                    {/* Unit / value type, left-aligned under the bottom of the
+                        Y-axis value column. */}
+                    {dispUnit && (
+                        <text x={0} y={PAD.top + plotH + 40} textAnchor="start"
+                              fontSize="18" fill="currentColor" fillOpacity="0.7">{dispUnit}</text>
+                    )}
                     {/* min–max band + avg line */}
                     <path d={bandPath} fill="#5b9bd5" fillOpacity="0.22" stroke="none" />
                     <path d={avgPath} fill="none" stroke="#5b9bd5" strokeWidth="1.5" />
+                    {/* A lone point has no segment to draw (a 1-point path is
+                        invisible), so mark it with a dot so the reading shows. */}
+                    {n === 1 && (
+                        <circle cx={x(0)} cy={y(series[0].avg_value)} r="4" fill="#5b9bd5" />
+                    )}
                     {/* X labels (7 evenly spaced); AM/PM drops to a line below */}
                     {xTicks.map((tick, i) => {
                         const lines = fmtTickLines(tick.bucket, rangeKey, settings);
@@ -172,9 +188,6 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
                         );
                     })}
                 </svg>
-            )}
-            {dispUnit && n > 0 && (
-                <div className="dim font-sm" style={{ textAlign: 'right', marginTop: 2 }}>{dispUnit}</div>
             )}
         </div>
     );

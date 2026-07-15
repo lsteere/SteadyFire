@@ -139,20 +139,52 @@ export function timerHandlers(app) {
             // Bucket label is resolved per-dialect by the adapter. granularity is
             // whitelisted above (and re-checked in bucketExpr), so there is no
             // identifier injection despite the dynamic resolution.
-            const bucketExpr = app.Database.bucketExpr(granularity, 'bucket');
-            const series = await app.Database.all(
-                `SELECT ${bucketExpr} AS bucket,
-                        min(min_value) AS min_value,
-                        max(max_value) AS max_value,
-                        sum(avg_value * sample_count) / NULLIF(sum(sample_count), 0) AS avg_value,
-                        sum(sample_count) AS sample_count
-                 FROM telemetry_rollup
-                 WHERE target_cid = ? AND granularity = 'hour'
-                   AND bucket >= ? AND bucket <= ?
-                 GROUP BY 1
-                 ORDER BY 1`,
-                [target_cid, from, to]
-            );
+            //
+            // Source selection:
+            //   hour  (ranges ≤ 14 days) → raw `telemetry`, aggregated on the fly.
+            //         Raw is retained 14 days (retention_policy), so it fully
+            //         covers every hour-granularity window. Reading it directly
+            //         means every point — including closed hours and the
+            //         in-progress hour — is visible immediately, with NO
+            //         dependency on the hourly rollup (which only lands every few
+            //         hours via the maintenance sweep, and is empty on a
+            //         freshly-started server). This is what makes recent charts
+            //         populate at all.
+            //   coarser (> 14 days) → the hourly `telemetry_rollup`, re-aggregated
+            //         up (min/max/avg/count are composable, so the cascade is
+            //         exact). Raw is pruned at 14 days, so the rollup is the only
+            //         long-term source here.
+            let series;
+            if (granularity === 'hour') {
+                const hourBucket = app.Database.bucketExpr('hour', 'recorded_at');
+                series = await app.Database.all(
+                    `SELECT ${hourBucket} AS bucket,
+                            min(value) AS min_value,
+                            max(value) AS max_value,
+                            avg(value) AS avg_value,
+                            count(*)   AS sample_count
+                     FROM telemetry
+                     WHERE target_cid = ? AND recorded_at >= ? AND recorded_at <= ?
+                     GROUP BY 1
+                     ORDER BY 1`,
+                    [target_cid, from, to]
+                );
+            } else {
+                const bucketExpr = app.Database.bucketExpr(granularity, 'bucket');
+                series = await app.Database.all(
+                    `SELECT ${bucketExpr} AS bucket,
+                            min(min_value) AS min_value,
+                            max(max_value) AS max_value,
+                            sum(avg_value * sample_count) / NULLIF(sum(sample_count), 0) AS avg_value,
+                            sum(sample_count) AS sample_count
+                     FROM telemetry_rollup
+                     WHERE target_cid = ? AND granularity = 'hour'
+                       AND bucket >= ? AND bucket <= ?
+                     GROUP BY 1
+                     ORDER BY 1`,
+                    [target_cid, from, to]
+                );
+            }
 
             // pg returns numeric/bigint aggregates as strings — coerce to numbers.
             for (const row of series) {
@@ -160,33 +192,6 @@ export function timerHandlers(app) {
                 row.max_value    = Number(row.max_value);
                 row.avg_value    = Number(row.avg_value);
                 row.sample_count = Number(row.sample_count);
-            }
-
-            // Hourly view: fold in the in-progress hour from raw so "now" shows.
-            if (granularity === 'hour') {
-                const now       = new Date();
-                const hourStart = new Date(Date.UTC(
-                    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours()
-                ));
-                const hourBucket = `${hourStart.toISOString().slice(0, 13)}:00:00Z`;
-                if (hourBucket >= from && hourBucket <= to) {
-                    const live = await app.Database.get(
-                        `SELECT min(value) AS min_value, max(value) AS max_value,
-                                avg(value) AS avg_value, count(*) AS sample_count
-                         FROM telemetry
-                         WHERE target_cid = ? AND recorded_at >= ?`,
-                        [target_cid, hourStart.toISOString()]
-                    );
-                    if (live && Number(live.sample_count) > 0) {
-                        series.push({
-                            bucket:       hourBucket,
-                            min_value:    Number(live.min_value),
-                            max_value:    Number(live.max_value),
-                            avg_value:    Number(live.avg_value),
-                            sample_count: Number(live.sample_count),
-                        });
-                    }
-                }
             }
 
             // Unit / display name for chart labels — from the in-memory dict.
