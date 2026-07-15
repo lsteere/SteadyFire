@@ -1060,7 +1060,6 @@
   "devicecatalog.save_failed": "Failed to save the catalog",
   "devicecatalog.load_failed": "Failed to load the catalog",
   "devicecatalog.discard_body": "Discard your unsaved catalog changes?",
-  "devicecatalog.flag.suppress": "Hide from Routine editor",
   "devicecatalog.flag.suppress_trigger": "Exclude from Watches",
   "devicecatalog.flag.suppress_routine": "Exclude from Routines",
   "devicecatalog.flag.log_changes": "Log changes",

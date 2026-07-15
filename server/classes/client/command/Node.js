@@ -317,7 +317,7 @@ export function nodeHandlers(app) {
                     // ── Writable attributes ───────────────────────────────────
                     const clusterAttrDict = attrDict?.[protocol]?.[cluster_id] ?? {};
                     const writableAttrEntries = Object.entries(clusterAttrDict)
-                        .filter(([, ad]) => ad.is_writable === 1 && !ad.suppress);
+                        .filter(([, ad]) => ad.is_writable === 1);
 
                     const writable_attrs = [];
                     for (const [attr_id_str, ad] of writableAttrEntries) {

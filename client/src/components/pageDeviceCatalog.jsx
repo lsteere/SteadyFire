@@ -31,7 +31,7 @@ import { useT }           from '../context/I18nContext.jsx';
 
 // The seven editable attribute_dict flags, in display order (label via i18n).
 const _ATTR_FLAGS = [
-    'suppress', 'suppress_trigger', 'suppress_routine', 'log_changes',
+    'suppress_trigger', 'suppress_routine', 'log_changes',
     'user_interactive', 'include_with_primary', 'is_telemetry',
 ];
 
