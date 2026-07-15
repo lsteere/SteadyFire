@@ -1055,6 +1055,8 @@
   "devicecatalog.primary_attribute_id": "Headline attribute",
   "devicecatalog.identity_attribute_id": "Identity / image attribute",
   "devicecatalog.attributes": "Attributes",
+  "devicecatalog.common_clusters": "Common Clusters",
+  "devicecatalog.common_clusters_hint": "Clusters shared by many device types. Attribute flags edited here apply everywhere the cluster is used.",
   "devicecatalog.affects_all_type": "Affects all {name} devices of this type.",
   "devicecatalog.shared_types": "used by {count} device type",
   "devicecatalog.shared_types_plural": "used by {count} device types",

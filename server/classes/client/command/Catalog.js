@@ -48,7 +48,8 @@ export function catalogHandlers(app) {
                     ${_ATTR_FLAGS.join(', ')}
                FROM attribute_dict ORDER BY protocol, cluster_id, attribute_id`);
         const cluster_names = await app.Database.all(
-            `SELECT protocol, cluster_id, name FROM cluster_dict ORDER BY protocol, cluster_id`);
+            `SELECT protocol, cluster_id, name, is_common
+               FROM cluster_dict ORDER BY protocol, cluster_id`);
         // How many endpoint types reference each cluster — the honest blast
         // radius shown as a "⚠ N types" badge on each attribute row.
         const cluster_type_counts = await app.Database.all(

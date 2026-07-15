@@ -29,6 +29,8 @@ import CollapseCard       from './_collapseCard.jsx';
 import ModalConfirm       from './_modalConfirm.jsx';
 import ServiceImagePicker from './_serviceImagePicker.jsx';
 import { useT }           from '../context/I18nContext.jsx';
+// Shared tab-strip styles (same reuse as pageDevices).
+import tabStyles          from './pageServiceDetail.module.css';
 
 // The editable attribute_dict flags, in display order (label via i18n).
 const _ATTR_FLAGS = [
@@ -43,6 +45,51 @@ const _GLOBAL_ATTR_FLOOR = 65000;
 
 const etKey   = (p, id)          => `${p}/${id}`;
 const attrKey = (p, cid, aid)    => `${p}/${cid}/${aid}`;
+
+// One cluster's editable block: header (name + shared-count badge) followed by
+// its attribute flag rows. Shared by the pinned "Common Clusters" card and the
+// per-device-type cards so the two renderings can never drift.
+function ClusterSection({ protocol, cid, meta, attrState, toggleAttr, t }) {
+    const ck   = `${protocol}/${cid}`;
+    const rows = meta.attrsByCluster[ck] ?? [];
+    if (!rows.length) return null;
+    const count = meta.clusterCount[ck];
+    return (
+        <div>
+            <div className="drawer-item drawer-item--spread">
+                <span className="font-sm name">
+                    {meta.clusterName[ck] ?? `Cluster ${cid}`}
+                </span>
+                {count != null && (
+                    <span className={`font-sm${count > 1 ? '' : ' dim'}`}
+                        style={count > 1 ? { color: 'var(--warning, #d99a2b)' } : undefined}>
+                        {count > 1 ? '⚠ ' : ''}{t('devicecatalog.shared_types', { count })}
+                    </span>
+                )}
+            </div>
+            {rows.map(r => {
+                const ak = attrKey(r.protocol, r.cluster_id, r.attribute_id);
+                const a = attrState[ak];
+                if (!a) return null;
+                return (
+                    <div key={ak} style={{ paddingLeft: 8 }}>
+                        <div className="drawer-item"><span className="font-sm dim">{r.name}</span></div>
+                        {_ATTR_FLAGS.map(flag => (
+                            <label key={flag} className="drawer-item drawer-item--spread">
+                                <span className="font-sm">{t(`devicecatalog.flag.${flag}`)}</span>
+                                <span className="toggle-switch">
+                                    <input type="checkbox" checked={!!a[flag]}
+                                        onChange={() => toggleAttr(ak, flag)} />
+                                    <span className="toggle-slider" />
+                                </span>
+                            </label>
+                        ))}
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
 
 export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, active, showToast }) {
     const { t } = useT();
@@ -85,8 +132,13 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
         }
 
         // Structure used only for rendering the type→cluster→attribute tree.
-        const clusterName = {}, clusterCount = {}, attrsByCluster = {}, typeClusters = {};
-        for (const c of (cat.cluster_names || [])) clusterName[`${c.protocol}/${c.cluster_id}`] = c.name;
+        const clusterName = {}, clusterCount = {}, attrsByCluster = {}, typeClusters = {}, commonClusters = {};
+        for (const c of (cat.cluster_names || [])) {
+            clusterName[`${c.protocol}/${c.cluster_id}`] = c.name;
+            // cluster_dict.is_common → rendered once in the pinned "Common
+            // Clusters" card instead of inside every device-type card.
+            if (c.is_common) (commonClusters[c.protocol] ??= []).push(c.cluster_id);
+        }
         for (const c of (cat.cluster_type_counts || [])) clusterCount[`${c.protocol}/${c.cluster_id}`] = c.type_count;
         for (const tc of (cat.type_clusters || [])) {
             (typeClusters[etKey(tc.protocol, tc.endpoint_type_id)] ??= []).push(tc.cluster_id);
@@ -97,7 +149,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             (attrsByCluster[ck] ??= []).push(r);
         }
 
-        setMeta({ clusterName, clusterCount, attrsByCluster, typeClusters, types: cat.endpoint_types || [] });
+        setMeta({ clusterName, clusterCount, attrsByCluster, typeClusters, commonClusters, types: cat.endpoint_types || [] });
         setEtState(et); setAttrState(attr);
         baseline.current = { et: JSON.parse(JSON.stringify(et)), attr: JSON.parse(JSON.stringify(attr)) };
         loadedSig.current = sigOf(et, attr);
@@ -194,17 +246,29 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
 
     const [imageSheetKey, setImageSheetKey] = useState(null);   // et key whose image picker is open
 
-    // ── Types grouped by protocol, filtered by name ───────────────────────────
-    const grouped = useMemo(() => {
-        if (!meta) return [];
+    // ── One tab per protocol; types of the active tab, filtered by name ───────
+    const [tab, setTab] = useState(null);   // null until first load → first protocol
+    const protocols = useMemo(
+        () => [...new Set((meta?.types ?? []).map(ty => ty.protocol))].sort(),
+        [meta]);
+    const activeProtocol = tab ?? protocols[0] ?? null;
+
+    const visibleTypes = useMemo(() => {
+        if (!meta || !activeProtocol) return [];
         const q = filter.trim().toLowerCase();
-        const byProtocol = {};
-        for (const ty of meta.types) {
-            if (q && !ty.name.toLowerCase().includes(q)) continue;
-            (byProtocol[ty.protocol] ??= []).push(ty);
-        }
-        return Object.keys(byProtocol).sort().map(p => [p, byProtocol[p]]);
-    }, [meta, filter]);
+        return meta.types.filter(ty =>
+            ty.protocol === activeProtocol
+            && (!q || ty.name.toLowerCase().includes(q)));
+    }, [meta, filter, activeProtocol]);
+
+    // Common clusters for the active tab, alphabetical by name.
+    const commonCids = useMemo(() => {
+        if (!meta || !activeProtocol) return [];
+        return (meta.commonClusters[activeProtocol] ?? []).slice().sort((a, b) =>
+            (meta.clusterName[`${activeProtocol}/${a}`] ?? '').localeCompare(
+                meta.clusterName[`${activeProtocol}/${b}`] ?? ''));
+    }, [meta, activeProtocol]);
+    const isCommon = (protocol, cid) => (meta?.commonClusters[protocol] ?? []).includes(cid);
 
     if (!open) return null;
 
@@ -221,18 +285,47 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 {!loaded && !loadError && <p className="status-loading">{t('common.loading')}</p>}
 
                 {loaded && meta && <>
+                    {/* Protocol tabs (reuses the shared tab strip styles, like pageDevices) */}
+                    <div className={tabStyles.tabBar} role="tablist">
+                        {protocols.map(p => (
+                            <button key={p} role="tab" aria-selected={p === activeProtocol}
+                                className={`${tabStyles.tab} ${tabStyles.tabLg} ${p === activeProtocol ? tabStyles.tabActive : ''}`}
+                                onClick={() => setTab(p)}>
+                                {p}
+                            </button>
+                        ))}
+                    </div>
+
                     <input type="text" value={filter}
                         placeholder={t('devicecatalog.search')}
                         onChange={e => setFilter(e.target.value)}
                         style={{ width: '100%' }} />
 
-                    {grouped.map(([protocol, types]) => (
-                        <div key={protocol}>
-                            <div className="grid-section-header font-lg">{protocol}</div>
-                            {types.map(ty => {
+                    {/* ── Common Clusters — pinned first. Clusters flagged
+                        cluster_dict.is_common are edited ONCE here; the
+                        device-type cards below skip them. ── */}
+                    {commonCids.length > 0 && (
+                        <CollapseCard title={t('devicecatalog.common_clusters')}
+                            persistKey={`devcat.${activeProtocol}.common`}>
+                            <div className="drawer-item"><span className="dim font-sm" style={{ whiteSpace: 'normal' }}>
+                                {t('devicecatalog.common_clusters_hint')}
+                            </span></div>
+                            {commonCids.map(cid => (
+                                <ClusterSection key={cid} protocol={activeProtocol} cid={cid}
+                                    meta={meta} attrState={attrState} toggleAttr={toggleAttr} t={t} />
+                            ))}
+                        </CollapseCard>
+                    )}
+
+                    <div>
+                            {visibleTypes.map(ty => {
                                 const k = etKey(ty.protocol, ty.endpoint_type_id);
                                 const et = etState[k];
-                                const clusters = meta.typeClusters[k] ?? [];
+                                // Common clusters render once in the pinned card above.
+                                const clusters = (meta.typeClusters[k] ?? [])
+                                    .filter(cid => !isCommon(ty.protocol, cid));
+                                const hasAttrRows = clusters.some(cid =>
+                                    (meta.attrsByCluster[`${ty.protocol}/${cid}`] ?? []).length > 0);
                                 return (
                                     <CollapseCard key={k} title={ty.name}
                                         summary={`#${ty.endpoint_type_id}`}
@@ -261,14 +354,17 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                             Which attribute of the primary cluster supplies the
                                             headline value (big number) and which drives the image
                                             variant. Only shown when the type has a primary cluster
-                                            to point into; both default to attribute 0. */}
+                                            to point into; both default to attribute 0. Label and
+                                            picklist stack on separate lines. */}
                                         {et?.primary_cluster_id != null && (() => {
                                             const attrOpts = meta.attrsByCluster[`${ty.protocol}/${et.primary_cluster_id}`] ?? [];
                                             if (!attrOpts.length) return null;
                                             return ['primary_attribute_id', 'identity_attribute_id'].map(col => (
-                                                <label key={col} className="drawer-item drawer-item--spread">
+                                                <label key={col} className="drawer-item"
+                                                    style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
                                                     <span className="dim">{t(`devicecatalog.${col}`)}</span>
                                                     <select value={et[col] ?? 0}
+                                                        style={{ alignSelf: 'stretch' }}
                                                         onChange={e => patchET(k, { [col]: Number(e.target.value) })}>
                                                         {attrOpts.map(o => (
                                                             <option key={o.attribute_id} value={o.attribute_id}>
@@ -280,58 +376,22 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                             ));
                                         })()}
 
-                                        {/* ── Attributes, grouped by cluster ── */}
-                                        <div className="drawer-divider" />
-                                        <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
-                                            <span className="name font-md">{t('devicecatalog.attributes')}</span>
-                                            <span className="dim font-sm">{t('devicecatalog.telemetry_hint')}</span>
-                                        </div>
-                                        {clusters.map(cid => {
-                                            const ck = `${ty.protocol}/${cid}`;
-                                            const rows = meta.attrsByCluster[ck] ?? [];
-                                            if (!rows.length) return null;
-                                            const count = meta.clusterCount[ck];
-                                            return (
-                                                <div key={cid}>
-                                                    <div className="drawer-item drawer-item--spread">
-                                                        <span className="font-sm name">
-                                                            {meta.clusterName[ck] ?? `Cluster ${cid}`}
-                                                        </span>
-                                                        {count != null && (
-                                                            <span className={`font-sm${count > 1 ? '' : ' dim'}`}
-                                                                style={count > 1 ? { color: 'var(--warning, #d99a2b)' } : undefined}>
-                                                                {count > 1 ? '⚠ ' : ''}{t('devicecatalog.shared_types', { count })}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    {rows.map(r => {
-                                                        const ak = attrKey(r.protocol, r.cluster_id, r.attribute_id);
-                                                        const a = attrState[ak];
-                                                        if (!a) return null;
-                                                        return (
-                                                            <div key={ak} style={{ paddingLeft: 8 }}>
-                                                                <div className="drawer-item"><span className="font-sm dim">{r.name}</span></div>
-                                                                {_ATTR_FLAGS.map(flag => (
-                                                                    <label key={flag} className="drawer-item drawer-item--spread">
-                                                                        <span className="font-sm">{t(`devicecatalog.flag.${flag}`)}</span>
-                                                                        <span className="toggle-switch">
-                                                                            <input type="checkbox" checked={!!a[flag]}
-                                                                                onChange={() => toggleAttr(ak, flag)} />
-                                                                            <span className="toggle-slider" />
-                                                                        </span>
-                                                                    </label>
-                                                                ))}
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            );
-                                        })}
+                                        {/* ── Attributes, grouped by cluster (common ones excluded) ── */}
+                                        {hasAttrRows && <>
+                                            <div className="drawer-divider" />
+                                            <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+                                                <span className="name font-md">{t('devicecatalog.attributes')}</span>
+                                                <span className="dim font-sm" style={{ whiteSpace: 'normal' }}>{t('devicecatalog.telemetry_hint')}</span>
+                                            </div>
+                                            {clusters.map(cid => (
+                                                <ClusterSection key={cid} protocol={ty.protocol} cid={cid}
+                                                    meta={meta} attrState={attrState} toggleAttr={toggleAttr} t={t} />
+                                            ))}
+                                        </>}
                                     </CollapseCard>
                                 );
                             })}
-                        </div>
-                    ))}
+                    </div>
                 </>}
             </main>
 
