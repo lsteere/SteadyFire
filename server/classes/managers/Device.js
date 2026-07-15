@@ -485,6 +485,15 @@ export class Device {
         // legacy "first non-utility" heuristic via pickPrimaryAttr().
         const primary_cluster_id = epTypeEntry?.primary_cluster_id ?? null;
 
+        // Identity/headline split (endpoint_type_dict, both default 0):
+        //   primary_attribute_id  — which attr of the primary cluster is the
+        //     HEADLINE reading (is_primary). ElectricalSensor: 8 (ActivePower).
+        //   identity_attribute_id — which attr drives the IMAGE VARIANT
+        //     (is_identity). ElectricalSensor: 0 (PowerMode → ac/dc).
+        // For most types both stay 0, so attr 0 = headline = identity as before.
+        const headline_attr_id = epTypeEntry?.primary_attribute_id ?? 0;
+        const identity_attr_id = epTypeEntry?.identity_attribute_id ?? 0;
+
         const result = [];
 
         for (const cl of Object.values(allClusters)) {
@@ -494,35 +503,47 @@ export class Device {
             const clusterDictEntry  = this.App.Dictionaries?.CLUSTER_DICT?.[ep.protocol]?.[cl.cluster_id];
             const cluster_system_name = clusterDictEntry?.name ?? null;
             const is_utility        = !!clusterDictEntry?.is_utility;
-            const is_primary        = primary_cluster_id != null && cl.cluster_id === primary_cluster_id;
+            const in_primary_cluster = primary_cluster_id != null && cl.cluster_id === primary_cluster_id;
             const primaryAttrDef    = clusterAttrs[0] ?? null;  // attribute_id 0 = primary
+
+            // One payload entry per attribute — shape is identical for attr 0
+            // and the extras; only the role flags differ per attribute.
+            const buildEntry = (attrDef, value, display_name, hot_value) => ({
+                cluster_cid:         cl.cluster_cid,
+                cluster_id:          cl.cluster_id,
+                cluster_system_name,
+                endpoint_id:         ep.endpoint_id,
+                attribute_id:        attrDef.attribute_id ?? 0,
+                system_name:         attrDef.name,
+                is_utility,
+                // Role facets — the client switches on these, never on names.
+                is_primary:          in_primary_cluster && (attrDef.attribute_id ?? 0) === headline_attr_id,
+                is_identity:         in_primary_cluster && (attrDef.attribute_id ?? 0) === identity_attr_id,
+                is_telemetry:        this.App.TelemetryLog.isTelemetry(attrDef),
+                user_interactive:    !!attrDef.user_interactive,
+                display_in_ui:       !!attrDef.display_in_ui,
+                value_category:      attrDef.value_category ?? null,
+                type:                attrDef.type ?? null,
+                precision:           attrDef.precision ?? null,
+                min_value:           attrDef.min_value ?? null,
+                max_value:           attrDef.max_value ?? null,
+                value,
+                display_value:       display_name ?? String(value ?? ''),
+                hot_value,
+            });
 
             // Primary attribute entry — only when the cluster actually exposes
             // attribute 0. Diagnostic clusters (e.g. Wi-Fi RSSI, cluster 54 attr 4)
             // have no primary attr but still carry telemetry extras below.
             if (cl.hasPrimaryAttribute() && primaryAttrDef?.name) {
-                result.push({
-                    cluster_cid:         cl.cluster_cid,
-                    cluster_id:          cl.cluster_id,
-                    cluster_system_name,
-                    endpoint_id:         ep.endpoint_id,
-                    attribute_id:        primaryAttrDef.attribute_id ?? 0,
-                    system_name:         primaryAttrDef.name,
-                    is_utility,
-                    is_primary,
-                    is_telemetry:        this.App.TelemetryLog.isTelemetry(primaryAttrDef),
-                    type:                primaryAttrDef.type ?? null,
-                    precision:           primaryAttrDef.precision ?? null,
-                    value:               cl.getPrimaryAttribute(),
-                    display_value:       cl.getPrimaryDisplayName() ?? String(cl.getPrimaryAttribute() ?? ''),
-                    hot_value:           cl.getPrimaryHotValue(),
-                });
+                result.push(buildEntry(primaryAttrDef,
+                    cl.getPrimaryAttribute(), cl.getPrimaryDisplayName(), cl.getPrimaryHotValue()));
             }
 
             // Extra attributes: every non-primary attribute the service exposes
             // rides along in the payload (global metadata attrs at the top of the
-            // id space excluded). Consumers pick what they need by name/flag — the
-            // client charts is_telemetry entries and custom control components
+            // id space excluded). Consumers pick what they need by role facet —
+            // the client charts is_telemetry entries and custom control components
             // (e.g. Thermostat) read their setpoints/limits directly. attribute_id
             // 0 is skipped here — it's already the primary entry above.
             const extraDefs = Object.values(clusterAttrs).filter(a =>
@@ -531,22 +552,8 @@ export class Device {
             for (const attrDef of extraDefs) {
                 const value = cl.getAttribute(attrDef.attribute_id);
                 if (value == null) continue;
-                result.push({
-                    cluster_cid:         cl.cluster_cid,
-                    cluster_id:          cl.cluster_id,
-                    cluster_system_name,
-                    endpoint_id:         ep.endpoint_id,
-                    attribute_id:        attrDef.attribute_id,
-                    system_name:         attrDef.name,
-                    is_utility,
-                    is_primary,
-                    is_telemetry:        this.App.TelemetryLog.isTelemetry(attrDef),
-                    type:                attrDef.type ?? null,
-                    precision:           attrDef.precision ?? null,
-                    value,
-                    display_value:       cl.getDisplayName(attrDef.attribute_id) ?? String(value),
-                    hot_value:           null,
-                });
+                result.push(buildEntry(attrDef,
+                    value, cl.getDisplayName(attrDef.attribute_id), cl.getHotValue(attrDef.attribute_id)));
             }
         }
 

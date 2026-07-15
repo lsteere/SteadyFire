@@ -2,9 +2,10 @@
 // pageDeviceCatalog.jsx
 // ============================================================================
 // Developer editor for the device catalog — the runtime dictionary tables
-// endpoint_type_dict (per device type: service_image, icon_always_hot) and
-// attribute_dict (per attribute: seven behaviour flags). Pushed from Server
-// Config; the route guard keys it to catalog.get (dev.tools).
+// endpoint_type_dict (per device type: service_image, icon_always_hot, and the
+// identity/headline attribute pointers) and attribute_dict (per attribute:
+// behaviour flags). Pushed from Server Config; the route guard keys it to
+// catalog.get (dev.tools).
 //
 // Fully BUFFERED like the Security Policy editor: edits land in local state and
 // nothing is sent until the header Save, which submits ONLY the changed rows
@@ -29,10 +30,10 @@ import ModalConfirm       from './_modalConfirm.jsx';
 import ServiceImagePicker from './_serviceImagePicker.jsx';
 import { useT }           from '../context/I18nContext.jsx';
 
-// The seven editable attribute_dict flags, in display order (label via i18n).
+// The editable attribute_dict flags, in display order (label via i18n).
 const _ATTR_FLAGS = [
     'suppress_trigger', 'suppress_routine', 'log_changes',
-    'user_interactive', 'is_telemetry',
+    'user_interactive', 'is_telemetry', 'display_in_ui',
 ];
 
 // Matter global metadata attributes (FeatureMap, AttributeList, …) live at the
@@ -59,7 +60,8 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     const baseline  = useRef({ et: {}, attr: {} });   // as-loaded values, for change diffing
 
     const sigOf = (et, attr) => JSON.stringify({
-        et: Object.entries(et).map(([k, v]) => [k, v.service_image ?? null, v.icon_always_hot ? 1 : 0]).sort(),
+        et: Object.entries(et).map(([k, v]) => [k, v.service_image ?? null, v.icon_always_hot ? 1 : 0,
+            v.primary_attribute_id ?? 0, v.identity_attribute_id ?? 0]).sort(),
         attr: Object.entries(attr).map(([k, v]) => [k, ..._ATTR_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
     });
 
@@ -70,6 +72,10 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             et[etKey(r.protocol, r.endpoint_type_id)] = {
                 protocol: r.protocol, endpoint_type_id: r.endpoint_type_id,
                 service_image: r.service_image ?? null, icon_always_hot: r.icon_always_hot ? 1 : 0,
+                // primary_cluster_id is read-only context for the pointer pickers.
+                primary_cluster_id:    r.primary_cluster_id ?? null,
+                primary_attribute_id:  r.primary_attribute_id ?? 0,
+                identity_attribute_id: r.identity_attribute_id ?? 0,
             };
         }
         for (const r of (cat.attributes || [])) {
@@ -120,11 +126,15 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             .filter(([k, v]) => {
                 const b = base.et[k];
                 return !b || (b.service_image ?? null) !== (v.service_image ?? null)
-                    || (b.icon_always_hot ? 1 : 0) !== (v.icon_always_hot ? 1 : 0);
+                    || (b.icon_always_hot ? 1 : 0) !== (v.icon_always_hot ? 1 : 0)
+                    || (b.primary_attribute_id ?? 0) !== (v.primary_attribute_id ?? 0)
+                    || (b.identity_attribute_id ?? 0) !== (v.identity_attribute_id ?? 0);
             })
             .map(([, v]) => ({
                 protocol: v.protocol, endpoint_type_id: v.endpoint_type_id,
                 service_image: v.service_image ?? null, icon_always_hot: v.icon_always_hot ? 1 : 0,
+                primary_attribute_id: v.primary_attribute_id ?? 0,
+                identity_attribute_id: v.identity_attribute_id ?? 0,
             }));
         const changedAttr = Object.entries(attrState)
             .filter(([k, v]) => {
@@ -246,6 +256,29 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                                 <span className="toggle-slider" />
                                             </span>
                                         </label>
+
+                                        {/* ── Identity/headline pointers ──
+                                            Which attribute of the primary cluster supplies the
+                                            headline value (big number) and which drives the image
+                                            variant. Only shown when the type has a primary cluster
+                                            to point into; both default to attribute 0. */}
+                                        {et?.primary_cluster_id != null && (() => {
+                                            const attrOpts = meta.attrsByCluster[`${ty.protocol}/${et.primary_cluster_id}`] ?? [];
+                                            if (!attrOpts.length) return null;
+                                            return ['primary_attribute_id', 'identity_attribute_id'].map(col => (
+                                                <label key={col} className="drawer-item drawer-item--spread">
+                                                    <span className="dim">{t(`devicecatalog.${col}`)}</span>
+                                                    <select value={et[col] ?? 0}
+                                                        onChange={e => patchET(k, { [col]: Number(e.target.value) })}>
+                                                        {attrOpts.map(o => (
+                                                            <option key={o.attribute_id} value={o.attribute_id}>
+                                                                {o.attribute_id} — {o.name}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </label>
+                                            ));
+                                        })()}
 
                                         {/* ── Attributes, grouped by cluster ── */}
                                         <div className="drawer-divider" />

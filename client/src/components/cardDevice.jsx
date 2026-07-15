@@ -10,7 +10,7 @@
 //   service = { endpoint_cid, endpoint_type_id, endpoint_type_name, icon_name,
 //               name, sort, primary_attrs: [...] }
 
-import { deviceLabel, serviceLabel, pickPrimaryAttr, formatElapsedSince, locationPathFull, offlineWarns } from '../utils/helpers.js';
+import { deviceLabel, serviceLabel, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, formatElapsedSince, locationPathFull, offlineWarns } from '../utils/helpers.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.jsx';
 import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
@@ -29,8 +29,8 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
         .filter(svc => svc.endpoint_type_name)
         .map(svc => {
             const primaryAttr = pickPrimaryAttr(svc.primary_attrs);
-            const onOffAttr   = (svc.primary_attrs || []).find(a => a.system_name === 'OnOff');
-            const levelAttr   = (svc.primary_attrs || []).find(a => a.system_name === 'CurrentLevel');
+            const onOffAttr   = pickToggleAttr(svc.primary_attrs);
+            const levelAttr   = pickLevelAttr(svc.primary_attrs);
             return { svc, primaryAttr, onOffAttr, levelAttr };
         });
 

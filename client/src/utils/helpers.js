@@ -503,6 +503,74 @@ export function pickPrimaryAttr(primary_attrs) {
         ?? null;
 }
 
+// ============================================================================
+// Attribute disposition — the centralized role selectors
+// ============================================================================
+// The server stamps role facets on every primary_attrs entry (is_primary,
+// is_identity, user_interactive, is_telemetry, display_in_ui, value_category).
+// Everything below switches on those facets — never on attribute NAMES — so a
+// new device type gets the right widgets from its catalog rows alone.
+
+/**
+ * Pick the identity attribute — the one whose value drives the service IMAGE
+ * VARIANT (hot/cold, or a mapped symbol like ac/dc). Usually the same entry as
+ * the headline (both default to attribute 0); differs only for types whose
+ * headline points elsewhere (ElectricalSensor: image←PowerMode, headline←
+ * ActivePower). Falls back to the headline pick so unseeded types behave
+ * exactly as before the split.
+ *
+ * @param {object[]} primary_attrs
+ * @returns {object|null}
+ */
+export function pickIdentityAttr(primary_attrs) {
+    return (primary_attrs || []).find(a => a.is_identity)
+        ?? pickPrimaryAttr(primary_attrs);
+}
+
+/**
+ * Pick the on/off-style toggle control attribute: user-interactive with a
+ * mapped boolean value (OnOff today — but by facet, so a future protocol's
+ * equivalent needs only its catalog flags). Replaces system_name === 'OnOff'
+ * matching on the device card and service page.
+ *
+ * @param {object[]} primary_attrs
+ * @returns {object|null}
+ */
+export function pickToggleAttr(primary_attrs) {
+    return (primary_attrs || []).find(a =>
+        a.user_interactive && a.type === 'boolean' && a.value_category === 'mapped')
+        ?? null;
+}
+
+/**
+ * Pick the level/slider control attribute: user-interactive ranged numeric
+ * (CurrentLevel today). Replaces system_name === 'CurrentLevel' matching.
+ *
+ * @param {object[]} primary_attrs
+ * @returns {object|null}
+ */
+export function pickLevelAttr(primary_attrs) {
+    return (primary_attrs || []).find(a =>
+        a.user_interactive && a.value_category === 'numeric'
+        && a.min_value != null && a.max_value != null)
+        ?? null;
+}
+
+/**
+ * Info-badge attributes: whitelisted (attribute_dict.display_in_ui) entries
+ * that hold a value but earned no other visible role — descriptors like
+ * PowerMode (AC/DC). Rendered as small pills on the service detail page. The
+ * headline entry is excluded (it's already the big value); identity is NOT —
+ * an identity descriptor is exactly what the badge exists to show.
+ *
+ * @param {object[]} primary_attrs
+ * @returns {object[]}
+ */
+export function infoBadgeAttrs(primary_attrs) {
+    return (primary_attrs || []).filter(a =>
+        a.display_in_ui && !a.is_primary && a.value != null);
+}
+
 /**
  * Header label for a Sensor History chart. Attribute 0 is a cluster's primary
  * reading, so the cluster name alone identifies it (e.g. "Illuminance

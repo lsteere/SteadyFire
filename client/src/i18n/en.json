@@ -1052,6 +1052,8 @@
   "devicecatalog.service_image": "Service image",
   "devicecatalog.service_image_default": "Default (by name)",
   "devicecatalog.icon_always_hot": "Always show hot icon",
+  "devicecatalog.primary_attribute_id": "Headline attribute",
+  "devicecatalog.identity_attribute_id": "Identity / image attribute",
   "devicecatalog.attributes": "Attributes",
   "devicecatalog.affects_all_type": "Affects all {name} devices of this type.",
   "devicecatalog.shared_types": "used by {count} device type",
@@ -1066,6 +1068,7 @@
   "devicecatalog.flag.log_changes": "Log changes",
   "devicecatalog.flag.user_interactive": "Treat device change as a user action",
   "devicecatalog.flag.is_telemetry": "Telemetry (chartable history)",
+  "devicecatalog.flag.display_in_ui": "Show as info badge",
 
   "tier.benign_label": "Benign",
   "tier.benign_desc": "Going offline is normal (e.g. a bulb on a wall switch). No alerts, hidden from Current Issues.",

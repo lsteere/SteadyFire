@@ -4,10 +4,10 @@
 // Shared device-related components used across multiple pages.
 
 import { useState } from 'react';
-import { getServiceIcon, getEndpointIcon, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { getServiceIcon, getEndpointIcon, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
-import { deviceLabel, primaryAttrText, isHotValue, qualifyLabel } from '../utils/helpers.js';
+import { deviceLabel, primaryAttrText, isHotValue, qualifyLabel, pickIdentityAttr } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 
 // ----------------------------------------------------------------------------
@@ -127,21 +127,23 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
     const { settings } = useUser();
     const [, bumpMissing] = useState(0);   // re-render when an image URL is marked missing
 
-    // Boolean attributes (contacts, lights, presence, etc.) carry hot_value 0 or 1
-    // and drive the icon themselves. Non-boolean attributes have hot_value = null;
-    // for those, show the hot icon whenever the device is online. Types flagged
-    // icon_always_hot (endpoint_type_dict, e.g. ElectricalSensor, GarageDoor)
-    // also pin the hot variant while online, ignoring any per-value hot_value.
-    const rawHotValue       = primaryAttr?.hot_value ?? null;
-    const effectiveHotValue = (svc.icon_always_hot || rawHotValue === null)
-        ? (online ? 1 : null)
-        : rawHotValue;
+    // The IMAGE follows the identity attribute (is_identity — defaults to the
+    // headline pick for unseeded types), while the value text below keeps
+    // following primaryAttr (the headline). iconVariantSuffixes turns the
+    // identity value into ordered variant candidates: a mapped symbol first
+    // (PowerMode 'AC' → '-ac.svg'), then the classic hot/cold axis (explicit
+    // hot_value, or online-hot for stateless / icon_always_hot types).
+    const identityAttr = pickIdentityAttr(svc.primary_attrs) ?? primaryAttr;
+    const suffixes     = iconVariantSuffixes(identityAttr,
+        { iconAlwaysHot: !!svc.icon_always_hot, online });
 
-    // Resolve the EXACT image URL for the current hot/cold state and key the
-    // missing-image cache by that URL, so a missing variant only falls back for
-    // its own state (see _missingIcons note).
-    const src      = svc.icon_name ? getServiceIcon(svc, effectiveHotValue) : null;
-    const showText = !src || _missingIcons.has(src);
+    // Resolve EXACT image URLs per variant and key the missing-image cache by
+    // URL, so a missing variant only falls back for its own state (see
+    // _missingIcons note). The first candidate not known to 404 wins; when all
+    // variants are missing we fall through to the text rendering.
+    const candidates = svc.icon_name ? suffixes.map(sfx => getServiceIcon(svc, sfx)) : [];
+    const src        = candidates.find(u => !_missingIcons.has(u)) ?? null;
+    const showText   = !src;
 
     function handleError() {
         _missingIcons.add(src);

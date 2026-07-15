@@ -21,10 +21,10 @@ import { log } from '../../../../shared/Utils.js';
 // ids, class) are read-only here and change only via migrations, because code
 // resolves clusters/types/attributes BY name.
 
-// The seven attribute_dict flag columns this editor owns. All booleans.
+// The attribute_dict flag columns this editor owns. All booleans.
 const _ATTR_FLAGS = [
     'suppress_trigger', 'suppress_routine', 'log_changes',
-    'user_interactive', 'is_telemetry',
+    'user_interactive', 'is_telemetry', 'display_in_ui',
 ];
 
 // service_image is a bare image-name token (resolved to <name>-hot/cold.svg on
@@ -36,7 +36,8 @@ export function catalogHandlers(app) {
     // Snapshot the editable catalog (shared by get and update's return value).
     async function readCatalog() {
         const endpoint_types = await app.Database.all(
-            `SELECT protocol, endpoint_type_id, name, class, service_image, icon_always_hot
+            `SELECT protocol, endpoint_type_id, name, class, service_image, icon_always_hot,
+                    primary_cluster_id, primary_attribute_id, identity_attribute_id
                FROM endpoint_type_dict ORDER BY protocol, name`);
         const type_clusters = await app.Database.all(
             `SELECT protocol, endpoint_type_id, cluster_id
@@ -84,6 +85,21 @@ export function catalogHandlers(app) {
                     && !_IMAGE_RE.test(et.service_image)) {
                     fail(`Invalid service_image "${et.service_image}"`);
                 }
+                // Identity/headline pointers: non-negative integers. When the
+                // type has a primary cluster, a non-zero pointer must name an
+                // attribute that cluster actually defines — catching typos at
+                // save time instead of silently losing the card's headline.
+                const primary_cluster_id = ETD[et.protocol][et.endpoint_type_id].primary_cluster_id ?? null;
+                for (const col of ['primary_attribute_id', 'identity_attribute_id']) {
+                    const v = et[col] ?? 0;
+                    if (!Number.isInteger(v) || v < 0) {
+                        fail(`Invalid ${col} "${et[col]}" for ${et.protocol}/${et.endpoint_type_id}`);
+                    }
+                    if (v !== 0 && (primary_cluster_id == null
+                        || !ATTR?.[et.protocol]?.[primary_cluster_id]?.[v])) {
+                        fail(`${col} ${v} is not an attribute of ${et.protocol} cluster ${primary_cluster_id} (${et.protocol}/${et.endpoint_type_id})`);
+                    }
+                }
             }
             for (const a of attributes) {
                 if (!ATTR?.[a?.protocol]?.[a?.cluster_id]?.[a?.attribute_id]) {
@@ -99,9 +115,11 @@ export function catalogHandlers(app) {
                 for (const et of endpoint_types) {
                     await tx.run(
                         `UPDATE endpoint_type_dict
-                            SET service_image = ?, icon_always_hot = ?
+                            SET service_image = ?, icon_always_hot = ?,
+                                primary_attribute_id = ?, identity_attribute_id = ?
                           WHERE protocol = ? AND endpoint_type_id = ?`,
                         [et.service_image || null, b01(et.icon_always_hot),
+                         et.primary_attribute_id ?? 0, et.identity_attribute_id ?? 0,
                          et.protocol, et.endpoint_type_id]);
                 }
                 for (const a of attributes) {

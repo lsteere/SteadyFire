@@ -18,6 +18,10 @@ import {
     deviceLabel,
     serviceLabel,
     pickPrimaryAttr,
+    pickToggleAttr,
+    pickLevelAttr,
+    infoBadgeAttrs,
+    primaryAttrText,
     supportsOnOffActions,
     OFFLINE_TIERS,
     deviceCardStatus,
@@ -792,8 +796,8 @@ export default function ServiceDetailPage({
         .filter(svc => !serviceScoped || svc.endpoint_cid === activeEp)
         .map(svc => {
             const primaryAttr = pickPrimaryAttr(svc.primary_attrs);
-            const onOffAttr  = (svc.primary_attrs || []).find(a => a.system_name === 'OnOff');
-            const levelAttr  = (svc.primary_attrs || []).find(a => a.system_name === 'CurrentLevel');
+            const onOffAttr  = pickToggleAttr(svc.primary_attrs);
+            const levelAttr  = pickLevelAttr(svc.primary_attrs);
             const thermoAttr = (svc.primary_attrs || []).find(a => a.cluster_system_name === 'Thermostat');
             const thermoDisplay = thermoAttr
                 ? (formatAttributeValue(thermoAttr.value, thermoAttr.type, settings, thermoAttr.precision) ?? thermoAttr.display_value ?? null)
@@ -948,6 +952,10 @@ export default function ServiceDetailPage({
                                         ?? String(primaryAttr.value ?? ''))
                                     : null);
                             const lastChanged = svc.last_changed ?? null;
+                            // Info badges — whitelisted descriptor attributes
+                            // (attribute_dict.display_in_ui, e.g. PowerMode AC/DC)
+                            // rendered as small pills under the hero image.
+                            const badgeAttrs = infoBadgeAttrs(svc.primary_attrs);
                             return (
                                 <div key={svc.endpoint_cid} className={styles.serviceColumn} style={{ position: 'relative' }}>
                                     <EndpointIcon
@@ -957,6 +965,16 @@ export default function ServiceDetailPage({
                                         online={online}
                                         showValue
                                     />
+
+                                    {badgeAttrs.length > 0 && (
+                                        <div style={{ display: 'flex', gap: 6 }}>
+                                            {badgeAttrs.map(b => (
+                                                <span key={`${b.cluster_cid}.${b.attribute_id}`} className="count-badge">
+                                                    {primaryAttrText(b, settings)}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
 
                                     {lastChanged && (
                                         <span className="font-md dim">

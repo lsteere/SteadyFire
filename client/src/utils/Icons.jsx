@@ -407,20 +407,58 @@ export function getModeIconChoices() {
 }
 
 // ── Endpoint icons ────────────────────────────────────────────────────────────
-// getEndpointIcon — resolves a hot/cold SVG URL from a raw type key.
+// getEndpointIcon — resolves a variant SVG URL from a raw type key.
 // getServiceIcon — service-aware entry point: use this at all call sites.
+// iconVariantSuffixes — ordered variant candidates from the identity attribute.
 
-export function getEndpointIcon(typeKey, hotValue) {
-    const suffix   = hotValue === 1 ? 'hot' : 'cold';
+export function getEndpointIcon(typeKey, variant) {
+    // variant: a suffix string ('hot', 'cold', 'ac', …) or the legacy hot flag
+    // (1 → hot, anything else → cold) still passed by simple call sites.
+    const suffix   = typeof variant === 'string' ? variant : (variant === 1 ? 'hot' : 'cold');
     const safeName = typeKey?.replace(/[/ ]/g, '') ?? typeKey;
     return new URL(`../../images/service_images/${safeName}-${suffix}.svg`, import.meta.url).href;
 }
 
-export function getServiceIcon(svc, hotValue) {
+export function getServiceIcon(svc, variant) {
     // The server sends service_image as the resolved three-level override:
     // service.service_image (instance) → endpoint_type.service_image (type) → icon_name (fallback)
     const imageKey = svc?.service_image ?? svc?.icon_name;
-    return getEndpointIcon(imageKey, hotValue);
+    return getEndpointIcon(imageKey, variant);
+}
+
+/**
+ * Ordered image-variant suffix candidates for a service's IDENTITY attribute.
+ *
+ * Two variant axes, tried in order:
+ *   1. Mapped identity value with no hot/cold concept (hot_value == null,
+ *      value_category 'mapped') — the display symbol IS the variant name:
+ *      PowerMode 'AC' → 'ac' (AlternatingCurrent-ac.svg). Pure convention, no
+ *      mapping data; a missing file falls through to the next candidate via
+ *      the caller's 404 cache. Online only — offline always reads cold.
+ *   2. The classic hot/cold axis (unchanged): explicit hot_value when the
+ *      attribute has one; otherwise (or when the type pins icon_always_hot)
+ *      hot while online, cold while offline.
+ *
+ * Emphasis (bright/dim text via isHotValue) stays a separate concern — this
+ * names image FILES only.
+ *
+ * @param {object|null} attr - identity primary_attrs entry (pickIdentityAttr)
+ * @param {object} opts      - { iconAlwaysHot, online }
+ * @returns {string[]} suffix candidates, most specific first
+ */
+export function iconVariantSuffixes(attr, { iconAlwaysHot = false, online = true } = {}) {
+    const rawHot    = attr?.hot_value ?? null;
+    const effective = (iconAlwaysHot || rawHot === null) ? (online ? 1 : null) : rawHot;
+    const hotCold   = effective === 1 ? 'hot' : 'cold';
+
+    const candidates = [];
+    if (online && attr && attr.hot_value == null && attr.value_category === 'mapped'
+        && typeof attr.display_value === 'string') {
+        const sym = attr.display_value.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        if (sym && sym !== hotCold) candidates.push(sym);
+    }
+    candidates.push(hotCold);
+    return candidates;
 }
 
 // Get all available service image choices by scanning the service_images directory.

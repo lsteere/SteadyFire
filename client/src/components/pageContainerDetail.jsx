@@ -23,6 +23,8 @@ import {
     deviceLabel,
     serviceLabel,
     pickPrimaryAttr,
+    pickToggleAttr,
+    pickLevelAttr,
     applyClusterStateToDevices,
     deviceCardStatus,
     locationPathFull,
@@ -194,8 +196,8 @@ export default function ContainerDetailPage({
         .map(svc => ({
             svc,
             primaryAttr: pickPrimaryAttr(svc.primary_attrs),
-            onOffAttr:   (svc.primary_attrs || []).find(a => a.system_name === 'OnOff') ?? null,
-            levelAttr:   (svc.primary_attrs || []).find(a => a.system_name === 'CurrentLevel') ?? null,
+            onOffAttr:   pickToggleAttr(svc.primary_attrs),
+            levelAttr:   pickLevelAttr(svc.primary_attrs),
         }));
 
     // Read-only observability sections. Sensor history aggregates telemetry
