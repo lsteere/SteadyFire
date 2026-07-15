@@ -204,7 +204,7 @@ function normalizePolicy(raw) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function ServerConfigPage({ open, send, onClose, connStatus, onOpenMatter, onOpenYoLink, onOpenSpecialDates, onOpenSecurityPolicy, navGuardRef, active }) {
+export default function ServerConfigPage({ open, send, onClose, connStatus, onOpenMatter, onOpenYoLink, onOpenSpecialDates, onOpenSecurityPolicy, onOpenDeviceCatalog, navGuardRef, active }) {
     const { user } = useUser();
     const { t } = useT();
 
@@ -819,6 +819,20 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             style={{ cursor: 'pointer' }}
                         >
                             <span>{t('serverconfig.security_policy')}</span>
+                            <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
+                        </div>
+                    </CollapseCard>
+                </Gate>
+
+                {/* ── Device Catalog (dev tools — Gate hides it below dev) ──── */}
+                <Gate run={COMMANDS.CATALOG_GET}>
+                    <CollapseCard title={t('serverconfig.catalog')} persistKey="serverconfig.catalog">
+                        <div
+                            className="drawer-item drawer-item--spread"
+                            onClick={onOpenDeviceCatalog}
+                            style={{ cursor: 'pointer' }}
+                        >
+                            <span>{t('serverconfig.device_catalog')}</span>
                             <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
                         </div>
                     </CollapseCard>

@@ -56,6 +56,7 @@ const UserSettingsPage     = lazy(() => import('./components/pageUserSettings.js
 const AccountPage          = lazy(() => import('./components/pageAccount.jsx'));
 const ServerConfigPage     = lazy(() => import('./components/pageServerConfig.jsx'));
 const SecurityPolicyPage   = lazy(() => import('./components/pageSecurityPolicy.jsx'));
+const DeviceCatalogPage    = lazy(() => import('./components/pageDeviceCatalog.jsx'));
 const MatterConfigPage     = lazy(() => import('./components/pageMatterConfig.jsx'));
 const YoLinkConfigPage     = lazy(() => import('./components/pageYoLinkConfig.jsx'));
 const UserAdminPage        = lazy(() => import('./components/pageUserAdmin.jsx'));
@@ -136,6 +137,7 @@ const PAGE_COMMAND = {
     matter_config:     COMMANDS.SYSTEM_CONFIG_GET,
     yolink_config:     COMMANDS.SYSTEM_CONFIG_GET,
     security_policy:   COMMANDS.AUTHZ_GET,
+    device_catalog:    COMMANDS.CATALOG_GET,
     user_admin:        COMMANDS.USER_GET_ALL,
     user_edit:         COMMANDS.USER_GET_ALL,
 };
@@ -1576,6 +1578,7 @@ export default function App() {
                         onOpenYoLink={() => pushPage({ page: 'yolink_config' })}
                         onOpenSpecialDates={openSpecialDates}
                         onOpenSecurityPolicy={() => pushPage({ page: 'security_policy' })}
+                        onOpenDeviceCatalog={() => pushPage({ page: 'device_catalog' })}
                         navGuardRef={navGuardRef}
                         active={active}
                     />
@@ -1584,6 +1587,18 @@ export default function App() {
             case 'security_policy':
                 return (
                     <SecurityPolicyPage
+                        open
+                        send={send}
+                        onClose={popPage}
+                        navGuardRef={navGuardRef}
+                        active={active}
+                        showToast={showToast}
+                    />
+                );
+
+            case 'device_catalog':
+                return (
+                    <DeviceCatalogPage
                         open
                         send={send}
                         onClose={popPage}

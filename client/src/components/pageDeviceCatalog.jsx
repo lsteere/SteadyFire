@@ -1,0 +1,323 @@
+// ============================================================================
+// pageDeviceCatalog.jsx
+// ============================================================================
+// Developer editor for the device catalog — the runtime dictionary tables
+// endpoint_type_dict (per device type: service_image, icon_always_hot) and
+// attribute_dict (per attribute: seven behaviour flags). Pushed from Server
+// Config; the route guard keys it to catalog.get (dev.tools).
+//
+// Fully BUFFERED like the Security Policy editor: edits land in local state and
+// nothing is sent until the header Save, which submits ONLY the changed rows
+// via catalog.update (save-and-stay — the server's response re-baselines the
+// buffers). The server reloads the affected in-memory dict and broadcasts
+// DEVICE_LIST_CHANGED, so the whole UI refreshes with no restart.
+//
+// Navigation is device-type-first (how a human looks for config), but attribute
+// flags are keyed by (protocol, cluster_id, attribute_id) — shared by every
+// type that uses the cluster. Each cluster shows a "⚠ N types" badge so that
+// blast radius is honest.
+//
+// Props:
+//   open, send, onClose(), navGuardRef, active, showToast — as pageSecurityPolicy.
+
+import { useState, useRef, useEffect, useMemo } from 'react';
+import { COMMANDS } from '../../../shared/Shared.js';
+import { SaveIcon } from '../utils/Icons.jsx';
+import Page               from './_page.jsx';
+import CollapseCard       from './_collapseCard.jsx';
+import ModalConfirm       from './_modalConfirm.jsx';
+import ServiceImagePicker from './_serviceImagePicker.jsx';
+import { useT }           from '../context/I18nContext.jsx';
+
+// The seven editable attribute_dict flags, in display order (label via i18n).
+const _ATTR_FLAGS = [
+    'suppress', 'suppress_trigger', 'suppress_routine', 'log_changes',
+    'user_interactive', 'include_with_primary', 'is_telemetry',
+];
+
+// Matter global metadata attributes (FeatureMap, AttributeList, …) live at the
+// top of the id space and fan out onto every cluster — noise for this editor,
+// so hide anything at/above this id and show only functional attributes.
+const _GLOBAL_ATTR_FLOOR = 65000;
+
+const etKey   = (p, id)          => `${p}/${id}`;
+const attrKey = (p, cid, aid)    => `${p}/${cid}/${aid}`;
+
+export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, active, showToast }) {
+    const { t } = useT();
+
+    // ── Loaded snapshot (read-only structure) + buffered edits ────────────────
+    const [meta,      setMeta]      = useState(null);   // { typeClusters, clusterName, clusterCount, attrsByCluster, types }
+    const [etState,   setEtState]   = useState({});     // key → { protocol, endpoint_type_id, service_image, icon_always_hot }
+    const [attrState, setAttrState] = useState({});     // key → { protocol, cluster_id, attribute_id, ...flags }
+    const [loaded,    setLoaded]    = useState(false);
+    const [loadError, setLoadError] = useState(false);
+    const [saving,    setSaving]    = useState(false);
+    const [filter,    setFilter]    = useState('');
+
+    const loadedSig = useRef('');
+    const baseline  = useRef({ et: {}, attr: {} });   // as-loaded values, for change diffing
+
+    const sigOf = (et, attr) => JSON.stringify({
+        et: Object.entries(et).map(([k, v]) => [k, v.service_image ?? null, v.icon_always_hot ? 1 : 0]).sort(),
+        attr: Object.entries(attr).map(([k, v]) => [k, ..._ATTR_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
+    });
+
+    // Fold a catalog.get / catalog.update payload into the buffers + baseline.
+    function ingest(cat) {
+        const et = {}, attr = {};
+        for (const r of (cat.endpoint_types || [])) {
+            et[etKey(r.protocol, r.endpoint_type_id)] = {
+                protocol: r.protocol, endpoint_type_id: r.endpoint_type_id,
+                service_image: r.service_image ?? null, icon_always_hot: r.icon_always_hot ? 1 : 0,
+            };
+        }
+        for (const r of (cat.attributes || [])) {
+            const v = { protocol: r.protocol, cluster_id: r.cluster_id, attribute_id: r.attribute_id };
+            for (const f of _ATTR_FLAGS) v[f] = r[f] ? 1 : 0;
+            attr[attrKey(r.protocol, r.cluster_id, r.attribute_id)] = v;
+        }
+
+        // Structure used only for rendering the type→cluster→attribute tree.
+        const clusterName = {}, clusterCount = {}, attrsByCluster = {}, typeClusters = {};
+        for (const c of (cat.cluster_names || [])) clusterName[`${c.protocol}/${c.cluster_id}`] = c.name;
+        for (const c of (cat.cluster_type_counts || [])) clusterCount[`${c.protocol}/${c.cluster_id}`] = c.type_count;
+        for (const tc of (cat.type_clusters || [])) {
+            (typeClusters[etKey(tc.protocol, tc.endpoint_type_id)] ??= []).push(tc.cluster_id);
+        }
+        for (const r of (cat.attributes || [])) {
+            if (r.attribute_id >= _GLOBAL_ATTR_FLOOR) continue;   // hide global metadata attrs
+            const ck = `${r.protocol}/${r.cluster_id}`;
+            (attrsByCluster[ck] ??= []).push(r);
+        }
+
+        setMeta({ clusterName, clusterCount, attrsByCluster, typeClusters, types: cat.endpoint_types || [] });
+        setEtState(et); setAttrState(attr);
+        baseline.current = { et: JSON.parse(JSON.stringify(et)), attr: JSON.parse(JSON.stringify(attr)) };
+        loadedSig.current = sigOf(et, attr);
+    }
+
+    useEffect(() => {
+        if (!open) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const result = await send(COMMANDS.CATALOG_GET, {});
+                if (cancelled) return;
+                ingest(result);
+                setLoaded(true);
+            } catch {
+                if (!cancelled) setLoadError(true);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // ── Save — submit ONLY changed rows (diff against baseline) ───────────────
+    async function saveEditor() {
+        const base = baseline.current;
+        const changedET = Object.entries(etState)
+            .filter(([k, v]) => {
+                const b = base.et[k];
+                return !b || (b.service_image ?? null) !== (v.service_image ?? null)
+                    || (b.icon_always_hot ? 1 : 0) !== (v.icon_always_hot ? 1 : 0);
+            })
+            .map(([, v]) => ({
+                protocol: v.protocol, endpoint_type_id: v.endpoint_type_id,
+                service_image: v.service_image ?? null, icon_always_hot: v.icon_always_hot ? 1 : 0,
+            }));
+        const changedAttr = Object.entries(attrState)
+            .filter(([k, v]) => {
+                const b = base.attr[k];
+                return !b || _ATTR_FLAGS.some(f => (b[f] ? 1 : 0) !== (v[f] ? 1 : 0));
+            })
+            .map(([, v]) => {
+                const row = { protocol: v.protocol, cluster_id: v.cluster_id, attribute_id: v.attribute_id };
+                for (const f of _ATTR_FLAGS) row[f] = v[f] ? 1 : 0;
+                return row;
+            });
+
+        setSaving(true);
+        try {
+            const result = await send(COMMANDS.CATALOG_UPDATE, {
+                endpoint_types: changedET, attributes: changedAttr,
+            });
+            ingest(result);
+            showToast?.(t('devicecatalog.saved'));
+        } catch (e) {
+            showToast?.(e.message || t('devicecatalog.save_failed'));
+        } finally { setSaving(false); }
+    }
+
+    // ── Dirty tracking + unsaved-changes guard (shared editor pattern) ────────
+    const isDirty = open && loaded && sigOf(etState, attrState) !== loadedSig.current;
+    const isDirtyRef = useRef(false);
+    useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
+
+    const [discardOpen, setDiscardOpen] = useState(false);
+    const pendingNavRef = useRef(null);
+
+    useEffect(() => {
+        if (!open || !active || !navGuardRef) return;
+        navGuardRef.current = (proceed) => {
+            if (!isDirtyRef.current) return true;
+            pendingNavRef.current = proceed ?? null;
+            setDiscardOpen(true);
+            return false;
+        };
+        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
+    }, [open, active]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    function confirmDiscard() {
+        setDiscardOpen(false);
+        if (navGuardRef) navGuardRef.current = null;
+        const proceed = pendingNavRef.current;
+        pendingNavRef.current = null;
+        if (proceed) proceed(); else onClose();
+    }
+
+    // ── Edit helpers ──────────────────────────────────────────────────────────
+    const patchET   = (k, patch) => setEtState(prev => ({ ...prev, [k]: { ...prev[k], ...patch } }));
+    const toggleAttr = (k, flag) => setAttrState(prev => ({ ...prev, [k]: { ...prev[k], [flag]: prev[k][flag] ? 0 : 1 } }));
+
+    const [imageSheetKey, setImageSheetKey] = useState(null);   // et key whose image picker is open
+
+    // ── Types grouped by protocol, filtered by name ───────────────────────────
+    const grouped = useMemo(() => {
+        if (!meta) return [];
+        const q = filter.trim().toLowerCase();
+        const byProtocol = {};
+        for (const ty of meta.types) {
+            if (q && !ty.name.toLowerCase().includes(q)) continue;
+            (byProtocol[ty.protocol] ??= []).push(ty);
+        }
+        return Object.keys(byProtocol).sort().map(p => [p, byProtocol[p]]);
+    }, [meta, filter]);
+
+    if (!open) return null;
+
+    return (
+        <Page open={open} title={t('devicecatalog.title')} onClose={onClose}
+            actions={
+                <button className="btn btn-icon" title={t('common.save')}
+                    onClick={saveEditor} disabled={saving || !isDirty}>
+                    {saving ? '…' : <SaveIcon />}
+                </button>
+            }>
+            <main className="card-grid">
+                {loadError && <p className="status-error">{t('devicecatalog.load_failed')}</p>}
+                {!loaded && !loadError && <p className="status-loading">{t('common.loading')}</p>}
+
+                {loaded && meta && <>
+                    <input type="text" value={filter}
+                        placeholder={t('devicecatalog.search')}
+                        onChange={e => setFilter(e.target.value)}
+                        style={{ width: '100%' }} />
+
+                    {grouped.map(([protocol, types]) => (
+                        <div key={protocol}>
+                            <div className="grid-section-header font-lg">{protocol}</div>
+                            {types.map(ty => {
+                                const k = etKey(ty.protocol, ty.endpoint_type_id);
+                                const et = etState[k];
+                                const clusters = meta.typeClusters[k] ?? [];
+                                return (
+                                    <CollapseCard key={k} title={ty.name}
+                                        summary={`#${ty.endpoint_type_id}`}
+                                        persistKey={`devcat.${k}`}>
+                                        {/* ── Type settings ── */}
+                                        <div className="drawer-item"><span className="dim font-sm">
+                                            {t('devicecatalog.affects_all_type', { name: ty.name })}
+                                        </span></div>
+                                        <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }}
+                                            onClick={() => setImageSheetKey(k)}>
+                                            <span className="dim">{t('devicecatalog.service_image')}</span>
+                                            <span className="font-md">
+                                                {et?.service_image || t('devicecatalog.service_image_default')}
+                                            </span>
+                                        </div>
+                                        <label className="drawer-item drawer-item--spread">
+                                            <span className="dim">{t('devicecatalog.icon_always_hot')}</span>
+                                            <span className="toggle-switch">
+                                                <input type="checkbox" checked={!!et?.icon_always_hot}
+                                                    onChange={e => patchET(k, { icon_always_hot: e.target.checked ? 1 : 0 })} />
+                                                <span className="toggle-slider" />
+                                            </span>
+                                        </label>
+
+                                        {/* ── Attributes, grouped by cluster ── */}
+                                        <div className="drawer-divider" />
+                                        <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+                                            <span className="name font-md">{t('devicecatalog.attributes')}</span>
+                                            <span className="dim font-sm">{t('devicecatalog.telemetry_hint')}</span>
+                                        </div>
+                                        {clusters.map(cid => {
+                                            const ck = `${ty.protocol}/${cid}`;
+                                            const rows = meta.attrsByCluster[ck] ?? [];
+                                            if (!rows.length) return null;
+                                            const count = meta.clusterCount[ck];
+                                            return (
+                                                <div key={cid}>
+                                                    <div className="drawer-item drawer-item--spread">
+                                                        <span className="font-sm name">
+                                                            {meta.clusterName[ck] ?? `Cluster ${cid}`}
+                                                        </span>
+                                                        {count > 1 && (
+                                                            <span className="font-sm" style={{ color: 'var(--warning, #d99a2b)' }}>
+                                                                ⚠ {t('devicecatalog.shared_types', { count })}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    {rows.map(r => {
+                                                        const ak = attrKey(r.protocol, r.cluster_id, r.attribute_id);
+                                                        const a = attrState[ak];
+                                                        if (!a) return null;
+                                                        return (
+                                                            <div key={ak} style={{ paddingLeft: 8 }}>
+                                                                <div className="drawer-item"><span className="font-sm dim">{r.name}</span></div>
+                                                                {_ATTR_FLAGS.map(flag => (
+                                                                    <label key={flag} className="drawer-item drawer-item--spread">
+                                                                        <span className="font-sm">{t(`devicecatalog.flag.${flag}`)}</span>
+                                                                        <span className="toggle-switch">
+                                                                            <input type="checkbox" checked={!!a[flag]}
+                                                                                onChange={() => toggleAttr(ak, flag)} />
+                                                                            <span className="toggle-slider" />
+                                                                        </span>
+                                                                    </label>
+                                                                ))}
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            );
+                                        })}
+                                    </CollapseCard>
+                                );
+                            })}
+                        </div>
+                    ))}
+                </>}
+            </main>
+
+            {/* Service image picker (type default) */}
+            <ServiceImagePicker
+                open={!!imageSheetKey}
+                currentImage={imageSheetKey ? (etState[imageSheetKey]?.service_image ?? null) : null}
+                onSelect={img => { if (imageSheetKey) patchET(imageSheetKey, { service_image: img || null }); setImageSheetKey(null); }}
+                onClose={() => setImageSheetKey(null)}
+            />
+
+            <ModalConfirm
+                open={discardOpen}
+                title={t('common.discard_title')}
+                body={t('devicecatalog.discard_body')}
+                confirmLabel={t('common.discard')}
+                danger
+                onConfirm={confirmDiscard}
+                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
+            />
+        </Page>
+    );
+}

@@ -160,6 +160,10 @@ export const COMMANDS = {
     AUTHZ_GET:              'authz.get',
     AUTHZ_UPDATE:           'authz.update',
 
+    // Device catalog (endpoint_type_dict / attribute_dict editor — dev tools)
+    CATALOG_GET:            'catalog.get',
+    CATALOG_UPDATE:         'catalog.update',
+
     // Groups
     GROUP_GET_ALL:              'group.getAll',
     GROUP_GET:                  'group.get',

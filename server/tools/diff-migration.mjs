@@ -26,7 +26,7 @@ import {
 } from './migrationLib.mjs';
 
 const argv = process.argv.slice(2);
-let dir = MIGRATIONS_DIR, dbPath = LIVE_DB, backupPath = null;
+let dir = MIGRATIONS_DIR, dbPath = LIVE_DB, backupPath = null, check = false;
 const positional = [];
 
 for (let i = 0; i < argv.length; i++) {
@@ -34,6 +34,7 @@ for (let i = 0; i < argv.length; i++) {
     if      (a === '--dir')    dir = argv[++i];
     else if (a === '--db')     dbPath = argv[++i];
     else if (a === '--backup') backupPath = argv[++i];
+    else if (a === '--check')  check = true;   // dry run: write nothing, exit 1 if deltas exist
     else                       positional.push(a);
 }
 
@@ -94,6 +95,15 @@ backupDb.close();
 if (!sql.trim()) {
     console.log('No changes found.');
     process.exit(0);
+}
+
+// --check: a pre-tag guard (run on the box with the live DB). Report the
+// pending dict deltas and exit non-zero WITHOUT writing a migration, so a
+// release can't be cut with hand-edited catalog rows that were never captured.
+if (check) {
+    console.log('Uncaptured dict changes found — run diff-migration to write a migration:\n');
+    console.log(sql.trim());
+    process.exit(1);
 }
 
 const version = nextVersion(dir);
