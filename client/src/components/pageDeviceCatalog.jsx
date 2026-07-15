@@ -322,10 +322,14 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                 const k = etKey(ty.protocol, ty.endpoint_type_id);
                                 const et = etState[k];
                                 // Common clusters render once in the pinned card above.
-                                const clusters = (meta.typeClusters[k] ?? [])
-                                    .filter(cid => !isCommon(ty.protocol, cid));
+                                const allClusters = meta.typeClusters[k] ?? [];
+                                const clusters = allClusters.filter(cid => !isCommon(ty.protocol, cid));
                                 const hasAttrRows = clusters.some(cid =>
                                     (meta.attrsByCluster[`${ty.protocol}/${cid}`] ?? []).length > 0);
+                                // Whether any of this type's clusters were moved to the
+                                // pinned Common Clusters card — so the type card can point
+                                // there instead of looking empty.
+                                const hasCommon = allClusters.some(cid => isCommon(ty.protocol, cid));
                                 return (
                                     <CollapseCard key={k} title={ty.name}
                                         summary={`#${ty.endpoint_type_id}`}
@@ -388,6 +392,14 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                                     meta={meta} attrState={attrState} toggleAttr={toggleAttr} t={t} />
                                             ))}
                                         </>}
+
+                                        {/* Point at the pinned card when some (or all) of this
+                                            type's attributes live under a common cluster. */}
+                                        {hasCommon && (
+                                            <div className="drawer-item"><span className="dim font-sm" style={{ whiteSpace: 'normal' }}>
+                                                {t('devicecatalog.see_common_clusters')}
+                                            </span></div>
+                                        )}
                                     </CollapseCard>
                                 );
                             })}

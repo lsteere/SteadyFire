@@ -1057,6 +1057,7 @@
   "devicecatalog.attributes": "Attributes",
   "devicecatalog.common_clusters": "Common Clusters",
   "devicecatalog.common_clusters_hint": "Clusters shared by many device types. Attribute flags edited here apply everywhere the cluster is used.",
+  "devicecatalog.see_common_clusters": "Shared attributes for this type are edited in the Common Clusters card at the top.",
   "devicecatalog.affects_all_type": "Affects all {name} devices of this type.",
   "devicecatalog.shared_types": "used by {count} device type",
   "devicecatalog.shared_types_plural": "used by {count} device types",
