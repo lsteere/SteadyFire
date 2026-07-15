@@ -13,7 +13,7 @@
 // by the service page (pageServiceDetail) — the old device page was retired.
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
+import { COMMANDS } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -26,6 +26,7 @@ import {
     applyClusterStateToDevices,
     deviceCardStatus,
     locationPathFull,
+    telemetryChartLabel,
 } from '../utils/helpers.js';
 import Header from './_header.jsx';
 import PageHero from './_pageHero.jsx';
@@ -204,7 +205,7 @@ export default function ContainerDetailPage({
             .filter(a => a.is_telemetry && a.cluster_cid && a.attribute_id != null)
             .map(a => ({
                 target_cid: `${a.cluster_cid}.${a.attribute_id}`,
-                label:      formatPascalCase(a.cluster_system_name || a.system_name || t('detail.sensor_fallback')),
+                label:      telemetryChartLabel(a, t('detail.sensor_fallback')),
                 type:       a.type ?? null,
             })));
 

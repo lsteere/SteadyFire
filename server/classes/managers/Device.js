@@ -25,6 +25,10 @@ import { log, buildUUID } from '../../../shared/Utils.js';
 import { parseId } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
 
+// Matter global metadata attributes (FeatureMap, AttributeList, …) live at the
+// top of the id space and are noise in a service payload — exclude at this floor.
+const _METADATA_ATTR_FLOOR = 65000;
+
 export class Device {
     constructor(app) {
         this.App = app;
@@ -515,14 +519,15 @@ export class Device {
                 });
             }
 
-            // Extra attributes: explicitly flagged (include_with_primary, e.g.
-            // thermostat setpoints) or continuous telemetry (is_telemetry, e.g.
-            // Wi-Fi RSSI). Telemetry extras ride along even when the cluster has no
-            // primary attr, so the client can build a Sensor History chart for them.
-            // attribute_id 0 is skipped here — it's already the primary entry above.
+            // Extra attributes: every non-primary attribute the service exposes
+            // rides along in the payload (global metadata attrs at the top of the
+            // id space excluded). Consumers pick what they need by name/flag — the
+            // client charts is_telemetry entries and custom control components
+            // (e.g. Thermostat) read their setpoints/limits directly. attribute_id
+            // 0 is skipped here — it's already the primary entry above.
             const extraDefs = Object.values(clusterAttrs).filter(a =>
                 a.attribute_id !== 0
-                && (a.include_with_primary || this.App.TelemetryLog.isTelemetry(a)));
+                && a.attribute_id < _METADATA_ATTR_FLOOR);
             for (const attrDef of extraDefs) {
                 const value = cl.getAttribute(attrDef.attribute_id);
                 if (value == null) continue;

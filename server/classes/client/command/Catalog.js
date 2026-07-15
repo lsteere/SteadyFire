@@ -24,7 +24,7 @@ import { log } from '../../../../shared/Utils.js';
 // The seven attribute_dict flag columns this editor owns. All booleans.
 const _ATTR_FLAGS = [
     'suppress_trigger', 'suppress_routine', 'log_changes',
-    'user_interactive', 'include_with_primary', 'is_telemetry',
+    'user_interactive', 'is_telemetry',
 ];
 
 // service_image is a bare image-name token (resolved to <name>-hot/cold.svg on

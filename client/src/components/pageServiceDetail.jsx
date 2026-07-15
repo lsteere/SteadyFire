@@ -6,7 +6,7 @@
 // ep_filter (a tap on a service card); otherwise shows the whole device.
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS, formatPascalCase, formatDurationHMS, userCan, canRun, CAP } from '../../../shared/Shared.js';
+import { COMMANDS, formatDurationHMS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
 import { useUser }                     from '../context/UserContext.js';
 import { useLabel }                    from '../context/LabelContext.jsx';
@@ -22,6 +22,7 @@ import {
     OFFLINE_TIERS,
     deviceCardStatus,
     formatElapsedSince,
+    telemetryChartLabel,
 } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges, ServiceOptionIcon } from './_deviceComponents.jsx';
 import Header                          from './_header.jsx';
@@ -743,7 +744,7 @@ export default function ServiceDetailPage({
             .filter(a => a.is_telemetry && a.cluster_cid && a.attribute_id != null)
             .map(a => ({
                 target_cid: `${a.cluster_cid}.${a.attribute_id}`,
-                label:      formatPascalCase(a.cluster_system_name || a.system_name || t('detail.sensor_fallback')),
+                label:      telemetryChartLabel(a, t('detail.sensor_fallback')),
                 type:       a.type ?? null,
             })));
     const onOffTimerAttr    = supportsOnOffActions(targetPrimaryAttr?.system_name) ? targetPrimaryAttr : null;

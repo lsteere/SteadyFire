@@ -32,7 +32,7 @@ import { useT }           from '../context/I18nContext.jsx';
 // The seven editable attribute_dict flags, in display order (label via i18n).
 const _ATTR_FLAGS = [
     'suppress_trigger', 'suppress_routine', 'log_changes',
-    'user_interactive', 'include_with_primary', 'is_telemetry',
+    'user_interactive', 'is_telemetry',
 ];
 
 // Matter global metadata attributes (FeatureMap, AttributeList, …) live at the
@@ -264,9 +264,10 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                                         <span className="font-sm name">
                                                             {meta.clusterName[ck] ?? `Cluster ${cid}`}
                                                         </span>
-                                                        {count > 1 && (
-                                                            <span className="font-sm" style={{ color: 'var(--warning, #d99a2b)' }}>
-                                                                ⚠ {t('devicecatalog.shared_types', { count })}
+                                                        {count != null && (
+                                                            <span className={`font-sm${count > 1 ? '' : ' dim'}`}
+                                                                style={count > 1 ? { color: 'var(--warning, #d99a2b)' } : undefined}>
+                                                                {count > 1 ? '⚠ ' : ''}{t('devicecatalog.shared_types', { count })}
                                                             </span>
                                                         )}
                                                     </div>

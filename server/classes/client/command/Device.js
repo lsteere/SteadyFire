@@ -427,8 +427,8 @@ export function deviceHandlers(app) {
             const states = [];
 
             // Emit one state per primary-attr entry the card renders — reusing
-            // buildPrimaryAttrs so extras (include_with_primary, e.g. thermostat
-            // setpoints) are covered, not just each cluster's primary attribute.
+            // buildPrimaryAttrs so every extra (thermostat setpoints, telemetry
+            // readings, …) is covered, not just each cluster's primary attribute.
             for (const ep of Object.values(allEndpoints)) {
                 if (ep.endpoint_id === 0) continue;  // skip root endpoint — not user-facing
 

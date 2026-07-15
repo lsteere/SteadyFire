@@ -486,8 +486,11 @@ export function serviceMetaByEndpoint(devices) {
 /**
  * Pick the primary state attribute from a service's primary_attrs.
  * Prefers the explicit is_primary flag (set when endpoint_type_dict has a
- * primary_cluster_id seeded for this endpoint type). Falls back to the first
- * non-utility entry for endpoint types whose primary_cluster_id is still null.
+ * primary_cluster_id seeded for this endpoint type). Falls back to a non-utility
+ * cluster's primary attribute (attribute_id 0) for endpoint types whose
+ * primary_cluster_id is still null, and only then to any non-utility entry — so
+ * the non-primary companion/telemetry extras the payload also carries can never
+ * be mistaken for the headline reading.
  *
  * @param {object[]} primary_attrs
  * @returns {object|null}
@@ -495,8 +498,28 @@ export function serviceMetaByEndpoint(devices) {
 export function pickPrimaryAttr(primary_attrs) {
     const list = primary_attrs || [];
     return list.find(a => a.is_primary)
+        ?? list.find(a => !a.is_utility && a.attribute_id === 0)
         ?? list.find(a => !a.is_utility)
         ?? null;
+}
+
+/**
+ * Header label for a Sensor History chart. Attribute 0 is a cluster's primary
+ * reading, so the cluster name alone identifies it (e.g. "Illuminance
+ * Measurement"). A secondary telemetry attribute appends its own name, since one
+ * cluster can now produce several charts (e.g. "Electrical Power Measurement ·
+ * Voltage"). Shared by pageServiceDetail and pageContainerDetail so the two
+ * telemetry lists label identically.
+ *
+ * @param {object} a         - a primary_attrs entry (cluster_system_name, system_name, attribute_id)
+ * @param {string} fallback  - text when neither name is present
+ * @returns {string}
+ */
+export function telemetryChartLabel(a, fallback) {
+    const cluster = a.cluster_system_name ? formatPascalCase(a.cluster_system_name) : null;
+    const attr    = a.system_name ? formatPascalCase(a.system_name) : null;
+    if (a.attribute_id === 0) return cluster || attr || fallback;
+    return [cluster, attr].filter(Boolean).join(' · ') || fallback;
 }
 
 // Single source of truth for "is this target controllable via Turn On / Turn Off?".
