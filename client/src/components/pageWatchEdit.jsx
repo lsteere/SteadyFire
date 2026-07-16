@@ -32,7 +32,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId }         from '../../../shared/cid.js';
-import { deviceLabel, nodeCidOf, watchFireMode, routinesControlEndpoint, qualifyLabel } from '../utils/helpers.js';
+import { nodeCidOf, watchFireMode, routinesControlEndpoint, qualifyLabel } from '../utils/helpers.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
@@ -181,16 +181,6 @@ export default function WatchEditPage({
     const presetNodeCid  = presetSource?.node_cid ?? null;
     const presetEpCid    = presetSource?.endpoint_cid ?? null;
     const sourceLocked   = !!presetSource;
-
-    // Opened from a device page (source locked to a device) → when editing an
-    // existing watch the header shows that device's name instead of the generic
-    // "Edit Watch". A brand-new watch always shows "New Watch" (see title below).
-    const presetDevice     = (presetNodeCid || presetEpCid)
-        ? (devices || []).find(d =>
-              d.node_cid === presetNodeCid ||
-              (d.services || []).some(s => s.endpoint_cid === presetEpCid))
-        : null;
-    const presetDeviceName = presetDevice ? deviceLabel(presetDevice) : null;
 
     // Groups self-load (the source picker needs them); cards no longer pass them.
     const [groups, setGroups] = useState([]);
@@ -1396,7 +1386,7 @@ export default function WatchEditPage({
         <Page open={open}
             title={isProgram
                 ? (isNew ? t('schededit.title_new') : t('schededit.title_edit'))
-                : (isNew ? t('watchedit.title_new') : (presetDeviceName || t('watchedit.title_edit')))}
+                : (isNew ? t('watchedit.title_new') : t('watchedit.title_edit'))}
             onClose={onClose}
             actions={
                 <button className="btn btn-icon" title={t('common.save')}
