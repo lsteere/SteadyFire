@@ -46,7 +46,6 @@ import {
     routineControlsGroup,
 } from '../utils/helpers.js';
 import Page          from './_page.jsx';
-import ModalConfirm  from './_modalConfirm.jsx';
 import CollapseCard  from './_collapseCard.jsx';
 import BottomSheet   from './_bottomSheet.jsx';
 import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, RunIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
@@ -83,11 +82,6 @@ export default function ServiceBehaviorsPage({
     // group (affects every behavior using it) — decision #16.
     const [groupChoice, setGroupChoice] = useState(null); // the chosen trigger
     const [controlAddOpen, setControlAddOpen] = useState(false);
-    // Ask #4 — add THIS service to an existing program (fan-out on the program's
-    // target set). programAddOpen = the picker; attachConfirm = the shared-routine
-    // warning before a repoint that also touches other behaviors (Option A).
-    const [programAddOpen, setProgramAddOpen] = useState(false);
-    const [attachConfirm,  setAttachConfirm]  = useState(null); // { plan, shared }
 
     // Capability: does this subject have triggerable attrs / controllable
     // actions? Per-subject, so not derivable from the global behavior lists.
@@ -196,51 +190,6 @@ export default function ServiceBehaviorsPage({
         ((b.invokers.length > 0) - (a.invokers.length > 0)) || a.routine.name.localeCompare(b.routine.name));
     const controlCount = controlBlocks.length;
 
-    // ── Ask #4: attach THIS service to an existing program ──────────────────
-    // A program controls a device because its routine targets that device's
-    // cluster. To also drive this service, work out how to make the program's
-    // routines act on it: join a joinable group the routine already targets, OR
-    // promote a single-cluster target to a new group (carrying the existing
-    // target + this service) and repoint the routine's matching actions.
-    function computeAttachPlan(tg) {
-        const joinGroups = new Map();  // group_cid → this service's cluster_cid to add
-        const byCluster  = new Map();  // cluster_id → { existing:Set(cluster_cid), repoints:[{routine_cid, actionIndex}] }
-        for (const rcid of watchRoutineCids(tg)) {
-            const routine = routineMap.get(rcid);
-            if (!routine) continue;
-            (routine.actions || []).forEach((a, idx) => {
-                const tgt = a.target_cid;
-                if (!tgt || tgt === '@trigger') return;
-                const grp = (groups || []).find(g => g.cluster_group_cid === tgt);
-                if (grp) {
-                    const gClusterId = grp.members?.[0] ? parseId(grp.members[0]).cluster_id : undefined;
-                    const cc = `${endpoint_cid}.${gClusterId}`;
-                    if (gClusterId && svcClusterIds.has(gClusterId) && !(grp.members || []).includes(cc))
-                        joinGroups.set(grp.cluster_group_cid, cc);
-                    return;
-                }
-                const cid = parseId(tgt).cluster_id;
-                if (!svcClusterIds.has(cid)) return;
-                if (`${endpoint_cid}.${cid}` === tgt) return; // already this very service
-                if (!byCluster.has(cid)) byCluster.set(cid, { existing: new Set(), repoints: [] });
-                const e = byCluster.get(cid);
-                e.existing.add(tgt);
-                e.repoints.push({ routine_cid: rcid, actionIndex: idx });
-            });
-        }
-        if (joinGroups.size === 0 && byCluster.size === 0) return null;
-        return { trigger_cid: tg.trigger_cid, name: tg.name, joinGroups, byCluster };
-    }
-
-    // Programs not already controlling this service that it CAN be attached to.
-    const controlCids = new Set();
-    for (const blk of controlBlocks)
-        for (const inv of blk.invokers) if (inv.kind === 'watch') controlCids.add(inv.record.trigger_cid);
-    const attachablePrograms = isGroup ? [] : triggers
-        .filter(tg => watchFireMode(tg) === 'schedule' && !controlCids.has(tg.trigger_cid))
-        .map(tg => ({ tg, plan: computeAttachPlan(tg) }))
-        .filter(x => x.plan);
-
     // Groups referenced by `tg` that THIS service could join (same cluster type,
     // not already a member) — drives the "…or add to group X" alternative.
     function compatibleGroupsFor(tg) {
@@ -297,93 +246,6 @@ export default function ServiceBehaviorsPage({
         } catch { /* server validates cluster compatibility; ignore on failure */ }
     }
 
-    // How many OTHER behaviors run this routine (so we can warn before a repoint
-    // changes its target for them too — Option A's shared-routine guard).
-    function otherOwnerCount(routine_cid, exclude_trigger_cid) {
-        let n = 0;
-        for (const tg of triggers) {
-            if (tg.trigger_cid === exclude_trigger_cid) continue;
-            if (watchRoutineCids(tg).includes(routine_cid)) n++;
-        }
-        for (const m of (modes || []))   if ((m.routine_cids || []).includes(routine_cid)) n++;
-        for (const r of (routines || [])) if ((r.actions || []).some(a => a.target_routine_cid === routine_cid)) n++;
-        return n;
-    }
-
-    // Pick a program from the sheet → run the plan, warning first if it repoints
-    // a routine shared by other behaviors.
-    function pickProgram(cid) {
-        setProgramAddOpen(false);
-        const found = attachablePrograms.find(x => x.tg.trigger_cid === cid);
-        if (!found) return;
-        const { plan } = found;
-        const repointCids = [...new Set([...plan.byCluster.values()]
-            .flatMap(e => e.repoints.map(r => r.routine_cid)))];
-        const shared = repointCids.reduce((sum, rc) => sum + otherOwnerCount(rc, plan.trigger_cid), 0);
-        if (shared > 0) setAttachConfirm({ plan, shared });
-        else            executeAttachPlan(plan);
-    }
-
-    function confirmAttach() {
-        const plan = attachConfirm?.plan;
-        setAttachConfirm(null);
-        if (plan) executeAttachPlan(plan);
-    }
-
-    // Execute an attach plan: join existing joinable groups, promote single-
-    // cluster targets to new groups (existing target + this service), repoint the
-    // routines' matching actions, then refresh App's live state.
-    async function executeAttachPlan(plan) {
-        try {
-            for (const [group_cid, cluster_cid] of plan.joinGroups)
-                await send(COMMANDS.GROUP_ADD_MEMBER, { cluster_group_cid: group_cid, cluster_cid });
-
-            const repointByRoutine = new Map(); // routine_cid → Map(actionIndex → group_cid)
-            for (const [cluster_id, e] of plan.byCluster) {
-                const label = plan.byCluster.size > 1 ? `${plan.name} (${cluster_id})` : plan.name;
-                const { group } = await send(COMMANDS.GROUP_CREATE, { name: label });
-                const gcid = group.cluster_group_cid;
-                for (const ec of e.existing)
-                    await send(COMMANDS.GROUP_ADD_MEMBER, { cluster_group_cid: gcid, cluster_cid: ec });
-                await send(COMMANDS.GROUP_ADD_MEMBER, { cluster_group_cid: gcid, cluster_cid: `${endpoint_cid}.${cluster_id}` });
-                for (const rp of e.repoints) {
-                    if (!repointByRoutine.has(rp.routine_cid)) repointByRoutine.set(rp.routine_cid, new Map());
-                    repointByRoutine.get(rp.routine_cid).set(rp.actionIndex, gcid);
-                }
-            }
-
-            for (const [routine_cid, idxMap] of repointByRoutine) {
-                const routine = routineMap.get(routine_cid);
-                if (!routine) continue;
-                const actions = (routine.actions || []).map((a, idx) => ({
-                    action_type:        a.action_type,
-                    target_cid:         idxMap.has(idx) ? idxMap.get(idx) : a.target_cid,
-                    command:            a.command,
-                    params:             a.params,
-                    delay_ms:           a.delay_ms,
-                    target_routine_cid: a.target_routine_cid,
-                    on_error:           a.on_error,
-                }));
-                await send(COMMANDS.ROUTINE_UPDATE, {
-                    routine_cid,
-                    name:        routine.name,
-                    description: routine.description ?? null,
-                    enabled:     routine.enabled ?? 1,
-                    actions,
-                });
-            }
-
-            const [tg, gr, ro] = await Promise.all([
-                send(COMMANDS.TRIGGER_GET_ALL).catch(() => null),
-                send(COMMANDS.GROUP_GET_ALL).catch(() => null),
-                send(COMMANDS.ROUTINE_GET_ALL).catch(() => null),
-            ]);
-            if (tg) onTriggersChange?.(tg.triggers || []);
-            if (gr) onGroupsChange?.(gr.groups || []);
-            if (ro) onRoutinesChange?.(ro.routines || []);
-        } catch { /* best-effort; server validates membership/targets */ }
-    }
-
     // ── Render helpers — names that link to the object's own edit page ───────
     // A tappable name row; `depth` indents nested rows, `icon` is a leading kind
     // glyph, `prefix` the → connector, `suffix` a muted trailing tag.
@@ -412,7 +274,7 @@ export default function ServiceBehaviorsPage({
     // edit through the routine editor directly.
     const routineChildren = (rs, keyPrefix) => rs.map(r => linkRow(
         `${keyPrefix}-${r.routine_cid}`, r.name,
-        () => onOpenRoutineEdit?.(r.routine_cid, { hideTriggers: true }),
+        () => onOpenRoutineEdit?.(r.routine_cid),
         { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} /> },
     ));
 
@@ -499,14 +361,13 @@ export default function ServiceBehaviorsPage({
                                         { icon: <ModeIcon size={ICON_SIZE_SM} /> }))}
                                 {invokers.length > 0
                                     ? linkRow(`rt-${routine.routine_cid}`, routine.name,
-                                        () => onOpenRoutineEdit?.(routine.routine_cid, { hideTriggers: true }),
+                                        () => onOpenRoutineEdit?.(routine.routine_cid),
                                         { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted: true })
                                     : linkRow(`rt-${routine.routine_cid}`, routine.name,
-                                        () => onOpenRoutineEdit?.(routine.routine_cid, { hideTriggers: true }),
+                                        () => onOpenRoutineEdit?.(routine.routine_cid),
                                         { icon: <RunIcon size={ICON_SIZE_SM} />, suffix: t('behaviors.manual'), counted: true })}
                             </div>
                         ))}
-                        {attachablePrograms.length > 0 && actionRow(t('behaviors.add_to_program'), () => setProgramAddOpen(true))}
                     </CollapseCard>
                 )}
 
@@ -567,30 +428,10 @@ export default function ServiceBehaviorsPage({
                 onSelect={kind => {
                     setControlAddOpen(false);
                     if      (kind === 'schedule') onOpenWatchEdit({ trigger: null, presetSource, intent: 'program', controlTarget });
-                    else if (kind === 'routine')  onOpenRoutineEdit?.(null, { hideTriggers: true, presetTarget: controlTarget });
+                    else if (kind === 'routine')  onOpenRoutineEdit?.(null, { presetTarget: controlTarget });
                     else                          onOpenWatchEdit({ trigger: null, intent: 'condition', controlTarget });
                 }}
                 onClose={() => setControlAddOpen(false)}
-            />
-
-            {/* Ask #4: pick an existing program to add this service to. */}
-            <BottomSheet
-                open={programAddOpen}
-                title={t('behaviors.add_to_program')}
-                options={attachablePrograms.map(({ tg }) => ({ value: tg.trigger_cid, label: tg.name }))}
-                onSelect={pickProgram}
-                onClose={() => setProgramAddOpen(false)}
-            />
-
-            {/* Option A guard: the repoint also touches a routine other behaviors
-                use — confirm before changing their target too. */}
-            <ModalConfirm
-                open={!!attachConfirm}
-                title={t('behaviors.attach_shared_title')}
-                body={attachConfirm ? t('behaviors.attach_shared_body', { count: attachConfirm.shared }) : ''}
-                confirmLabel={t('common.continue')}
-                onConfirm={confirmAttach}
-                onCancel={() => setAttachConfirm(null)}
             />
         </Page>
     );
