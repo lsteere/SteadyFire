@@ -288,7 +288,7 @@
 
 .eventRow {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     padding: 6px 16px;
     border-bottom: 1px solid var(--border);
@@ -305,9 +305,8 @@
 .eventAttr {
     color: var(--text);
     flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .eventSource {
@@ -322,12 +321,7 @@
 
 .eventValue {
     color: var(--primary-value);
-    white-space: nowrap;
     font-weight: 500;
-    max-width: 100px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    flex-shrink: 0;
 }
 
 .emptyEvents {
