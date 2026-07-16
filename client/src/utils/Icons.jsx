@@ -17,9 +17,9 @@
 // data-driven sets (mode, endpoint/service) stay file-based via <img>.
 //
 // ICON ARTWORK CREDIT: the glyphs are from several icon sets (Lucide/Feather,
-// Bootstrap, Microsoft, Iconscout, zkreations). Full per-source license text and
-// required notices are in ../../THIRD_PARTY_LICENSES.md — keep it in sync when
-// adding or removing vendored artwork.
+// Bootstrap, Microsoft, Iconscout). Full per-source license text and required
+// notices are in ../../THIRD_PARTY_LICENSES.md — keep it in sync when adding or
+// removing vendored artwork.
 
 import matterLogoSvg from '../../images/icons/system/matter-logo.svg';
 import threadLogoSvg from '../../images/icons/system/thread-logo.svg';
@@ -135,7 +135,7 @@ const _FILE_MAP = {
     MapPin:              'map-pin',
     RectangleHorizontal: 'rectangle-horizontal',
     ListTodo:            'list-todo',
-    Home:                'home',
+    Home:                'house',
     User:                'user-round',           // variant: rounded single user
     Users:               'users-round',          // variant: rounded users
     shieldCheck:         'shield-check',
