@@ -60,9 +60,10 @@ function rowSig(r) {
 // Dirty signature — a stable JSON snapshot of every editable field. Captured
 // once after the initial load (loadedSig) and recomputed each render; a
 // mismatch means the user has unsaved changes (drives the back-navigation guard).
-function sigOf({ name, mode, sources, sourceLogic, modeCids, scheduleCids, routines, programRows }) {
+function sigOf({ name, description, mode, sources, sourceLogic, modeCids, scheduleCids, routines, programRows }) {
     return JSON.stringify({
         name:     (name || '').trim(),
+        desc:     (description || '').trim(),
         mode,
         sources:  (sources || []).map(s => [s.target_cid, s.internal_value, s.comparison_operator ?? 'eq', s.threshold_value ?? null,
                                              s.fire_mode ?? 'change', s.hold_duration_seconds ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
@@ -185,8 +186,11 @@ export default function WatchEditPage({
     // Groups self-load (the source picker needs them); cards no longer pass them.
     const [groups, setGroups] = useState([]);
 
-    // ── Name (description is auto-generated on every save) ──────────────────
+    // ── Name / description ─────────────────────────────────────────────────
+    // The description is editable; when left blank it falls back to the
+    // auto-generated summary (buildDescription) at save time.
     const [nameValue, setNameValue] = useState(trigger.name || '');
+    const [descriptionValue, setDescriptionValue] = useState(trigger.description || '');
 
     // ── Source list / keys ───────────────────────────────────────────────────
     const sourceKeyRef = useRef(0);
@@ -330,6 +334,7 @@ export default function WatchEditPage({
                     const rows         = scheduleSourcesToRows(full.sources, acts, nextRowKey);
 
                     setNameValue(full.name || '');
+                    setDescriptionValue(full.description || '');
                     setSelectedModeCids(modeCids);
                     setSelectedScheduleCids(scheduleCids);
                     setEditRoutines(acts);
@@ -338,7 +343,8 @@ export default function WatchEditPage({
                     setSourceLogic(full.source_logic ?? 'or');
 
                     loadedSig.current = sigOf({
-                        name: full.name || '', mode: editorMode, sources: sortedSources,
+                        name: full.name || '', description: full.description || '',
+                        mode: editorMode, sources: sortedSources,
                         sourceLogic: full.source_logic ?? 'or',
                         modeCids, scheduleCids, routines: acts, programRows: rows,
                     });
@@ -352,7 +358,7 @@ export default function WatchEditPage({
             } else {
                 // New watch — baseline is the empty initial state.
                 loadedSig.current = sigOf({
-                    name: '', mode: editorMode, sources: [], sourceLogic,
+                    name: '', description: '', mode: editorMode, sources: [], sourceLogic,
                     modeCids: [], scheduleCids: [], routines: [], programRows: [],
                 });
                 if (!isProgram && sourceLocked && (trigger.sources || []).length === 0) {
@@ -1064,7 +1070,8 @@ export default function WatchEditPage({
                 || (workingSources[0] ? sourceSummary(workingSources[0], false) : t('watchedit.name_fallback'));
         }
 
-        const description = buildDescription(workingSources);
+        // User-entered description wins; blank falls back to the auto-generated summary.
+        const description = descriptionValue.trim() || buildDescription(workingSources);
 
         setSaveError(null);
         setSaving(true);
@@ -1119,7 +1126,7 @@ export default function WatchEditPage({
 
     // ── Unsaved-changes guard ─────────────────────────────────────────────────
     const currentSig = sigOf({
-        name: nameValue, mode: editorMode, sources: editSources, sourceLogic,
+        name: nameValue, description: descriptionValue, mode: editorMode, sources: editSources, sourceLogic,
         modeCids: selectedModeCids, scheduleCids: selectedScheduleCids,
         routines: editRoutines, programRows,
     });
@@ -1397,11 +1404,17 @@ export default function WatchEditPage({
             <main className="card-grid">
                 <div className="editor-content">
 
-                    {/* Name — description is auto-generated on save */}
+                    {/* Name + description — a blank description auto-generates on save */}
                     <div className="separator-line">
                         <div className="field">
                             <label className="font-sm dim">{t('routineedit.name_hint')}</label>
                             <NameInput value={nameValue} onChange={setNameValue} placeholder={t('watchedit.name_placeholder')} />
+                        </div>
+                        <div className="field">
+                            <label className="font-sm dim">{t('common.description_optional')}</label>
+                            <textarea rows={2} value={descriptionValue}
+                                onChange={e => setDescriptionValue(e.target.value)}
+                                placeholder={t('watchedit.desc_placeholder')} />
                         </div>
                     </div>
 

@@ -279,11 +279,12 @@ export default function RoutineEditPage({
     async function saveEditor() {
         const currentActions = actionForm ? saveActionForm() : editActions;
         // Name is optional — fall back to the first action's summary (with the
-        // device's location), same pattern as the watch editor. Description is
-        // always auto-generated.
+        // device's location), same pattern as the watch editor.
         const name = nameValue.trim()
             || (currentActions[0] ? actionSummary(currentActions[0], devices, routines, groups, alertList, modes, { labelFor: fromCid, deviceFirst: true }, t) : t('routineedit.name_fallback'));
-        const description = buildDescription(currentActions, devices, routines, groups, alertList, modes, t, fromCid);
+        // User-entered description wins; blank falls back to the auto-generated summary.
+        const description = descValue.trim()
+            || buildDescription(currentActions, devices, routines, groups, alertList, modes, t, fromCid);
         const actions = currentActions.map(a => ({
             action_type:          a.action_type,
             target_cid:           a.target_cid           ?? null,
@@ -357,9 +358,10 @@ export default function RoutineEditPage({
             const sorted = (full.actions || []).slice().sort((a, b) => a.execution_order - b.execution_order).map(a => ({ ...a, _key: nextActionKey() }));
             setEditAuto(full);
             setNameValue(full.name || '');
+            setDescValue(full.description || '');
             setEditActions(sorted);
             setActionForm(null);
-            loadedSig.current = `${(full.name || '').trim()}|${actionsSig(sorted)}`;
+            loadedSig.current = `${(full.name || '').trim()}|${(full.description || '').trim()}|${actionsSig(sorted)}`;
 
             let cids = [];
             if (full.routine_cid) {
@@ -452,9 +454,11 @@ export default function RoutineEditPage({
         setAlertSheetOpen(true);
     }, [awaitingAlert, active, newAlertId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // ── Name (description is auto-generated on save) ─────────────────────────
-
+    // ── Name / description ───────────────────────────────────────────────────
+    // The description is editable; when left blank it falls back to the
+    // auto-generated summary (buildDescription) at save time.
     const [nameValue, setNameValue] = useState(auto?.name || '');
+    const [descValue, setDescValue] = useState(auto?.description || '');
 
     // ── Delete action ─────────────────────────────────────────────────────────
 
@@ -1192,7 +1196,7 @@ export default function RoutineEditPage({
 
     const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
     const isDirty = open && editAuto !== null && (
-        `${nameValue.trim()}|${actionsSig(editActions)}` !== loadedSig.current
+        `${nameValue.trim()}|${descValue.trim()}|${actionsSig(editActions)}` !== loadedSig.current
         || !sameSet(selectedTriggerCids, origTriggerCids)
         || !!actionForm?.dirty
     );
@@ -1254,11 +1258,17 @@ export default function RoutineEditPage({
         >
             <main className="card-grid">
                 <div className="editor-content">
-                    {/* Name — description is auto-generated on save */}
+                    {/* Name + description — a blank description auto-generates on save */}
                     <div className="separator-line">
                         <div className="field">
                             <label className="font-sm dim">{t('routineedit.name_hint')}</label>
                             <NameInput value={nameValue} onChange={setNameValue} placeholder={t('routineedit.name_placeholder')} />
+                        </div>
+                        <div className="field">
+                            <label className="font-sm dim">{t('common.description_optional')}</label>
+                            <textarea rows={2} value={descValue}
+                                onChange={e => setDescValue(e.target.value)}
+                                placeholder={t('routineedit.desc_placeholder')} />
                         </div>
                     </div>
 
