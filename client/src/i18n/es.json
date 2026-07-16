@@ -370,6 +370,7 @@
   "watch.source_count_plural": "{count} fuentes",
   "watch.via": "vía {group}",
   "watch.next": "Siguiente: {time}",
+  "watch.broken_no_source": "Sin fuentes. ¡Esta vigilancia no está vigilando nada!",
   "watch.broken_no_routine": "Sin rutina asignada — esta vigilancia no hace nada",
   "watch.broken_orphaned": "Falta un dispositivo que usa esta vigilancia",
 

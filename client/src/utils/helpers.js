@@ -281,8 +281,9 @@ export function brokenCardStatus(record, devices, routines) {
 
 // Overall health of a WATCH or ROUTINE, folding the ways each can be "broken"
 // into one status + reason:
-//   • structural — the record does nothing: a saved watch with no routine/alert
-//     attached (still fires, runs nothing), or a saved routine with no actions.
+//   • structural — the record does nothing: a saved watch with no sources (isn't
+//     watching anything) or no routine/alert attached (still fires, runs nothing),
+//     or a saved routine with no actions.
 //     Derived purely from the record's own composition, so it self-heals the
 //     moment content is added.
 //   • orphaned — a device it references was removed or went offline, surfaced by
@@ -293,6 +294,8 @@ export function brokenCardStatus(record, devices, routines) {
 // Structural wins when both apply — "add content" is the actionable fix.
 export function recordHealth(record, devices, routines) {
     if (record.trigger_cid) {
+        const sourceCount = record.source_count ?? (record.sources || []).length;
+        if (sourceCount === 0) return { status: 'error', reasonKey: 'watch.broken_no_source' };
         const actionCount = record.routine_count ?? (record.routines || []).length;
         if (actionCount === 0) return { status: 'error', reasonKey: 'watch.broken_no_routine' };
     } else if (record.routine_cid) {

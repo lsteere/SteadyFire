@@ -375,6 +375,7 @@
   "watch.source_count_plural": "{count} sources",
   "watch.via": "via {group}",
   "watch.next": "Next: {time}",
+  "watch.broken_no_source": "No sources. This watch isn't watching anything!",
   "watch.broken_no_routine": "No routine attached — this watch does nothing",
   "watch.broken_orphaned": "A device this watch uses is missing",
 
