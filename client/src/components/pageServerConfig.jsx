@@ -17,7 +17,6 @@ import { useUser }             from '../context/UserContext.js';
 import Page                    from './_page.jsx';
 import ModalConfirm            from './_modalConfirm.jsx';
 import ConnectionNotice        from './_connectionNotice.jsx';
-import SubsystemStatusStrip     from './_subsystemStatusStrip.jsx';
 import BottomSheet             from './_bottomSheet.jsx';
 import SwipeRow           from './_swipeRow.jsx';
 import CollapseCard            from './_collapseCard.jsx';
@@ -747,15 +746,6 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
             <ConnectionNotice status={connStatus} />
 
             <main className="card-grid">
-
-                {/* Live subsystem health — always shown (own fetch, not gated on
-                    the config load), pinned above every config card. */}
-                <SubsystemStatusStrip
-                    open={open}
-                    send={send}
-                    onOpenMatter={onOpenMatter}
-                    onOpenYoLink={onOpenYoLink}
-                />
 
                 {loading && (
                     <div className="card" style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
