@@ -1641,8 +1641,8 @@ export default function WatchEditPage({
                             command={COMMANDS.TRIGGER_DELETE}
                             idParams={{ trigger_cid: trigger.trigger_cid }}
                             itemName={nameValue || trigger.name}
-                            label={t('watchedit.delete')}
-                            title={t('watches.delete_title')}
+                            label={t(isProgram ? 'schededit.delete' : 'watchedit.delete')}
+                            title={t(isProgram ? 'schedules.delete_title' : 'watches.delete_title')}
                             renderImpacts={r => (
                                 <ImpactList heading={t('watches.routines_wont_fire')}
                                     items={r.routines} keyOf={x => x.routine_cid} />
