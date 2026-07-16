@@ -14,7 +14,8 @@
 #   --tarball FILE    install from a local tarball instead of GitHub
 #   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --user NAME       user the services run as (default: the invoking user)
-#   --matter-ref REF  matterjs-server git ref to install (default: main)
+#   --matter-ref REF  matterjs-server git ref to install (default: the version
+#                     pegged in the release's server/package.json "matterjsServer")
 #   --no-matter       skip matterjs-server setup (also disables the Matter
 #                     adapter in a freshly-created config.json)
 #   --no-systemd      skip unit creation/start (also skips the root check)
@@ -36,7 +37,7 @@ PREFIX="/opt/rapidfyer"
 TARBALL=""
 SERVICE_USER="${SUDO_USER:-$USER}"
 MATTER_REPO="https://github.com/matter-js/matterjs-server.git"
-MATTER_REF="main"
+MATTER_REF=""   # empty = use the version pegged by the release (resolved after unpack)
 NO_MATTER=0
 NO_SYSTEMD=0
 NO_START=0
@@ -143,6 +144,11 @@ prune_releases 3
 # MATTERJS-SERVER (Matter middleware — its own service, its own upstream)
 # ============================================================================
 if [ "$NO_MATTER" -eq 0 ]; then
+    # Default the matter ref to the version this release is pegged to (tested
+    # against). An explicit --matter-ref overrides. Fall back to main if unset.
+    if [ -z "$MATTER_REF" ]; then
+        MATTER_REF="$(node -p "require('$RELEASE_DIR/server/package.json').matterjsServer || 'main'" 2>/dev/null || echo main)"
+    fi
     if [ ! -d "$PREFIX/matterjs-server" ]; then
         say "Cloning matterjs-server ($MATTER_REF)..."
         git clone --depth 1 --branch "$MATTER_REF" "$MATTER_REPO" "$PREFIX/matterjs-server" \

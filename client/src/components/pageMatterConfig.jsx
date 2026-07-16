@@ -106,7 +106,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
 
     // Matter Server URL
     const [matterDraft,      setMatterDraft]      = useState({});
-    const [matterVersions,   setMatterVersions]   = useState({ server: null, serverLatest: null, lib: null });
+    const [matterVersions,   setMatterVersions]   = useState({ server: null, recommended: null, updateAvailable: false, serverLatest: null, lib: null });
     const [osUser,           setOsUser]           = useState(null);
 
     // sudoers snippets shown when a privileged helper is missing — built from
@@ -164,9 +164,11 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                 });
                 setBtAdapter(c.bluetooth_adapter ?? 0);
                 setMatterVersions({
-                    server:       result.matterjs_server_version        ?? null,
-                    serverLatest: result.matterjs_server_latest_version ?? null,
-                    lib:          result.matterjs_lib_version           ?? null,
+                    server:          result.matterjs_server_version             ?? null,
+                    recommended:     result.matterjs_server_recommended_version ?? null,
+                    updateAvailable: result.matterjs_server_update_available    ?? false,
+                    serverLatest:    result.matterjs_server_latest_version      ?? null,
+                    lib:             result.matterjs_lib_version                ?? null,
                 });
                 setOsUser(result.os_user ?? null);
                 setEnabledDraft(c.matter?.enabled !== false);
@@ -413,8 +415,8 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                             {matterVersions.server && (
                                 <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                     <span>matterjs-server &nbsp;<strong>{matterVersions.server}</strong></span>
-                                    {matterVersions.serverLatest && matterVersions.serverLatest !== matterVersions.server && (
-                                        <UpdateBadge version={matterVersions.serverLatest} />
+                                    {matterVersions.updateAvailable && matterVersions.recommended && (
+                                        <UpdateBadge version={matterVersions.recommended} />
                                     )}
                                 </span>
                             )}

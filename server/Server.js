@@ -162,7 +162,14 @@ class AutoServer {
         // Server (app) version — single source of truth is server/package.json.
         // This is THE app version for versioning purposes (DB stamps, downgrade
         // guard, server-info); the client carries its own UI version.
-        this.version = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
+        const _pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+        this.version = _pkg.version;
+
+        // matterjs-server version this RapidFyer release is tested against — the
+        // pin that the installer clones and the in-app updater targets. Kept here
+        // (ships with the release) rather than in config.json (per-install, would
+        // drift). GitHub's actual latest is surfaced separately, as info only.
+        this.matterjsServerRecommended = _pkg.matterjsServer ?? null;
 
         // ====================================================================
         // Local variables

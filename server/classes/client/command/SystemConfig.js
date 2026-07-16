@@ -88,6 +88,12 @@ export function systemConfigHandlers(app) {
                 app_update_available: isNewerVersion(app.version, app_latest_version),
                 schema_version:   app.Migrator?.schemaVersion ?? null,
                 matterjs_server_version,
+                // The version THIS RapidFyer release is pegged to (tested against);
+                // the update target and the basis for the "update available" prompt.
+                matterjs_server_recommended_version: app.matterjsServerRecommended ?? null,
+                matterjs_server_update_available: isNewerVersion(matterjs_server_version, app.matterjsServerRecommended),
+                // Upstream's actual latest release — informational only; updating to
+                // it (past the pegged version) is an explicit advanced action.
                 matterjs_server_latest_version: await getLatestRelease('matter-js/matterjs-server'),
                 matterjs_lib_version,
             };
