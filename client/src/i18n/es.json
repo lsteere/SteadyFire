@@ -75,6 +75,8 @@
   "common.delete_q2": "? Esto no se puede deshacer.",
   "common.name": "Nombre",
   "common.description_optional": "Descripción (opcional)",
+  "common.name_auto_placeholder": "Déjalo en blanco para un nombre generado automáticamente",
+  "common.description_auto_placeholder": "Déjalo en blanco para una descripción generada automáticamente",
   "common.send": "Enviar",
   "common.copy": "Copiar",
 
@@ -524,8 +526,6 @@
   "routineedit.continue_next": "Continuar a la siguiente acción",
   "routineedit.title_new": "Nueva rutina",
   "routineedit.title_edit": "Editar rutina",
-  "routineedit.name_hint": "Déjalo en blanco para un nombre generado automáticamente",
-  "routineedit.name_placeholder": "Nueva rutina",
   "routineedit.no_actions": "Aún no hay acciones.",
   "routineedit.stops_on_error": "se detiene si hay error",
   "routineedit.triggered_by": "Disparado por:",
@@ -561,7 +561,6 @@
 
   "watchedit.title_new": "Nuevo observador",
   "watchedit.title_edit": "Editar observador",
-  "watchedit.name_placeholder": "Nuevo observador",
   "watchedit.name_fallback": "Observador",
   "watchedit.runs_device": "Mostrando rutinas que controlan este dispositivo.",
   "watchedit.runs_all": "Mostrando todas las rutinas.",

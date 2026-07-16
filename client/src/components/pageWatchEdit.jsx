@@ -1427,17 +1427,19 @@ export default function WatchEditPage({
             <main className="card-grid">
                 <div className="editor-content">
 
-                    {/* Name + description — a blank description auto-generates on save */}
+                    {/* Name + description — a blank field auto-generates on save.
+                        Label = the field noun, placeholder = the auto-generate hint;
+                        the shared pattern for every auto-derivable text field. */}
                     <div className="separator-line">
                         <div className="field">
-                            <label className="font-sm dim">{t('routineedit.name_hint')}</label>
-                            <NameInput value={nameValue} onChange={onNameChange} placeholder={t('watchedit.name_placeholder')} />
+                            <label className="font-sm dim">{t('common.name')}</label>
+                            <NameInput value={nameValue} onChange={onNameChange} placeholder={t('common.name_auto_placeholder')} />
                         </div>
                         <div className="field">
                             <label className="font-sm dim">{t('common.description_optional')}</label>
                             <textarea rows={2} value={descriptionValue}
                                 onChange={e => onDescChange(e.target.value)}
-                                placeholder={t('watchedit.desc_placeholder')} />
+                                placeholder={t('common.description_auto_placeholder')} />
                         </div>
                     </div>
 
