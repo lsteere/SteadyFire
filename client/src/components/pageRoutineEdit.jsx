@@ -27,6 +27,7 @@ import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
+import AutoTextarea from './_autoTextarea.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import ModalConfirm  from './_modalConfirm.jsx';
 import SwipeRow from './_swipeRow.jsx';
@@ -1284,7 +1285,7 @@ export default function RoutineEditPage({
                         </div>
                         <div className="field">
                             <label className="font-sm dim">{t('common.description_optional')}</label>
-                            <textarea rows={2} value={descValue}
+                            <AutoTextarea value={descValue}
                                 onChange={e => onDescChange(e.target.value)}
                                 placeholder={t('common.description_auto_placeholder')} />
                         </div>

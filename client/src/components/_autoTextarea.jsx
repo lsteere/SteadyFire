@@ -1,0 +1,46 @@
+// ============================================================================
+// _autoTextarea.jsx
+// ============================================================================
+// A <textarea> that grows and shrinks vertically to fit its content — no inner
+// scrollbar and no manual drag-resize handle. The height is recomputed whenever
+// the value changes (typing OR a programmatic set, e.g. loading a saved value)
+// and on viewport resize (a width change rewraps the text, changing the line
+// count). `minRows` is the floor so an empty field isn't a cramped sliver.
+//
+// Otherwise a drop-in for a plain <textarea>: value/onChange/placeholder and any
+// other textarea props pass straight through, and it inherits the base textarea
+// styling from index.css.
+
+import { useRef, useLayoutEffect } from 'react';
+
+export default function AutoTextarea({ value, minRows = 2, style, ...rest }) {
+    const ref = useRef(null);
+
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        const fit = () => {
+            el.style.height = 'auto';                              // shrink first so it can also get smaller
+            // scrollHeight excludes the border; the base textarea is box-sizing:
+            // border-box with a 1px border, so add the border back or the last
+            // line gets clipped. (offsetHeight - clientHeight) = the borders.
+            const borders = el.offsetHeight - el.clientHeight;
+            el.style.height = `${el.scrollHeight + borders}px`;   // grow to exactly fit the content
+        };
+        fit();
+        window.addEventListener('resize', fit);
+        return () => window.removeEventListener('resize', fit);
+    }, [value]);
+
+    return (
+        <textarea
+            ref={ref}
+            rows={minRows}
+            value={value}
+            // min-height keeps the floor at minRows; overflow:hidden + resize:none
+            // remove the scrollbar and the drag handle since sizing is automatic.
+            style={{ resize: 'none', overflow: 'hidden', minHeight: `${minRows * 1.6}em`, ...style }}
+            {...rest}
+        />
+    );
+}

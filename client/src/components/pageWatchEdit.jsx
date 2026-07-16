@@ -38,6 +38,7 @@ import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph } from '.
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
 import Page                from './_page.jsx';
 import NameInput           from './_nameInput.jsx';
+import AutoTextarea        from './_autoTextarea.jsx';
 import ModalConfirm        from './_modalConfirm.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import RoutineList         from './_routineList.jsx';
@@ -1437,7 +1438,7 @@ export default function WatchEditPage({
                         </div>
                         <div className="field">
                             <label className="font-sm dim">{t('common.description_optional')}</label>
-                            <textarea rows={2} value={descriptionValue}
+                            <AutoTextarea value={descriptionValue}
                                 onChange={e => onDescChange(e.target.value)}
                                 placeholder={t('common.description_auto_placeholder')} />
                         </div>
