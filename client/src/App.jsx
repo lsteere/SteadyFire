@@ -1289,6 +1289,10 @@ export default function App() {
                             node_cid:  d.node_cid,
                             ep_filter: null,
                         })}
+                        onOpenDeviceCatalog={(target) => pushPage({
+                            page: 'device_catalog',
+                            target,
+                        })}
                         onOpenWatchEdit={openWatchEdit}
                         onOpenServiceBehaviors={openServiceBehaviors}
                         onOpenGroup={g => openDeviceOrService(null, null, g.cluster_group_cid)}
@@ -1614,6 +1618,7 @@ export default function App() {
                         navGuardRef={navGuardRef}
                         active={active}
                         showToast={showToast}
+                        target={d.target ?? null}
                     />
                 );
 

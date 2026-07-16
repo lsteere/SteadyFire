@@ -311,6 +311,7 @@ export default function ServiceDetailPage({
     onClose,
     onOpenDeviceControl,
     onOpenDeviceProperties,
+    onOpenDeviceCatalog,
     onOpenWatchEdit,
     onOpenServiceBehaviors,
     onOpenGroup,
@@ -1453,22 +1454,43 @@ export default function ServiceDetailPage({
                 {/* (Sibling services now live in the horizontal tab strip under the
                     hero — an in-page scope swap, no longer a push-navigation card.) */}
 
-                {/* Developer — quick links to the raw Control and Device Properties
-                    pages. Requires the dev-tools capability AND the personal
-                    Developer Mode toggle; not shown for groups (no underlying node). */}
+                {/* Developer — quick links to the matching Device Catalog type,
+                    plus the raw Device Properties and Control pages. Requires the
+                    dev-tools capability AND the personal Developer Mode toggle; not
+                    shown for groups (no underlying node). */}
                 {!isGroup && userCan(user, CAP.DEV_TOOLS) && settings?.developer_mode === 1 && (
                     <CollapseCard
                         title={t('detail.developer')}
                         expanded={developerOpen}
                         onToggle={() => setDeveloperOpen(o => !o)}
                     >
-                        <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={onOpenDeviceControl}>
-                            <span>{t('devicecontrol.title')}</span>
+                        {/* Jump straight to this service's type in the Device
+                            Catalog. Keyed by (protocol, endpoint_type_id) — the
+                            device carries the protocol, the scoped service its type.
+                            Hidden when the active service has no resolvable type. */}
+                        {targetService?.endpoint_type_id != null && (
+                            <>
+                                <div
+                                    className="drawer-item drawer-item--spread"
+                                    style={{ cursor: 'pointer' }}
+                                    onClick={() => onOpenDeviceCatalog?.({
+                                        protocol:         device.protocol,
+                                        endpoint_type_id: targetService.endpoint_type_id,
+                                    })}
+                                >
+                                    <span>{t('detail.developer_catalog')}</span>
+                                    <ForwardIcon />
+                                </div>
+                                <div className="drawer-divider" />
+                            </>
+                        )}
+                        <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={onOpenDeviceProperties}>
+                            <span>{t('deviceprops.title')}</span>
                             <ForwardIcon />
                         </div>
                         <div className="drawer-divider" />
-                        <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={onOpenDeviceProperties}>
-                            <span>{t('deviceprops.title')}</span>
+                        <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={onOpenDeviceControl}>
+                            <span>{t('devicecontrol.title')}</span>
                             <ForwardIcon />
                         </div>
                     </CollapseCard>

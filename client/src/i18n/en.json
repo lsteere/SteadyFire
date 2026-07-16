@@ -371,6 +371,7 @@
   "detail.override_2hr": "2 hours",
   "detail.override_minutes": "{n} min",
   "detail.developer": "Developer",
+  "detail.developer_catalog": "Device Type in Catalog",
   "detail.add_members": "Add Members",
   "detail.members": "Members",
   "detail.add_member": "Add Member",

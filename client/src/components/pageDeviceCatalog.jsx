@@ -91,7 +91,7 @@ function ClusterSection({ protocol, cid, meta, attrState, toggleAttr, t }) {
     );
 }
 
-export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, active, showToast }) {
+export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, active, showToast, target }) {
     const { t } = useT();
 
     // ── Loaded snapshot (read-only structure) + buffered edits ────────────────
@@ -246,8 +246,16 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
 
     const [imageSheetKey, setImageSheetKey] = useState(null);   // et key whose image picker is open
 
+    // ── Deep-link target ({ protocol, endpoint_type_id }) ─────────────────────
+    // When opened from a service's Developer card we land directly on that
+    // service's type: the tab seeds to its protocol (below), and the matching
+    // type card is force-expanded, scrolled into view, and briefly highlighted.
+    const [targetOpen, setTargetOpen] = useState(true);   // the target card starts open
+    const targetRef   = useRef(null);
+    const scrolledRef = useRef(false);
+
     // ── One tab per protocol; types of the active tab, filtered by name ───────
-    const [tab, setTab] = useState(null);   // null until first load → first protocol
+    const [tab, setTab] = useState(target?.protocol ?? null);   // null until first load → first protocol
     const protocols = useMemo(
         () => [...new Set((meta?.types ?? []).map(ty => ty.protocol))].sort(),
         [meta]);
@@ -269,6 +277,13 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 meta.clusterName[`${activeProtocol}/${b}`] ?? ''));
     }, [meta, activeProtocol]);
     const isCommon = (protocol, cid) => (meta?.commonClusters[protocol] ?? []).includes(cid);
+
+    // Once the target type's card has rendered, scroll it into view (one-shot).
+    useEffect(() => {
+        if (!target || scrolledRef.current || !targetRef.current) return;
+        scrolledRef.current = true;
+        targetRef.current.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }, [target, loaded, visibleTypes]);
 
     if (!open) return null;
 
@@ -330,10 +345,20 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                 // pinned Common Clusters card — so the type card can point
                                 // there instead of looking empty.
                                 const hasCommon = allClusters.some(cid => isCommon(ty.protocol, cid));
+                                // Deep-link target: this card is force-expanded (rendered
+                                // controlled), scrolled to (targetRef), and highlighted.
+                                const isTarget = !!target && ty.protocol === target.protocol
+                                    && ty.endpoint_type_id === target.endpoint_type_id;
                                 return (
-                                    <CollapseCard key={k} title={ty.name}
+                                    <div key={k}
+                                        ref={isTarget ? targetRef : undefined}
+                                        className={isTarget ? 'catalog-target' : undefined}>
+                                    <CollapseCard title={ty.name}
                                         summary={`#${ty.endpoint_type_id}`}
-                                        persistKey={`devcat.${k}`}>
+                                        persistKey={`devcat.${k}`}
+                                        {...(isTarget
+                                            ? { expanded: targetOpen, onToggle: () => setTargetOpen(o => !o) }
+                                            : {})}>
                                         {/* ── Type settings ── */}
                                         <div className="drawer-item"><span className="dim font-sm">
                                             {t('devicecatalog.affects_all_type', { name: ty.name })}
@@ -401,6 +426,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                             </span></div>
                                         )}
                                     </CollapseCard>
+                                    </div>
                                 );
                             })}
                     </div>
