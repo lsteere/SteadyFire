@@ -56,18 +56,19 @@ export function LabelProvider({ devices = [], locations = [], children }) {
             }
         }
         return {
-            device(d) {
+            // opts.fullPath forces the full root→leaf location (picklists).
+            device(d, opts) {
                 if (!d) return EMPTY;
                 return resolveLabel(
                     { baseLabel: deviceLabel(d), location_id: d.location_id ?? null, key: d.device_cid },
-                    devEntries, locations,
+                    devEntries, locations, opts,
                 );
             },
-            service(s, parent) {
+            service(s, parent, opts) {
                 if (!s) return EMPTY;
                 return resolveLabel(
                     { baseLabel: serviceLabel(s), location_id: s.location_id ?? parent?.location_id ?? null, key: s.endpoint_cid },
-                    svcEntries, locations,
+                    svcEntries, locations, opts,
                 );
             },
             // Location-aware label for any composite CID (cluster/endpoint/attr).
@@ -77,18 +78,18 @@ export function LabelProvider({ devices = [], locations = [], children }) {
             // header; everywhere else is service (location). Falls back to the
             // device label only when the cid names no service we can find (a
             // node-level cid, or the bridge node_cid fallback in deviceFromCid).
-            fromCid(cid) {
+            fromCid(cid, opts) {
                 const d = deviceFromCid(cid, devices);
                 if (!d) return { label: cid ?? '', location: '', qualified: cid ?? '' };
                 const endpoint_cid = parseId(cid).endpoint_cid;
                 const svc = (d.services || []).find(s => s.endpoint_cid === endpoint_cid);
                 if (svc) return resolveLabel(
                     { baseLabel: serviceLabel(svc), location_id: svc.location_id ?? d.location_id ?? null, key: svc.endpoint_cid },
-                    svcEntries, locations,
+                    svcEntries, locations, opts,
                 );
                 return resolveLabel(
                     { baseLabel: deviceLabel(d), location_id: d.location_id ?? null, key: d.device_cid },
-                    devEntries, locations,
+                    devEntries, locations, opts,
                 );
             },
         };

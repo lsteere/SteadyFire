@@ -1244,7 +1244,8 @@ export default function ServiceDetailPage({
                             if (s.on_off_cluster_cid && !indicatorByCid.has(s.on_off_cluster_cid)) {
                                 indicatorByCid.set(s.on_off_cluster_cid, {
                                     value: s.on_off_cluster_cid,
-                                    label: label.fromCid(s.on_off_cluster_cid).qualified,
+                                    // Full location path in the picklist (not the minimal suffix).
+                                    label: label.fromCid(s.on_off_cluster_cid, { fullPath: true }).qualified,
                                     icon:  <ServiceOptionIcon icon_name={s.icon_name} />,
                                 });
                             }

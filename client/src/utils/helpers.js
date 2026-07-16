@@ -660,20 +660,29 @@ export function locationPathFull(location_id, locations) {
  * Items are reduced to { baseLabel, location_id, key } so this stays generic
  * over devices and services; useLabel() builds those entries.
  *
+ * Pass { fullPath: true } to force the location half to the complete root→leaf
+ * path (the explicit "where exactly" form) instead of the minimal suffix — used
+ * by picklists, where the full path removes any ambiguity about which service a
+ * row points at. Ordinal handling for true twins is unchanged.
+ *
  * @param {{baseLabel:string, location_id:?number, key:string}} target
  * @param {Array<{baseLabel:string, location_id:?number, key:string}>} peers
  *        the disambiguation universe — MUST include target.
  * @param {object[]} locations
+ * @param {{fullPath?:boolean}} [opts]
  * @returns {{label:string, location:string, qualified:string}}
  */
-export function resolveLabel(target, peers, locations) {
+export function resolveLabel(target, peers, locations, { fullPath = false } = {}) {
     const myParts   = locationPathParts(target.location_id, locations);
     const myFull    = myParts.join(' › ');
     const sameLabel = (peers || []).filter(p => p.baseLabel === target.baseLabel);
 
-    // Location: leaf by default, walk up only as far as needed to stay unique.
+    // Location: full path on request; otherwise leaf by default, walking up only
+    // as far as needed to stay unique among same-label peers.
     let location = '';
-    if (myParts.length) {
+    if (myParts.length && fullPath) {
+        location = myFull;
+    } else if (myParts.length) {
         const otherParts = sameLabel
             .filter(p => p.key !== target.key)
             .map(p => locationPathParts(p.location_id, locations));

@@ -395,7 +395,8 @@ export default function WatchEditPage({
             if (d.is_kit)    continue; // kits are display-only co-locations, never automation sources/targets
             for (const s of (d.services || [])) {
                 if (!triggerableEpCids.has(s.endpoint_cid)) continue;
-                const { label, location } = labelService(s, d);
+                // Picklist rows show the full location path (not the minimal suffix).
+                const { label, location } = labelService(s, d, { fullPath: true });
                 out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location, icon_name: s.icon_name ?? null });
             }
         }
@@ -1215,12 +1216,13 @@ export default function WatchEditPage({
                                 label={groups.find(g => g.cluster_group_cid === pickerGroupCid)?.name ?? pickerGroupCid} />
                             : (pickerEpCid || pickerNodeCid)
                                 ? (() => {
-                                    // Selected service: label via the shared resolver (service
-                                    // (location)) so the closed trigger matches the open list and
-                                    // the When rows exactly; icon from the flat service entry.
+                                    // Selected service: full location path via the shared
+                                    // resolver so the closed trigger matches the open picklist
+                                    // (the compact When rows keep the minimal suffix); icon from
+                                    // the flat service entry.
                                     const svc = triggerServices.find(x => x.endpoint_cid === pickerEpCid);
                                     return <ServiceOptionLabel icon_name={svc?.icon_name}
-                                        label={pickerEpCid ? fromCid(pickerEpCid).qualified : pickerNodeCid} />;
+                                        label={pickerEpCid ? fromCid(pickerEpCid, { fullPath: true }).qualified : pickerNodeCid} />;
                                 })()
                                 : <span className="sheet-trigger-placeholder">{t('routineedit.select_device_group')}</span>}
                         <span className="sheet-trigger-arrow">▾</span>
