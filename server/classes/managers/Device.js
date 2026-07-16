@@ -625,6 +625,9 @@ export class Device {
             override_indicator_type: s.override_indicator_type ?? 'cluster',
             level_curve_cid,
             level_curve_name,
+            // Opt-in state verification ("Layer 3"): await the state-change echo
+            // confirming a command reached its commanded value (default off).
+            state_verification:      s.state_verification === 1,
         };
 
         // Endpoint not yet in the in-memory index (mid-sync / removed) — return
@@ -698,7 +701,7 @@ export class Device {
         const service_rows = await this.App.Database.all(
             `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
                     ss.user_override_seconds, ss.override_indicator_cid,
-                    ss.override_indicator_type, ss.level_curve_cid
+                    ss.override_indicator_type, ss.level_curve_cid, ss.state_verification
              FROM device_service ds
              LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid`
         );

@@ -23,6 +23,11 @@ import { EVENTS }      from '../../../shared/Shared.js';
 import { log, buildUUID } from '../../../shared/Utils.js';
 import { parseId }      from '../../../shared/cid.js';
 
+// How long a verified command waits for the device's state-change echo before it
+// declares the command unconfirmed. Must stay under the origin-stamp TTL (15s in
+// Event) so the echo is still attributed to this command when it lands.
+const VERIFY_TIMEOUT_MS = 10000;
+
 export class DeviceService {
     constructor(app) {
         this.app       = app;
@@ -37,6 +42,7 @@ export class DeviceService {
 
         // Per-service "brightness by time of day" config (Level only).
         this.LEVEL_CURVE_CIDS = {};  // endpoint_cid -> curve_cid (App.Curve library)
+        this.STATE_VERIFICATION = {};  // endpoint_cid -> true (opt-in "Layer 3" verify; absent = off)
     }
 
     // ========================================================================
@@ -1269,6 +1275,30 @@ export class DeviceService {
         else delete this.LEVEL_CURVE_CIDS[endpoint_cid];
     }
 
+    // ── State verification (opt-in "Layer 3") ───────────────────────────────
+
+    /** Load each service's opt-in state-verification flag into memory at startup. */
+    async loadStateVerification() {
+        const rows = await this.app.Database.all(
+            `SELECT endpoint_cid FROM service_settings WHERE state_verification = 1`,
+            []
+        );
+        this.STATE_VERIFICATION = {};
+        for (const row of rows) this.STATE_VERIFICATION[row.endpoint_cid] = true;
+        log(this.app, 'INFO', 'DeviceService', `${rows.length} service(s) with state verification enabled`);
+    }
+
+    /** Set/clear a service's state-verification flag in memory (mirrors the DB). */
+    setStateVerification(endpoint_cid, on) {
+        if (on) this.STATE_VERIFICATION[endpoint_cid] = true;
+        else delete this.STATE_VERIFICATION[endpoint_cid];
+    }
+
+    /** True when the service has opted in to command state verification. */
+    isStateVerified(endpoint_cid) {
+        return this.STATE_VERIFICATION[endpoint_cid] === true;
+    }
+
     /**
      * Drop every service's reference to a curve that is being deleted, in both
      * the DB and the in-memory index. Called by Curve.delete() so a removed
@@ -1459,10 +1489,24 @@ export class DeviceService {
         // the stamps so they can't mislabel an unrelated later report.
         this.app.Event.stampEffects(effects, source, event_id);
 
+        // Opt-in state verification ("Layer 3"): for a service the user has flagged
+        // (a lock, above all), the ack alone isn't proof the device reached the
+        // commanded state — also await the state-change echo matching the strict
+        // expected value. Only applies when there IS a concrete expected value
+        // ('any'-result commands like YoLink level are unverifiable and skip this).
+        // The waiter is registered BEFORE the send so a fast echo can't beat it.
+        const { endpoint_cid } = parseId(cluster_cid);
+        const verify = this.isStateVerified(endpoint_cid)
+                    && expected && expected.expected_value != null;
+        const verification = verify
+            ? this.app.Event.awaitStateVerification(cluster_cid, expected.attribute_id, expected.expected_value, VERIFY_TIMEOUT_MS)
+            : null;
+
         try {
             await Adapter.sendClusterCommand(cluster_cid, command_name, value);
         } catch (error) {
             this.app.Event.clearStampEffects(effects);
+            if (verify) this.app.Event.clearVerifyWaiter(cluster_cid, expected.attribute_id);
             log(this.app, 'ERROR', 'DeviceService.processClusterCommand',
                 `Command "${command_name}" failed on ${cluster_cid}: ${error.message}`);
             throw error;
@@ -1484,6 +1528,21 @@ export class DeviceService {
         // command. The state-change echo is tracked separately by the origin stamp
         // (attribution + override), so the caller never blocks on (or fails for) an
         // echo that a coalescing or rate-limited protocol may report much later.
+        //
+        // Unless the service opted in to verification: then also wait for the echo
+        // to confirm the device actually reached the commanded state, and throw if
+        // it never lands so the failure surfaces like any other command failure
+        // ("the lock didn't lock"). This is a check LAYERED on top of the ack — the
+        // in-flight guard is already released, so a slow echo doesn't block the
+        // cluster.
+        if (verify) {
+            const confirmed = await verification;
+            if (!confirmed) {
+                throw new Error(`Command "${command_name}" was accepted but ${cluster_cid} did not confirm the expected state within ${VERIFY_TIMEOUT_MS / 1000}s`);
+            }
+            return { status: 'verified' };
+        }
+
         return { status: 'sent' };
     }
 

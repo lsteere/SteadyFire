@@ -78,6 +78,15 @@ export class Event {
         // concurrent. Entries are dropped once their tail settles.
         // Value: Promise (the tail of that attribute's chain)
         this._attributeQueues = new Map();
+        // State-verification waiters — the opt-in "Layer 3". When a verified
+        // service sends a command, DeviceService registers a waiter here for the
+        // attribute+value it expects; the state-change echo that commits a matching
+        // value resolves it (the command is confirmed), otherwise the timeout
+        // resolves it false (unconfirmed). Sits alongside origin stamps because
+        // it's the same echo, read in the same _processEndpointAttributeChange.
+        // Key:   `${cluster_cid}.${attribute_id}`
+        // Value: { expected_value: string, resolve: fn, timer: Timeout }
+        this._verifyWaiters = new Map();
     }
 
     // ========================================================================
@@ -139,6 +148,65 @@ export class Event {
     /** Drop the stamps for a whole effect set (e.g. the send failed). */
     clearStampEffects(effects) {
         for (const e of effects) this.clearStamp(e.cluster_cid, e.attribute_id);
+    }
+
+    // ========================================================================
+    // STATE VERIFICATION WAITERS (opt-in "Layer 3")
+    // ========================================================================
+
+    /**
+     * Wait for the state-change echo confirming a verified command reached its
+     * commanded value. Registered by DeviceService.processClusterCommand BEFORE
+     * the send. Resolves true when a matching value commits (see
+     * _processEndpointAttributeChange), or false when the timeout lapses. Value-
+     * matched (unlike the value-agnostic origin stamp), because verification's
+     * whole job is to prove the specific commanded value landed.
+     *
+     * A second waiter on the same attribute supersedes the first (resolved false),
+     * so a rapid re-command can't leave the older promise dangling to its timeout.
+     *
+     * @param {string} cluster_cid
+     * @param {number} attribute_id
+     * @param {string} expected_value  - the strict expected value (String domain)
+     * @param {number} timeoutMs
+     * @returns {Promise<boolean>} true = confirmed, false = timed out / superseded
+     */
+    awaitStateVerification(cluster_cid, attribute_id, expected_value, timeoutMs) {
+        const key = `${cluster_cid}.${attribute_id}`;
+        this.clearVerifyWaiter(cluster_cid, attribute_id);  // supersede any prior waiter (resolves it false)
+
+        return new Promise((resolve) => {
+            // settle owns all teardown (timer + map entry), so every path that
+            // ends this waiter — match, timeout, supersede, send failure — goes
+            // through the same cleanup and resolves the promise exactly once.
+            const settle = (confirmed) => {
+                clearTimeout(timer);
+                if (this._verifyWaiters.get(key)?.resolve === settle) this._verifyWaiters.delete(key);
+                resolve(confirmed);
+            };
+            const timer = setTimeout(() => settle(false), timeoutMs);
+            if (timer.unref) timer.unref();   // a pending verification must not keep the process alive
+            this._verifyWaiters.set(key, { expected_value: String(expected_value), resolve: settle, timer });
+        });
+    }
+
+    /**
+     * End a verification waiter as unconfirmed. Called when a newer waiter
+     * supersedes it or the send that armed it failed.
+     */
+    clearVerifyWaiter(cluster_cid, attribute_id) {
+        this._verifyWaiters.get(`${cluster_cid}.${attribute_id}`)?.resolve(false);
+    }
+
+    /**
+     * Confirm a pending verification waiter if the just-committed value matches
+     * what it expects. Called from _processEndpointAttributeChange after the new
+     * value is committed to state, so the check reads the value the device
+     * actually reported.
+     */
+    _resolveVerification(cluster_cid, attribute_id, new_value) {
+        const waiter = this._verifyWaiters.get(`${cluster_cid}.${attribute_id}`);
+        if (waiter && String(new_value) === waiter.expected_value) waiter.resolve(true);
     }
 
     // ========================================================================
@@ -242,6 +310,11 @@ export class Event {
         const old_value = this.app.DeviceService.getCluster(cluster_cid)?.getAttribute(attribute_id) ?? null;
 
         await this.app.DeviceService.processAttributeChange(attribute_cid, resolved_values);
+
+        // Confirm a verified command now that its commanded value is committed to
+        // state (opt-in "Layer 3"). No-op unless a waiter is pending for this
+        // attribute and the value matches what it expects.
+        this._resolveVerification(cluster_cid, attribute_id, new_value);
 
         // User override: if the user just set an on/off service by hand (physical
         // or in-app), arm/release the override NOW — before trigger evaluation

@@ -14,7 +14,7 @@ export function deviceHandlers(app) {
         const service_rows = await app.Database.all(
             `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
                     ss.user_override_seconds, ss.override_indicator_cid,
-                    ss.override_indicator_type, ss.level_curve_cid
+                    ss.override_indicator_type, ss.level_curve_cid, ss.state_verification
              FROM device_service ds
              LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid
              WHERE ds.device_cid = ? ORDER BY ds.sort`,
@@ -245,6 +245,27 @@ export function deviceHandlers(app) {
                     device_cid:      params.device_cid,
                     endpoint_cid:    params.endpoint_cid,
                     level_curve_cid: curve_cid,
+                });
+            }
+            // state_verification is the opt-in "Layer 3": after the adapter ack,
+            // also await the state-change echo confirming the device reached the
+            // commanded value, and surface a failure if it never lands. Boolean,
+            // default OFF. Requires endpoint_cid.
+            if (params.state_verification !== undefined) {
+                if (!params.endpoint_cid) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set state_verification');
+                }
+                const on = params.state_verification ? 1 : 0;
+                await app.Database.run(
+                    `INSERT INTO service_settings (endpoint_cid, state_verification) VALUES (?, ?)
+                     ON CONFLICT(endpoint_cid) DO UPDATE SET state_verification = excluded.state_verification`,
+                    [params.endpoint_cid, on]
+                );
+                app.DeviceService.setStateVerification(params.endpoint_cid, on === 1);
+                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
+                    device_cid:         params.device_cid,
+                    endpoint_cid:       params.endpoint_cid,
+                    state_verification: on === 1,
                 });
             }
             // service_image is a per-service override of the service's icon.

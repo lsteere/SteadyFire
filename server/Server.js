@@ -376,6 +376,7 @@ class AutoServer {
             // resolvable). Runs before any client connects.
             await this.DeviceService.loadOverrideHolds();
             await this.DeviceService.loadLevelCurves();
+            await this.DeviceService.loadStateVerification();
 
             // Arm the curve follower now that both the device index and each
             // service's curve assignment are loaded — it re-asserts a service's

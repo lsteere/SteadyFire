@@ -346,6 +346,8 @@
   "help.settings.override": "After you turn this on or off by hand, how long to keep routines and schedules from changing it back — so the system doesn't immediately undo what you just did. Choose a set time, or “until I switch it back.”",
   "help.settings.indicator": "Pick a light that switches on to remind you this service is being held under your manual control. A gentle nudge so you don't forget you've paused automatic control.",
   "help.settings.brightness": "Let this light follow a brightness curve through the day — dimmer in the evening, brighter at midday — automatically, whenever it turns on. A routine can still override it.",
+  "help.settings.verification": "For services where it really matters — a lock, above all — wait for the device to confirm it actually changed, not just that it received the command. If it doesn't confirm in time, the action is reported as failed. Leave off for everyday devices.",
+  "detail.state_verification": "State Verification",
   "detail.secondary_services": "Secondary services",
   "detail.when_offline": "Service Importance",
   "detail.user_override": "User Override",

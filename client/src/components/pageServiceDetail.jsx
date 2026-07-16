@@ -535,6 +535,26 @@ export default function ServiceDetailPage({
         }
     }
 
+    // ---- State verification (per controllable service) ----------------------
+    // Opt-in "Layer 3": after a command is accepted, also wait for the device's
+    // state-change echo confirming it actually reached the commanded value (a
+    // lock, above all). Off by default. Saved optimistically (mirrors setOverride).
+    async function setStateVerification(svc, on) {
+        const prev = svc.state_verification ?? false;
+        const patch = v => p => p && { ...p, services: p.services.map(x =>
+            x.endpoint_cid === svc.endpoint_cid ? { ...x, state_verification: v } : x) };
+        setDevice(patch(on));
+        try {
+            await send(COMMANDS.DEVICE_UPDATE, {
+                device_cid:         device.device_cid,
+                endpoint_cid:       svc.endpoint_cid,
+                state_verification: on,
+            });
+        } catch {
+            setDevice(patch(prev));
+        }
+    }
+
     // ---- Hold indicator (per on/off service) --------------------------------
     // An on/off service switched on while a toggle hold is active on this service
     // and off when it releases — a glance-able physical sign. '' clears it.
@@ -1276,6 +1296,7 @@ export default function ServiceDetailPage({
                                             <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
                                             <HelpItem term={t('detail.user_override')}      desc={t('help.settings.override')} />
                                             <HelpItem term={t('detail.hold_indicator')}     desc={t('help.settings.indicator')} />
+                                            <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
                                             <HelpItem term={t('detail.brightness_schedule')} desc={t('help.settings.brightness')} />
                                         </HelpBody>
                                     </HelpButton>
@@ -1350,6 +1371,22 @@ export default function ServiceDetailPage({
                                             </span>
                                         </div>
                                     )}
+                                    {/* State verification — confirm a command actually
+                                        changed the device's state, not just that it was
+                                        accepted. Opt-in per service (locks, above all). */}
+                                    <label className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }}>
+                                        <span className="dim">{onOffSvcs.length > 1
+                                            ? `${t('detail.state_verification')} · ${serviceLabel(svc)}`
+                                            : t('detail.state_verification')}</span>
+                                        <span className="toggle-switch">
+                                            <input
+                                                type="checkbox"
+                                                checked={svc.state_verification === true}
+                                                onChange={e => setStateVerification(svc, e.target.checked)}
+                                            />
+                                            <span className="toggle-slider" />
+                                        </span>
+                                    </label>
                                 </div>
                             ))}
 
