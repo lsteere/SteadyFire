@@ -1,9 +1,11 @@
 // ============================================================================
 // _subsystemStatusStrip.jsx
 // ============================================================================
-// Live health strip pinned to the top of the Server Config page. Shows one icon
-// per connectivity subsystem (Matter, YoLink, Thread border router, Bluetooth,
-// Network, Database) with a small corner status pip.
+// Live health monitor on the Home page. Renders a "Subsystem Monitor" section
+// header (matching the page's other headers) followed by one icon per
+// connectivity subsystem (Matter, YoLink, Thread border router, Bluetooth,
+// Network, Database) placed directly on the page — like the mode buttons — each
+// with a small corner status pip.
 //
 // Identity vs state are split across two channels so neither depends on the
 // other:
@@ -14,7 +16,7 @@
 //
 // Accessibility: the owner is red/green color impaired, so state is never
 // carried by hue alone — the pip's glyph disambiguates Degraded (amber !) from
-// Down (red ✕), the pair color vision can't separate. The pip ring is the card
+// Down (red ✕), the pair color vision can't separate. The pip ring is the page
 // background, so each disc reads as a cutout over its icon on either theme.
 //
 // Data source: SYSTEM_STATUS → { subsystems: [{ key, state }] }, computed by the
@@ -106,13 +108,14 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
     };
 
     return (
-        <div className="card subsystem-strip" aria-label={t('serverconfig.subsystems_title')}>
-            {/* Same header treatment as the page's other cards (font-lg dim). */}
-            <div className="drawer-section-title font-lg dim">
+        <>
+            {/* Section header — same treatment as the page's other headers. */}
+            <div className="grid-section-header font-lg">
                 {t('serverconfig.subsystems_title')}
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 20px' }}>
+            {/* Icons placed directly on the page (no card), like the mode buttons. */}
+            <div className="subsystem-icons" aria-label={t('serverconfig.subsystems_title')}>
                 {subsystems === null && (
                     <span className="dim font-sm">{t('common.loading')}</span>
                 )}
@@ -146,9 +149,9 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                                     width: PIP_PX, height: PIP_PX, borderRadius: '50%',
                                     background: s.color, color: s.ink,
-                                    // Ring matches the card background so the pip
+                                    // Ring matches the page background so the pip
                                     // reads as a cutout over the icon on any theme.
-                                    border: '2px solid var(--card-bg)',
+                                    border: '2px solid var(--bg)',
                                     fontSize: '0.66rem', fontWeight: 700, lineHeight: 1,
                                 }}
                             >
@@ -158,6 +161,6 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                     );
                 })}
             </div>
-        </div>
+        </>
     );
 }

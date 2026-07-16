@@ -977,12 +977,20 @@ header h1 {
 .card-grid > .grid-toolbar,
 .card-grid > .grid-section-header,
 .card-grid > .mode-bar,
-.card-grid > .subsystem-strip,
+.card-grid > .subsystem-icons,
 .card-grid > .fav-list { column-span: all; }
 
-/* Brand-logo <img> icons inside the subsystem strip render at the same box as
+/* Subsystem monitor icon row — placed directly on the page (no card), like the
+   mode buttons. */
+.subsystem-icons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+}
+
+/* Brand-logo <img> icons inside the subsystem row render at the same box as
    the monochrome glyphs (which take a size prop). */
-.subsystem-strip .subsystem-icon-img {
+.subsystem-icons .subsystem-icon-img {
     width: var(--icon-size-lg);
     height: var(--icon-size-lg);
     display: block;
@@ -1158,7 +1166,6 @@ header h1 {
     align-items: center;
     gap: 10px;
     padding: 6px 0 10px;
-    border-bottom: 1px solid var(--border);
     margin-bottom: 2px;
     overflow: hidden;
 }

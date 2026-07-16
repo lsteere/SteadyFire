@@ -466,11 +466,12 @@ export default function HomePage({
         </Gate>
     );
 
-    // ── Subsystem health strip ───────────────────────────────────────────────────
-    // The live health strip normally pinned atop Server Config, surfaced here as
-    // the first card under the mode bar. SYSTEM_CONFIG_GET is the same command
-    // that gates Server Config, so this reuses "admin or above" with no new role
-    // logic. Deep-link handlers don't apply on Home, so the icons are inert here.
+    // ── Subsystem health monitor ─────────────────────────────────────────────────
+    // Live subsystem health, surfaced under the mode bar as a "Subsystem Monitor"
+    // section header plus a row of icons placed directly on the page (no card).
+    // SYSTEM_CONFIG_GET is the same command that gates Server Config, so this
+    // reuses "admin or above" with no new role logic. Deep-link handlers don't
+    // apply on Home, so the icons are inert here.
     const healthStrip = (
         <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
             <SubsystemStatusStrip open={connected} send={send} />
