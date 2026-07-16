@@ -422,6 +422,12 @@ export default function App() {
         return next;
     });
 
+    // An editor's "Delete …" footer pruned a record — drop it from the shared
+    // list and pop back to the manager (which already reflects the removal).
+    const removeTrigger = (trigger_cid) => { setTriggers(prev => prev.filter(t => t.trigger_cid !== trigger_cid)); popPage(); };
+    const removeRoutine = (routine_cid) => { setRoutines(prev => prev.filter(r => r.routine_cid !== routine_cid)); popPage(); };
+    const removeAlert   = (alert_id)    => { setAlerts(prev => prev.filter(a => a.alert_id !== alert_id));       popPage(); };
+
     // Upsert a saved mode into the list. A brand-new mode arms the watch editor's
     // "＋ New mode…" return, and the very first mode created is auto-activated
     // (matching the previous inline-editor behavior).
@@ -1371,6 +1377,7 @@ export default function App() {
                         onToggleFavorite={toggleFavorite}
                         onSaved={upsertRoutine}
                         onClose={popPage}
+                        onDeleted={removeRoutine}
                         navGuardRef={navGuardRef}
                         hideTriggers={d.hideTriggers ?? false}
                         presetTarget={d.presetTarget ?? null}
@@ -1433,6 +1440,7 @@ export default function App() {
                         onConsumeNewSchedule={() => setLastCreatedScheduleId(null)}
                         onSaved={upsertTrigger}
                         onClose={popPage}
+                        onDeleted={removeTrigger}
                         navGuardRef={navGuardRef}
                     />
                 );
@@ -1543,6 +1551,7 @@ export default function App() {
                         send={send}
                         onSaved={upsertAlert}
                         onClose={popPage}
+                        onDeleted={removeAlert}
                         navGuardRef={navGuardRef}
                         active={active}
                     />

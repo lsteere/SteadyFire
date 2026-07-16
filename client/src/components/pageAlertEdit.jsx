@@ -26,6 +26,7 @@ import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
+import DeleteFooter from './_deleteFooter.jsx';
 import MessageInput from './_messageInput.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -68,7 +69,7 @@ function actionsSig(list) {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function AlertEditPage({ open, initialAlert, send, onSaved, onClose, navGuardRef, active }) {
+export default function AlertEditPage({ open, initialAlert, send, onSaved, onClose, onDeleted, navGuardRef, active }) {
     const { t } = useT();
     const isNew = !initialAlert?.alert_id;
 
@@ -488,6 +489,19 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                         )}
                     </div>
 
+                    {!isNew && !initialAlert?.is_system && (
+                        <DeleteFooter
+                            send={send}
+                            command={COMMANDS.ALERT_DELETE}
+                            idParams={{ alert_id: initialAlert.alert_id }}
+                            itemName={nameValue || initialAlert?.name}
+                            label={t('alertedit.delete')}
+                            title={t('alerts.delete_title')}
+                            probe={false}
+                            navGuardRef={navGuardRef}
+                            onDeleted={() => onDeleted?.(initialAlert.alert_id)}
+                        />
+                    )}
                 </div>
             </main>
 

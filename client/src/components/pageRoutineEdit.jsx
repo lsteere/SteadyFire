@@ -30,6 +30,7 @@ import NameInput    from './_nameInput.jsx';
 import AutoTextarea from './_autoTextarea.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import ModalConfirm  from './_modalConfirm.jsx';
+import DeleteFooter, { ImpactList } from './_deleteFooter.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
@@ -155,7 +156,7 @@ function buildDescription(actions, devices, routines, groups, alerts, modes, t, 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function RoutineEditPage({
-    open, auto, send, devices, endpoints, routines, favorites, onToggleFavorite, onSaved, onClose, navGuardRef, hideTriggers = false,
+    open, auto, send, devices, endpoints, routines, favorites, onToggleFavorite, onSaved, onClose, onDeleted, navGuardRef, hideTriggers = false,
     // Soft anchor: when a routine is authored from a service's "Control" lens,
     // open the first action pre-targeted to that service (endpoint_cid) so the
     // user only picks the command — the routine then acts on the service, which
@@ -1400,6 +1401,26 @@ export default function RoutineEditPage({
                             </div>
                         )}
 
+                    {!isNew && (
+                        <DeleteFooter
+                            send={send}
+                            command={COMMANDS.ROUTINE_DELETE}
+                            idParams={{ routine_cid: auto.routine_cid }}
+                            itemName={nameValue || auto?.name}
+                            label={t('routineedit.delete')}
+                            title={t('routineedit.delete_title')}
+                            renderImpacts={r => (
+                                <>
+                                    <ImpactList heading={t('routines.fired_by_watches')}
+                                        items={r.triggers} keyOf={x => x.trigger_cid} />
+                                    <ImpactList heading={t('routines.called_by')}
+                                        items={r.routines} keyOf={x => x.routine_cid} />
+                                </>
+                            )}
+                            navGuardRef={navGuardRef}
+                            onDeleted={() => onDeleted?.(auto.routine_cid)}
+                        />
+                    )}
                     </div>
             </main>
 

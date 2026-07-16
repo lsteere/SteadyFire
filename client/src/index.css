@@ -629,6 +629,21 @@ header h1 {
     padding: 10px 0 4px;
 }
 
+/* Destructive "Delete …" action, pinned to the bottom of an editor's content. */
+.editor-delete-footer {
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: center;
+}
+
+.editor-delete-footer .btn-danger {
+    width: 100%;
+    max-width: 320px;
+    padding: 10px;
+}
+
 .editor-section:first-child {
     border-top: none;
     padding-top: 0;

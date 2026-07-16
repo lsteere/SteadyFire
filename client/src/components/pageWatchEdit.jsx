@@ -40,6 +40,7 @@ import Page                from './_page.jsx';
 import NameInput           from './_nameInput.jsx';
 import AutoTextarea        from './_autoTextarea.jsx';
 import ModalConfirm        from './_modalConfirm.jsx';
+import DeleteFooter, { ImpactList } from './_deleteFooter.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import RoutineList         from './_routineList.jsx';
 import SwipeRow       from './_swipeRow.jsx';
@@ -157,6 +158,7 @@ export default function WatchEditPage({
     devices = [], endpoints = [], locations = [], modes = [], routines = [], alerts = [],
     onSaved,
     onClose,
+    onDeleted,
     navGuardRef,
     // RoutineList "＋ New routine / alert…" flow (from App).
     active, onCreateRoutine, onCreateAlert, newRoutineId, newAlertId,
@@ -1632,6 +1634,23 @@ export default function WatchEditPage({
                     )}
 
                     {saveError && <p className="status-error">{saveError}</p>}
+
+                    {!isNew && (
+                        <DeleteFooter
+                            send={send}
+                            command={COMMANDS.TRIGGER_DELETE}
+                            idParams={{ trigger_cid: trigger.trigger_cid }}
+                            itemName={nameValue || trigger.name}
+                            label={t('watchedit.delete')}
+                            title={t('watches.delete_title')}
+                            renderImpacts={r => (
+                                <ImpactList heading={t('watches.routines_wont_fire')}
+                                    items={r.routines} keyOf={x => x.routine_cid} />
+                            )}
+                            navGuardRef={navGuardRef}
+                            onDeleted={() => onDeleted?.(trigger.trigger_cid)}
+                        />
+                    )}
                 </div>
             </main>
 

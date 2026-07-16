@@ -15,6 +15,7 @@ import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import CurveEditor  from './_curveEditor.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
+import DeleteFooter, { ImpactList } from './_deleteFooter.jsx';
 import { specValid } from './_timeSpec.jsx';
 import { useT }    from '../context/I18nContext.jsx';
 
@@ -135,6 +136,23 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                     </div>
 
                     {saveError && <p className="status-error">{saveError}</p>}
+
+                    {!isNew && (
+                        <DeleteFooter
+                            send={send}
+                            command={COMMANDS.CURVE_DELETE}
+                            idParams={{ curve_cid }}
+                            itemName={nameValue || initialCurve?.name}
+                            label={t('curveedit.delete')}
+                            title={t('curves.delete_title')}
+                            renderImpacts={r => (r.services?.length > 0 ? (
+                                <ImpactList heading={t('curves.used_by')}
+                                    items={[{ name: t('curves.used_by_count', { count: r.services.length }) }]} />
+                            ) : null)}
+                            navGuardRef={navGuardRef}
+                            onDeleted={onClose}
+                        />
+                    )}
                 </div>
             </main>
 

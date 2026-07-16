@@ -21,6 +21,7 @@ import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
+import DeleteFooter, { ImpactList } from './_deleteFooter.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, TimeSpecField, DayChips } from './_timeSpec.jsx';
@@ -521,6 +522,23 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                     </div>
 
                     {saveError && <p className="status-error">{saveError}</p>}
+
+                    {!isNew && (
+                        <DeleteFooter
+                            send={send}
+                            command={COMMANDS.SCHEDULE_DELETE}
+                            idParams={{ schedule_cid }}
+                            itemName={nameValue || initialSchedule?.name}
+                            label={t('schededit.delete')}
+                            title={t('schedules.delete_title')}
+                            renderImpacts={r => (
+                                <ImpactList heading={t('schedules.used_by_watches')}
+                                    items={r.triggers} keyOf={x => x.trigger_cid} />
+                            )}
+                            navGuardRef={navGuardRef}
+                            onDeleted={onClose}
+                        />
+                    )}
                 </div>
             </main>
 
