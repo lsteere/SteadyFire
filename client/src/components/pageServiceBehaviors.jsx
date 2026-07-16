@@ -289,41 +289,6 @@ export default function ServiceBehaviorsPage({
     return (
         <Page open={open} title={t('behaviors.edit_title')} onClose={onClose}>
             <main className="card-grid behaviors-lens">
-                {/* "When this changes" — service changes → watch fires → routines. */}
-                {canWatch && (
-                    <CollapseCard
-                        title={t(isGroup ? 'behaviors.when_changes_group' : 'behaviors.when_changes', { service: subjectLabel })}
-                        defaultExpanded={true}
-                        persistKey="svc-when"
-                        headerRight={(
-                            <button className="btn btn-icon btn-icon--small" title={t('behaviors.add_watch')}
-                                    style={{ marginLeft: 'auto' }}
-                                    onClick={e => { e.stopPropagation(); onOpenWatchEdit({ trigger: null, presetSource, intent: 'condition' }); }}>
-                                <AddIcon />
-                            </button>
-                        )}
-                    >
-                        {whenRows.length === 0 && emptyHint(t('behaviors.when_none'))}
-                        {whenRows.map(({ trigger, viaGroup, groupCid: gc, routines: rs, alerts: as }) => (
-                            <div key={trigger.trigger_cid} style={{ marginBottom: 6 }}>
-                                {linkRow(
-                                    `w-${trigger.trigger_cid}`,
-                                    viaGroup ? `${trigger.name} ${t('behaviors.via_group', { name: viaGroup })}` : trigger.name,
-                                    () => onOpenWatchEdit({
-                                        trigger,
-                                        presetSource: gc ? { cluster_group_cid: gc } : presetSource,
-                                        intent: 'condition',
-                                    }),
-                                    { icon: watchFireMode(trigger) === 'schedule' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true },
-                                )}
-                                {routineChildren(rs, `w-${trigger.trigger_cid}`)}
-                                {alertChildren(as, `w-${trigger.trigger_cid}`)}
-                            </div>
-                        ))}
-                        {addExistingCandidates.length > 0 && actionRow(t('behaviors.add_to_existing'), () => setAddExistingOpen(true))}
-                    </CollapseCard>
-                )}
-
                 {/* "Control this" — invoker-rooted hierarchy, grouped by kind.
                     Each row links to the shared object's editor (affects all
                     participants), same stance as group/shared-routine. */}
@@ -368,6 +333,41 @@ export default function ServiceBehaviorsPage({
                                         { icon: <RunIcon size={ICON_SIZE_SM} />, suffix: t('behaviors.manual'), counted: true })}
                             </div>
                         ))}
+                    </CollapseCard>
+                )}
+
+                {/* "When this changes" — service changes → watch fires → routines. */}
+                {canWatch && (
+                    <CollapseCard
+                        title={t(isGroup ? 'behaviors.when_changes_group' : 'behaviors.when_changes', { service: subjectLabel })}
+                        defaultExpanded={true}
+                        persistKey="svc-when"
+                        headerRight={(
+                            <button className="btn btn-icon btn-icon--small" title={t('behaviors.add_watch')}
+                                    style={{ marginLeft: 'auto' }}
+                                    onClick={e => { e.stopPropagation(); onOpenWatchEdit({ trigger: null, presetSource, intent: 'condition' }); }}>
+                                <AddIcon />
+                            </button>
+                        )}
+                    >
+                        {whenRows.length === 0 && emptyHint(t('behaviors.when_none'))}
+                        {whenRows.map(({ trigger, viaGroup, groupCid: gc, routines: rs, alerts: as }) => (
+                            <div key={trigger.trigger_cid} style={{ marginBottom: 6 }}>
+                                {linkRow(
+                                    `w-${trigger.trigger_cid}`,
+                                    viaGroup ? `${trigger.name} ${t('behaviors.via_group', { name: viaGroup })}` : trigger.name,
+                                    () => onOpenWatchEdit({
+                                        trigger,
+                                        presetSource: gc ? { cluster_group_cid: gc } : presetSource,
+                                        intent: 'condition',
+                                    }),
+                                    { icon: watchFireMode(trigger) === 'schedule' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true },
+                                )}
+                                {routineChildren(rs, `w-${trigger.trigger_cid}`)}
+                                {alertChildren(as, `w-${trigger.trigger_cid}`)}
+                            </div>
+                        ))}
+                        {addExistingCandidates.length > 0 && actionRow(t('behaviors.add_to_existing'), () => setAddExistingOpen(true))}
                     </CollapseCard>
                 )}
 
