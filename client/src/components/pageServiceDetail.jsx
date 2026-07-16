@@ -43,6 +43,7 @@ import DurationPicker                  from './_durationPicker.jsx';
 import styles                          from './pageServiceDetail.module.css';
 import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, FavoriteButton } from '../utils/Icons.jsx';
 import CollapseCard                 from './_collapseCard.jsx';
+import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';
 import PageHero                     from './_pageHero.jsx';
 import { CONTROL_REGISTRY }           from './controls/index.js';
 import { useT }                      from '../context/I18nContext.jsx';
@@ -1267,6 +1268,19 @@ export default function ServiceDetailPage({
                             title={t('detail.settings')}
                             expanded={deviceSettingsOpen}
                             onToggle={() => setDeviceSettingsOpen(o => !o)}
+                            headerRight={
+                                <span style={{ marginLeft: 'auto' }}>
+                                    <HelpButton title={t('help.settings.title')}>
+                                        <HelpBody lead={t('help.settings.lead')}>
+                                            <HelpItem term={t('detail.when_offline')}       desc={t('help.settings.offline')} />
+                                            <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
+                                            <HelpItem term={t('detail.user_override')}      desc={t('help.settings.override')} />
+                                            <HelpItem term={t('detail.hold_indicator')}     desc={t('help.settings.indicator')} />
+                                            <HelpItem term={t('detail.brightness_schedule')} desc={t('help.settings.brightness')} />
+                                        </HelpBody>
+                                    </HelpButton>
+                                </span>
+                            }
                         >
                             {/* "How important is this service?" — the offline tier.
                                 First row on every real device's service page; the tier

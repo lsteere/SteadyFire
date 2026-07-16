@@ -165,6 +165,7 @@ const _FILE_MAP = {
     Save:                'save',
     SliderVertical:      'git-commit-vertical',
     Repeat:              'repeat',
+    Info:                'info',
 };
 
 // Pulls the inner markup out of a raw <svg> string. The files are pre-cleaned
@@ -220,6 +221,7 @@ export const CurveIcon            = (props) => <Glyph d={_d('Curve')} {...props}
 export const SliderIcon           = (props) => <Glyph d={_d('SliderVertical')} {...props} />;
 export const AlertIcon            = (props) => <Glyph d={_d('BellElectric')} {...props} />;
 export const SettingsIcon         = (props) => <Glyph d={_d('Settings2')} {...props} />;
+export const InfoIcon             = (props) => <Glyph d={_d('Info')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;
 export const BluetoothIcon        = (props) => <Glyph d={_d('Bluetooth')} {...props} />;
 export const DatabaseIcon         = (props) => <Glyph d={_d('Database')} {...props} />;

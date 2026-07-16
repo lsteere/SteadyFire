@@ -621,6 +621,36 @@ header h1 {
     color: var(--accent);
 }
 
+/* ── Help (ⓘ) ── */
+/* Formatted help prose shown in a bottom sheet (content mode). The sheet body
+   owns the scroll; these rules own spacing and the term → explanation layout. */
+.help-body {
+    padding: 4px 18px 18px;
+}
+.help-lead {
+    margin: 8px 0 4px;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+.help-item {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--table-divider);
+}
+.help-item:last-child { border-bottom: none; }
+.help-item-term {
+    font-weight: 600;
+    color: var(--text);
+}
+.help-item-desc {
+    margin-top: 3px;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+/* The ⓘ trigger — a muted icon button that sits in a card header. */
+.help-button { color: var(--text-muted); }
+
 /* ── Editor ── */
 .editor-content {
     display: flex;

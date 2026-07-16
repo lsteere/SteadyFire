@@ -29,6 +29,12 @@
 //   onSelect(value) — called when an option is tapped; sheet stays open
 //   onClose         — called when Done is tapped (commit)
 //   onCancel        — optional; called for Cancel/overlay (discard)
+//
+// Props (content mode):
+//   children        — free-form content (e.g. help prose via <HelpBody>) rendered
+//                     in the body instead of a picklist. Reuses the same slide-up
+//                     shell; the search box and Done button are suppressed. The
+//                     title bar's Cancel and overlay-tap still dismiss (onClose).
 
 import { useState, useEffect, useRef } from 'react';
 import { flushSync, createPortal } from 'react-dom';
@@ -79,7 +85,7 @@ export function locationOptions(locations, t, { addNew = false } = {}) {
     return opts;
 }
 
-export default function BottomSheet({ open, title, options, value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, scrollToActive = false }) {
+export default function BottomSheet({ open, title, options = [], value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, scrollToActive = false, children }) {
     const { t } = useT();
     // Resolve an option's display label: labelKey (+ labelVars) wins over a
     // literal label so module-level helpers can defer translation to here.
@@ -152,8 +158,9 @@ export default function BottomSheet({ open, title, options, value, values, onSel
     // Show the search box when the caller opts in, or automatically once the
     // list exceeds the threshold (counting only real selectable rows, not
     // category headers or action rows like "＋ New…"/"Clear Filters").
-    const showSearch = searchable
-        || options.filter(o => !o.header && !o.action).length > _SEARCH_THRESHOLD;
+    // Never in content mode — `children` is free-form prose, not a picklist.
+    const showSearch = !children && (searchable
+        || options.filter(o => !o.header && !o.action).length > _SEARCH_THRESHOLD);
 
     const matchedOptions = showSearch && search.trim()
         ? options.filter(o => o.action || (!o.header && optLabel(o).toLowerCase().includes(search.toLowerCase())))
@@ -196,7 +203,7 @@ export default function BottomSheet({ open, title, options, value, values, onSel
                     </div>
                 )}
                 <div className="bottom-sheet-body" ref={bodyRef} onWheel={handleWheel}>
-                    {visibleOptions.map((opt, i) => {
+                    {children ?? visibleOptions.map((opt, i) => {
                         if (opt.header) {
                             return <div key={`header-${opt.label}-${i}`} className="filter-category">{optLabel(opt)}</div>;
                         }
