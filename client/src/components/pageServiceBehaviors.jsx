@@ -541,16 +541,16 @@ export default function ServiceBehaviorsPage({
                 open={controlAddOpen}
                 title={t('behaviors.add_control')}
                 options={[
-                    { value: 'schedule', label: (
-                        <span style={{ display: 'flex', flexDirection: 'column', gap: 2, textAlign: 'left' }}>
-                            <span>{t('behaviors.control_schedule')}</span>
-                            <span className="font-sm dim">{t('behaviors.control_schedule_desc')}</span>
-                        </span>
-                    ) },
                     { value: 'device', label: (
                         <span style={{ display: 'flex', flexDirection: 'column', gap: 2, textAlign: 'left' }}>
                             <span>{t('behaviors.control_device')}</span>
                             <span className="font-sm dim">{t('behaviors.control_device_desc')}</span>
+                        </span>
+                    ) },
+                    { value: 'schedule', label: (
+                        <span style={{ display: 'flex', flexDirection: 'column', gap: 2, textAlign: 'left' }}>
+                            <span>{t('behaviors.control_schedule')}</span>
+                            <span className="font-sm dim">{t('behaviors.control_schedule_desc')}</span>
                         </span>
                     ) },
                     { value: 'routine', label: (
