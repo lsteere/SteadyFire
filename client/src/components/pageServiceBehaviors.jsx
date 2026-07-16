@@ -488,7 +488,11 @@ export default function ServiceBehaviorsPage({
                             <div key={`blk-${routine.routine_cid}`} style={{ marginBottom: 6 }}>
                                 {invokers.map((inv, i) => inv.kind === 'watch'
                                     ? linkRow(`inv-${routine.routine_cid}-w-${inv.record.trigger_cid}-${i}`, inv.record.name,
-                                        () => onOpenWatchEdit({ trigger: inv.record, presetSource, intent: 'program', controlTarget }),
+                                        // A control invoker can be a schedule (program) OR a device-change
+                                        // (condition) watch — match the editor intent to the watch's own
+                                        // type, not a fixed 'program', so a condition watch (e.g. one whose
+                                        // sources were removed) opens Edit Watch, not Edit Schedule.
+                                        () => onOpenWatchEdit({ trigger: inv.record, presetSource, intent: inv.schedule ? 'program' : 'condition', controlTarget }),
                                         { icon: inv.schedule ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} /> })
                                     : linkRow(`inv-${routine.routine_cid}-m-${inv.record.mode_cid ?? inv.record.name}-${i}`, inv.record.name,
                                         () => onOpenModeEdit?.(inv.record),
