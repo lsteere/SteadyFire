@@ -1029,6 +1029,7 @@
   "serverconfig.phase_recovered": "Recovered",
   "serverconfig.ch_email": "Email",
   "serverconfig.ch_audio": "Audio",
+  "serverconfig.developer": "Developer",
   "serverconfig.security": "Security",
   "serverconfig.security_policy": "Security Policy",
   "serverconfig.catalog": "Device Catalog",

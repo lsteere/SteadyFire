@@ -11,7 +11,7 @@
 //   connStatus — connection status enum (drives the connection notice)
 
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS }            from '../../../shared/Shared.js';
+import { COMMANDS, canRun }    from '../../../shared/Shared.js';
 import { OFFLINE_TIERS }       from '../utils/helpers.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from './_page.jsx';
@@ -780,6 +780,32 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </div>
                 )}
 
+                {/* ── Developer (dev tools — only shown if either row is runnable) ── */}
+                {(canRun(user, COMMANDS.AUTHZ_GET) || canRun(user, COMMANDS.CATALOG_GET)) && (
+                    <CollapseCard title={t('serverconfig.developer')} persistKey="serverconfig.developer">
+                        <Gate run={COMMANDS.AUTHZ_GET}>
+                            <div
+                                className="drawer-item drawer-item--spread"
+                                onClick={onOpenSecurityPolicy}
+                                style={{ cursor: 'pointer' }}
+                            >
+                                <span>{t('serverconfig.security_policy')}</span>
+                                <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
+                            </div>
+                        </Gate>
+                        <Gate run={COMMANDS.CATALOG_GET}>
+                            <div
+                                className="drawer-item drawer-item--spread"
+                                onClick={onOpenDeviceCatalog}
+                                style={{ cursor: 'pointer' }}
+                            >
+                                <span>{t('serverconfig.device_catalog')}</span>
+                                <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
+                            </div>
+                        </Gate>
+                    </CollapseCard>
+                )}
+
                 {/* ── Protocol Adapters ───────────────────────────────────── */}
                 <CollapseCard title={t('serverconfig.protocol_adapters')} persistKey="serverconfig.protocol">
                     <div
@@ -799,34 +825,6 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
                     </div>
                 </CollapseCard>
-
-                {/* ── Security (dev tools — Gate hides it below dev) ───────── */}
-                <Gate run={COMMANDS.AUTHZ_GET}>
-                    <CollapseCard title={t('serverconfig.security')} persistKey="serverconfig.security">
-                        <div
-                            className="drawer-item drawer-item--spread"
-                            onClick={onOpenSecurityPolicy}
-                            style={{ cursor: 'pointer' }}
-                        >
-                            <span>{t('serverconfig.security_policy')}</span>
-                            <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
-                        </div>
-                    </CollapseCard>
-                </Gate>
-
-                {/* ── Device Catalog (dev tools — Gate hides it below dev) ──── */}
-                <Gate run={COMMANDS.CATALOG_GET}>
-                    <CollapseCard title={t('serverconfig.catalog')} persistKey="serverconfig.catalog">
-                        <div
-                            className="drawer-item drawer-item--spread"
-                            onClick={onOpenDeviceCatalog}
-                            style={{ cursor: 'pointer' }}
-                        >
-                            <span>{t('serverconfig.device_catalog')}</span>
-                            <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
-                        </div>
-                    </CollapseCard>
-                </Gate>
 
                 {/* ── Database ─────────────────────────────────────────────── */}
                 {/* Hidden during the alpha (SQLite-only). Flip to `true` to restore the
