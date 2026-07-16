@@ -887,19 +887,12 @@ export default function WatchEditPage({
     function buildDescription(workingSources) {
         const parts = [];
 
+        // The "When <conditions>" clause is deliberately omitted for condition
+        // watches — the watch name is already derived from the same source
+        // summary, so it would just repeat the name. A program watch keeps its
+        // schedule summary (not a condition, so no repetition).
         if (isProgram) {
             parts.push(t('watchedit.desc_program', { count: programRows.length }));
-        } else {
-            // Each condition reads its own fire mode ("…stays for N" for a hold).
-            const conds = workingSources.map(s => {
-                let c = sourceSummary(s);
-                if (s.fire_mode === 'hold') c += t('watchedit.desc_stays', { dur: formatDurationHMS(Math.floor(s.hold_duration_seconds || 0)) });
-                return c;
-            });
-            if (conds.length > 0) {
-                const sep = sourceLogic === 'and' ? t('watchedit.join_and') : t('watchedit.join_or');
-                parts.push(t('watchedit.desc_when', { conds: conds.join(sep) }));
-            }
         }
 
         if (selectedModeCids.length > 0) {
@@ -911,7 +904,8 @@ export default function WatchEditPage({
             parts.push(t('watchedit.desc_runs', { list: editRoutines.map(it => `"${it.name}"`).join(', '), repeat: '' }));
         }
 
-        return parts.join(', ') || null;
+        const text = parts.join(', ');
+        return text ? text.charAt(0).toUpperCase() + text.slice(1) : null;
     }
 
     // Representative service icon per group, read from the synthetic group
