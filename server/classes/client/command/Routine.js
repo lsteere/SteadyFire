@@ -106,14 +106,11 @@ export function routineHandlers(app) {
             }
 
             // ── Attribute entries ─────────────────────────────────────────────
-            const epRow = await app.Database.get(
-                `SELECT endpoint_type_id FROM endpoint WHERE endpoint_cid = ?`,
-                [endpoint_cid]
-            );
+            const Ep = app.DeviceService.getEndpoint(endpoint_cid);
 
             const attrActions = [];
-            if (epRow) {
-                const { endpoint_type_id } = epRow;
+            if (Ep) {
+                const { endpoint_type_id } = Ep;
 
                 const supportedAttrs = new Set();
                 for (const Cluster of epClusters) {
@@ -213,15 +210,12 @@ export function routineHandlers(app) {
                         }
                     }
 
-                    // Writable attributes — load from DB for this endpoint
-                    const epRow = await app.Database.get(
-                        `SELECT endpoint_type_id FROM endpoint WHERE endpoint_cid = ?`,
-                        [ep_cid]
-                    );
-                    if (epRow) {
+                    // Writable attributes — endpoint type from the in-memory index
+                    const Ep = app.DeviceService.getEndpoint(ep_cid);
+                    if (Ep) {
                         const supportedAttrs = new Set(cl.getAttributeIds().map(id => `${cl.cluster_id}.${id}`));
                         const rows = await _resolveEndpointAttrRows(app, {
-                            endpoint_type_id: epRow.endpoint_type_id, protocol,
+                            endpoint_type_id: Ep.endpoint_type_id, protocol,
                             cluster_ids: [cl.cluster_id], kind: 'routine', supportedAttrs,
                         });
 

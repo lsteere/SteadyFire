@@ -492,7 +492,8 @@ export class SyncService {
      *   1. Flag automation_action records for all clusters on this node.
      *   2. Flag direct cluster trigger records for all clusters on this node.
      *   3. Flag group trigger records for groups that contain this node's clusters.
-     *   4. Hard-delete all endpoint records for this node.
+     *   4. Cascade-delete the node's device / device_service rows (endpoint
+     *      type persistence rides on device_service — no `endpoint` table).
      *   5. Hard-delete the node record.
      *   6. Remove from DeviceService indexes.
      *
@@ -529,12 +530,8 @@ export class SyncService {
             log(this.App, 'ERROR', 'SyncService.removeNode', `Failed to delete devices: ${node_cid}`, error);
         }
 
-        try {
-            await EndpointDef.deleteByNode(db, node_cid);
-            log(this.App, 'INFO', 'SyncService.removeNode', `Deleted endpoint records for node ${node_cid}`);
-        } catch (error) {
-            log(this.App, 'ERROR', 'SyncService.removeNode', `Failed to delete endpoints: ${node_cid}`, error);
-        }
+        // Note: endpoint persistence rides on device_service now (no `endpoint`
+        // table) — Device.deleteByNode() above already cleared those rows.
 
         try {
             await NodeDef.deleteRecord(db, node_cid);
@@ -569,8 +566,12 @@ export class SyncService {
      * so that endpoint type names remain visible in the UI while offline.
      */
     async _indexEndpointsFromDatabase(Node) {
+        // device_service persists (endpoint_type_id, revision) per user-facing
+        // service endpoint — the last-known type cache that lets an offline node
+        // keep its service names in the UI. Root endpoint 0 is not stored there
+        // (never a service), so it is not re-indexed while offline — intentional.
         const rows = await this.App.Database.all(
-            'SELECT endpoint_cid, endpoint_type_id, endpoint_type_revision FROM endpoint WHERE endpoint_cid LIKE ?',
+            'SELECT endpoint_cid, endpoint_type_id, endpoint_type_revision FROM device_service WHERE endpoint_cid LIKE ?',
             [`${Node.node_cid}.%`]
         );
         for (const row of rows) {
@@ -895,10 +896,11 @@ export class SyncService {
             Ep.endpoint_type_name     = Dict_Entry?.name     || Ep.endpoint_type_name;
             Ep.endpoint_type_category = Dict_Entry?.category || Ep.endpoint_type_category;
 
-            // Add to DeviceService flat index — no hierarchy wiring
+            // Add to DeviceService flat index — no hierarchy wiring.
+            // The endpoint's type is persisted by Device.syncNode() into
+            // device_service (runs right after this walk); the endpoint domain
+            // object itself is memory-only, like clusters and attributes.
             this.App.DeviceService.indexEndpoint(Ep);
-
-            await Ep.syncToDatabase(this.App.Database);
         }
     }
 

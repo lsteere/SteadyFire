@@ -238,18 +238,25 @@ export class Device {
                     const sort = serviceSortByEp.get(ep_cid) ?? ep?.endpoint_id ?? 0;
 
                     if (existingByEp.has(ep_cid)) {
-                        // Existing endpoint — update sort, all other columns preserved
+                        // Existing endpoint — update sort and refresh the endpoint
+                        // type (kept current in case firmware changes it); user
+                        // columns (name, service_image) are preserved.
                         await tx.run(
-                            `UPDATE device_service SET sort = ? WHERE device_cid = ? AND endpoint_cid = ?`,
-                            [sort, device_cid, ep_cid]
+                            `UPDATE device_service
+                                SET sort = ?, endpoint_type_id = ?, endpoint_type_revision = ?
+                              WHERE device_cid = ? AND endpoint_cid = ?`,
+                            [sort, ep?.endpoint_type_id ?? null, ep?.endpoint_type_revision ?? null, device_cid, ep_cid]
                         );
                         existingByEp.delete(ep_cid);
                     } else {
-                        // New endpoint — insert with defaults (NULL name and service_image)
+                        // New endpoint — insert with defaults (NULL name and service_image).
+                        // endpoint_type_id/revision persist here so an offline node can be
+                        // re-indexed from device_service (replaces the old `endpoint` table).
                         await tx.run(
-                            `INSERT INTO device_service (device_cid, endpoint_cid, sort, name, service_image)
-                             VALUES (?, ?, ?, NULL, NULL)`,
-                            [device_cid, ep_cid, sort]
+                            `INSERT INTO device_service
+                                (device_cid, endpoint_cid, sort, name, service_image, endpoint_type_id, endpoint_type_revision)
+                             VALUES (?, ?, ?, NULL, NULL, ?, ?)`,
+                            [device_cid, ep_cid, sort, ep?.endpoint_type_id ?? null, ep?.endpoint_type_revision ?? null]
                         );
                     }
                 }

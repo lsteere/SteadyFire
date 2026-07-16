@@ -19,11 +19,7 @@ export function triggerHandlers(app) {
         }
         if (!source.target_cid || source.internal_value == null) return source.internal_value;
         const { protocol, cluster_id, attribute_id, endpoint_cid } = parseId(source.target_cid);
-        const epRow = await app.Database.get(
-            `SELECT endpoint_type_id FROM endpoint WHERE endpoint_cid = ?`,
-            [endpoint_cid]
-        );
-        const endpoint_type_id = epRow?.endpoint_type_id ?? 0;
+        const endpoint_type_id = app.DeviceService.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
         const cadRow = await app.Database.get(
             `SELECT internal_value FROM cluster_adapter_dict
              WHERE protocol = ? AND cluster_id = ? AND attribute_id = ? AND internal_value = ?
@@ -311,14 +307,11 @@ export function triggerHandlers(app) {
             const { endpoint_cid } = params;
             const { protocol }     = parseId(endpoint_cid);
 
-            // Look up endpoint_type_id from the persisted endpoint table
-            const epRow = await app.Database.get(
-                `SELECT endpoint_type_id FROM endpoint WHERE endpoint_cid = ?`,
-                [endpoint_cid]
-            );
-            if (!epRow) return { attrs: [] };
+            // Endpoint type comes from the in-memory index (flat DeviceService index)
+            const Ep = app.DeviceService.getEndpoint(endpoint_cid);
+            if (!Ep) return { attrs: [] };
 
-            const { endpoint_type_id } = epRow;
+            const { endpoint_type_id } = Ep;
 
             // Collect clusters for this endpoint from the in-memory index and build
             // a set of (cluster_id, attribute_id) pairs the device actually supports.
@@ -357,13 +350,10 @@ export function triggerHandlers(app) {
             const first_cid    = group.members[0];
             const { protocol, cluster_id, endpoint_cid } = parseId(first_cid);
 
-            const epRow = await app.Database.get(
-                `SELECT endpoint_type_id FROM endpoint WHERE endpoint_cid = ?`,
-                [endpoint_cid]
-            );
-            if (!epRow) return { attrs: [] };
+            const Ep = app.DeviceService.getEndpoint(endpoint_cid);
+            if (!Ep) return { attrs: [] };
 
-            const { endpoint_type_id } = epRow;
+            const { endpoint_type_id } = Ep;
 
             // Use the first member's cluster to determine which attributes are supported
             const firstCluster = app.DeviceService.getCluster(first_cid);

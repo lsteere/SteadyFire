@@ -6,8 +6,12 @@
 //
 // Responsibilities:
 //   - Owns identity, type info, and runtime state
-//   - Handles its own database persistence (syncToDatabase)
 //   - toJSON() for safe serialization at the wire boundary
+//
+// Memory-only, like Cluster and attribute state — the endpoint domain object is
+// never persisted on its own. Its type (endpoint_type_id / revision) rides on
+// device_service, written by Device.syncNode(); an offline node is re-indexed
+// from there. There is no `endpoint` table.
 //
 // Clusters are NOT stored here. cluster_ids is a plain int array used
 // by DeviceService.getAttributeMappings() during state loading.
@@ -75,71 +79,6 @@ export class Endpoint {
             endpoint_type_name:     this.endpoint_type_name,
             endpoint_type_category: this.endpoint_type_category,
         };
-    }
-
-    // ========================================================================
-    // DATABASE PERSISTENCE
-    // ========================================================================
-
-    /**
-     * Sync this endpoint to the database.
-     * INSERT if new, UPDATE if type/revision changed, skip if unchanged.
-     *
-     * @param {object} db - Database instance
-     * @returns {Promise<string>} 'inserted', 'updated', or 'unchanged'
-     */
-    async syncToDatabase(db) {
-        const existing = await db.get(
-            'SELECT endpoint_type_id, endpoint_type_revision FROM endpoint WHERE endpoint_cid = ?',
-            [this.endpoint_cid]
-        );
-
-        if (!existing) {
-            await db.run(`
-                INSERT INTO endpoint
-                    (endpoint_cid, protocol, fabric_id, node_id, endpoint_id, endpoint_type_id, endpoint_type_revision)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            `, [
-                this.endpoint_cid,
-                this.protocol,
-                this.fabric_id,
-                this.node_id,
-                this.endpoint_id,
-                this.endpoint_type_id,
-                this.endpoint_type_revision,
-            ]);
-            return 'inserted';
-        }
-
-        if (existing.endpoint_type_id       !== this.endpoint_type_id       ||
-            existing.endpoint_type_revision  !== this.endpoint_type_revision)
-        {
-            await db.run(`
-                UPDATE endpoint
-                SET endpoint_type_id = ?, endpoint_type_revision = ?
-                WHERE endpoint_cid = ?
-            `, [this.endpoint_type_id, this.endpoint_type_revision, this.endpoint_cid]);
-            return 'updated';
-        }
-
-        return 'unchanged';
-    }
-
-    // ========================================================================
-    // STATIC DATABASE OPERATIONS
-    // ========================================================================
-
-    /**
-     * Hard-delete all endpoint records belonging to a node.
-     *
-     * @param {object} db       - Database or transaction object
-     * @param {string} node_cid - All endpoints whose cid starts with this prefix are deleted
-     */
-    static async deleteByNode(db, node_cid) {
-        await db.run(
-            `DELETE FROM endpoint WHERE endpoint_cid LIKE ?`,
-            [`${node_cid}.%`]
-        );
     }
 
     // ========================================================================

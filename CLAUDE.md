@@ -92,8 +92,8 @@ This avoids complex parameter passing while keeping dependencies clear.
 
 ### Storage Rules
 
-- **Memory (DeviceService indexes) and Database:** fabric, node, endpoint only, with a limited set of values that need a database to remain persistent.
-- **Memory only (DeviceService indexes):** cluster, attribute, state
+- **Memory (DeviceService indexes) and Database:** fabric and node only, with a limited set of values that need a database to remain persistent.
+- **Memory only (DeviceService indexes):** endpoint, cluster, attribute, state. (An endpoint's type — endpoint_type_id/revision — is persisted on `device_service` as a last-known cache so an offline node keeps its service names; there is no `endpoint` table.)
 - Lookup/dictionary tables are loaded into memory at startup via Dictonaries.js
 
 ---
