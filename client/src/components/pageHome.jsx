@@ -16,6 +16,7 @@ import { FavoriteIcon, DragIcon } from '../utils/Icons.jsx';
 import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
 import { useDoubleTap } from '../hooks/useDoubleTap.js';
 import ModeBar from './_modeBar.jsx';
+import SubsystemStatusStrip from './_subsystemStatusStrip.jsx';
 import Gate    from './_gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns } from './_activeTimerCard.jsx';
@@ -465,6 +466,17 @@ export default function HomePage({
         </Gate>
     );
 
+    // ── Subsystem health strip ───────────────────────────────────────────────────
+    // The live health strip normally pinned atop Server Config, surfaced here as
+    // the first card under the mode bar. SYSTEM_CONFIG_GET is the same command
+    // that gates Server Config, so this reuses "admin or above" with no new role
+    // logic. Deep-link handlers don't apply on Home, so the icons are inert here.
+    const healthStrip = (
+        <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
+            <SubsystemStatusStrip open={connected} send={send} />
+        </Gate>
+    );
+
     // ── Empty state ────────────────────────────────────────────────────────────
     // No "disconnected" message here — the ConnectionNotice under the header
     // already reports connection status. Cached favourites stay visible.
@@ -473,6 +485,7 @@ export default function HomePage({
         return (
             <main className="card-grid">
                 {modeBar}
+                {healthStrip}
                 <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onOpenNotification} />
                 <div className="empty-state">
                     <h2>{t('home.no_favourites')}</h2>
@@ -487,6 +500,7 @@ export default function HomePage({
     return (
         <main className="card-grid">
             {modeBar}
+            {healthStrip}
 
             <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} />
 
