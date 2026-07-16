@@ -320,7 +320,7 @@ export default function RoutineEditPage({
                         const full = await send(TRIGGER_GET, { trigger_cid });
                         const existing = (full.trigger.routines || []).map(r => r.routine_cid);
                         const updated  = added.includes(trigger_cid)
-                            ? [...existing, cid]
+                            ? [...new Set([...existing, cid])]  // a watch created from here already links this routine — don't add it twice
                             : existing.filter(c => c !== cid);
                         await send(TRIGGER_UPDATE, { trigger_cid, routine_cids: updated });
                     } catch {}

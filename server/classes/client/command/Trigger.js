@@ -123,11 +123,18 @@ export function triggerHandlers(app) {
     // covers both. on_event is '' for triggers (the only owner that bulk-writes
     // here today). `actions` is an array of { id } in user order.
     async function insertOwnerActions(tx, owner_cid, actions, on_event = '') {
-        for (let i = 0; i < actions.length; i++) {
+        // (owner_cid, action_cid, on_event) is unique — an owner never runs the
+        // same action twice, so dedupe by id (keeping first order) rather than let
+        // a duplicated list violate the constraint. Order stays contiguous.
+        const seen = new Set();
+        let order  = 0;
+        for (const a of actions) {
+            if (seen.has(a.id)) continue;
+            seen.add(a.id);
             await tx.run(
                 `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled)
                  VALUES (?, ?, ?, ?, ?)`,
-                [owner_cid, actions[i].id, on_event, i + 1, actions[i].enabled === 0 ? 0 : 1]
+                [owner_cid, a.id, on_event, ++order, a.enabled === 0 ? 0 : 1]
             );
         }
     }
