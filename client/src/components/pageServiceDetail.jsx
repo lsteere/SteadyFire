@@ -1371,6 +1371,7 @@ export default function ServiceDetailPage({
                                             </span>
                                         </div>
                                     )}
+                                    <div className="drawer-divider" />
                                     {/* State verification — confirm a command actually
                                         changed the device's state, not just that it was
                                         accepted. Opt-in per service (locks, above all). */}
