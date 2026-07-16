@@ -38,7 +38,10 @@ function RestartBadge() {
     );
 }
 
-function UpdateBadge({ version }) {
+// Passive drift note — matterjs-server is pegged to the RapidFyer release and
+// converges automatically on the next update, so this is informational only,
+// NOT an actionable "update now" control.
+function MiddlewareDriftBadge({ version }) {
     const { t } = useT();
     return (
         <span style={{
@@ -47,7 +50,7 @@ function UpdateBadge({ version }) {
             border: '1px solid #fcd34d',
             borderRadius: 4, padding: '1px 6px',
         }}>
-            {t('matter.update_available', { version })}
+            {t('matter.middleware_drift', { version })}
         </span>
     );
 }
@@ -416,7 +419,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                 <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                     <span>matterjs-server &nbsp;<strong>{matterVersions.server}</strong></span>
                                     {matterVersions.updateAvailable && matterVersions.recommended && (
-                                        <UpdateBadge version={matterVersions.recommended} />
+                                        <MiddlewareDriftBadge version={matterVersions.recommended} />
                                     )}
                                 </span>
                             )}

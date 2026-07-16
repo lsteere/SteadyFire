@@ -892,6 +892,7 @@
   "matter.server_url_hint": "WebSocket URL of the matterjs-server middleware process that manages Matter device communication.",
   "matter.versions": "Versions",
   "matter.update_available": "Update available: {version}",
+  "matter.middleware_drift": "{version} recommended — updates with RapidFyer",
   "matter.system_section": "System",
   "matter.version_line": "Rapidfyer server v{app} · schema v{schema}",
   "matter.app_update_hint": "To install it, run on the server: sudo bash /opt/rapidfyer/current/deploy/update.sh",

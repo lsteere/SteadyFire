@@ -160,7 +160,10 @@ if [ "$NO_MATTER" -eq 0 ]; then
             (cd "$PREFIX/matterjs-server" && npm run build)
         fi
     else
-        say "matterjs-server already present — leaving it as-is."
+        # Already installed — bring it in step with this release's peg (no-op if
+        # already matching or if Matter is disabled). Never abort the install.
+        converge_matterjs "$PREFIX" "$MATTER_REF" "$SERVICE_USER" \
+            || say "Continuing despite matterjs-server convergence failure."
     fi
 fi
 

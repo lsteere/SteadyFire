@@ -87,5 +87,14 @@ else
     [ "$NO_RESTART" -eq 1 ] && say "Symlink flipped; restart skipped (--no-restart)."
 fi
 
+# Bring matterjs-server into line with the version this release is pegged to.
+# matterjs-server tracks the RapidFyer release (a tested pair), so it converges
+# here rather than through any user-facing action. No-op when Matter isn't
+# installed/enabled or is already at the peg; a failed build never blocks the
+# RapidFyer update that just completed.
+MATTER_PEG="$(node -p "require('$RELEASE_DIR/server/package.json').matterjsServer || ''" 2>/dev/null || echo "")"
+converge_matterjs "$PREFIX" "$MATTER_PEG" "${SUDO_USER:-$USER}" \
+    || say "matterjs-server not converged (see warning above); RapidFyer update itself is complete."
+
 prune_releases 3
 say "Updated: ${CURRENT:-none} -> $VERSION"

@@ -9,6 +9,93 @@ say()  { echo "[rapidfyer] $*"; }
 fail() { echo "[rapidfyer] ERROR: $*" >&2; exit 1; }
 
 # ----------------------------------------------------------------------------
+# run_as <user> <command-string> — run a shell command as another user.
+# When we're root and the target user differs, drop privileges with runuser
+# (matterjs-server's checkout is owned by the service user, not root). In a
+# non-root dev install, just run it directly.
+# ----------------------------------------------------------------------------
+run_as() {
+    local user="$1"; shift
+    if [ "$(id -u)" -eq 0 ] && [ "$user" != "root" ]; then
+        runuser -u "$user" -- bash -c "$*"
+    else
+        bash -c "$*"
+    fi
+}
+
+# ----------------------------------------------------------------------------
+# converge_matterjs <prefix> <target-ref> <service-user>
+#
+# Bring an installed matterjs-server checkout to the version THIS RapidFyer
+# release is pegged to. matterjs-server is a pegged implementation detail of the
+# release, so it is kept in step automatically by the installer/updater — there
+# is no user-facing "update middleware" action.
+#
+# No-op when: Matter isn't installed (no checkout), the Matter adapter is
+# disabled in config, no peg is declared, or it's already at the target.
+#
+# git/npm run as the checkout owner; the service restart runs as root.
+# Build-before-restart: the restart happens only after a successful build, so a
+# failed convergence never restarts into broken middleware — the running process
+# keeps its old code in memory. Returns non-zero on failure; callers warn and
+# continue (a failed middleware build must not block the RapidFyer update).
+# ----------------------------------------------------------------------------
+converge_matterjs() {
+    local prefix="$1" target="$2" user="$3"
+    local dir="$prefix/matterjs-server"
+
+    [ -d "$dir/.git" ] || { say "matterjs-server not installed — skipping convergence."; return 0; }
+    [ -n "$target" ]   || { say "No matterjs-server peg declared in this release — skipping convergence."; return 0; }
+
+    # Skip when the Matter adapter is turned off — no point rebuilding middleware
+    # the server won't connect to.
+    if [ -f "$prefix/config.json" ]; then
+        local disabled
+        disabled=$(node -e "try{const c=require(process.argv[1]);process.stdout.write(String(c.matter&&c.matter.enabled===false))}catch(e){process.stdout.write('false')}" "$prefix/config.json" 2>/dev/null || echo false)
+        if [ "$disabled" = "true" ]; then
+            say "Matter adapter disabled — skipping matterjs-server convergence."
+            return 0
+        fi
+    fi
+
+    local installed
+    installed=$(run_as "$user" "git -C '$dir' describe --tags --always 2>/dev/null" | tr -d '[:space:]' || true)
+    if [ "$installed" = "$target" ]; then
+        say "matterjs-server already at pegged version ($target)."
+        return 0
+    fi
+
+    say "Converging matterjs-server: ${installed:-unknown} -> $target (this can take several minutes)..."
+
+    # Fetch + check out the target. Try it as a tag first (the pegged case, and
+    # what makes 'git describe' report the clean version); fall back to a plain
+    # ref for an explicit branch override. -f discards the generated
+    # package-lock.json churn that 'npm install' leaves behind.
+    if ! { run_as "$user" "git -C '$dir' fetch --depth 1 origin 'refs/tags/${target}:refs/tags/${target}'" \
+            && run_as "$user" "git -C '$dir' checkout -f '$target'"; } \
+       && ! { run_as "$user" "git -C '$dir' fetch --depth 1 origin '$target'" \
+            && run_as "$user" "git -C '$dir' checkout -f FETCH_HEAD"; }; then
+        say "WARNING: matterjs-server fetch/checkout to $target FAILED — running version left untouched."
+        return 1
+    fi
+
+    if run_as "$user" "cd '$dir' && npm install --no-audit --no-fund --loglevel=error" \
+       && run_as "$user" "cd '$dir' && npm run build" \
+       && [ -f "$dir/packages/matter-server/dist/esm/MatterServer.js" ]; then
+        if command -v systemctl >/dev/null 2>&1 \
+           && systemctl list-unit-files matterjs-server.service >/dev/null 2>&1; then
+            say "Restarting matterjs-server..."
+            systemctl restart matterjs-server.service || say "WARNING: matterjs-server restart failed."
+        fi
+        say "matterjs-server converged to $target."
+        return 0
+    fi
+
+    say "WARNING: matterjs-server build for $target FAILED. The running middleware is untouched; re-run the updater to complete it."
+    return 1
+}
+
+# ----------------------------------------------------------------------------
 # need <command> [hint] — preflight: fail with instructions if a tool is missing
 # ----------------------------------------------------------------------------
 need() {
