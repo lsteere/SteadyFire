@@ -263,8 +263,10 @@ export class Event {
         // Continuous numeric readings (illuminance, temperature, level, …) are
         // time-series telemetry, not discrete audit events: route them to the
         // telemetry store instead of event_log, keeping the audit log sparse.
+        // Telemetry capture is governed solely by is_telemetry — it is fully
+        // independent of log_changes, which governs only the event_log audit trail.
         const isTelemetry = this.app.TelemetryLog.isTelemetry(attrDef);
-        if (log_changes && isTelemetry) {
+        if (isTelemetry) {
             const numeric = Number(new_value);
             if (Number.isFinite(numeric)) {
                 this.app.TelemetryLog.record({ target_cid, value: numeric });
@@ -272,12 +274,11 @@ export class Event {
         }
 
         // event_id anchors the audit chain — trigger/routine rows link back via
-        // parent_event_id. Build the entry once. Discrete attributes are logged
-        // to event_log now; a telemetry reading is anchored there only if it
-        // actually trips a trigger (handled lazily after evaluateTrigger) — an
-        // action-causing reading is a meaningful event, an idle one is noise.
-        const attribute_event_id = log_changes ? buildUUID('Event') : null;
-        const eventEntry = attribute_event_id ? {
+        // parent_event_id. Always mint it and build the entry so the anchor is
+        // available if this change trips a trigger below; the id is free until
+        // the entry is actually persisted.
+        const attribute_event_id = buildUUID('Event');
+        const eventEntry = {
             event_id:        attribute_event_id,
             parent_event_id: command_event_id,
             event_type:      'attribute_change',
@@ -287,9 +288,14 @@ export class Event {
             new_value:       String(new_value),
             initiated_by,
             metadata:        user_initiated_at ? { user_initiated_at } : null,
-        } : null;
+        };
 
-        if (eventEntry && !isTelemetry) {
+        // A discrete audited change is logged now. Telemetry stays out of
+        // event_log (it lives in the telemetry store), and an unaudited change
+        // (log_changes=0) is not written here. Either may still be anchored
+        // lazily below if it trips a trigger — a server action must be auditable.
+        const auditedNow = log_changes && !isTelemetry;
+        if (auditedNow) {
             this.app.EventLog.record(eventEntry);
         }
 
@@ -303,9 +309,11 @@ export class Event {
         try {
             const fired = await this.app.Trigger.evaluateTrigger(attribute_cid, old_value, resolved_values.new_value, user_initiated, user_initiated_at, attribute_event_id);
 
-            // A telemetry reading that tripped a trigger is a meaningful event —
-            // anchor it in event_log now so the trigger's parent_event_id resolves.
-            if (fired && isTelemetry && eventEntry) {
+            // A change that tripped a trigger is a server action and must be
+            // auditable — anchor it in event_log now (unless it was already
+            // written above) so the trigger's parent_event_id resolves. This
+            // overrides log_changes/telemetry routing for action-causing changes.
+            if (fired && !auditedNow) {
                 this.app.EventLog.record(eventEntry);
             }
         } catch (err) {
