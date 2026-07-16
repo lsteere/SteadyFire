@@ -191,6 +191,16 @@ export default function WatchEditPage({
     // auto-generated summary (buildDescription) at save time.
     const [nameValue, setNameValue] = useState(trigger.name || '');
     const [descriptionValue, setDescriptionValue] = useState(trigger.description || '');
+    // A watch name/description defaults to a summary derived from its config (the
+    // first "When" condition). While a value is still that auto default it FOLLOWS
+    // the config: on save it re-derives from the current conditions, so editing the
+    // "When" never leaves a stale name behind. Typing a custom value opts out;
+    // clearing the field back to blank re-arms auto. The auto/custom state is the
+    // persisted auto_derived_* flag (read on load), not a guess from the text.
+    const [nameIsAuto, setNameIsAuto] = useState(!trigger.name);
+    const [descIsAuto, setDescIsAuto] = useState(!trigger.description);
+    const onNameChange = (v) => { setNameValue(v); setNameIsAuto(v.trim() === ''); };
+    const onDescChange = (v) => { setDescriptionValue(v); setDescIsAuto(v.trim() === ''); };
 
     // ── Source list / keys ───────────────────────────────────────────────────
     const sourceKeyRef = useRef(0);
@@ -335,6 +345,10 @@ export default function WatchEditPage({
 
                     setNameValue(full.name || '');
                     setDescriptionValue(full.description || '');
+                    // Auto/custom comes straight from the stored flags (default 0 =
+                    // custom for rows predating the flag).
+                    setNameIsAuto(full.auto_derived_name === 1);
+                    setDescIsAuto(full.auto_derived_description === 1);
                     setSelectedModeCids(modeCids);
                     setSelectedScheduleCids(scheduleCids);
                     setEditRoutines(acts);
@@ -1018,6 +1032,11 @@ export default function WatchEditPage({
             resetPickers();
         }
 
+        // A blank field is always auto (clearing re-arms it), so fold that in here —
+        // the effective flag drives both the value we save and the flag we persist.
+        const nameAuto = nameIsAuto || !nameValue.trim();
+        const descAuto = descIsAuto || !descriptionValue.trim();
+
         let sources, actions, name;
 
         if (isProgram) {
@@ -1044,7 +1063,7 @@ export default function WatchEditPage({
             });
             // Program runs are per-row, so the watch-level run list is cleared.
             actions = [];
-            name = nameValue.trim() || t('watchedit.name_schedule');
+            name = nameAuto ? t('watchedit.name_schedule') : nameValue.trim();
         } else {
             // Condition watch — device sources, each with its own fire_mode/hold.
             sources = workingSources.map(s => ({
@@ -1060,12 +1079,16 @@ export default function WatchEditPage({
                 enabled:                    s.enabled === 0 ? 0 : 1,
             }));
             actions = toActions(editRoutines);
-            name = nameValue.trim()
-                || (workingSources[0] ? sourceSummary(workingSources[0], false) : t('watchedit.name_fallback'));
+            // Auto name re-derives from the CURRENT conditions on every save, so a
+            // changed "When" never leaves the old name behind.
+            name = nameAuto
+                ? (workingSources[0] ? sourceSummary(workingSources[0], false) : t('watchedit.name_fallback'))
+                : nameValue.trim();
         }
 
-        // User-entered description wins; blank falls back to the auto-generated summary.
-        const description = descriptionValue.trim() || buildDescription(workingSources);
+        // Auto description likewise re-derives from the current config; a custom one
+        // is saved as typed.
+        const description = descAuto ? buildDescription(workingSources) : descriptionValue.trim();
 
         setSaveError(null);
         setSaving(true);
@@ -1075,6 +1098,8 @@ export default function WatchEditPage({
                 await send(COMMANDS.TRIGGER_UPDATE, {
                     trigger_cid:  cid,
                     name, description,
+                    auto_derived_name:        nameAuto ? 1 : 0,
+                    auto_derived_description: descAuto ? 1 : 0,
                     enabled:      trigger.enabled ?? 1,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModeCids,
@@ -1085,6 +1110,8 @@ export default function WatchEditPage({
             } else {
                 const result = await send(COMMANDS.TRIGGER_CREATE, {
                     name, description,
+                    auto_derived_name:        nameAuto ? 1 : 0,
+                    auto_derived_description: descAuto ? 1 : 0,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModeCids,
                     schedule_cids: selectedScheduleCids,
@@ -1104,6 +1131,8 @@ export default function WatchEditPage({
                 ...trigger,
                 trigger_cid:  cid,
                 name, description,
+                auto_derived_name:        nameAuto ? 1 : 0,
+                auto_derived_description: descAuto ? 1 : 0,
                 source_logic: sourceLogic,
                 sources,
                 enabled:      trigger.enabled ?? 1,
@@ -1402,12 +1431,12 @@ export default function WatchEditPage({
                     <div className="separator-line">
                         <div className="field">
                             <label className="font-sm dim">{t('routineedit.name_hint')}</label>
-                            <NameInput value={nameValue} onChange={setNameValue} placeholder={t('watchedit.name_placeholder')} />
+                            <NameInput value={nameValue} onChange={onNameChange} placeholder={t('watchedit.name_placeholder')} />
                         </div>
                         <div className="field">
                             <label className="font-sm dim">{t('common.description_optional')}</label>
                             <textarea rows={2} value={descriptionValue}
-                                onChange={e => setDescriptionValue(e.target.value)}
+                                onChange={e => onDescChange(e.target.value)}
                                 placeholder={t('watchedit.desc_placeholder')} />
                         </div>
                     </div>

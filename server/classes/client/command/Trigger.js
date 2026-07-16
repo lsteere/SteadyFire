@@ -389,14 +389,17 @@ export function triggerHandlers(app) {
                     // A watch is name + enabled + source_logic + modifiers. Fire
                     // semantics (change/hold/schedule) live per source, not here.
                     await tx.run(
-                        `INSERT INTO trigger (trigger_cid, name, description, enabled, created_at, is_broken, source_logic)
-                         VALUES (?, ?, ?, 1, ?, 0, ?)`,
+                        `INSERT INTO trigger (trigger_cid, name, description, enabled, created_at, is_broken, source_logic,
+                                              auto_derived_name, auto_derived_description)
+                         VALUES (?, ?, ?, 1, ?, 0, ?, ?, ?)`,
                         [
                             trigger_cid,
                             params.name.trim(),
                             params.description?.trim() || null,
                             now,
                             params.source_logic ?? 'or',
+                            params.auto_derived_name        ? 1 : 0,
+                            params.auto_derived_description ? 1 : 0,
                         ]
                     );
 
@@ -446,22 +449,27 @@ export function triggerHandlers(app) {
 
             await app.Database.transaction(async (tx) => {
                 if (params.name !== undefined || params.enabled !== undefined ||
-                    params.description !== undefined || params.source_logic !== undefined) {
+                    params.description !== undefined || params.source_logic !== undefined ||
+                    params.auto_derived_name !== undefined || params.auto_derived_description !== undefined) {
                     const existing = await tx.get(
-                        `SELECT name, description, enabled, source_logic
+                        `SELECT name, description, enabled, source_logic,
+                                auto_derived_name, auto_derived_description
                          FROM trigger WHERE trigger_cid = ?`,
                         [trigger_cid]
                     );
                     if (!existing) throw new CommandError(ERRORS.TRIGGER_NOT_FOUND, `Trigger not found: ${trigger_cid}`);
 
                     await tx.run(
-                        `UPDATE trigger SET name = ?, description = ?, enabled = ?, source_logic = ?
+                        `UPDATE trigger SET name = ?, description = ?, enabled = ?, source_logic = ?,
+                                            auto_derived_name = ?, auto_derived_description = ?
                          WHERE trigger_cid = ?`,
                         [
                             params.name         !== undefined ? params.name.trim()                   : existing.name,
                             params.description  !== undefined ? (params.description?.trim() || null)  : existing.description,
                             params.enabled      !== undefined ? (params.enabled === 1 ? 1 : 0)        : existing.enabled,
                             params.source_logic !== undefined ? params.source_logic                   : existing.source_logic,
+                            params.auto_derived_name        !== undefined ? (params.auto_derived_name        ? 1 : 0) : existing.auto_derived_name,
+                            params.auto_derived_description !== undefined ? (params.auto_derived_description ? 1 : 0) : existing.auto_derived_description,
                             trigger_cid,
                         ]
                     );

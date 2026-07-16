@@ -283,9 +283,12 @@ export function routineHandlers(app) {
 
             await app.Database.transaction(async (tx) => {
                 await tx.run(
-                    `INSERT INTO routine (routine_cid, name, description, enabled, created_at)
-                     VALUES (?, ?, ?, 1, ?)`,
-                    [routine_cid, params.name.trim(), params.description?.trim() ?? null, now]
+                    `INSERT INTO routine (routine_cid, name, description, enabled, created_at,
+                                          auto_derived_name, auto_derived_description)
+                     VALUES (?, ?, ?, 1, ?, ?, ?)`,
+                    [routine_cid, params.name.trim(), params.description?.trim() ?? null, now,
+                     params.auto_derived_name        ? 1 : 0,
+                     params.auto_derived_description ? 1 : 0]
                 );
                 for (let i = 0; i < (params.actions?.length ?? 0); i++) {
                     const a = params.actions[i];
@@ -312,14 +315,23 @@ export function routineHandlers(app) {
             requireParams(params, ['routine_cid', 'name']);
 
             await app.Database.transaction(async (tx) => {
+                // Preserve the auto-derived flags when a caller omits them.
+                const existing = await tx.get(
+                    `SELECT auto_derived_name, auto_derived_description
+                     FROM routine WHERE routine_cid = ?`,
+                    [params.routine_cid]
+                );
                 await tx.run(
                     `UPDATE routine
-                     SET name = ?, description = ?, enabled = ?
+                     SET name = ?, description = ?, enabled = ?,
+                         auto_derived_name = ?, auto_derived_description = ?
                      WHERE routine_cid = ?`,
                     [
                         params.name.trim(),
                         params.description?.trim() ?? null,
                         params.enabled !== undefined ? (params.enabled ? 1 : 0) : 1,
+                        params.auto_derived_name        !== undefined ? (params.auto_derived_name        ? 1 : 0) : (existing?.auto_derived_name        ?? 0),
+                        params.auto_derived_description !== undefined ? (params.auto_derived_description ? 1 : 0) : (existing?.auto_derived_description ?? 0),
                         params.routine_cid
                     ]
                 );

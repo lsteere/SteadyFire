@@ -278,13 +278,17 @@ export default function RoutineEditPage({
 
     async function saveEditor() {
         const currentActions = actionForm ? saveActionForm() : editActions;
-        // Name is optional — fall back to the first action's summary (with the
-        // device's location), same pattern as the watch editor.
-        const name = nameValue.trim()
-            || (currentActions[0] ? actionSummary(currentActions[0], devices, routines, groups, alertList, modes, { labelFor: fromCid, deviceFirst: true }, t) : t('routineedit.name_fallback'));
-        // User-entered description wins; blank falls back to the auto-generated summary.
-        const description = descValue.trim()
-            || buildDescription(currentActions, devices, routines, groups, alertList, modes, t, fromCid);
+        // A blank field is always auto (clearing re-arms it). An auto value
+        // re-derives from the CURRENT actions on every save, so an edited routine
+        // never keeps a stale name/description; a custom one is saved as typed.
+        const nameAuto = nameIsAuto || !nameValue.trim();
+        const descAuto = descIsAuto || !descValue.trim();
+        const name = nameAuto
+            ? (currentActions[0] ? actionSummary(currentActions[0], devices, routines, groups, alertList, modes, { labelFor: fromCid, deviceFirst: true }, t) : t('routineedit.name_fallback'))
+            : nameValue.trim();
+        const description = descAuto
+            ? buildDescription(currentActions, devices, routines, groups, alertList, modes, t, fromCid)
+            : descValue.trim();
         const actions = currentActions.map(a => ({
             action_type:          a.action_type,
             target_cid:           a.target_cid           ?? null,
@@ -297,13 +301,14 @@ export default function RoutineEditPage({
         }));
         try {
             let cid = auto.routine_cid;
+            const autoFlags = { auto_derived_name: nameAuto ? 1 : 0, auto_derived_description: descAuto ? 1 : 0 };
             if (cid) {
-                await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, enabled: auto.enabled ? 1 : 0, actions });
+                await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, ...autoFlags, enabled: auto.enabled ? 1 : 0, actions });
             } else {
-                const result = await send(COMMANDS.ROUTINE_CREATE, { name, description, actions });
+                const result = await send(COMMANDS.ROUTINE_CREATE, { name, description, ...autoFlags, actions });
                 cid = result.routine_cid;
             }
-            onSaved({ ...auto, routine_cid: cid, name, description, actions: currentActions, action_count: currentActions.length });
+            onSaved({ ...auto, routine_cid: cid, name, description, ...autoFlags, actions: currentActions, action_count: currentActions.length });
             // Save trigger links: update any triggers that were added or removed
             if (cid) {
                 const added   = selectedTriggerCids.filter(c => !origTriggerCids.includes(c));
@@ -359,6 +364,10 @@ export default function RoutineEditPage({
             setEditAuto(full);
             setNameValue(full.name || '');
             setDescValue(full.description || '');
+            // Auto/custom from the stored flags (default 0 = custom for old rows).
+            // A brand-new routine carries no flag, so fall back to "blank = auto".
+            setNameIsAuto(full.auto_derived_name != null ? full.auto_derived_name === 1 : !full.name);
+            setDescIsAuto(full.auto_derived_description != null ? full.auto_derived_description === 1 : !full.description);
             setEditActions(sorted);
             setActionForm(null);
             loadedSig.current = `${(full.name || '').trim()}|${(full.description || '').trim()}|${actionsSig(sorted)}`;
@@ -455,10 +464,17 @@ export default function RoutineEditPage({
     }, [awaitingAlert, active, newAlertId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Name / description ───────────────────────────────────────────────────
-    // The description is editable; when left blank it falls back to the
-    // auto-generated summary (buildDescription) at save time.
+    // Name/description default to a summary derived from the actions. While a
+    // value is still that auto default it FOLLOWS the config: on save it re-derives
+    // from the current actions, so an edited routine never keeps a stale name.
+    // Typing a custom value opts out; clearing the field re-arms auto. The state is
+    // the persisted auto_derived_* flag (read on load), not a guess from the text.
     const [nameValue, setNameValue] = useState(auto?.name || '');
     const [descValue, setDescValue] = useState(auto?.description || '');
+    const [nameIsAuto, setNameIsAuto] = useState(!auto?.name);
+    const [descIsAuto, setDescIsAuto] = useState(!auto?.description);
+    const onNameChange = (v) => { setNameValue(v); setNameIsAuto(v.trim() === ''); };
+    const onDescChange = (v) => { setDescValue(v); setDescIsAuto(v.trim() === ''); };
 
     // ── Delete action ─────────────────────────────────────────────────────────
 
@@ -1262,12 +1278,12 @@ export default function RoutineEditPage({
                     <div className="separator-line">
                         <div className="field">
                             <label className="font-sm dim">{t('routineedit.name_hint')}</label>
-                            <NameInput value={nameValue} onChange={setNameValue} placeholder={t('routineedit.name_placeholder')} />
+                            <NameInput value={nameValue} onChange={onNameChange} placeholder={t('routineedit.name_placeholder')} />
                         </div>
                         <div className="field">
                             <label className="font-sm dim">{t('common.description_optional')}</label>
                             <textarea rows={2} value={descValue}
-                                onChange={e => setDescValue(e.target.value)}
+                                onChange={e => onDescChange(e.target.value)}
                                 placeholder={t('routineedit.desc_placeholder')} />
                         </div>
                     </div>
