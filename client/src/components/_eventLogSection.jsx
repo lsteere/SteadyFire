@@ -19,7 +19,7 @@ import { parseId } from '../../../shared/cid.js';
 import { formatAttributeValue, serviceLabel, locationPathFull } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, TriggerIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, TriggerIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from './pageServiceDetail.module.css';
 
 function formatEventTime(timestamp, settings) {
@@ -211,6 +211,29 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                                         <div className={styles.dateHeader}>{dateLabel}</div>
                                         {dateEvents.map(ev => {
                                             const timeStr  = formatEventTime(ev.timestamp, settings);
+                                            // Override-hold rows read as their own line ("Hold engaged
+                                            // — held On" / "Hold released — timer expired"), not an
+                                            // attribute:value pair. Text carries the state (glyph is
+                                            // supporting only — the app never signals by colour alone).
+                                            if (ev.event_type === 'override_hold') {
+                                                const engaged = ev.new_value === 'engaged';
+                                                const label   = engaged ? t('detail.hold_engaged') : t('detail.hold_released');
+                                                const suffix  = engaged
+                                                    ? (ev.held_state ? t(`detail.hold_held_${ev.held_state}`) : null)
+                                                    : ((ev.hold_reason === 'expired' || ev.hold_reason === 'cancelled')
+                                                        ? t(`detail.hold_reason_${ev.hold_reason}`) : null);
+                                                return (
+                                                    <div key={ev.event_id} className={styles.eventRow}>
+                                                        <span className={styles.eventTime}>{timeStr}</span>
+                                                        <span className={styles.eventAttr}>
+                                                            {label}{suffix ? ` — ${suffix}` : ''}
+                                                        </span>
+                                                        <span className={styles.eventSource} title={label}>
+                                                            <HandIcon size={ICON_SIZE_SM} />
+                                                        </span>
+                                                    </div>
+                                                );
+                                            }
                                             const cidParts = ev.target_cid ? parseId(ev.target_cid) : null;
                                             const attrName = ev.attr_name
                                                 ?? (cidParts ? [cidParts.cluster_id, cidParts.attribute_id].filter(x => x != null).join('.') : '');

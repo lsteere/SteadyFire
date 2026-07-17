@@ -322,7 +322,7 @@ export class Event {
         // automation sets the state, record it as the reference toggle mode
         // countermands against.
         if (initiated_by === 'physical' || initiated_by === 'ui') {
-            await this.app.DeviceService.handleUserOnOffChange(cluster_cid, new_value);
+            await this.app.DeviceService.handleUserOnOffChange(cluster_cid, new_value, initiated_by);
             // A physical/in-app ON also brings the light up at its configured
             // brightness-by-time-of-day (the server couldn't pre-set it; follow up).
             await this.app.DeviceService.applyConfiguredLevelOnPhysicalOn(cluster_cid, new_value, initiated_by);

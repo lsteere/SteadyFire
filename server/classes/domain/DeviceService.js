@@ -946,10 +946,12 @@ export class DeviceService {
      * or toggle latch). Called from Event BEFORE trigger evaluation so a routine
      * this very change would fire can't beat the suppression.
      *
-     * @param {string} cluster_cid  the on/off cluster the user just set
-     * @param {*}      new_value    resolved new state
+     * @param {string} cluster_cid   the on/off cluster the user just set
+     * @param {*}      new_value     resolved new state
+     * @param {string} [initiated_by='physical']  the acting origin ('physical' | 'ui'),
+     *                 recorded on the hold's audit event
      */
-    async handleUserOnOffChange(cluster_cid, new_value) {
+    async handleUserOnOffChange(cluster_cid, new_value, initiated_by = 'physical') {
         if (!this.isOnOffCluster(cluster_cid)) return;
 
         const state = this._onOffState(new_value);
@@ -985,7 +987,7 @@ export class DeviceService {
             const { endpoint_cid } = parseId(cluster_cid);
             const curveIntent = this.getConfiguredLevel(endpoint_cid) === 0 ? 'off' : null;
             const lastAuto    = this.LAST_AUTO_STATE[cluster_cid] ?? curveIntent;
-            if (lastAuto && state !== lastAuto) await this.engageHold(cluster_cid, state);
+            if (lastAuto && state !== lastAuto) await this.engageHold(cluster_cid, state, initiated_by);
             return;
         }
 
@@ -996,6 +998,7 @@ export class DeviceService {
             // onOverrideWindowEnded, called back from Timer on expiry/cancel).
             const { endpoint_cid } = parseId(cluster_cid);
             await this._fireIndicator(endpoint_cid, true);
+            this._logHoldEvent(cluster_cid, true, { mode: 'timer', held_state: state, seconds, initiated_by });
         }
         // seconds === 0 → override disabled for this service.
     }
@@ -1109,7 +1112,42 @@ export class DeviceService {
      * @param {string} cluster_cid
      * @param {string} state  'on' | 'off' the user is being held at
      */
-    async engageHold(cluster_cid, state) {
+    /**
+     * Record an override-hold transition in the audit log so it appears in the
+     * per-service event timeline alongside the value changes. One writer for both
+     * hold modes (toggle latch + timed window); fire-and-forget via EventLog.
+     *
+     * The hold is keyed on the on/off cluster, so target_cid = cluster_cid — it
+     * matches the endpoint prefix the event-log query scopes by.
+     *
+     * @param {string}  cluster_cid       on/off cluster the hold is keyed on
+     * @param {boolean} engaged           true = engaged, false = released
+     * @param {object}  [info]
+     * @param {string}  [info.mode]         'toggle' | 'timer'
+     * @param {string}  [info.held_state]   'on' | 'off' (engage)
+     * @param {number}  [info.seconds]      window length (timed engage)
+     * @param {string}  [info.reason]       release reason ('expired' | 'cancelled' | 'user')
+     * @param {string}  [info.initiated_by] acting origin for an engage ('physical' | 'ui')
+     */
+    _logHoldEvent(cluster_cid, engaged, info = {}) {
+        const { mode, held_state = null, seconds = null, reason = null, initiated_by = null } = info;
+        // Timer expiry is the system letting go; every other transition is the user.
+        const byTimer = reason === 'expired';
+        const metadata = { mode };
+        if (held_state) metadata.held_state = held_state;
+        if (seconds)    metadata.seconds    = seconds;
+        if (reason)     metadata.reason     = reason;
+        this.app.EventLog?.record({
+            event_type:   'override_hold',
+            source:       byTimer ? 'system' : 'user',
+            target_cid:   cluster_cid,
+            new_value:    engaged ? 'engaged' : 'released',
+            initiated_by: engaged ? (initiated_by ?? 'physical') : (byTimer ? 'timer' : 'physical'),
+            metadata,
+        });
+    }
+
+    async engageHold(cluster_cid, state, initiated_by = 'physical') {
         const { endpoint_cid } = parseId(cluster_cid);
         const held_since = new Date().toISOString();
         this.OVERRIDE_HELD[cluster_cid] = { held_state: state, held_since };
@@ -1128,6 +1166,7 @@ export class DeviceService {
             `User override hold engaged on ${cluster_cid} (held ${state}) — routines suppressed until the user flips it back`);
 
         await this._fireIndicator(endpoint_cid, true);
+        this._logHoldEvent(cluster_cid, true, { mode: 'toggle', held_state: state, initiated_by });
 
         this.app.broadcastEvent(EVENTS.OVERRIDE_HOLD_CHANGED, {
             cluster_cid, endpoint_cid, active: true, held_state: state, held_since,
@@ -1158,6 +1197,7 @@ export class DeviceService {
             `User override hold released on ${cluster_cid} (reason: ${reason}) — routines may control it again`);
 
         await this._fireIndicator(endpoint_cid, false);
+        this._logHoldEvent(cluster_cid, false, { mode: 'toggle', reason });
 
         this.app.broadcastEvent(EVENTS.OVERRIDE_HOLD_CHANGED, {
             cluster_cid, endpoint_cid, active: false,
@@ -1173,10 +1213,12 @@ export class DeviceService {
      * skipped there so the indicator stays on across it.
      *
      * @param {string} cluster_cid  the on/off cluster the window was keyed on
+     * @param {string} [reason='expired']  'expired' (ran out) | 'cancelled' (ended early)
      */
-    async onOverrideWindowEnded(cluster_cid) {
+    async onOverrideWindowEnded(cluster_cid, reason = 'expired') {
         const { endpoint_cid } = parseId(cluster_cid);
         await this._fireIndicator(endpoint_cid, false);
+        this._logHoldEvent(cluster_cid, false, { mode: 'timer', reason });
     }
 
     /**

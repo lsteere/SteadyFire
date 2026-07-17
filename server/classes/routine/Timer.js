@@ -227,7 +227,7 @@ export class Timer {
         // internal re-arm delete (armOverride replacing its own active window) —
         // the fresh window keeps the indicator on, so skip the off there.
         if (timer.timer_type === 'override' && reason !== 'auto') {
-            await this.app.DeviceService.onOverrideWindowEnded(timer.target_cid);
+            await this.app.DeviceService.onOverrideWindowEnded(timer.target_cid, 'cancelled');
         }
 
         this.app.broadcastEvent(EVENTS.TIMER_CANCELLED, {

@@ -375,7 +375,7 @@ export function deviceHandlers(app) {
 
             const epLikeClause  = endpoint_cids.map(() => 'target_cid LIKE ?').join(' OR ');
             const nodeInClause  = node_cids.map(() => '?').join(', ');
-            const whereClause   = `(((${epLikeClause}) AND event_type = 'attribute_change')`
+            const whereClause   = `(((${epLikeClause}) AND event_type IN ('attribute_change', 'override_hold'))`
                                 + ` OR (target_cid IN (${nodeInClause}) AND event_type = 'node_status'))`;
             const whereParams   = [...endpoint_cids.map(ep => `${ep}.%`), ...node_cids];
 
@@ -427,6 +427,14 @@ export function deviceHandlers(app) {
                         ? ev.new_value.charAt(0).toUpperCase() + ev.new_value.slice(1)
                         : null;
                     return { ...ev, attr_name: 'Connection', display_value: display };
+                }
+                // Override-hold rows: surface the transition detail (mode, held
+                // state, release reason) as flat fields so the client renders a
+                // proper "Hold engaged/released" line without parsing metadata.
+                if (ev.event_type === 'override_hold') {
+                    let meta = {};
+                    try { meta = ev.metadata ? JSON.parse(ev.metadata) : {}; } catch { /* ignore */ }
+                    return { ...ev, hold_mode: meta.mode ?? null, held_state: meta.held_state ?? null, hold_reason: meta.reason ?? null };
                 }
                 if (!ev.target_cid) return ev;
                 const { protocol, cluster_id, attribute_id, depth } = parseId(ev.target_cid);
