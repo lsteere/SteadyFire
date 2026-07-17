@@ -10,6 +10,16 @@
 // adds a history entry; browser back / close route through history.back() so
 // the popstate listener is the single place the stack is reduced.
 //
+// Two guards keep the stack bounded so it can't grow without limit:
+//   * Collapse-on-revisit — pushing a page that is already on the stack (same
+//     destination, not a fresh editor instance) unwinds back to the existing
+//     copy instead of stacking a duplicate. This kills navigation loops such as
+//     service → device_catalog → service → device_catalog … which are the real
+//     source of unbounded growth (mirrors iOS singleTop / Android CLEAR_TOP).
+//   * Safety cap — a high ceiling (MAX_STACK) that drops the oldest entries
+//     just above the pinned root. A pure runaway backstop; it should never fire
+//     in normal use now that loops collapse.
+//
 // Returns:
 //   pageStack         — the current stack (array of descriptors)
 //   currentPage       — the top descriptor (the visible page)
@@ -25,6 +35,20 @@ import { useState, useRef, useEffect } from 'react';
 export const STACK_KEY = 'auto_page_stack';
 const ROOT_PAGE  = 'favorites';
 const rootStack  = () => [{ page: ROOT_PAGE }];
+
+// Runaway backstop only — collapse-on-revisit keeps normal use far below this.
+const MAX_STACK  = 50;
+
+// Two descriptors point at the same destination when they serialize identically.
+// Editors carry a unique `_editKey: Date.now()` so distinct editor instances
+// never compare equal (they always push a fresh page); pure navigation pages,
+// built the same way at a single call site, compare equal and so collapse.
+// A non-serializable descriptor (circular payload) falls back to "not equal",
+// i.e. it just pushes — the safe default.
+function _sameDestination(a, b) {
+    try { return JSON.stringify(a) === JSON.stringify(b); }
+    catch { return false; }
+}
 
 export function useNavStack() {
     // Initialized eagerly from sessionStorage so a full page reload (PWA restart,
@@ -46,11 +70,37 @@ export function useNavStack() {
     // block back-navigation (e.g. the routine editor confirming unsaved changes).
     const navGuardRef = useRef(null);
 
+    // Number of upcoming popstate events to swallow. Collapse-on-revisit unwinds
+    // history with a single history.go(delta), which fires exactly one popstate
+    // echo; we reduce the stack ourselves, so that echo must be ignored rather
+    // than pop a further entry. A counter (not a time window) means we never
+    // accidentally eat a genuine, fast back-button press.
+    const skipPopRef = useRef(0);
+
     const currentPage = pageStack[pageStack.length - 1];
 
     function pushPage(descriptor) {
-        history.pushState({ depth: pageStackRef.current.length }, '');
-        setPageStack(prev => [...prev, descriptor]);
+        const stack = pageStackRef.current;
+
+        // Collapse-on-revisit: if this destination is already on the stack,
+        // unwind back to it instead of stacking a duplicate.
+        const existingIdx = stack.findIndex(p => _sameDestination(p, descriptor));
+        if (existingIdx >= 0) {
+            const delta = existingIdx - (stack.length - 1); // <= 0
+            if (delta === 0) return;                         // already on top
+            skipPopRef.current += 1;                         // swallow the go() echo
+            history.go(delta);
+            setPageStack(stack.slice(0, existingIdx + 1));
+            return;
+        }
+
+        history.pushState({ depth: stack.length }, '');
+        setPageStack(prev => {
+            const next = [...prev, descriptor];
+            if (next.length <= MAX_STACK) return next;
+            // Runaway guard: keep the pinned root plus the most recent pages.
+            return [next[0], ...next.slice(next.length - MAX_STACK + 1)];
+        });
     }
 
     function popPage() {
@@ -90,6 +140,9 @@ export function useNavStack() {
 
         const onPopState = () => {
             if (Date.now() < suppressUntil) return;
+            // Echo from a collapse-on-revisit history.go — the stack was already
+            // reduced by pushPage, so this event must not pop a further entry.
+            if (skipPopRef.current > 0) { skipPopRef.current -= 1; return; }
             if (navGuardRef.current && !navGuardRef.current()) {
                 // A page blocked the pop (e.g. the routine editor is confirming
                 // discard). Re-add the entry we just left so it stays put.
