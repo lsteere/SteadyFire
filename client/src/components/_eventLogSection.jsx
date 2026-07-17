@@ -217,13 +217,23 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                                             const rawVal   = ev.new_value != null ? String(ev.new_value) : null;
                                             const dispVal  = ev.display_value
                                                 ?? (ev.attr_type ? (formatAttributeValue(ev.new_value, ev.attr_type, settings) ?? rawVal) : rawVal);
+                                            // Range prefix: a coalesced ramp (or any change with a
+                                            // distinct prior value) reads "old → new" so the whole
+                                            // transition is visible, not just where it landed.
+                                            const rawOld   = ev.old_value != null ? String(ev.old_value) : null;
+                                            const dispOld  = rawOld == null ? null
+                                                : (ev.attr_type ? (formatAttributeValue(ev.old_value, ev.attr_type, settings) ?? rawOld) : rawOld);
+                                            const showRange = dispOld != null && dispVal != null && dispOld !== dispVal;
                                             return (
                                                 <div key={ev.event_id} className={styles.eventRow}>
                                                     <span className={styles.eventTime}>{timeStr}</span>
                                                     <span className={styles.eventAttr}>
                                                         {formatPascalCase(attrName)}
                                                         {dispVal != null && (
-                                                            <>{' : '}<span className={styles.eventValue}>{dispVal}</span></>
+                                                            <>{' : '}
+                                                                {showRange && <span className="dim">{dispOld} → </span>}
+                                                                <span className={styles.eventValue}>{dispVal}</span>
+                                                            </>
                                                         )}
                                                     </span>
                                                     {/* Origin icon is the last element so its right edge

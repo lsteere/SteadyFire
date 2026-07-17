@@ -332,6 +332,7 @@ export class Event {
 
         const target_cid  = `${cluster_cid}.${attribute_id}`;
         const log_changes = attrDef?.log_changes === 1;
+        const coalesce    = attrDef?.coalesce_transitions === 1;
 
         // Continuous numeric readings (illuminance, temperature, level, …) are
         // time-series telemetry, not discrete audit events: route them to the
@@ -367,9 +368,14 @@ export class Event {
         // event_log (it lives in the telemetry store), and an unaudited change
         // (log_changes=0) is not written here. Either may still be anchored
         // lazily below if it trips a trigger — a server action must be auditable.
+        //
+        // Transition-coalescing attributes (dimmer ramps) collapse a burst to a
+        // single settled row: recordAudit returns false while a change is HELD
+        // in a burst and is not yet a durable audit anchor.
         const auditedNow = log_changes && !isTelemetry;
+        let auditAnchored = false;
         if (auditedNow) {
-            this.app.EventLog.record(eventEntry);
+            auditAnchored = this.app.EventLog.recordAudit(eventEntry, coalesce);
         }
 
         // Echo of our own routine-initiated write: skip trigger evaluation to
@@ -384,10 +390,11 @@ export class Event {
 
             // A change that tripped a trigger is a server action and must be
             // auditable — anchor it in event_log now (unless it was already
-            // written above) so the trigger's parent_event_id resolves. This
-            // overrides log_changes/telemetry routing for action-causing changes.
-            if (fired && !auditedNow) {
-                this.app.EventLog.record(eventEntry);
+            // durably written above) so the trigger's parent_event_id resolves.
+            // This overrides log_changes/telemetry routing AND coalescing: a
+            // held mid-ramp value that caused an action still gets its own row.
+            if (fired && !auditAnchored) {
+                this.app.EventLog.recordAnchor(eventEntry);
             }
         } catch (err) {
             log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Trigger evaluation failed: ${err.message}`);

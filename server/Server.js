@@ -617,6 +617,10 @@ class AutoServer {
         if (this.Matter)   await this.Matter.disconnect();
         if (this.YoLink)   await this.YoLink.disconnect();
 
+        // Flush any pending transition-coalescing bursts so an in-flight ramp's
+        // settled value is written rather than lost with the process.
+        this.EventLog?.flushAll();
+
         // Drain any setImmediate callbacks (e.g. deferred EventLog writes) that
         // were queued during disconnect before the database connection closes.
         await new Promise(resolve => setImmediate(resolve));
