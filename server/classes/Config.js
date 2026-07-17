@@ -134,8 +134,24 @@ export class Config {
             reloaded.push('region');
         }
 
-        // piper_model, sounds_dir, audio_devices, session — read at call
-        // time, no reinit needed.
+        if (patch.health) {
+            this.App.Health?.reload();
+            reloaded.push('health');
+        }
+
+        if (patch.telemetry) {
+            this.App.TelemetryPoller?.reload();
+            reloaded.push('telemetry');
+        }
+
+        if (patch.maintenance) {
+            this.App.Maintenance?.reload();
+            reloaded.push('maintenance');
+        }
+
+        // piper_model, sounds_dir, audio_devices, session,
+        // notification_defaults.repeat_suppress_seconds — read at call time,
+        // no reinit needed.
 
         if (reloaded.length > 0) {
             log(this.App, 'INFO', 'Config', `Reloaded live settings: ${reloaded.join(', ')}`);

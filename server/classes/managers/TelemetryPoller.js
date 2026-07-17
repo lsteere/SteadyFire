@@ -61,6 +61,18 @@ export class TelemetryPoller {
         }
     }
 
+    // Re-read the opt-in switch and interval from config, then re-arm. Called by
+    // App.Config after a live config.telemetry edit so enabling/disabling and
+    // interval changes take effect without a restart.
+    reload() {
+        this.stop();
+        const cfg = this.App.config?.telemetry ?? {};
+        this._enabled  = cfg.enabled === true;
+        this._pollMs   = (cfg.poll_seconds ?? 900) * 1000;
+        this._warmupMs = Math.min((cfg.warmup_seconds ?? 60) * 1000, this._pollMs);
+        this.start();
+    }
+
     // ========================================================================
     // POLL CYCLE
     // ========================================================================

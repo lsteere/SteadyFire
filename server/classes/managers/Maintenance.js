@@ -67,6 +67,26 @@ export class Maintenance {
         if (this._initialTimer) { clearTimeout(this._initialTimer); this._initialTimer = null; }
     }
 
+    // Re-read the sweep cadence from config and re-arm the interval. Called by
+    // App.Config after a live config.maintenance edit. Deliberately does NOT
+    // fire an immediate sweep (unlike start's run_on_start path) — re-arming the
+    // schedule shouldn't trigger a surprise prune just because a value changed.
+    reload() {
+        const wasRunning = !!this._timer;
+        this.stop();
+
+        const cfg = this.App.config?.maintenance ?? {};
+        this._intervalMs     = (cfg.interval_hours        ?? 6)  * 60 * 60 * 1000;
+        this._runOnStart     =  cfg.run_on_start          ?? true;
+        this._initialDelayMs = (cfg.initial_delay_seconds ?? 60) * 1000;
+
+        if (wasRunning) {
+            this._timer = setInterval(() => this._runSweep().catch(() => {}), this._intervalMs);
+            log(this.App, 'INFO', 'Maintenance',
+                `Reloaded - log retention sweep every ${this._intervalMs / 3_600_000}h`);
+        }
+    }
+
     // ========================================================================
     // SWEEP
     // ========================================================================

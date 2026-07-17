@@ -88,6 +88,17 @@ export class HealthMonitor {
         }
     }
 
+    // Re-read poll interval / fail threshold from config and re-arm the timer.
+    // Called by App.Config after a live config.health edit so tuning applies
+    // without a restart. Per-subsystem failure counters are preserved.
+    reload() {
+        this.stop();
+        const cfg = this.App.config?.health ?? {};
+        this._pollMs    = (cfg.poll_seconds  ?? 30) * 1000;
+        this._threshold = cfg.fail_threshold ?? 2;
+        this.start();
+    }
+
     // ========================================================================
     // CHECK CYCLE
     // ========================================================================

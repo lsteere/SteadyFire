@@ -59,9 +59,18 @@
         "gateway": null
     },
 
+    "telemetry": {
+        "enabled": false,
+        "poll_seconds": 900
+    },
+
+    "maintenance": {
+        "interval_hours": 6,
+        "run_on_start": true,
+        "initial_delay_seconds": 60
+    },
+
     "notification_defaults": {
-        "audio": { "is_active": false, "alsa_device": "" },
-        "email": { "is_active": false, "recipients": "all" },
-        "sms":   { "is_active": false, "recipients": "all" }
+        "repeat_suppress_seconds": 300
     }
 }

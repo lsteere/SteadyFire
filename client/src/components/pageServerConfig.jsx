@@ -22,6 +22,7 @@ import SwipeRow           from './_swipeRow.jsx';
 import CollapseCard            from './_collapseCard.jsx';
 import Gate                    from './_gate.jsx';
 import PasswordInput           from './_passwordInput.jsx';
+import HelpButton, { HelpBody } from './_helpBody.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
 // Browser geolocation is only exposed in a secure context (HTTPS or localhost).
@@ -78,6 +79,22 @@ function InlineTestError({ msg }) {
     return (
         <span style={{ color: 'var(--danger)', fontSize: '0.875rem', minWidth: 0, overflowWrap: 'anywhere' }}>
             {msg}
+        </span>
+    );
+}
+
+// A field label paired with an ⓘ info affordance. Tapping the ⓘ opens the shared
+// help bottom-sheet with a concise, plain-English description of the setting.
+// Used for every element on the Advanced card. `className` defaults to the dim
+// small-caps label style; pass "" for a plain toggle-row label.
+function FieldInfo({ labelKey, descKey, className = 'dim font-sm' }) {
+    const { t } = useT();
+    return (
+        <span className={className} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'normal' }}>
+            {t(labelKey)}
+            <HelpButton title={t(labelKey)}>
+                <HelpBody lead={t(descKey)} />
+            </HelpButton>
         </span>
     );
 }
@@ -201,6 +218,26 @@ function normalizePolicy(raw) {
     return out;
 }
 
+// Flatten the four "advanced" tuning groups into one editable draft. Numeric
+// fields are strings for the <input type=number> controls; booleans stay
+// boolean. Mirrors config.health / telemetry / maintenance / notification_defaults.
+function advancedFromConfig(c) {
+    return {
+        session_token_expiry_days:  String(c?.session?.token_expiry_days ?? 90),
+        user_override_minutes:      String(Math.round((c?.user_override_default_seconds ?? 0) / 60)),
+        watch_parallel:             (c?.watches?.execution_mode ?? 'parallel') === 'parallel',
+        health_poll_seconds:        String(c?.health?.poll_seconds        ?? 30),
+        health_fail_threshold:      String(c?.health?.fail_threshold      ?? 2),
+        health_gateway:             c?.health?.gateway ?? '',
+        telemetry_enabled:          c?.telemetry?.enabled === true,
+        telemetry_poll_seconds:     String(c?.telemetry?.poll_seconds     ?? 900),
+        maintenance_interval_hours: String(c?.maintenance?.interval_hours ?? 6),
+        maintenance_run_on_start:   c?.maintenance?.run_on_start ?? true,
+        notif_repeat_suppress_seconds:
+            String(c?.notification_defaults?.repeat_suppress_seconds ?? 300),
+    };
+}
+
 // ---- Main component ---------------------------------------------------------
 
 export default function ServerConfigPage({ open, send, onClose, connStatus, onOpenMatter, onOpenYoLink, onOpenSpecialDates, onOpenSecurityPolicy, onOpenDeviceCatalog, navGuardRef, active }) {
@@ -220,39 +257,35 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
     const [audioDevices,    setAudioDevices]    = useState([]);
     const [defaultDeviceId, setDefaultDeviceId] = useState(null);
     const [volume,          setVolume]          = useState(80);
-    const [sessionDraft, setSessionDraft] = useState({});
     const [networkDraft, setNetworkDraft] = useState({});
     const [inviteDraft,  setInviteDraft]  = useState({});
     const [publicUrl,    setPublicUrl]    = useState('');     // auto-detected LAN URL, read-only
     const [policyDraft,  setPolicyDraft]  = useState(null);   // offline_policy
     const [locationDraft, setLocationDraft] = useState({ latitude: '', longitude: '' });
-    const [overrideDraft, setOverrideDraft] = useState('');   // user_override default, minutes
-    const [watchModeDraft, setWatchModeDraft] = useState('parallel');   // watches.execution_mode
+    // Advanced card: session, user-override, watch mode, health, telemetry,
+    // maintenance, notification tuning — one flat draft, one save.
+    const [advancedDraft, setAdvancedDraft] = useState(null);
 
     // Saving + error state per section
     const [dbSaving,      setDbSaving]      = useState(false);
     const [emailSaving,   setEmailSaving]   = useState(false);
     const [ttsSaving,     setTtsSaving]     = useState(false);
     const [audioSaving,   setAudioSaving]   = useState(false);
-    const [sessionSaving, setSessionSaving] = useState(false);
     const [networkSaving, setNetworkSaving] = useState(false);
     const [inviteSaving,  setInviteSaving]  = useState(false);
     const [policySaving,  setPolicySaving]  = useState(false);
     const [locationSaving, setLocationSaving] = useState(false);
-    const [overrideSaving, setOverrideSaving] = useState(false);
-    const [watchModeSaving, setWatchModeSaving] = useState(false);
+    const [advancedSaving, setAdvancedSaving] = useState(false);
 
     const [dbError,      setDbError]      = useState('');
     const [emailError,   setEmailError]   = useState('');
     const [ttsError,     setTtsError]     = useState('');
     const [audioError,   setAudioError]   = useState('');
-    const [sessionError, setSessionError] = useState('');
     const [networkError, setNetworkError] = useState('');
     const [inviteError,  setInviteError]  = useState('');
     const [policyError,  setPolicyError]  = useState('');
     const [locationError, setLocationError] = useState('');
-    const [overrideError, setOverrideError] = useState('');
-    const [watchModeError, setWatchModeError] = useState('');
+    const [advancedError, setAdvancedError] = useState('');
     const [locating,      setLocating]      = useState(false);  // browser geolocation in progress
     const [citySearch,    setCitySearch]    = useState('');     // free-text place query
     const [cityResults,   setCityResults]   = useState(null);   // null = not searched; [] = no matches
@@ -358,9 +391,6 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 setAudioDevices(c.audio_devices ?? []);
                 setDefaultDeviceId(c.default_audio_device ?? null);
                 setVolume(c.default_volume ?? 80);
-                setSessionDraft({ token_expiry_days: String(c.session?.token_expiry_days ?? 90) });
-                setOverrideDraft(String(Math.round((c.user_override_default_seconds ?? 0) / 60)));
-                setWatchModeDraft(c.watches?.execution_mode ?? 'parallel');
                 setNetworkDraft({ port: c.port ?? 8080, pwaPort: c.pwaPort ?? 8443 });
                 setInviteDraft({
                     invite_expiry_days: String(c.invite?.invite_expiry_days ?? 7),
@@ -368,6 +398,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 });
                 setPublicUrl(result.public_url_effective ?? '');
                 setPolicyDraft(normalizePolicy(c.offline_policy));
+                setAdvancedDraft(advancedFromConfig(c));
                 setLocationDraft({
                     latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
                     longitude: c.location?.longitude != null ? String(c.location.longitude) : '',
@@ -410,15 +441,6 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
         volume !== (configRef.default_volume ?? 80)
     );
 
-    const sessionDirty = configRef !== null &&
-        parseInt(sessionDraft.token_expiry_days, 10) !== (configRef.session?.token_expiry_days ?? 90);
-
-    const overrideDirty = configRef !== null &&
-        (parseInt(overrideDraft, 10) || 0) * 60 !== (configRef.user_override_default_seconds ?? 0);
-
-    const watchModeDirty = configRef !== null &&
-        watchModeDraft !== (configRef.watches?.execution_mode ?? 'parallel');
-
     const networkDirty = configRef !== null && JSON.stringify(networkDraft) !== JSON.stringify({
         port:    configRef.port    ?? 8080,
         pwaPort: configRef.pwaPort ?? 8443,
@@ -433,6 +455,9 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
     const policyDirty = configRef !== null && policyDraft !== null
         && JSON.stringify(policyDraft) !== JSON.stringify(normalizePolicy(configRef.offline_policy));
 
+    const advancedDirty = configRef !== null && advancedDraft !== null
+        && JSON.stringify(advancedDraft) !== JSON.stringify(advancedFromConfig(configRef));
+
     const locationDirty = configRef !== null && (
         (locationDraft.latitude  ?? '') !== (configRef.location?.latitude  != null ? String(configRef.location.latitude)  : '') ||
         (locationDraft.longitude ?? '') !== (configRef.location?.longitude != null ? String(configRef.location.longitude) : '')
@@ -443,9 +468,9 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
     // changes must not batch with trivial ones), but leaving the page with ANY
     // section dirty prompts before the drafts are lost.
 
-    const anyDirty = dbDirty || emailDirty || ttsDirty || audioDirty || sessionDirty
-        || overrideDirty || watchModeDirty || networkDirty || inviteDirty
-        || policyDirty || locationDirty;
+    const anyDirty = dbDirty || emailDirty || ttsDirty || audioDirty
+        || networkDirty || inviteDirty
+        || policyDirty || locationDirty || advancedDirty;
     const isDirtyRef = useRef(false);
     useEffect(() => { isDirtyRef.current = anyDirty; }, [anyDirty]);
 
@@ -637,34 +662,50 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
         }));
     }
 
-    async function saveSession() {
-        setSessionSaving(true); setSessionError('');
+    async function saveAdvanced() {
+        setAdvancedSaving(true); setAdvancedError('');
         try {
-            const session_patch = { token_expiry_days: parseInt(sessionDraft.token_expiry_days, 10) };
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { session: session_patch } });
-            setConfigRef(prev => ({ ...prev, session: { ...prev.session, ...session_patch } }));
-        } catch (e) { setSessionError(e.message || t('common.save_failed')); }
-        finally { setSessionSaving(false); }
-    }
-
-    async function saveOverride() {
-        setOverrideSaving(true); setOverrideError('');
-        try {
-            const seconds = (parseInt(overrideDraft, 10) || 0) * 60;
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { user_override_default_seconds: seconds } });
-            setConfigRef(prev => ({ ...prev, user_override_default_seconds: seconds }));
-        } catch (e) { setOverrideError(e.message || t('common.save_failed')); }
-        finally { setOverrideSaving(false); }
-    }
-
-    async function saveWatchMode() {
-        setWatchModeSaving(true); setWatchModeError('');
-        try {
-            const watches = { execution_mode: watchModeDraft };
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { watches } });
-            setConfigRef(prev => ({ ...prev, watches: { ...prev.watches, ...watches } }));
-        } catch (e) { setWatchModeError(e.message || t('common.save_failed')); }
-        finally { setWatchModeSaving(false); }
+            const d = advancedDraft;
+            const patch = {
+                session: {
+                    token_expiry_days: Math.max(1, parseInt(d.session_token_expiry_days, 10) || 90),
+                },
+                user_override_default_seconds:
+                    Math.max(0, parseInt(d.user_override_minutes, 10) || 0) * 60,
+                watches: {
+                    execution_mode: d.watch_parallel ? 'parallel' : 'serial',
+                },
+                health: {
+                    poll_seconds:   Math.max(1, parseInt(d.health_poll_seconds, 10)   || 30),
+                    fail_threshold: Math.max(1, parseInt(d.health_fail_threshold, 10) || 2),
+                    gateway:        d.health_gateway.trim() || null,
+                },
+                telemetry: {
+                    enabled:      !!d.telemetry_enabled,
+                    poll_seconds: Math.max(1, parseInt(d.telemetry_poll_seconds, 10) || 900),
+                },
+                maintenance: {
+                    interval_hours: Math.max(1, parseInt(d.maintenance_interval_hours, 10) || 6),
+                    run_on_start:   !!d.maintenance_run_on_start,
+                },
+                notification_defaults: {
+                    repeat_suppress_seconds:
+                        Math.max(0, parseInt(d.notif_repeat_suppress_seconds, 10) || 0),
+                },
+            };
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch });
+            setConfigRef(prev => ({
+                ...prev,
+                session:                       { ...prev.session, ...patch.session },
+                user_override_default_seconds: patch.user_override_default_seconds,
+                watches:                       { ...prev.watches, ...patch.watches },
+                health:                        { ...prev.health, ...patch.health },
+                telemetry:                     { ...prev.telemetry, ...patch.telemetry },
+                maintenance:                   { ...prev.maintenance, ...patch.maintenance },
+                notification_defaults:         { ...prev.notification_defaults, ...patch.notification_defaults },
+            }));
+        } catch (e) { setAdvancedError(e.message || t('common.save_failed')); }
+        finally { setAdvancedSaving(false); }
     }
 
     async function saveNetwork() {
@@ -1302,72 +1343,6 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </div>
                 </CollapseCard>
 
-                {/* ── Session ──────────────────────────────────────────────── */}
-                <CollapseCard title={t('serverconfig.session')} persistKey="serverconfig.session">
-
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
-                        <span className="dim font-sm">{t('serverconfig.token_expiry')}</span>
-                        <input
-                            type="number"
-                            value={sessionDraft.token_expiry_days ?? ''}
-                            min={1}
-                            onChange={e => setSessionDraft(prev => ({ ...prev, token_expiry_days: e.target.value }))}
-                        />
-                    </div>
-
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
-                        <SectionError msg={sessionError} />
-                        <SaveRow dirty={sessionDirty} saving={sessionSaving} onSave={saveSession} />
-                    </div>
-                </CollapseCard>
-
-                {/* ── User Override ────────────────────────────────────────── */}
-                <CollapseCard title={t('serverconfig.user_override')} persistKey="serverconfig.user_override">
-
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
-                        <span className="dim font-sm">{t('serverconfig.override_default')}</span>
-                        <input
-                            type="number"
-                            value={overrideDraft}
-                            min={0}
-                            onChange={e => setOverrideDraft(e.target.value)}
-                        />
-                        <span className="dim font-sm" style={{ whiteSpace: 'normal' }}>{t('serverconfig.override_default_hint')}</span>
-                    </div>
-
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
-                        <SectionError msg={overrideError} />
-                        <SaveRow dirty={overrideDirty} saving={overrideSaving} onSave={saveOverride} />
-                    </div>
-                </CollapseCard>
-
-                {/* ── Watch Execution ──────────────────────────────────────── */}
-                <CollapseCard title={t('serverconfig.watch_execution')} persistKey="serverconfig.watch_execution">
-
-                    <label className="drawer-item drawer-item--spread">
-                        <span>{t('serverconfig.watch_parallel')}</span>
-                        <span className="toggle-switch">
-                            <input
-                                type="checkbox"
-                                checked={watchModeDraft === 'parallel'}
-                                onChange={e => setWatchModeDraft(e.target.checked ? 'parallel' : 'serial')}
-                            />
-                            <span className="toggle-slider" />
-                        </span>
-                    </label>
-
-                    <div className="drawer-item" style={{ fontSize: '0.85rem', whiteSpace: 'normal' }}>
-                        <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t('common.warning')}</span>
-                        {' '}
-                        <span className="dim">{t('serverconfig.watch_execution_warning')}</span>
-                    </div>
-
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
-                        <SectionError msg={watchModeError} />
-                        <SaveRow dirty={watchModeDirty} saving={watchModeSaving} onSave={saveWatchMode} />
-                    </div>
-                </CollapseCard>
-
                 {/* ── Home Location ────────────────────────────────────────── */}
                 <CollapseCard title={t('serverconfig.home_location')} persistKey="serverconfig.location">
 
@@ -1548,6 +1523,112 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     <div style={{ padding: '0.75rem 1rem' }}>
                         <SectionError msg={policyError} />
                         <SaveRow dirty={policyDirty} saving={policySaving} onSave={savePolicy} />
+                    </div>
+                </CollapseCard>
+                )}
+
+                {/* ── Advanced ─────────────────────────────────────────────── */}
+                {advancedDraft && (
+                <CollapseCard title={t('serverconfig.advanced')} persistKey="serverconfig.advanced">
+
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                        {t('serverconfig.advanced_hint')}
+                    </div>
+
+                    {/* General */}
+                    <div className="drawer-divider" />
+                    <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_general')}</div>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <FieldInfo labelKey="serverconfig.token_expiry" descKey="serverconfig.help_token_expiry" />
+                        <input type="number" min={1} value={advancedDraft.session_token_expiry_days}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, session_token_expiry_days: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <FieldInfo labelKey="serverconfig.override_default" descKey="serverconfig.help_override_default" />
+                        <input type="number" min={0} value={advancedDraft.user_override_minutes}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, user_override_minutes: e.target.value }))} />
+                    </div>
+                    <label className="drawer-item drawer-item--spread">
+                        <FieldInfo labelKey="serverconfig.watch_parallel" descKey="serverconfig.help_watch_parallel" className="" />
+                        <span className="toggle-switch">
+                            <input type="checkbox" checked={!!advancedDraft.watch_parallel}
+                                onChange={e => setAdvancedDraft(p => ({ ...p, watch_parallel: e.target.checked }))} />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+                    {advancedDraft.watch_parallel && (
+                        <div className="drawer-item" style={{ fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                            <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t('common.warning')}</span>
+                            {' '}
+                            <span className="dim">{t('serverconfig.watch_execution_warning')}</span>
+                        </div>
+                    )}
+
+                    {/* Health monitor */}
+                    <div className="drawer-divider" />
+                    <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_health')}</div>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <FieldInfo labelKey="serverconfig.adv_health_poll" descKey="serverconfig.help_health_poll" />
+                        <input type="number" min={1} value={advancedDraft.health_poll_seconds}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, health_poll_seconds: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <FieldInfo labelKey="serverconfig.adv_health_threshold" descKey="serverconfig.help_health_threshold" />
+                        <input type="number" min={1} value={advancedDraft.health_fail_threshold}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, health_fail_threshold: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <FieldInfo labelKey="serverconfig.adv_health_gateway" descKey="serverconfig.help_health_gateway" />
+                        <input type="text" placeholder={t('serverconfig.adv_health_gateway_ph')} value={advancedDraft.health_gateway}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, health_gateway: e.target.value }))} />
+                    </div>
+
+                    {/* Telemetry */}
+                    <div className="drawer-divider" />
+                    <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_telemetry')}</div>
+                    <label className="drawer-item drawer-item--spread">
+                        <FieldInfo labelKey="serverconfig.adv_telemetry_enabled" descKey="serverconfig.help_telemetry_enabled" className="" />
+                        <span className="toggle-switch">
+                            <input type="checkbox" checked={!!advancedDraft.telemetry_enabled}
+                                onChange={e => setAdvancedDraft(p => ({ ...p, telemetry_enabled: e.target.checked }))} />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <FieldInfo labelKey="serverconfig.adv_telemetry_poll" descKey="serverconfig.help_telemetry_poll" />
+                        <input type="number" min={1} value={advancedDraft.telemetry_poll_seconds}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, telemetry_poll_seconds: e.target.value }))} />
+                    </div>
+
+                    {/* Log maintenance */}
+                    <div className="drawer-divider" />
+                    <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_maintenance')}</div>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <FieldInfo labelKey="serverconfig.adv_maintenance_interval" descKey="serverconfig.help_maintenance_interval" />
+                        <input type="number" min={1} value={advancedDraft.maintenance_interval_hours}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, maintenance_interval_hours: e.target.value }))} />
+                    </div>
+                    <label className="drawer-item drawer-item--spread">
+                        <FieldInfo labelKey="serverconfig.adv_maintenance_run_on_start" descKey="serverconfig.help_maintenance_run_on_start" className="" />
+                        <span className="toggle-switch">
+                            <input type="checkbox" checked={!!advancedDraft.maintenance_run_on_start}
+                                onChange={e => setAdvancedDraft(p => ({ ...p, maintenance_run_on_start: e.target.checked }))} />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+
+                    {/* Notifications */}
+                    <div className="drawer-divider" />
+                    <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_notifications')}</div>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <FieldInfo labelKey="serverconfig.adv_notif_suppress" descKey="serverconfig.help_notif_suppress" />
+                        <input type="number" min={0} value={advancedDraft.notif_repeat_suppress_seconds}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, notif_repeat_suppress_seconds: e.target.value }))} />
+                    </div>
+
+                    <div style={{ padding: '0.75rem 1rem' }}>
+                        <SectionError msg={advancedError} />
+                        <SaveRow dirty={advancedDirty} saving={advancedSaving} onSave={saveAdvanced} />
                     </div>
                 </CollapseCard>
                 )}
