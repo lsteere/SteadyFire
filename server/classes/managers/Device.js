@@ -707,9 +707,15 @@ export class Device {
         );
 
         // offline_tier is an admin-set node flag that drives offline alerting and
-        // card colour. Batch-loaded so the list stays one query, not one per node.
-        const node_rows  = await this.App.Database.all(`SELECT node_cid, offline_tier FROM node`);
-        const tierByNode = new Map(node_rows.map(r => [r.node_cid, r.offline_tier ?? 'non_critical']));
+        // card colour. date_commissioned ("first known to the system") is the
+        // fallback timestamp a card shows ("Added <date>") when its primary
+        // attribute has no recorded change yet. Both come from the DB — the
+        // in-memory node is built from protocol data, which carries no commission
+        // date for protocols whose nodes simply appear (YoLink). Batch-loaded so
+        // the list stays one query, not one per node.
+        const node_rows      = await this.App.Database.all(`SELECT node_cid, offline_tier, date_commissioned FROM node`);
+        const tierByNode     = new Map(node_rows.map(r => [r.node_cid, r.offline_tier ?? 'non_critical']));
+        const firstSeenByNode = new Map(node_rows.map(r => [r.node_cid, r.date_commissioned ?? null]));
 
         const servicesByDevice = new Map();
         for (const r of service_rows) {
@@ -769,10 +775,16 @@ export class Device {
         const allEpCids = devices.flatMap(d =>
             d.services.filter(s => s.endpoint_id > 0 && s.endpoint_cid).map(s => s.endpoint_cid)
         );
-        const tsMap = await this.getLastChangedMap(allEpCids);
+        const { byEndpoint, byAttr } = await this.getLastChangedMap(allEpCids);
         for (const dev of devices) {
+            const first_seen = firstSeenByNode.get(dev.node_cid) ?? null;
             for (const svc of dev.services) {
-                svc.last_changed = tsMap.get(svc.endpoint_cid) ?? null;
+                svc.last_changed = byEndpoint.get(svc.endpoint_cid) ?? null;
+                // Node-level first-seen, denormalised onto every service so the
+                // card can fall back to it ("Added <date>") with no prop plumbing;
+                // group/kit members reuse these service objects and inherit it.
+                svc.date_commissioned = first_seen;
+                this.stampPrimaryAttrTimestamps(svc.primary_attrs, byAttr);
             }
         }
 
@@ -943,31 +955,47 @@ export class Device {
     }
 
     /**
-     * Build a Map of endpoint_cid → most-recent attribute_change timestamp.
-     * One batch query covers every endpoint; results are aggregated in JS.
+     * Build the last-changed timestamps for a set of endpoints, at TWO
+     * granularities from one batch query:
+     *
+     *   • byAttr     — target_cid (`cluster_cid.attribute_id`) → its own most
+     *     recent change. The honest per-attribute timestamp: a displayed
+     *     attribute value is paired with the exact moment THAT attribute last
+     *     changed, never a sibling's (a leak sensor's "no leak" reading must not
+     *     borrow the WiFi-RSSI or battery report time).
+     *   • byEndpoint — endpoint_cid → most recent change across ALL its
+     *     attributes. The endpoint-level rollup, used where a single service
+     *     "last updated" is wanted rather than a specific attribute's.
+     *
      * Centralised so getAll(), the DEVICE_GET single-device assembler, and
-     * DEVICE_SYNC_STATE all derive last_changed identically.
+     * DEVICE_SYNC_STATE all derive both identically. stampPrimaryAttrTimestamps()
+     * consumes byAttr; callers wanting the rollup read byEndpoint.
      *
      * @param {string[]} endpoint_cids
-     * @returns {Promise<Map<string,string>>}
+     * @returns {Promise<{ byEndpoint: Map<string,string>, byAttr: Map<string,string> }>}
      */
     async getLastChangedMap(endpoint_cids) {
-        const tsMap = new Map();
+        const byEndpoint = new Map();
+        const byAttr     = new Map();
         const epCids = [...new Set((endpoint_cids || []).filter(Boolean))];
-        if (epCids.length === 0) return tsMap;
+        if (epCids.length === 0) return { byEndpoint, byAttr };
 
         const patterns    = epCids.map(ep => `${ep}.%`);
         const whereClause = patterns.map(() => 'target_cid LIKE ?').join(' OR ');
 
-        // Fold a result set's per-target_cid timestamps into the per-endpoint map,
-        // keeping the most recent. ISO timestamps compare correctly as strings.
+        // Fold a result set's per-target_cid timestamps into both maps, keeping
+        // the most recent. ISO timestamps compare correctly as strings.
         const merge = (rows) => {
             for (const row of rows) {
                 if (!row.last_changed) continue;
                 const { endpoint_cid: ep_cid, depth } = parseId(row.target_cid);
                 if (depth < 4) continue;
-                const cur    = tsMap.get(ep_cid);
-                if (!cur || row.last_changed > cur) tsMap.set(ep_cid, row.last_changed);
+                // Per-attribute: target_cid is already the attribute cid.
+                const curAttr = byAttr.get(row.target_cid);
+                if (!curAttr || row.last_changed > curAttr) byAttr.set(row.target_cid, row.last_changed);
+                // Per-endpoint rollup.
+                const curEp = byEndpoint.get(ep_cid);
+                if (!curEp || row.last_changed > curEp) byEndpoint.set(ep_cid, row.last_changed);
             }
         };
 
@@ -997,6 +1025,21 @@ export class Device {
             merge(telemetryRows);
         } catch { /* non-fatal — callers default last_changed to null */ }
 
-        return tsMap;
+        return { byEndpoint, byAttr };
+    }
+
+    /**
+     * Stamp each primary-attr entry with its OWN last-changed timestamp from a
+     * getLastChangedMap byAttr map, so a displayed value carries the moment that
+     * exact attribute changed — never a sibling attribute's. null when the
+     * attribute has no recorded history (we show no time rather than a wrong one).
+     *
+     * @param {object[]} primary_attrs
+     * @param {Map<string,string>} byAttr
+     */
+    stampPrimaryAttrTimestamps(primary_attrs, byAttr) {
+        for (const attr of primary_attrs || []) {
+            attr.last_changed = byAttr.get(`${attr.cluster_cid}.${attr.attribute_id}`) ?? null;
+        }
     }
 }

@@ -26,7 +26,7 @@
 //   <ServiceCard … standalone={{ label, locationName, protocol, isThread,
 //       wifiRssi, battery, offlineSince, dragHandle }} />
 
-import { formatDateTime, formatElapsedSince, serviceLabel, offlineWarns, cardStatusFor } from '../utils/helpers.js';
+import { formatElapsedSince, serviceLabel, offlineWarns, cardStatusFor, serviceTimestampLabel } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton } from '../utils/Icons.jsx';
@@ -49,7 +49,12 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
         const dv = levelAttr.display_value;
         return (dv && String(dv).endsWith('%')) ? dv : null;
     })();
-    const lastChanged = formatDateTime(svc.last_changed, settings);
+    // Timestamp must belong to the ATTRIBUTE shown (the primary/headline reading
+    // the icon represents), not the endpoint's most-recent change across ALL its
+    // attributes — otherwise a leak sensor's "no leak" reading borrows the time a
+    // sibling attribute (WiFi RSSI, battery) last reported. When that attribute
+    // has no recorded history, falls back to the device's first-seen ("Added …").
+    const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t);
 
     // Standalone carries the parent device's chrome; embedded shows the bare
     // service name only.

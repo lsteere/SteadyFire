@@ -34,7 +34,7 @@ export function deviceHandlers(app) {
         // sync). offline_since is the timestamp of the last offline transition,
         // read from the node_status event log (last_seen is not reliable).
         const node_row    = await app.Database.get(
-            `SELECT offline_tier FROM node WHERE node_cid = ?`, [dev.node_cid]);
+            `SELECT offline_tier, date_commissioned FROM node WHERE node_cid = ?`, [dev.node_cid]);
         const offline_since = (node?.status !== 1)
             ? (await app.Database.get(
                 `SELECT MAX(timestamp) AS ts FROM event_log
@@ -47,9 +47,14 @@ export function deviceHandlers(app) {
 
         // Attach last_changed timestamp to each service (shared with Device.getAll)
         const epCids = services.filter(s => s.endpoint_id > 0 && s.endpoint_cid).map(s => s.endpoint_cid);
-        const tsMap  = await app.Device.getLastChangedMap(epCids);
+        const { byEndpoint, byAttr } = await app.Device.getLastChangedMap(epCids);
+        const first_seen = node_row?.date_commissioned ?? null;
         for (const svc of services) {
-            svc.last_changed = tsMap.get(svc.endpoint_cid) ?? null;
+            svc.last_changed = byEndpoint.get(svc.endpoint_cid) ?? null;
+            // Node-level first-seen on every service — the card's fallback
+            // timestamp source (same as Device.getAll()).
+            svc.date_commissioned = first_seen;
+            app.Device.stampPrimaryAttrTimestamps(svc.primary_attrs, byAttr);
         }
 
         return {
@@ -466,12 +471,13 @@ export function deviceHandlers(app) {
                 }
             }
 
-            // Attach last_changed per endpoint so a reconnect/reload refreshes the
-            // card timestamp too — not just the value. Without this the client
-            // keeps the stale cached last_changed on every reconnect.
-            const tsMap = await app.Device.getLastChangedMap([...new Set(states.map(s => s.endpoint_cid))]);
+            // Attach each attribute's OWN last_changed so a reconnect/reload
+            // refreshes the card timestamp too — not just the value — and pairs
+            // it with the exact attribute shown, never a sibling's. Without this
+            // the client keeps the stale cached last_changed on every reconnect.
+            const { byAttr } = await app.Device.getLastChangedMap([...new Set(states.map(s => s.endpoint_cid))]);
             for (const s of states) {
-                s.last_changed = tsMap.get(s.endpoint_cid) ?? null;
+                s.last_changed = byAttr.get(`${s.cluster_cid}.${s.attribute_id}`) ?? null;
             }
 
             return { states };

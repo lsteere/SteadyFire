@@ -13,7 +13,7 @@ import { useLabel }                    from '../context/LabelContext.jsx';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import {
     formatAttributeValue,
-    formatDateTime,
+    serviceTimestampLabel,
     applyClusterStateToDevices,
     deviceLabel,
     serviceLabel,
@@ -951,7 +951,10 @@ export default function ServiceDetailPage({
                         {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, thermoDisplay }) => {
                             const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
                             if (CustomControl) {
-                                const lastChanged = svc.last_changed ?? null;
+                                // The headline attribute's OWN change time; falls back
+                                // to the device's first-seen ("Added …") when it has
+                                // no recorded change — never a sibling attribute's time.
+                                const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t);
                                 return (
                                     <div key={svc.endpoint_cid} className={styles.serviceColumn}>
                                         <CustomControl
@@ -961,7 +964,7 @@ export default function ServiceDetailPage({
                                         />
                                         {lastChanged && (
                                             <span className="font-md dim">
-                                                {formatDateTime(lastChanged, settings)}
+                                                {lastChanged}
                                             </span>
                                         )}
                                     </div>
@@ -973,7 +976,10 @@ export default function ServiceDetailPage({
                                         ?? primaryAttr.display_value
                                         ?? String(primaryAttr.value ?? ''))
                                     : null);
-                            const lastChanged = svc.last_changed ?? null;
+                            // The headline attribute's OWN change time; falls back to
+                            // the device's first-seen ("Added …") when it has no
+                            // recorded change — never a sibling attribute's time.
+                            const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t);
                             // Info badges — whitelisted descriptor attributes
                             // (attribute_dict.display_in_ui, e.g. PowerMode AC/DC)
                             // rendered as small pills under the hero image.
@@ -1000,7 +1006,7 @@ export default function ServiceDetailPage({
 
                                     {lastChanged && (
                                         <span className="font-md dim">
-                                            {formatDateTime(lastChanged, settings)}
+                                            {lastChanged}
                                         </span>
                                     )}
                                     {levelAttr && (

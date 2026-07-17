@@ -96,6 +96,13 @@ export class Node {
         );
 
         if (!existing) {
+            // date_commissioned doubles as "first known to the system". Protocols
+            // with a commission flow (Matter) supply the precise moment; protocols
+            // whose nodes simply appear (YoLink, and future ones) arrive with null,
+            // so first-insert time IS the first time we knew of the device. This is
+            // the one place every protocol's first persist funnels through, so the
+            // fallback lives here — no per-adapter logic.
+            this.date_commissioned = this.date_commissioned || new Date().toISOString();
             await Database.run(`
                 INSERT INTO node (
                     node_cid, protocol, fabric_id, node_id, vendor_id, product_id,

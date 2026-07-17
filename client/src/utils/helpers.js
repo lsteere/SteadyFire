@@ -440,6 +440,19 @@ export function formatDateTime(timestamp, settings) {
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...tzOpts }) + `, ${time}`;
 }
 
+// The timestamp shown beside a service's primary reading. Prefers the ATTRIBUTE's
+// OWN last-changed time so the time always corresponds to the value it sits
+// beside. When that attribute has no recorded change yet, falls back to the
+// device's first-seen date (node.date_commissioned), labelled "Added <date>" so
+// it can never be misread as the attribute's own change moment. Null when neither
+// is available. Centralised so the card and the service detail hero agree.
+export function serviceTimestampLabel(primaryAttr, firstSeen, settings, t) {
+    const own = formatDateTime(primaryAttr?.last_changed ?? null, settings);
+    if (own) return own;
+    const added = formatDateTime(firstSeen ?? null, settings);
+    return added ? t('device.added_on', { date: added }) : null;
+}
+
 
 // ----------------------------------------------------------------------------
 // Device / service name helpers — single source of truth for display names.
@@ -868,6 +881,9 @@ export function applyClusterStateToDevices(devices, data, parsed) {
                         value:         new_value,
                         display_value: display_name ?? String(new_value ?? ''),
                         hot_value:     hot_value ?? null,
+                        // The changed attribute carries its OWN change time, so the
+                        // card's timestamp tracks the attribute it's shown beside.
+                        last_changed:  last_changed ?? attr.last_changed ?? null,
                     };
                 }),
             };
@@ -883,7 +899,7 @@ export function applyClusterStateToDevices(devices, data, parsed) {
 //   2. Primary attribute — targets only the specific endpoint, matched by
 //      cluster_cid and system_name.
 export function applyClusterStateToEndpoints(endpoints, data, parsed) {
-    const { display_name, new_value, hot_value, cluster_system_name, attribute_system_name } = data;
+    const { display_name, new_value, hot_value, cluster_system_name, attribute_system_name, last_changed } = data;
     const { node_cid, cluster_cid, endpoint_cid } = parsed;
 
     return endpoints.map(ep => {
@@ -908,6 +924,9 @@ export function applyClusterStateToEndpoints(endpoints, data, parsed) {
                     value:         new_value,
                     display_value: display_name ?? String(new_value ?? ''),
                     hot_value:     hot_value ?? null,
+                    // Per-attribute change time — keeps a shown value paired with
+                    // the moment that exact attribute changed.
+                    last_changed:  last_changed ?? attr.last_changed ?? null,
                 };
             }),
         };
