@@ -25,7 +25,6 @@ export function systemConfigHandlers(app) {
         [COMMANDS.SYSTEM_CONFIG_GET]: async (_params, user) => {
             let thread_credentials_set  = false;
             let wifi_credentials_set    = false;
-            let bluetooth_enabled       = false;
             let matterjs_server_version = null;
             let matterjs_lib_version    = null;
             let wifi_ssid = null;
@@ -33,7 +32,6 @@ export function systemConfigHandlers(app) {
                 const info = await app.Matter?.getServerInfo();
                 thread_credentials_set  = !!info?.thread_credentials_set;
                 wifi_credentials_set    = !!info?.wifi_credentials_set;
-                bluetooth_enabled       = !!info?.bluetooth_enabled;
                 wifi_ssid               = info?.wifi_ssid ?? null;
             } catch { /* Matter not connected — leave defaults */ }
 
@@ -81,7 +79,6 @@ export function systemConfigHandlers(app) {
                 thread_credentials_set,
                 wifi_credentials_set,
                 wifi_ssid,
-                bluetooth_enabled,
                 app_version:      app.version ?? null,
                 os_user:          os.userInfo().username,
                 app_latest_version,
@@ -162,9 +159,13 @@ export function systemConfigHandlers(app) {
         },
 
         [COMMANDS.SYSTEM_BT_INFO_GET]: async (_params, user) => {
+            // matterjs-server (sole BLE consumer) supplies the deployment paths the
+            // client needs to render one-time setup instructions; null when Matter
+            // is disabled. The host owns enumerating the radios themselves.
+            const setup = app.Matter?.getBluetoothSetupInfo?.() ?? null;
             return await new Promise((resolve) => {
                 exec('hciconfig', (error, stdout) => {
-                    if (error || !stdout) { resolve({ adapters: [] }); return; }
+                    if (error || !stdout) { resolve({ adapters: [], setup }); return; }
                     const adapters = [];
                     const blocks = stdout.split(/(?=^hci\d+:)/m).filter(Boolean);
                     for (const block of blocks) {
@@ -179,9 +180,24 @@ export function systemConfigHandlers(app) {
                             up,
                         });
                     }
-                    resolve({ adapters });
+                    resolve({ adapters, setup });
                 });
             });
+        },
+
+        // Bluetooth is a HOST radio setting. Converge the BLE consumer(s) around
+        // persisting the choice: Matter (the only consumer today) owns staging the
+        // matterjs-server env and the restart, and those stay in the Matter adapter.
+        // Order mirrors a single transaction — stage, persist, restart — so a
+        // SETUP_REQUIRED never leaves a persisted-but-unstaged choice behind.
+        // A no-op convergence when Matter is disabled: the preference is still recorded.
+        [COMMANDS.SYSTEM_SET_BT_ADAPTER]: async (params, user) => {
+            const adapter = parseInt(params.adapter, 10);
+            if (isNaN(adapter) || adapter < 0) throw new Error('Invalid adapter index');
+            if (app.Matter?.prepareBluetoothAdapter) await app.Matter.prepareBluetoothAdapter(adapter);
+            await app.Config.write({ bluetooth_adapter: adapter });
+            if (app.Matter?.restartServer) await app.Matter.restartServer();
+            return { success: true };
         },
 
         [COMMANDS.SYSTEM_OTBR_DATASET_GET]: async (_params, user) => {

@@ -262,6 +262,22 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
     const [dbRestarting,      setDbRestarting]      = useState(false);
     const [networkRestarting, setNetworkRestarting] = useState(false);
 
+    // Bluetooth — host BLE radio. The adapter list + per-adapter UP/DOWN are
+    // host-truth (SYSTEM_BT_INFO_GET). Applying is delegated to the BLE consumer
+    // (matterjs-server today), which restarts and so needs a NOPASSWD systemctl
+    // rule; `btSetup` carries the deployment paths for the one-time setup helper.
+    const [osUser,     setOsUser]     = useState(null);
+    const [btSetup,    setBtSetup]    = useState(null);  // { envFile, service } | null
+    const [btAdapters, setBtAdapters] = useState(null);  // null = not loaded yet
+    const [btAdapter,  setBtAdapter]  = useState(0);     // selected index
+    const [btSaving,   setBtSaving]   = useState(false);
+    const [btError,    setBtError]    = useState('');
+    const [btSetupErr, setBtSetupErr] = useState(false); // service not wired for env file
+    const [btPermErr,  setBtPermErr]  = useState(false);
+
+    const osUserForCmd   = osUser || '<your-user>';
+    const restartSudoCmd = `echo "${osUserForCmd} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart matterjs-server" | sudo tee /etc/sudoers.d/matterjs-restart`;
+
     // Email test
     const [emailTestStatus, setEmailTestStatus] = useState(null); // null | 'sending' | 'ok' | 'error'
     const [emailTestError,  setEmailTestError]  = useState(null);
@@ -297,6 +313,10 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
         setLoadError(null);
         setDbRestarting(false);
         setNetworkRestarting(false);
+        setBtAdapters(null); setBtError(''); setBtSetupErr(false); setBtPermErr(false);
+        send(COMMANDS.SYSTEM_BT_INFO_GET)
+            .then(r => { setBtAdapters(r.adapters || []); setBtSetup(r.setup ?? null); })
+            .catch(() => setBtAdapters([]));
 
         send(COMMANDS.SYSTEM_CONFIG_GET)
             .then(result => {
@@ -308,6 +328,8 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     email_password_is_set: result.email_password_is_set,
                     db_password_is_set:    result.db_password_is_set,
                 });
+                setOsUser(result.os_user ?? null);
+                setBtAdapter(c.bluetooth_adapter ?? 0);
                 setSysInfo({
                     appVersion:      result.app_version          ?? null,
                     latestVersion:   result.app_latest_version   ?? null,
@@ -460,6 +482,24 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
     }
 
     // ---- Save handlers ------------------------------------------------------
+
+    async function saveBtAdapter() {
+        setBtSaving(true); setBtError(''); setBtSetupErr(false); setBtPermErr(false);
+        try {
+            await send(COMMANDS.SYSTEM_SET_BT_ADAPTER, { adapter: btAdapter });
+            setConfigRef(prev => ({ ...prev, bluetooth_adapter: btAdapter }));
+        } catch (e) {
+            if (e.message === 'SETUP_REQUIRED') {
+                setBtSetupErr(true);
+            } else if (e.message === 'PERMISSION_DENIED') {
+                setBtPermErr(true);
+            } else {
+                setBtError(e.message || t('serverconfig.bt_apply_failed'));
+            }
+        } finally {
+            setBtSaving(false);
+        }
+    }
 
     async function saveDb() {
         setDbSaving(true); setDbError('');
@@ -896,6 +936,127 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         <SectionError msg={networkError} />
                         <SaveRow dirty={networkDirty} saving={networkSaving} onSave={saveNetwork} restarting={networkRestarting} />
                     </div>
+                </CollapseCard>
+
+                {/* ── Bluetooth (host BLE radio) ──────────────────────────── */}
+                <CollapseCard
+                    title={<>Bluetooth {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && <RestartBadge />}</>}
+                    persistKey="serverconfig.bluetooth"
+                >
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                        {t('serverconfig.bt_hint')}
+                    </div>
+
+                    {btAdapters === null && (
+                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{t('serverconfig.bt_loading_adapters')}</div>
+                    )}
+                    {btAdapters !== null && btAdapters.length === 0 && (
+                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{t('serverconfig.bt_no_adapters')}</div>
+                    )}
+                    {btAdapters !== null && btAdapters.map((adapter, idx) => {
+                        const isActive   = idx === (configRef?.bluetooth_adapter ?? 0);
+                        const isSelected = idx === btAdapter;
+                        return (
+                            <div
+                                key={adapter.name}
+                                className="drawer-item"
+                                onClick={() => { setBtAdapter(idx); setBtError(''); setBtSetupErr(false); setBtPermErr(false); }}
+                                style={{
+                                    flexDirection: 'column', alignItems: 'flex-start', gap: 3, cursor: 'pointer',
+                                    background:  isSelected ? 'rgba(var(--primary-rgb, 99,102,241),0.08)' : 'transparent',
+                                    borderLeft:  isSelected ? '3px solid var(--primary-value, #6366f1)' : '3px solid transparent',
+                                    paddingLeft: '0.75rem',
+                                }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
+                                    <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{adapter.name}</span>
+                                    <span style={{
+                                        fontSize: '0.75rem', fontWeight: 600,
+                                        color:      adapter.up ? 'var(--success, #16a34a)' : 'var(--text-muted)',
+                                        background: adapter.up ? 'rgba(22,163,74,0.1)'     : 'transparent',
+                                        border:     `1px solid ${adapter.up ? 'rgba(22,163,74,0.3)' : 'var(--border)'}`,
+                                        borderRadius: 4, padding: '1px 6px',
+                                    }}>
+                                        {adapter.up ? 'UP' : 'DOWN'}
+                                    </span>
+                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>{adapter.bus}</span>
+                                    {isActive && (
+                                        <span style={{
+                                            fontSize: '0.75rem', fontWeight: 600, marginLeft: 'auto',
+                                            color: '#b45309', background: '#fef3c7',
+                                            border: '1px solid #fcd34d', borderRadius: 4, padding: '1px 6px',
+                                        }}>{t('serverconfig.bt_active')}</span>
+                                    )}
+                                </div>
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', fontFamily: 'monospace' }}>
+                                    {adapter.address}
+                                </span>
+                            </div>
+                        );
+                    })}
+
+                    {btAdapters !== null && btAdapters.length > 0 && (
+                        <div style={{ padding: '0.5rem 1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && (
+                                <button
+                                    className="btn btn-primary"
+                                    style={{ alignSelf: 'flex-start', padding: '5px 18px', fontSize: '0.875rem' }}
+                                    onClick={saveBtAdapter}
+                                    disabled={btSaving}
+                                >
+                                    {btSaving ? t('serverconfig.bt_applying') : t('serverconfig.bt_apply_restart')}
+                                </button>
+                            )}
+                            {btError && <SectionError msg={btError} />}
+
+                            {btPermErr && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6,
+                                    background: 'var(--bg-subtle, #1a1a1a)', border: '1px solid var(--border)',
+                                    borderRadius: 6, padding: '10px 12px', fontSize: '0.85rem' }}>
+                                    <span style={{ color: 'var(--danger)' }}>{t('serverconfig.bt_perm_denied')}</span>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                        <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                                            {restartSudoCmd}
+                                        </code>
+                                        <button
+                                            className="btn btn-secondary"
+                                            style={{ padding: '3px 10px', fontSize: '0.8rem', flexShrink: 0 }}
+                                            onClick={() => navigator.clipboard.writeText(restartSudoCmd)}
+                                        >
+                                            {t('common.copy')}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {btSetupErr && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8,
+                                    background: 'var(--bg-subtle, #1a1a1a)', border: '1px solid var(--border)',
+                                    borderRadius: 6, padding: '10px 12px', fontSize: '0.85rem' }}>
+                                    <span style={{ color: 'var(--danger)' }}>{t('serverconfig.bt_setup_required')}</span>
+                                    {[
+                                        `sudo sed -i '/^\\[Service\\]/a EnvironmentFile=-${btSetup?.envFile ?? ''}' ${btSetup?.service ?? ''}`,
+                                        `sudo sed -i 's/ --bluetooth-adapter [0-9]*//' ${btSetup?.service ?? ''}`,
+                                        'sudo systemctl daemon-reload',
+                                        restartSudoCmd,
+                                    ].map((cmd, i) => (
+                                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                            <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                                                {cmd}
+                                            </code>
+                                            <button
+                                                className="btn btn-secondary"
+                                                style={{ padding: '3px 10px', fontSize: '0.78rem', flexShrink: 0 }}
+                                                onClick={() => navigator.clipboard.writeText(cmd)}
+                                            >
+                                                {t('common.copy')}
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </CollapseCard>
 
                 {/* ── Email (SMTP) ─────────────────────────────────────────── */}

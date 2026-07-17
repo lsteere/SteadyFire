@@ -13,8 +13,6 @@ import { ERRORS, CAP } from '../../../../shared/Shared.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
-export const MATTERJS_ENV_FILE = path.join(ROOT_PATH, 'matter_data', 'matterjs.env');
-export const MATTERJS_SERVICE  = '/etc/systemd/system/matterjs-server.service';
 
 // ============================================================================
 // COMMAND ERROR
@@ -47,9 +45,9 @@ export function requireParams(params, fields) {
     }
 }
 
-// Guard for Matter-only operations (commissioning, Wi-Fi / Thread credentials,
-// Bluetooth adapter). When the Matter adapter is disabled via config, app.Matter
-// is null — throw a clean, typed error instead of a raw TypeError.
+// Guard for Matter-only operations (commissioning, Wi-Fi / Thread credentials).
+// When the Matter adapter is disabled via config, app.Matter is null — throw a
+// clean, typed error instead of a raw TypeError.
 export function requireMatter(app) {
     if (!app.Matter) {
         throw new CommandError(ERRORS.MATTER_NOT_ENABLED, 'Matter adapter is not enabled');

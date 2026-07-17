@@ -30,12 +30,12 @@ export const COMMANDS = {
     SYSTEM_PIPER_MODEL_LIST:  'system.piper.modelList',
     SYSTEM_OTBR_DATASET_GET:  'system.otbr.datasetGet',
     SYSTEM_BT_INFO_GET:       'system.bt.infoGet',
+    SYSTEM_SET_BT_ADAPTER:    'system.setBtAdapter',
     SYSTEM_GEOCODE:           'system.geocode',
 
     // Matter (commissioning only — everything else is protocol-agnostic)
     MATTER_SET_WIFI:        'matter.setWifi',
     MATTER_SET_THREAD:      'matter.setThread',
-    MATTER_SET_BT_ADAPTER:  'matter.setBtAdapter',
     MATTER_COMMISSION:      'matter.commission',
 
     // Nodes (protocol-agnostic)

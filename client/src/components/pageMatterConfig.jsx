@@ -2,7 +2,7 @@
 // pageMatterConfig.jsx
 // ============================================================================
 // Matter protocol adapter configuration — server URL, commissioning credentials
-// (Thread dataset, Wi-Fi), and Bluetooth adapter selection.
+// (Thread dataset, Wi-Fi).
 //
 // Reached from the Server Config page via the Protocol Adapters card.
 //
@@ -100,7 +100,6 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
     const [envFlags,  setEnvFlags]  = useState({
         thread_credentials_set: false,
         wifi_credentials_set:   false,
-        bluetooth_enabled:      false,
         wifi_ssid:              null,
     });
 
@@ -116,7 +115,6 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
     // the server's actual OS user, never a hardcoded name
     const osUserForCmd   = osUser || '<your-user>';
     const otbrSudoCmd    = `echo "${osUserForCmd} ALL=(ALL) NOPASSWD: /usr/bin/ot-ctl dataset active -x" | sudo tee /etc/sudoers.d/otbr-dataset`;
-    const restartSudoCmd = `echo "${osUserForCmd} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart matterjs-server" | sudo tee /etc/sudoers.d/matterjs-restart`;
     const [matterSaving,     setMatterSaving]     = useState(false);
     const [matterError,      setMatterError]      = useState('');
     const [matterRestarting, setMatterRestarting] = useState(false);
@@ -135,14 +133,6 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
     const [wifiDraft,   setWifiDraft]   = useState({ ssid: '', password: '' });
     const [wifiEditing, setWifiEditing] = useState(false);
 
-    // Bluetooth
-    const [btAdapters, setBtAdapters] = useState(null); // null = not loaded yet
-    const [btAdapter,  setBtAdapter]  = useState(0);   // selected index
-    const [btSaving,   setBtSaving]   = useState(false);
-    const [btError,    setBtError]    = useState('');
-    const [btSetupErr, setBtSetupErr] = useState(null); // { envFile, service } | null
-    const [btPermErr,  setBtPermErr]  = useState(false);
-
     // Load config each time the page opens
     useEffect(() => {
         if (!open) return;
@@ -150,10 +140,6 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
         setLoading(true);
         setLoadError(null);
         setMatterRestarting(false);
-        setBtAdapters(null); setBtError(''); setBtSetupErr(null); setBtPermErr(false);
-        send(COMMANDS.SYSTEM_BT_INFO_GET)
-            .then(r => setBtAdapters(r.adapters || []))
-            .catch(() => setBtAdapters([]));
 
         send(COMMANDS.SYSTEM_CONFIG_GET)
             .then(result => {
@@ -162,10 +148,8 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                 setEnvFlags({
                     thread_credentials_set: result.thread_credentials_set ?? false,
                     wifi_credentials_set:   result.wifi_credentials_set   ?? false,
-                    bluetooth_enabled:      result.bluetooth_enabled       ?? false,
                     wifi_ssid:              result.wifi_ssid               ?? null,
                 });
-                setBtAdapter(c.bluetooth_adapter ?? 0);
                 setMatterVersions({
                     server:          result.matterjs_server_version             ?? null,
                     recommended:     result.matterjs_server_recommended_version ?? null,
@@ -191,7 +175,6 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
             ...prev,
             wifi_credentials_set:   adapterInfo.wifi_credentials_set   ?? prev.wifi_credentials_set,
             thread_credentials_set: adapterInfo.thread_credentials_set ?? prev.thread_credentials_set,
-            bluetooth_enabled:      adapterInfo.bluetooth_enabled       ?? prev.bluetooth_enabled,
             wifi_ssid:              adapterInfo.wifi_ssid               ?? prev.wifi_ssid,
         }));
     }, [adapterInfo]);
@@ -283,24 +266,6 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
             setWifiDraft({ ssid: '', password: '' });
         } catch (e) { setWifiError(e.message || t('common.save_failed')); }
         finally { setWifiSaving(false); }
-    }
-
-    async function saveBtAdapter() {
-        setBtSaving(true); setBtError(''); setBtSetupErr(null); setBtPermErr(false);
-        try {
-            await send(COMMANDS.MATTER_SET_BT_ADAPTER, { adapter: btAdapter });
-            setConfigRef(prev => ({ ...prev, bluetooth_adapter: btAdapter }));
-        } catch (e) {
-            if (e.message === 'SETUP_REQUIRED') {
-                setBtSetupErr({ envFile: e.envFile, service: e.service });
-            } else if (e.message === 'PERMISSION_DENIED') {
-                setBtPermErr(true);
-            } else {
-                setBtError(e.message || t('matter.adapter_failed'));
-            }
-        } finally {
-            setBtSaving(false);
-        }
     }
 
     async function fetchThreadDataset() {
@@ -501,137 +466,6 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                 </button>
                             </div>
                             <SectionError msg={wifiError} />
-                        </div>
-                    )}
-                </div>
-
-                {/* ── Bluetooth ───────────────────────────────────────────── */}
-                <div className="card">
-                    <div className="drawer-section-title" style={{ display: 'flex', alignItems: 'center' }}>
-                        Bluetooth
-                        {(configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0)) && <RestartBadge />}
-                    </div>
-
-                    <div className="drawer-item drawer-item--spread">
-                        <span>{t('deviceprops.status')}</span>
-                        <span style={{
-                            fontSize: '0.85rem', fontWeight: 600,
-                            color: envFlags.bluetooth_enabled ? 'var(--success, #16a34a)' : 'var(--text-muted)',
-                        }}>
-                            {envFlags.bluetooth_enabled ? t('matter.enabled') : t('matter.disabled')}
-                        </span>
-                    </div>
-
-                    <div className="drawer-divider" />
-
-                    {btAdapters === null && (
-                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{t('matter.loading_adapters')}</div>
-                    )}
-                    {btAdapters !== null && btAdapters.length === 0 && (
-                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{t('matter.no_adapters')}</div>
-                    )}
-                    {btAdapters !== null && btAdapters.map((adapter, idx) => {
-                        const isActive   = idx === (configRef?.bluetooth_adapter ?? 0);
-                        const isSelected = idx === btAdapter;
-                        return (
-                            <div
-                                key={adapter.name}
-                                className="drawer-item"
-                                onClick={() => { setBtAdapter(idx); setBtError(''); setBtSetupErr(null); setBtPermErr(false); }}
-                                style={{
-                                    flexDirection: 'column', alignItems: 'flex-start', gap: 3, cursor: 'pointer',
-                                    background:  isSelected ? 'rgba(var(--primary-rgb, 99,102,241),0.08)' : 'transparent',
-                                    borderLeft:  isSelected ? '3px solid var(--primary-value, #6366f1)' : '3px solid transparent',
-                                    paddingLeft: '0.75rem',
-                                }}
-                            >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
-                                    <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{adapter.name}</span>
-                                    <span style={{
-                                        fontSize: '0.75rem', fontWeight: 600,
-                                        color:      adapter.up ? 'var(--success, #16a34a)' : 'var(--text-muted)',
-                                        background: adapter.up ? 'rgba(22,163,74,0.1)'     : 'transparent',
-                                        border:     `1px solid ${adapter.up ? 'rgba(22,163,74,0.3)' : 'var(--border)'}`,
-                                        borderRadius: 4, padding: '1px 6px',
-                                    }}>
-                                        {adapter.up ? 'UP' : 'DOWN'}
-                                    </span>
-                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>{adapter.bus}</span>
-                                    {isActive && (
-                                        <span style={{
-                                            fontSize: '0.75rem', fontWeight: 600, marginLeft: 'auto',
-                                            color: '#b45309', background: '#fef3c7',
-                                            border: '1px solid #fcd34d', borderRadius: 4, padding: '1px 6px',
-                                        }}>{t('matter.active')}</span>
-                                    )}
-                                </div>
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', fontFamily: 'monospace' }}>
-                                    {adapter.address}
-                                </span>
-                            </div>
-                        );
-                    })}
-
-                    {btAdapters !== null && btAdapters.length > 0 && (
-                        <div style={{ padding: '0.5rem 1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && (
-                                <button
-                                    className="btn btn-primary"
-                                    style={{ alignSelf: 'flex-start', padding: '5px 18px', fontSize: '0.875rem' }}
-                                    onClick={saveBtAdapter}
-                                    disabled={btSaving}
-                                >
-                                    {btSaving ? t('matter.applying') : t('matter.apply_restart')}
-                                </button>
-                            )}
-                            {btError && <SectionError msg={btError} />}
-
-                            {btPermErr && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6,
-                                    background: 'var(--bg-subtle, #1a1a1a)', border: '1px solid var(--border)',
-                                    borderRadius: 6, padding: '10px 12px', fontSize: '0.85rem' }}>
-                                    <span style={{ color: 'var(--danger)' }}>{t('matter.perm_denied_restart')}</span>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                        <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
-                                            {restartSudoCmd}
-                                        </code>
-                                        <button
-                                            className="btn btn-secondary"
-                                            style={{ padding: '3px 10px', fontSize: '0.8rem', flexShrink: 0 }}
-                                            onClick={() => navigator.clipboard.writeText(restartSudoCmd)}
-                                        >
-                                            {t('common.copy')}
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-
-                            {btSetupErr && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8,
-                                    background: 'var(--bg-subtle, #1a1a1a)', border: '1px solid var(--border)',
-                                    borderRadius: 6, padding: '10px 12px', fontSize: '0.85rem' }}>
-                                    <span style={{ color: 'var(--danger)' }}>{t('matter.setup_required')}</span>
-                                    {[
-                                        `sudo sed -i '/^\\[Service\\]/a EnvironmentFile=-${btSetupErr.envFile}' ${btSetupErr.service}`,
-                                        `sudo sed -i 's/ --bluetooth-adapter [0-9]*//' ${btSetupErr.service}`,
-                                        'sudo systemctl daemon-reload',
-                                        restartSudoCmd,
-                                    ].map((cmd, i) => (
-                                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                            <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
-                                                {cmd}
-                                            </code>
-                                            <button
-                                                className="btn btn-secondary"
-                                                style={{ padding: '3px 10px', fontSize: '0.78rem', flexShrink: 0 }}
-                                                onClick={() => navigator.clipboard.writeText(cmd)}
-                                            >
-                                                {t('common.copy')}
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
                         </div>
                     )}
                 </div>

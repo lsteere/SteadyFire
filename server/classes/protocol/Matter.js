@@ -41,6 +41,9 @@
 import WebSocket from 'ws';
 import { exec }                   from 'child_process';
 import { promisify }             from 'util';
+import { promises as fsp }        from 'fs';
+import path                       from 'path';
+import { fileURLToPath }          from 'url';
 import { ProtocolAdapter }        from './ProtocolAdapter.js';
 import { EVENTS }                 from '../../../shared/Shared.js';
 import { log }                     from '../../../shared/Utils.js';
@@ -48,6 +51,14 @@ import { buildId, parseId }        from '../../../shared/cid.js';
 import { Fabric }                 from '../domain/Fabric.js';
 
 const execAsync = promisify(exec);
+
+// matterjs-server deployment paths. The middleware reads BLUETOOTH_ADAPTER from
+// this env file at startup, so applying a host BLE-adapter choice means writing
+// the file and restarting the unit — matterjs-server specifics that live here,
+// never leaking into the host/system layer.
+const _MATTERJS_SERVICE  = '/etc/systemd/system/matterjs-server.service';
+const _MATTERJS_ENV_FILE = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)), '../../..', 'matter_data', 'matterjs.env');
 
 export class Matter extends ProtocolAdapter {
     static TIMEOUT_MS         = 60000;   // command round-trip (commissioning can be slow)
@@ -1228,6 +1239,43 @@ export class Matter extends ProtocolAdapter {
 
     async setThreadDataset(dataset) {
         return await this.sendCommand('set_thread_dataset', { dataset });
+    }
+
+    // The matterjs-server deployment paths a client needs to render one-time BLE
+    // setup instructions (env transport carries only code+message, so the paths
+    // travel with the info read, not the error).
+    getBluetoothSetupInfo() {
+        return { envFile: _MATTERJS_ENV_FILE, service: _MATTERJS_SERVICE };
+    }
+
+    // Stage the host's chosen Bluetooth adapter for matterjs-server — the sole
+    // BLE consumer today (SystemConfig owns persisting the choice). Writes the
+    // env file the unit reads at startup; the restart to pick it up is a separate
+    // step so the caller can persist between staging and restart. Throws
+    // 'SETUP_REQUIRED' if the unit doesn't pull in the env file.
+    async prepareBluetoothAdapter(adapter) {
+        const serviceReady = await execAsync(`grep -q "EnvironmentFile" ${_MATTERJS_SERVICE}`)
+            .then(() => true).catch(() => false);
+        if (!serviceReady) {
+            const err = new Error('SETUP_REQUIRED');
+            err.code = 'SETUP_REQUIRED';
+            throw err;
+        }
+        await fsp.mkdir(path.dirname(_MATTERJS_ENV_FILE), { recursive: true });
+        await fsp.writeFile(_MATTERJS_ENV_FILE, `BLUETOOTH_ADAPTER=${adapter}\n`, 'utf8');
+    }
+
+    // Restart matterjs-server so it re-reads its env (e.g. after a BLE-adapter
+    // change). Throws 'PERMISSION_DENIED' if the unprivileged restart isn't
+    // permitted, so the client can surface the one-time sudoers rule.
+    async restartServer() {
+        try {
+            await execAsync('sudo systemctl restart matterjs-server');
+        } catch {
+            const err = new Error('PERMISSION_DENIED');
+            err.code = 'PERMISSION_DENIED';
+            throw err;
+        }
     }
 
     async commissionWithCode(setup_code) {
