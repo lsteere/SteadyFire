@@ -4,6 +4,8 @@ A protocol-agnostic home automation platform built on Node.js. It connects to yo
 
 > **Alpha software.** Expect rough edges. Please report problems via GitHub Issues and include the versions shown on the app's System card.
 
+> **⚠️ Read the [Disclaimer](DISCLAIMER.md) before connecting anything safety- or security-related** (locks, valves, sirens, leak/smoke sensors). RapidFyer is not a certified life-safety or security system — see the disclaimer for what that means and why it matters.
+
 ## Requirements
 
 | | |
@@ -211,3 +213,11 @@ If you have quiet **Wi-Fi** Matter devices showing the same symptom, you will al
 - `shared/` — message/command definitions shared by server and client
 - All Matter-specific logic lives in `server/classes/protocol/Matter.js`; the rest of the system is protocol-neutral
 - Configuration and dictionaries live in the database — there are no hardcoded device tables
+
+## License
+
+RapidFyer is licensed under [AGPL-3.0-or-later](LICENSE). Third-party code,
+artwork, and data bundled with the project are attributed in
+[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). See the
+[Disclaimer](DISCLAIMER.md) for suitability and liability terms beyond the
+license's own warranty disclaimer.

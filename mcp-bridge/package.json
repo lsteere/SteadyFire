@@ -1,6 +1,7 @@
 {
   "name": "auto-mcp-bridge",
   "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "Standalone MCP stdio bridge exposing the home-automation command bus to AI agents.",

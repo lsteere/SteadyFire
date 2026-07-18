@@ -54,7 +54,7 @@ say "Building client..."
 
 # --- Strip the client down to the built bundle ------------------------------
 find "$STAGE/client" -mindepth 1 -maxdepth 1 \
-    ! -name dist ! -name images ! -name licenses ! -name THIRD_PARTY_LICENSES.md \
+    ! -name dist ! -name images \
     -exec rm -rf {} +
 
 # --- Root-level dev files that survive export-ignore ------------------------

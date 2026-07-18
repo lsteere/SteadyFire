@@ -18,7 +18,7 @@
 //
 // ICON ARTWORK CREDIT: the glyphs are from several icon sets (Lucide/Feather,
 // Bootstrap, Microsoft, Iconscout). Full per-source license text and required
-// notices are in ../../THIRD_PARTY_LICENSES.md — keep it in sync when adding or
+// notices are in ../../../THIRD_PARTY_LICENSES.md — keep it in sync when adding or
 // removing vendored artwork.
 
 import matterLogoSvg from '../../images/icons/system/matter-logo.svg';
