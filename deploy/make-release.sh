@@ -6,7 +6,7 @@
 #   deploy/make-release.sh [ref] [-o outdir]
 #
 #   ref     git ref to package (default: HEAD). For real releases use a tag,
-#           e.g. deploy/make-release.sh v0.2.0
+#           e.g. deploy/make-release.sh v0.1.0
 #   -o      output directory (default: releases/<version>/). All three assets
 #           for a release land together in that per-version subdirectory.
 #
