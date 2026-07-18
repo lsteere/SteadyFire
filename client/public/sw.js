@@ -17,7 +17,7 @@
 // re-checks it on every load and picks up an update the moment its bytes change.
 // ============================================================================
 
-const CACHE = 'rapidfyer-v2';   // bump this string to purge every cached entry
+const CACHE = 'rapidfyer-v3';   // bump this string to purge every cached entry
 const SHELL = '/index.html';
 
 // On install, precache the shell AND the assets it references (entry bundle,
