@@ -1,5 +1,5 @@
 import { CommandError, requireParams, requireSelfOrAdmin, isBootstrapWindow } from './_shared.js';
-import { COMMANDS, ERRORS, EVENTS, CAP } from '../../../../shared/Shared.js';
+import { COMMANDS, ERRORS, EVENTS, CAP, DISCLAIMER_VERSION } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
 import bcrypt from 'bcrypt';
 import path from 'path';
@@ -338,6 +338,30 @@ export function userHandlers(app) {
         [COMMANDS.USER_LOGOUT]: async (_params, _user, token) => {
             await app.Session.invalidateToken(token);
             return {};
+        },
+
+        // Self-service: records that the caller has accepted the liability/
+        // suitability disclaimer at its current version. Row-scoped to the
+        // caller's own account, same as USER_CHANGE_PASSWORD.
+        [COMMANDS.USER_ACCEPT_DISCLAIMER]: async (params, user) => {
+            requireParams(params, ['disclaimer_version']);
+            // Only ever record acceptance of THIS server's current disclaimer.
+            // Reject a mismatch rather than storing whatever the client sends,
+            // so a stale/rogue client can't record acceptance of a version it
+            // wasn't actually shown (e.g. pre-accepting a future version).
+            if (params.disclaimer_version !== DISCLAIMER_VERSION) {
+                throw new CommandError(ERRORS.INVALID_REQUEST,
+                    'Disclaimer version mismatch — please reload and try again');
+            }
+            const now = new Date().toISOString();
+            await app.Database.run(
+                `UPDATE user_account SET disclaimer_accepted_at = ?, disclaimer_version = ? WHERE user_id = ?`,
+                [now, DISCLAIMER_VERSION, user.user_id]
+            );
+            const updated = await app.Database.get(
+                `SELECT * FROM user_account WHERE user_id = ?`, [user.user_id]
+            );
+            return { user: app.User.parse(updated) };
         },
 
     };

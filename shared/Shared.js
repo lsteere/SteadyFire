@@ -155,6 +155,7 @@ export const COMMANDS = {
     USER_SET_PASSWORD:   'user.setPassword',
     USER_CHANGE_PASSWORD:'user.changePassword',
     USER_LOGOUT:         'user.logout',
+    USER_ACCEPT_DISCLAIMER: 'user.acceptDisclaimer',
 
     // Authorization policy (Security Policy editor — dev tools)
     AUTHZ_GET:              'authz.get',
@@ -245,6 +246,11 @@ export const COMMANDS = {
     TELEMETRY_GET_SERIES:   'telemetry.getSeries',
     TELEMETRY_GET_RANGE:    'telemetry.getRange',
 };
+
+// Bump when the disclaimer's substance changes materially — every account
+// with a stale (or null) user_account.disclaimer_version is re-gated on
+// next login.
+export const DISCLAIMER_VERSION = '1';
 
 // ========================================================================
 // EVENTS (Server → all Clients)

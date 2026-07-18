@@ -1,0 +1,119 @@
+// ============================================================================
+// pageDisclaimer.jsx
+// ============================================================================
+// Full-screen page shown to a logged-in user who hasn't yet accepted the
+// liability/suitability disclaimer at the current DISCLAIMER_VERSION. Stands
+// alone until accepted — no drawer, no back navigation, no dismiss.
+// Keep this copy in sync with /DISCLAIMER.md at the repo root.
+
+import { useState } from 'react';
+import { COMMANDS, DISCLAIMER_VERSION } from '../../../shared/Shared.js';
+import { useT } from '../context/I18nContext.jsx';
+
+const SECTIONS = [
+    'section_warranty',
+    'section_safety',
+    'section_availability',
+    'section_alpha',
+    'section_liability',
+    'section_responsibility',
+];
+
+export default function DisclaimerPage({ send, onComplete, onDecline }) {
+    const { t, tError } = useT();
+    const [checked, setChecked] = useState(false);
+    const [error,   setError]   = useState('');
+    const [loading, setLoading] = useState(false);
+
+    async function handleAccept() {
+        setError('');
+        setLoading(true);
+        try {
+            const result = await send(COMMANDS.USER_ACCEPT_DISCLAIMER, {
+                disclaimer_version: DISCLAIMER_VERSION,
+            });
+            onComplete(result.user);
+        } catch (err) {
+            setError(err.code ? tError(err) : (err.message || t('disclaimer.failed')));
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    return (
+        <div style={{
+            display: 'flex', flexDirection: 'column', alignItems: 'center',
+            justifyContent: 'center', minHeight: '100dvh', padding: '24px',
+            background: 'var(--bg)',
+        }}>
+            <div className="card" style={{ width: '100%', maxWidth: 480 }}>
+                <div style={{ textAlign: 'center', marginBottom: 16 }}>
+                    <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-bright)' }}>
+                        {t('disclaimer.title')}
+                    </div>
+                </div>
+
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 0 }}>
+                    {t('disclaimer.intro')}
+                </p>
+
+                <div style={{
+                    maxHeight: '40vh', overflowY: 'auto', margin: '12px 0',
+                    padding: '4px 12px', border: '1px solid var(--border)',
+                    borderRadius: 8, background: 'var(--surface)',
+                }}>
+                    {SECTIONS.map(section => (
+                        <div key={section} style={{ margin: '12px 0' }}>
+                            <div style={{ fontWeight: 600, color: 'var(--text-bright)', fontSize: '0.9rem' }}>
+                                {t(`disclaimer.${section}_title`)}
+                            </div>
+                            <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: 2 }}>
+                                {t(`disclaimer.${section}_body`)}
+                            </div>
+                        </div>
+                    ))}
+                    <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: 16, fontStyle: 'italic' }}>
+                        {t('disclaimer.full_text_note')}
+                    </div>
+                </div>
+
+                <label style={{
+                    display: 'flex', alignItems: 'flex-start', gap: 8,
+                    fontSize: '0.85rem', color: 'var(--text-bright)', cursor: 'pointer',
+                }}>
+                    <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={e => setChecked(e.target.checked)}
+                        disabled={loading}
+                        style={{ marginTop: 2 }}
+                    />
+                    {t('disclaimer.checkbox_label')}
+                </label>
+
+                {error && (
+                    <div style={{ color: 'var(--danger)', fontSize: '0.85rem', marginTop: 8 }}>{error}</div>
+                )}
+
+                <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!checked || loading}
+                    onClick={handleAccept}
+                    style={{ marginTop: 16, width: '100%' }}
+                >
+                    {loading ? t('disclaimer.accepting') : t('disclaimer.accept')}
+                </button>
+                <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={loading}
+                    onClick={onDecline}
+                    style={{ marginTop: 8, width: '100%' }}
+                >
+                    {t('disclaimer.decline')}
+                </button>
+            </div>
+        </div>
+    );
+}

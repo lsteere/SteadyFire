@@ -10,7 +10,7 @@
 
 import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
-import { COMMANDS, EVENTS, canRun } from '../../shared/Shared.js';
+import { COMMANDS, EVENTS, canRun, DISCLAIMER_VERSION } from '../../shared/Shared.js';
 import { parseId }          from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
@@ -22,6 +22,7 @@ import { useT } from './context/I18nContext.jsx';
 import { getStoredEmail, clearEmail } from './utils/userIdentity.js';
 import LoginPage          from './components/pageLogin.jsx';
 import SetPasswordPage    from './components/pageSetPassword.jsx';
+import DisclaimerPage     from './components/pageDisclaimer.jsx';
 
 import Header                    from './components/_header.jsx';
 import ConnectionNotice          from './components/_connectionNotice.jsx';
@@ -848,6 +849,10 @@ export default function App() {
         loadAuthenticatedData(loggedInUser);
     }
 
+    function handleDisclaimerAccepted(updatedUser) {
+        setUser(updatedUser);
+    }
+
     async function handleSignOut() {
         try { await send(COMMANDS.USER_LOGOUT); } catch { /* ignore */ }
         setToken(null);
@@ -1095,6 +1100,12 @@ export default function App() {
                 setNeedsLogin(false);
             }}
         />;
+    }
+    // Blocking gate: every account (new or pre-existing) must accept the
+    // liability/suitability disclaimer at the current version before
+    // reaching the app. Re-triggers if DISCLAIMER_VERSION is ever bumped.
+    if (user && user.disclaimer_version !== DISCLAIMER_VERSION) {
+        return <DisclaimerPage send={send} onComplete={handleDisclaimerAccepted} onDecline={handleSignOut} />;
     }
 
     // Route top-level (hamburger) navigation through the active page's unsaved-
