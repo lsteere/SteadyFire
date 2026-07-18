@@ -152,6 +152,7 @@ export class YoLink extends ProtocolAdapter {
         this._refreshTimer = null;
         this._mqtt         = null;
         this._disconnecting = 0;
+        this._connectedFired = 0;     // guards the one-time post-connect sync
 
         // node_id (deviceId) -> { deviceId, token, type, name }
         this._DEVICES = new Map();
@@ -187,6 +188,7 @@ export class YoLink extends ProtocolAdapter {
 
     async connect() {
         this._disconnecting = 0;
+        this._connectedFired = 0;
 
         await this._loadCatalog();
         await this._authenticate();
@@ -205,9 +207,28 @@ export class YoLink extends ProtocolAdapter {
 
         await this._connectMqtt();
 
-        if (this._onConnected) await this._onConnected();
+        await this._fireConnected();
 
         return this.Fabric.fabric_cid;
+    }
+
+    /**
+     * Run the one-time post-connect sync (SyncService.syncAdapter).
+     *
+     * Guarded by a flag rather than living inline in connect(), because the MQTT
+     * session can come up on a background reconnect long after connect() itself
+     * gave up — see the subscribe handler in _connectMqtt(). A failed sync clears
+     * the flag so the next reconnect retries it.
+     */
+    async _fireConnected() {
+        if (this._connectedFired || !this._onConnected) return;
+        this._connectedFired = 1;
+        try {
+            await this._onConnected();
+        } catch (err) {
+            this._connectedFired = 0;
+            throw err;
+        }
     }
 
     async disconnect() {
@@ -305,12 +326,27 @@ export class YoLink extends ProtocolAdapter {
                 client.subscribe(topic, (err) => {
                     if (err) { if (!settled) { settled = 1; reject(err); } return; }
                     log(this.app, 'INFO', 'YoLink.mqtt', `Subscribed to ${topic}`);
-                    if (!settled) { settled = 1; resolve(); }
+                    if (!settled) { settled = 1; resolve(); return; }
+
+                    // Already settled, so this is a background reconnect by
+                    // mqtt.js. If connect() bailed before its sync ran — the
+                    // broker refusing the very first connection is enough —
+                    // reports would now flow into an adapter whose nodes were
+                    // never synced. Run the deferred sync here instead.
+                    if (this._disconnecting) return;
+                    this._fireConnected().catch(e =>
+                        log(this.app, 'ERROR', 'YoLink.mqtt', `Deferred sync failed: ${e.message}`));
                 });
             });
             client.on('message', (t, payload) => this._handleMqttMessage(t, payload));
             client.on('error', (err) => {
-                log(this.app, 'ERROR', 'YoLink.mqtt', `MQTT error: ${err.message}`);
+                // Transient/self-healing: reconnectPeriod means mqtt.js retries
+                // on its own, and a cloud broker across the public internet
+                // blips far more than a local socket. Don't raise a generic
+                // System Error for a gap that closes itself seconds later —
+                // same treatment as Matter.connect().
+                log(this.app, 'ERROR', 'YoLink.mqtt', `MQTT error: ${err.message}`,
+                    null, { suppress_alert: true });
                 if (!settled) { settled = 1; reject(err); }
             });
             client.on('close', () => {
