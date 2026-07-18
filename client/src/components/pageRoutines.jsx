@@ -15,7 +15,7 @@ import { useT }        from '../context/I18nContext.jsx';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function AutomationManagerPage({ open, onClose, send, devices, routines = [], onRoutinesChange, onOpenRoutineEdit }) {
+export default function RoutineManagerPage({ open, onClose, send, devices, routines = [], onRoutinesChange, onOpenRoutineEdit }) {
     const { t } = useT();
     const setRoutines = onRoutinesChange ?? (() => {});
     const [listLoading, setListLoading] = useState(false);

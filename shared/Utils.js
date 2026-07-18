@@ -13,7 +13,7 @@ import { parseId } from './cid.js';
  * Build a composite CID using a type prefix and a UUIDv7.
  * Reserved for future use — kept here for upcoming features.
  * 
- * @param {string} type - Type prefix (e.g. 'automation', 'watch')
+ * @param {string} type - Type prefix (e.g. 'routine', 'watch')
  * @returns {string} Composite CID: "type.uuidv7"
  */
 export function buildCid(type) {

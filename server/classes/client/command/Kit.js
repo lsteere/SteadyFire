@@ -35,7 +35,7 @@ export function kitHandlers(app) {
             const force = params.force ?? true;
 
             // A kit is never a watch/routine target, so a delete never breaks
-            // automation. The probe pass mirrors GROUP_DELETE's shape so the
+            // routine. The probe pass mirrors GROUP_DELETE's shape so the
             // client can reuse the same confirm flow, but it always reports clear.
             if (!force) {
                 return { confirm_required: false, watches: [], routines: [] };

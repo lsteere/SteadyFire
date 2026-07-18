@@ -523,7 +523,7 @@ export class DeviceService {
     }
 
     // ========================================================================
-    // OUTBOUND: CLUSTER COMMANDS (from UI/automation → adapter)
+    // OUTBOUND: CLUSTER COMMANDS (from UI/routine → adapter)
     // ========================================================================
 
     /**
@@ -646,7 +646,7 @@ export class DeviceService {
      * @param {string}  cluster_cid  - Composite cluster ID
      * @param {string}  command_name - Protocol command name (e.g. 'Toggle', 'On')
      * @param {*|null}  value        - Optional value parameter
-     * @param {string}  source       - 'client' | 'automation'
+     * @param {string}  source       - 'client' | 'routine'
      */
     /**
      * Log and throw the rejection for a command/write aimed at an offline node.
@@ -697,7 +697,7 @@ export class DeviceService {
     //   TIMER  (> 0 seconds): suppression for a fixed window, then auto-release.
     //                         Rides the 'override' timer in App.Timer.
     //   TOGGLE (OVERRIDE_TOGGLE sentinel): an indefinite latch armed only when the
-    //                         user COUNTERMANDS the last automation state, released
+    //                         user COUNTERMANDS the last routine state, released
     //                         when they flip the service back. No clock; the latch
     //                         lives in OVERRIDE_HELD and persists across restart.
     //
@@ -877,7 +877,7 @@ export class DeviceService {
 
     /**
      * Is anything autonomous wired to control this service? The user override only
-     * exists to stop an automation from undoing a manual change, so if nothing can
+     * exists to stop an routine from undoing a manual change, so if nothing can
      * act on this service there is nothing to suppress and no override should arm.
      *
      * Counts (inclusive — under-counting would silently drop the user's protection):
@@ -890,7 +890,7 @@ export class DeviceService {
      * @param {string} cluster_cid  the on/off cluster the user just set
      * @returns {Promise<boolean>}
      */
-    async _serviceHasAutomationTarget(cluster_cid) {
+    async _serviceHasRoutineTarget(cluster_cid) {
         const { endpoint_cid } = parseId(cluster_cid);
         const endpointLike = `${endpoint_cid}.%`;
 
@@ -969,21 +969,21 @@ export class DeviceService {
         // Nothing autonomous can fight the user on this service — no routine,
         // group, or watch targets it — so there is nothing to suppress. Skip
         // arming the override entirely (no timer window, no toggle latch).
-        if (!(await this._serviceHasAutomationTarget(cluster_cid))) return;
+        if (!(await this._serviceHasRoutineTarget(cluster_cid))) return;
 
         const seconds = await this._resolveOverrideSeconds(cluster_cid);
 
         if (seconds === DeviceService.OVERRIDE_TOGGLE) {
             // Toggle mode arms only on a COUNTERMAND — a manual flip contradicting
-            // the last state an automation set. With no prior automation state
+            // the last state an routine set. With no prior routine state
             // there is nothing to fight, so a plain manual touch never latches
-            // (this is what prevents a one-time touch locking automations out).
+            // (this is what prevents a one-time touch locking routines out).
             //
             // A 0 curve is itself a STANDING automatic "off" assertion (presence
             // etc. will keep sending Off), so a manual on during a 0 window is
             // always a countermand even before any Off has fired — treat the
             // curve's intent as the last-auto state so the latch engages and
-            // automation can't immediately undo the user.
+            // routine can't immediately undo the user.
             const { endpoint_cid } = parseId(cluster_cid);
             const curveIntent = this.getConfiguredLevel(endpoint_cid) === 0 ? 'off' : null;
             const lastAuto    = this.LAST_AUTO_STATE[cluster_cid] ?? curveIntent;
@@ -1590,14 +1590,14 @@ export class DeviceService {
 
     /**
      * Write a value directly to a writable cluster attribute via the adapter.
-     * Used by automation write_attribute actions. Distinct from processClusterCommand
+     * Used by routine write_attribute actions. Distinct from processClusterCommand
      * because attribute writes and command invocations are different at the
      * protocol wire level.
      *
      * @param {string} cluster_cid  - Composite cluster ID
      * @param {number} attribute_id - Attribute ID from attribute_dict
      * @param {*}      value        - Value to write (protocol adapter handles encoding)
-     * @param {string} source       - 'client' | 'automation'
+     * @param {string} source       - 'client' | 'routine'
      */
     async writeClusterAttribute(cluster_cid, attribute_id, value, source, context = null) {
         const { protocol, node_cid } = parseId(cluster_cid);

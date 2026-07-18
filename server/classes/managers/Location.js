@@ -13,7 +13,7 @@
 //
 // Does NOT know about:
 // - Protocol-specific anything
-// - Automation execution or watch evaluation
+// - Routine execution or watch evaluation
 // - WebSocket transport
 // ============================================================================
 

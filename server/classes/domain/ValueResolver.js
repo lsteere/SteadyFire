@@ -211,7 +211,7 @@ export class ValueResolver {
      * when available. Falls back to the generic row for bits with no override.
      *
      * new_value is stored as the raw integer so downstream logic (watches,
-     * automations) can do bitwise comparisons against the original value.
+     * routines) can do bitwise comparisons against the original value.
      * The zero-value row's internal_value ('None') is used as new_value when
      * no bits are set, giving fires a clean discrete value to compare
      * against rather than a raw 0.
@@ -374,7 +374,7 @@ export class ValueResolver {
      * is already a parsed JS object or array from the protocol adapter —
      * store it as-is and produce a terse display string.
      *
-     * Complex attributes are not evaluated by watches or automations at
+     * Complex attributes are not evaluated by watches or routines at
      * this level; that is a future concern handled on a per-field basis.
      *
      * @param {object} _Attribute_ - Row from attribute_dict (reserved for future per-attribute overrides)

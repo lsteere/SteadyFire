@@ -128,19 +128,19 @@ export const COMMANDS = {
     WATCH_HOLD_CANCEL:       'watch.hold.cancel',
 
     // Routines
-    ROUTINE_GET_ALL:         'automation.getAll',
-    ROUTINE_GET:             'automation.get',
+    ROUTINE_GET_ALL:         'routine.getAll',
+    ROUTINE_GET:             'routine.get',
     ROUTINE_GET_WATCHES:    'routine.getWatches',
-    ROUTINE_CREATE:          'automation.create',
-    ROUTINE_UPDATE:          'automation.update',
-    ROUTINE_DELETE:          'automation.delete',
-    ROUTINE_ACTION_UPSERT:   'automation.actionUpsert',
-    ROUTINE_ACTION_REORDER:  'automation.actionReorder',
-    ROUTINE_ACTION_DELETE:   'automation.actionDelete',
-    ROUTINE_RUN:                  'automation.run',
-    ROUTINE_DRY_RUN:              'automation.dryRun',
-    ROUTINE_TOGGLE:               'automation.toggle',
-    ROUTINE_GET_ENDPOINT_ACTIONS: 'automation.getEndpointActions',
+    ROUTINE_CREATE:          'routine.create',
+    ROUTINE_UPDATE:          'routine.update',
+    ROUTINE_DELETE:          'routine.delete',
+    ROUTINE_ACTION_UPSERT:   'routine.actionUpsert',
+    ROUTINE_ACTION_REORDER:  'routine.actionReorder',
+    ROUTINE_ACTION_DELETE:   'routine.actionDelete',
+    ROUTINE_RUN:                  'routine.run',
+    ROUTINE_DRY_RUN:              'routine.dryRun',
+    ROUTINE_TOGGLE:               'routine.toggle',
+    ROUTINE_GET_ENDPOINT_ACTIONS: 'routine.getEndpointActions',
 
     // User accounts & settings
     USER_GET_ALL:           'user.getAll',
@@ -286,9 +286,9 @@ export const EVENTS = {
     ATTRIBUTE_WRITE_FAILED:    'attribute_write_failed',
 
     // Routine
-    ROUTINE_WATCHED:         'automation.fired',
-    ROUTINE_EXECUTED:          'automation.executed',
-    ROUTINE_NOTIFICATION:      'automation.notification',
+    ROUTINE_FIRED:           'routine.fired',
+    ROUTINE_EXECUTED:          'routine.executed',
+    ROUTINE_NOTIFICATION:      'routine.notification',
 
     // Notification inbox — a new app notification posted / an inbox row acked
     NOTIFICATION_POSTED:       'notification.posted',

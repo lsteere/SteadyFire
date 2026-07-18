@@ -1,11 +1,11 @@
 // ============================================================================
 // FAVORITE SERVICE
 // ============================================================================
-// Manages per-user favorites (devices and automations).
+// Manages per-user favorites (devices and routines).
 //
 // The type is derived from the cid prefix:
 //   Device.*  → device
-//   Auto.*    → automation
+//   Rout.*    → routine
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';

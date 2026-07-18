@@ -7,7 +7,7 @@
 // NOT watch-targetable.
 //
 // Distinct from Group: a Group is homogeneous (all members share a cluster type)
-// and drives collective automation. A Kit is heterogeneous and "dumb" — each
+// and drives collective routine. A Kit is heterogeneous and "dumb" — each
 // member renders its own card; the Kit only co-locates them.
 //
 // Responsibilities:
@@ -23,7 +23,7 @@
 //
 // Does NOT know about:
 // - Protocol-specific anything
-// - Watch / routine logic (kits are never automation targets)
+// - Watch / routine logic (kits are never routine targets)
 // - cluster state or protocol commands
 // ============================================================================
 

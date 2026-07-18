@@ -405,7 +405,7 @@ export default function WatchEditPage({
         for (const d of (devices || [])) {
             if (d.is_bridge) continue;
             if (d.is_group)  continue; // groups come from the `groups` prop — avoid a duplicate entry
-            if (d.is_kit)    continue; // kits are display-only co-locations, never automation sources/targets
+            if (d.is_kit)    continue; // kits are display-only co-locations, never routine sources/targets
             for (const s of (d.services || [])) {
                 if (!watchableEpCids.has(s.endpoint_cid)) continue;
                 // Picklist rows show the full location path (not the minimal suffix).

@@ -319,7 +319,7 @@ export class Event {
         // User override: if the user just set an on/off service by hand (physical
         // or in-app), arm/release the override NOW — before watch evaluation
         // below — so a routine this very change would fire can't beat it. When an
-        // automation sets the state, record it as the reference toggle mode
+        // routine sets the state, record it as the reference toggle mode
         // countermands against.
         if (initiated_by === 'physical' || initiated_by === 'ui') {
             await this.app.DeviceService.handleUserOnOffChange(cluster_cid, new_value, initiated_by);

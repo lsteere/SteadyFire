@@ -38,8 +38,8 @@ export class EventLog {
      * @param {object} entry
      * @param {string}  entry.event_id        - Unique event ID (generated if omitted)
      * @param {string|null}  entry.parent_event_id
-     * @param {string}  entry.event_type      - 'attribute_change' | 'watch' | 'automation' | 'command' | 'user_action'
-     * @param {string}  entry.source          - 'device' | 'user' | 'automation' | 'system'
+     * @param {string}  entry.event_type      - 'attribute_change' | 'watch' | 'routine' | 'command' | 'user_action'
+     * @param {string}  entry.source          - 'device' | 'user' | 'routine' | 'system'
      * @param {string|null}  entry.target_cid
      * @param {*|null}       entry.old_value
      * @param {*|null}       entry.new_value

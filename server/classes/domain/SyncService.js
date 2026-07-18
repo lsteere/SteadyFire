@@ -21,7 +21,7 @@
 //
 // Removal:
 //   removeNode() — hard-deletes from the database, cascades broken flags to
-//                  dependent automation_action and watch records, then removes
+//                  dependent action and watch records, then removes
 //                  from DeviceService indexes.
 //
 // Availability:
@@ -489,7 +489,7 @@ export class SyncService {
      * Hard-delete a node from the database and all related records.
      *
      * Steps (all DB writes run in a single transaction):
-     *   1. Flag automation_action records for all clusters on this node.
+     *   1. Flag action records for all clusters on this node.
      *   2. Flag direct cluster watch records for all clusters on this node.
      *   3. Flag group watch records for groups that contain this node's clusters.
      *   4. Cascade-delete the node's device / device_service rows (endpoint
@@ -552,7 +552,7 @@ export class SyncService {
     // ========================================================================
 
     /**
-     * Mark a node as OFFLINE and flag all dependent automation and watch
+     * Mark a node as OFFLINE and flag all dependent routine and watch
      * records as broken.
      *
      * Each statement runs independently — partial success is better than
@@ -671,7 +671,7 @@ export class SyncService {
 
     /**
      * Restore a node that has come back ONLINE after being OFFLINE.
-     * Clears broken flags on all dependent automation and watch records,
+     * Clears broken flags on all dependent routine and watch records,
      * then sets node status to ONLINE.
      *
      * Must be called BEFORE _syncNode() re-syncs the device data — this clears
@@ -776,7 +776,7 @@ export class SyncService {
     // ========================================================================
 
     /**
-     * Flag all automation_action and watch records broken for this node.
+     * Flag all action and watch records broken for this node.
      * Each call runs independently — partial success is preserved.
      * Returns true if any statement failed (caller sets needs_reconciliation).
      *
@@ -804,7 +804,7 @@ export class SyncService {
     }
 
     /**
-     * Clear broken flags on all automation_action and watch records for this node.
+     * Clear broken flags on all action and watch records for this node.
      * Each call runs independently — partial success is preserved.
      * Returns true if any statement failed (caller sets needs_reconciliation).
      *

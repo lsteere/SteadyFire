@@ -1,9 +1,9 @@
 // ============================================================================
 // GROUP MANAGER
 // ============================================================================
-// Manages logical groups of clusters for collective automation.
+// Manages logical groups of clusters for collective routine.
 // Groups are NOT clusters — they have no node, no protocol, no state,
-// no clusters. They are virtual containers used by the automation engine
+// no clusters. They are virtual containers used by the routine engine
 // to apply watches to multiple clusters at once.
 //
 // Responsibilities:
@@ -16,14 +16,14 @@
 //   table. The previous approach used a magic cluster_type_id = -1 in the
 //   cluster table, but that violated the domain model (groups aren't clusters).
 // - Membership is stored in cluster_group_member (group_cid, cluster_cid).
-// - The automation engine uses getGroup() and hasMember() to expand group
+// - The routine engine uses getGroup() and hasMember() to expand group
 //   references to individual clusters at watch evaluation time.
 // - No separate domain object — groups are simple enough that the manager
 //   holds the data directly as plain objects.
 //
 // Does NOT know about:
 // - Protocol-specific anything
-// - Automation watch logic (that's the automation engine's job)
+// - Routine watch logic (that's the routine engine's job)
 // - cluster state or protocol commands
 // ============================================================================
 
