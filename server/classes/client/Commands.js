@@ -24,7 +24,7 @@ import { deviceHandlers }        from './command/Device.js';
 import { locationHandlers }      from './command/Location.js';
 import { modeHandlers }          from './command/Mode.js';
 import { scheduleHandlers }      from './command/Schedule.js';
-import { triggerHandlers }       from './command/Trigger.js';
+import { watchHandlers }       from './command/Watch.js';
 import { timerHandlers }         from './command/Timer.js';
 import { routineHandlers }       from './command/Routine.js';
 import { userHandlers }          from './command/User.js';
@@ -65,7 +65,7 @@ export class Commands {
         this.register(locationHandlers(this.app));
         this.register(modeHandlers(this.app));
         this.register(scheduleHandlers(this.app));
-        this.register(triggerHandlers(this.app));
+        this.register(watchHandlers(this.app));
         this.register(timerHandlers(this.app));
         this.register(routineHandlers(this.app));
         this.register(userHandlers(this.app));

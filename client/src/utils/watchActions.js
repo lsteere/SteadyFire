@@ -5,7 +5,7 @@
 //
 // Quick actions cover device commands only (Turn On / Turn Off). There is no
 // direct device-command primitive, so a quick action creates a normal, named,
-// reusable routine whose single action targets '@trigger' (the device that
+// reusable routine whose single action targets '@watch' (the device that
 // fires the watch) — so "watch X → act on X" works for single devices and
 // per-member for groups. The created routine appears in the Routines manager
 // and can be reused by other watches.
@@ -16,7 +16,7 @@
 
 import { COMMANDS } from '../../../shared/Shared.js';
 
-// Quick-action kinds the editor offers — device commands on the triggering device.
+// Quick-action kinds the editor offers — device commands on the firing device.
 export const QUICK_ACTIONS = [
     { value: 'off', label: 'Turn Off' },
     { value: 'on',  label: 'Turn On' },
@@ -34,8 +34,8 @@ export function quickActionLabel(action) {
  * @returns {string}
  */
 export function buildQuickActionName(action) {
-    if (action === 'on')  return 'Turn On — triggering device';
-    if (action === 'off') return 'Turn Off — triggering device';
+    if (action === 'on')  return 'Turn On — firing device';
+    if (action === 'off') return 'Turn Off — firing device';
     return 'Watch action';
 }
 
@@ -53,7 +53,7 @@ export async function createQuickActionRoutine(send, { action, name }) {
         name:    (name && name.trim()) || buildQuickActionName(action),
         actions: [{
             action_type: 'command',
-            target_cid:  '@trigger',
+            target_cid:  '@watch',
             command:     action === 'on' ? 'On' : 'Off',
         }],
     });

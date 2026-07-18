@@ -44,7 +44,7 @@ import { ServiceOptionIcon } from './_deviceComponents.jsx';
 
 export default function ContainerDetailPage({
     open, active, device_cid, newGroup, newKind, connected, send, devices, locations = [],
-    triggers = [], routines = [], groups = [], navGuardRef,
+    watches = [], routines = [], groups = [], navGuardRef,
     onClose, onOpenService, onOpenGroupBehaviors, onClusterStateChange,
     favorites, onToggleFavorite,
 }) {
@@ -547,7 +547,7 @@ export default function ContainerDetailPage({
                         <BehaviorsSection
                             device={device}
                             isGroup
-                            triggers={triggers}
+                            watches={watches}
                             routines={routines}
                             groups={groups}
                             onOpenGroupBehaviors={onOpenGroupBehaviors}

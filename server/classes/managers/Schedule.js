@@ -2,7 +2,7 @@
 // SCHEDULE
 // ============================================================================
 // A Schedule is a first-class, reusable PREDICATE OVER TIME: "is instant T
-// inside this schedule?" Every consumer (triggers, notes, …) just holds a
+// inside this schedule?" Every consumer (watches, notes, …) just holds a
 // schedule_cid and asks two questions:
 //
 //   isActive(cid, at)   -> bool                 gating: show a note? allow now?
@@ -23,10 +23,10 @@
 // Schedule composes App.Sun (time anchors) and App.Calendar (date anchors)
 // but owns NO timers and emits NO firing events — consumers that want a point
 // fire arm their own generic Timer off nextEdge() and re-arm. This keeps the
-// predicate pure and Trigger the sole evaluator.
+// predicate pure and Watch the sole evaluator.
 //
-// Mounted on App.Schedule. (The legacy schedule-trigger arming engine lives
-// on App.ScheduleEngine until Phase 3 folds it into Trigger.)
+// Mounted on App.Schedule. (The legacy schedule-watch arming engine lives
+// on App.ScheduleEngine until Phase 3 folds it into Watch.)
 // ============================================================================
 
 import { log, buildUUID } from '../../../shared/Utils.js';
@@ -175,7 +175,7 @@ export class Schedule {
             [name.trim(), description ?? null, schedule_cid]
         );
 
-        // Segments are replaced wholesale, like trigger_mod.
+        // Segments are replaced wholesale, like watch_mod.
         await this.App.Database.run(
             `DELETE FROM schedule_segment WHERE schedule_cid = ?`, [schedule_cid]
         );
@@ -203,7 +203,7 @@ export class Schedule {
      * Active intervals for occurrences anchored on a single calendar day.
      * An overnight window (end <= start) extends its end into the next day.
      * Unresolvable sun bounds skip that occurrence with a warning (matching the
-     * trigger time_range behaviour: a misconfigured window blocks, not passes).
+     * watch time_range behaviour: a misconfigured window blocks, not passes).
      *
      * @returns {{from: Date, to: Date, segment: object}[]}
      */

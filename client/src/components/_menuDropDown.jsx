@@ -5,7 +5,7 @@
 import { useRef, useEffect } from 'react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 
-export default function MenuDropDown({ label, trigger, isOpen, onToggle, onClose, align = 'left', active = false, style, children }) {
+export default function MenuDropDown({ label, watch, isOpen, onToggle, onClose, align = 'left', active = false, style, children }) {
     const wrapRef = useRef(null);
     useBodyScrollLock(isOpen);
 
@@ -20,8 +20,8 @@ export default function MenuDropDown({ label, trigger, isOpen, onToggle, onClose
 
     return (
         <div className="drawer-wrap" style={style} ref={wrapRef}>
-            {trigger
-                ? <span onClick={onToggle}>{trigger}</span>
+            {watch
+                ? <span onClick={onToggle}>{watch}</span>
                 : (
                     <button
                         className={`drawer-toggle${active ? ' active' : ''}`}

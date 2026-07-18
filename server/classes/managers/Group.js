@@ -4,7 +4,7 @@
 // Manages logical groups of clusters for collective automation.
 // Groups are NOT clusters — they have no node, no protocol, no state,
 // no clusters. They are virtual containers used by the automation engine
-// to apply triggers to multiple clusters at once.
+// to apply watches to multiple clusters at once.
 //
 // Responsibilities:
 // - Loading groups and membership from database
@@ -17,13 +17,13 @@
 //   cluster table, but that violated the domain model (groups aren't clusters).
 // - Membership is stored in cluster_group_member (group_cid, cluster_cid).
 // - The automation engine uses getGroup() and hasMember() to expand group
-//   references to individual clusters at trigger evaluation time.
+//   references to individual clusters at watch evaluation time.
 // - No separate domain object — groups are simple enough that the manager
 //   holds the data directly as plain objects.
 //
 // Does NOT know about:
 // - Protocol-specific anything
-// - Automation trigger logic (that's the automation engine's job)
+// - Automation watch logic (that's the automation engine's job)
 // - cluster state or protocol commands
 // ============================================================================
 

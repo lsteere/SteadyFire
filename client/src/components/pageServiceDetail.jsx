@@ -295,11 +295,11 @@ export default function ServiceDetailPage({
     send,
     devices,
     locations,
-    triggers,
+    watches,
     routines,
     groups,
     onGroupsChange,
-    onTriggersChange,
+    onWatchesChange,
     active,
     onAddLocation,
     newLocationId,
@@ -345,7 +345,7 @@ export default function ServiceDetailPage({
     const [awaitingLoc, setAwaitingLoc] = useState(false);
     const locBaselineRef = useRef(null);
 
-    // Identify (triggered from the location icon)
+    // Identify (fired from the location icon)
     const [identifying,  setIdentifying]  = useState(false);
     const [identifySecs, setIdentifySecs] = useState(0);
     const identifyRef = useRef(null);
@@ -494,7 +494,7 @@ export default function ServiceDetailPage({
     }
 
     // ---- User override (per on/off service) ---------------------------------
-    // How long routine/trigger/mode control of this service is suppressed after
+    // How long routine/watch/mode control of this service is suppressed after
     // the user sets it by hand. null = use global default, 0 = off, > 0 = window.
 
     async function setOverride(svc, seconds) {
@@ -733,9 +733,9 @@ export default function ServiceDetailPage({
         } catch { }
     }
 
-    async function handleHoldCancel(trigger_cid, member_cluster_cid) {
+    async function handleHoldCancel(watch_cid, member_cluster_cid) {
         try {
-            await send(COMMANDS.TRIGGER_HOLD_CANCEL, { trigger_cid, member_cluster_cid });
+            await send(COMMANDS.WATCH_HOLD_CANCEL, { watch_cid, member_cluster_cid });
         } catch { }
     }
 
@@ -794,7 +794,7 @@ export default function ServiceDetailPage({
     // prefix. member_cluster_cid / cluster_cid sit under the endpoint, so the
     // shared devicePrefix (node- or endpoint-scoped) matches them directly.
     const deviceHolds = devicePrefix
-        ? buildHoldCountdowns(triggers, routines).filter(h => h.member_cluster_cid?.startsWith(devicePrefix))
+        ? buildHoldCountdowns(watches, routines).filter(h => h.member_cluster_cid?.startsWith(devicePrefix))
         : [];
     const deviceManualHolds = devicePrefix
         ? manualHolds.filter(mh => mh.cluster_cid?.startsWith(devicePrefix))
@@ -1208,10 +1208,10 @@ export default function ServiceDetailPage({
                     #10/#11). Groups keep the original single Watches section —
                     their sources are group-shaped, not per-endpoint. A memberless
                     group has no anchor endpoint, so skip it then. */}
-                {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_TRIGGERS) && (
+                {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_WATCHES) && (
                     <BehaviorsSection
                         device={device}
-                        triggers={triggers}
+                        watches={watches}
                         routines={routines}
                         groups={groups}
                         ep_filter={serviceScoped ? activeEp : null}

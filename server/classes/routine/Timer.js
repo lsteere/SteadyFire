@@ -11,20 +11,20 @@
 //        itself. Persisted in the `timer` table.
 //
 //   2. Hold countdown scheduler (generic)
-//        Trigger.js owns ALL condition/edge evaluation for hold sources
-//        (fire_mode='hold'). When a source's condition becomes true Trigger
-//        calls startHold(); when it becomes false Trigger calls cancelHold().
-//        On expiry Timer invokes the onFire callback Trigger supplied (which
+//        Watch.js owns ALL condition/edge evaluation for hold sources
+//        (fire_mode='hold'). When a source's condition becomes true Watch
+//        calls startHold(); when it becomes false Watch calls cancelHold().
+//        On expiry Timer invokes the onFire callback Watch supplied (which
 //        runs the watch's modifiers + routines and decides whether to re-arm).
 //        Hold countdowns are in-memory only — there is no `timer` table row.
 //
 // Attribute change notification:
 //   Event.onEndpointAttributeChange() calls Timer._onAttributeChange() for the
-//   ad-hoc same-state auto-cancel. Hold edges are driven by Trigger, not here.
+//   ad-hoc same-state auto-cancel. Hold edges are driven by Watch, not here.
 //
 // Does NOT know about:
 //   - Protocol wire formats (that's the adapter)
-//   - Condition/edge evaluation for holds (that's Trigger)
+//   - Condition/edge evaluation for holds (that's Watch)
 //   - How routines execute (that's Routine)
 // ============================================================================
 
@@ -39,8 +39,8 @@ export class Timer {
         this.TIMER_MAP = {};
 
         // Hold countdowns (generic scheduler): holdKey → entry
-        //   holdKey = `${trigger_cid}::${source_cid ?? '_'}::${member_cluster_cid ?? '_'}`
-        //   entry   = { trigger_cid, source_cid, member_cluster_cid, started_at,
+        //   holdKey = `${watch_cid}::${source_cid ?? '_'}::${member_cluster_cid ?? '_'}`
+        //   entry   = { watch_cid, source_cid, member_cluster_cid, started_at,
         //               fire_at, _timeout_handle, _onFire }
         // source_cid is part of the key so one watch can hold several sources
         // independently (a watch is now a set of per-source fire modes).
@@ -48,7 +48,7 @@ export class Timer {
 
         // Generic one-shot countdowns (no broadcasts, no DB): key → entry
         //   entry = { key, fire_at, _timeout_handle, _onFire }
-        // Used by Schedule for the next schedule-trigger occurrence.
+        // Used by Schedule for the next schedule-watch occurrence.
         this.COUNTDOWN_MAP = {};
     }
 
@@ -59,7 +59,7 @@ export class Timer {
     /**
      * Load all active ad-hoc timers from the database and reconstruct in-memory
      * state. Hold countdowns are NOT loaded — they live only in memory and are
-     * re-armed by Trigger on the next rising edge (V1: no restart resume).
+     * re-armed by Watch on the next rising edge (V1: no restart resume).
      * Called once by Server.js after DeviceService and Event are ready.
      */
     async load() {
@@ -126,9 +126,9 @@ export class Timer {
             return { success: false, error: 'Missing required fields: timer_type, target_cid, action' };
         }
 
-        // Hold-watches are triggers now — created via TRIGGER_CREATE, not here.
+        // Hold-watches are watches now — created via WATCH_CREATE, not here.
         if (timer_type !== 'adhoc') {
-            return { success: false, error: `Unsupported timer_type "${timer_type}" — hold watches are triggers` };
+            return { success: false, error: `Unsupported timer_type "${timer_type}" — hold watches are watches` };
         }
 
         // One active ad-hoc timer per target (enforced in DB too).
@@ -277,7 +277,7 @@ export class Timer {
     // PUBLIC API — USER OVERRIDE
     // ========================================================================
     // An 'override' timer is a suppression window, not an action. While it is
-    // active, DeviceService suppresses autonomous (trigger/routine/mode) commands
+    // active, DeviceService suppresses autonomous (watch/routine/mode) commands
     // to its target on/off cluster so the system doesn't fight a user who just
     // set the state by hand. On expiry it fires NO command — it simply releases
     // (see _fireTimer). It rides the same table/scheduling/home-screen plumbing
@@ -349,31 +349,31 @@ export class Timer {
     }
 
     // ========================================================================
-    // PUBLIC API — HOLD COUNTDOWN SCHEDULER (generic, driven by Trigger)
+    // PUBLIC API — HOLD COUNTDOWN SCHEDULER (generic, driven by Watch)
     // ========================================================================
 
     /** Composite map key for a hold countdown. */
-    _holdKey(trigger_cid, source_cid, member_cluster_cid) {
-        return `${trigger_cid}::${source_cid ?? '_'}::${member_cluster_cid ?? '_'}`;
+    _holdKey(watch_cid, source_cid, member_cluster_cid) {
+        return `${watch_cid}::${source_cid ?? '_'}::${member_cluster_cid ?? '_'}`;
     }
 
     /**
      * Start (or restart) a single-shot hold countdown.
      *
-     * Called by Trigger when a hold source's condition becomes true. On expiry
-     * the supplied onFire callback runs; Trigger uses it to execute the source's
+     * Called by Watch when a hold source's condition becomes true. On expiry
+     * the supplied onFire callback runs; Watch uses it to execute the source's
      * run-list and decide whether to re-arm (by calling startHold again with the
      * recurring interval). Timer itself never re-arms — it stays a pure scheduler.
      *
-     * @param {string}   trigger_cid
+     * @param {string}   watch_cid
      * @param {string}   source_cid          the hold source's surrogate id
      * @param {string|null} member_cluster_cid  member for group holds, else null
      * @param {number}   duration_seconds
      * @param {Function} onFire  async () => void, invoked when the countdown elapses
      * @returns {string} fire_at ISO timestamp
      */
-    startHold(trigger_cid, source_cid, member_cluster_cid, duration_seconds, onFire) {
-        const key = this._holdKey(trigger_cid, source_cid, member_cluster_cid);
+    startHold(watch_cid, source_cid, member_cluster_cid, duration_seconds, onFire) {
+        const key = this._holdKey(watch_cid, source_cid, member_cluster_cid);
 
         // Replace any in-progress countdown for this key.
         const prev = this.HOLD_MAP[key];
@@ -384,7 +384,7 @@ export class Timer {
         const fire_at     = new Date(Date.now() + duration_ms).toISOString();
 
         const entry = {
-            trigger_cid,
+            watch_cid,
             source_cid:         source_cid ?? null,
             member_cluster_cid: member_cluster_cid ?? null,
             started_at,
@@ -397,8 +397,8 @@ export class Timer {
         log(this.app, 'INFO', 'Timer',
             `Hold countdown started for ${key} — fires in ${formatDurationHMS(duration_seconds ?? 0)}`);
 
-        this.app.broadcastEvent(EVENTS.TRIGGER_HOLD_STARTED, {
-            trigger_cid,
+        this.app.broadcastEvent(EVENTS.WATCH_HOLD_STARTED, {
+            watch_cid,
             source_cid:         source_cid ?? null,
             member_cluster_cid: member_cluster_cid ?? null,
             fire_at,
@@ -409,7 +409,7 @@ export class Timer {
 
     /**
      * Fire a hold countdown: remove the slot first (so onFire can cleanly
-     * re-arm), broadcast TRIGGER_HOLD_FIRED, then run the callback.
+     * re-arm), broadcast WATCH_HOLD_FIRED, then run the callback.
      *
      * @param {string} key
      */
@@ -419,8 +419,8 @@ export class Timer {
 
         delete this.HOLD_MAP[key];
 
-        this.app.broadcastEvent(EVENTS.TRIGGER_HOLD_FIRED, {
-            trigger_cid:        entry.trigger_cid,
+        this.app.broadcastEvent(EVENTS.WATCH_HOLD_FIRED, {
+            watch_cid:        entry.watch_cid,
             source_cid:         entry.source_cid,
             member_cluster_cid: entry.member_cluster_cid,
         });
@@ -436,13 +436,13 @@ export class Timer {
     /**
      * Cancel an in-progress hold countdown (the source's condition went false).
      *
-     * @param {string}   trigger_cid
+     * @param {string}   watch_cid
      * @param {string}   source_cid
      * @param {string|null} member_cluster_cid
      * @returns {boolean} true if a countdown was active and cleared
      */
-    cancelHold(trigger_cid, source_cid, member_cluster_cid) {
-        const key   = this._holdKey(trigger_cid, source_cid, member_cluster_cid);
+    cancelHold(watch_cid, source_cid, member_cluster_cid) {
+        const key   = this._holdKey(watch_cid, source_cid, member_cluster_cid);
         const entry = this.HOLD_MAP[key];
         if (!entry) return false;
 
@@ -451,8 +451,8 @@ export class Timer {
 
         log(this.app, 'INFO', 'Timer', `Hold countdown cleared for ${key}`);
 
-        this.app.broadcastEvent(EVENTS.TRIGGER_HOLD_CLEARED, {
-            trigger_cid,
+        this.app.broadcastEvent(EVENTS.WATCH_HOLD_CLEARED, {
+            watch_cid,
             source_cid:         source_cid ?? null,
             member_cluster_cid: member_cluster_cid ?? null,
         });
@@ -461,31 +461,31 @@ export class Timer {
     }
 
     /**
-     * Cancel in-progress hold countdowns for a trigger, optionally narrowed to a
+     * Cancel in-progress hold countdowns for a watch, optionally narrowed to a
      * single member. Used when a watch is deleted/disabled/edited (no member) or
      * the user manually cancels one member's countdown (member given). Clears
      * across all of the watch's hold sources.
      *
-     * @param {string} trigger_cid
+     * @param {string} watch_cid
      * @param {string|null} [member_cluster_cid]  narrow to one member if given
      */
-    cancelHoldsForTrigger(trigger_cid, member_cluster_cid = null) {
+    cancelHoldsForWatch(watch_cid, member_cluster_cid = null) {
         for (const entry of Object.values(this.HOLD_MAP)) {
-            if (entry.trigger_cid !== trigger_cid) continue;
+            if (entry.watch_cid !== watch_cid) continue;
             if (member_cluster_cid && entry.member_cluster_cid !== member_cluster_cid) continue;
-            this.cancelHold(trigger_cid, entry.source_cid, entry.member_cluster_cid);
+            this.cancelHold(watch_cid, entry.source_cid, entry.member_cluster_cid);
         }
     }
 
     /**
-     * Return the active hold countdowns for a trigger, for client projection.
+     * Return the active hold countdowns for a watch, for client projection.
      *
-     * @param {string} trigger_cid
+     * @param {string} watch_cid
      * @returns {Array<{source_cid: string|null, member_cluster_cid: string|null, started_at: string, fire_at: string}>}
      */
-    getActiveHolds(trigger_cid) {
+    getActiveHolds(watch_cid) {
         return Object.values(this.HOLD_MAP)
-            .filter(e => e.trigger_cid === trigger_cid)
+            .filter(e => e.watch_cid === watch_cid)
             .map(e => ({
                 source_cid:         e.source_cid,
                 member_cluster_cid: e.member_cluster_cid,
@@ -736,7 +736,7 @@ export class Timer {
      * Evaluate active ad-hoc timers against an incoming attribute change.
      * Called by Event.onEndpointAttributeChange() after state has updated.
      *
-     * Hold-watch edges are NOT handled here — Trigger drives those.
+     * Hold-watch edges are NOT handled here — Watch drives those.
      *
      * @param {string} attribute_cid - Full attribute-level composite ID (depth 6)
      * @param {*}      old_value     - Previous attribute value (unused; kept for call parity)

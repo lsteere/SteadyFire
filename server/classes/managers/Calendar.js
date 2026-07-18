@@ -22,7 +22,7 @@
 // custom dates still resolve.
 //
 // Mounted on App.Calendar. load() pulls custom rows; methods are otherwise
-// on-demand. Calendar knows nothing about schedules, triggers, or notes.
+// on-demand. Calendar knows nothing about schedules, watches, or notes.
 // ============================================================================
 
 import { log, buildUUID } from '../../../shared/Utils.js';

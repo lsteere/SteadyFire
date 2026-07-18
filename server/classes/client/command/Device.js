@@ -176,7 +176,7 @@ export function deviceHandlers(app) {
                 });
             }
             // user_override_seconds is a per-service (service_settings) setting:
-            // how routine/trigger/mode control of that on/off service is suppressed
+            // how routine/watch/mode control of that on/off service is suppressed
             // after the user sets it by hand. NULL = use global default, 0 = disabled,
             // -1 = toggle (indefinite latch), > 0 = timer window length. Requires endpoint_cid.
             if (params.user_override_seconds !== undefined) {
@@ -315,7 +315,7 @@ export function deviceHandlers(app) {
             return { device: await _assembleDevice(updated) };
         },
 
-        // Trigger the Identify command on the device's first user-facing endpoint that has cluster 3.
+        // Watch the Identify command on the device's first user-facing endpoint that has cluster 3.
         [COMMANDS.DEVICE_IDENTIFY]: async (params, user) => {
             requireParams(params, ['device_cid']);
 

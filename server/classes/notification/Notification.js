@@ -4,7 +4,7 @@
 // Single entry point for all alert output: push notifications, audio playback,
 // email, and future channels (SMS).
 //
-// Mounted on App.Notification. Called by the Automation engine and any other
+// Mounted on App.Notification. Called by the Routine engine and any other
 // component that needs to fire an alert.
 //
 // Memory maps loaded at startup (nothing queries these tables again at runtime):
@@ -21,7 +21,7 @@
 // Does NOT know about:
 //   - Protocol wire formats
 //   - WebSocket transport
-//   - Trigger evaluation or automation sequencing
+//   - Watch evaluation or routine sequencing
 // ============================================================================
 
 import { spawn }             from 'child_process';
@@ -33,6 +33,20 @@ import { EVENTS }            from '../../../shared/Shared.js';
 
 // Alert/pref priority ladder for min_priority comparisons in _isSuppressed().
 const _PRIORITY_RANK = { low: 0, normal: 1, high: 2, urgent: 3 };
+
+// Placeholder names retired by the trigger→watch rename, mapped to their current
+// context keys. Alert templates are authored by users and may still carry the old
+// vocabulary (typed from memory, copied from older notes); resolving them here
+// keeps every existing template working instead of rendering a literal
+// "{triggering_device_name}" into someone's phone notification.
+const _LEGACY_PLACEHOLDERS = {
+    triggering_device_name:  'source_device_name',
+    triggering_group_cid:    'source_group_cid',
+    triggering_group_name:   'source_group_name',
+    triggering_cluster_cid:  'source_cluster_cid',
+    triggering_attribute_id: 'source_attribute_id',
+    triggering_value:        'source_value',
+};
 
 export class Notification {
     constructor(App) {
@@ -60,7 +74,7 @@ export class Notification {
         // Path to the optional Piper TTS binary (installed by the operator, not the installer).
         this._PIPER_BIN = this.App.config?.piper_bin || '/usr/local/bin/piper';
 
-        // Repeat-suppression: dedup key → last-fired ms. See trigger().
+        // Repeat-suppression: dedup key → last-fired ms. See fire().
         this._recentAlerts = new Map();
     }
 
@@ -170,13 +184,13 @@ export class Notification {
     // ========================================================================
 
     /**
-     * Trigger an alert by ID. Fans out to all active actions for that alert.
-     * Called by Automation and any other component that needs to fire an alert.
+     * Watch an alert by ID. Fans out to all active actions for that alert.
+     * Called by Routine and any other component that needs to fire an alert.
      *
      * @param {string} alert_id
      * @param {object} [context]  TTS template variables: { location, node_name, ... }
      */
-    async trigger(alert_id, context = {}) {
+    async fire(alert_id, context = {}) {
         const alert = this.ALERTS.get(alert_id);
         if (!alert) {
             log(this.App, 'WARN', 'Notification', `Alert not found or inactive: ${alert_id}`);
@@ -187,7 +201,7 @@ export class Notification {
         // which channels of a package actually fire — used by the offline-tier
         // policy, which decides email/audio per tier from config rather than
         // from the stored package. Honored ONLY when it is an actual Set:
-        // ALERT_TEST passes a Proxy context and NOTIFICATION_TRIGGER passes
+        // ALERT_TEST passes a Proxy context and NOTIFICATION_FIRE passes
         // client JSON, neither of which can carry a real Set.
         const allowed = context.allowed_channels instanceof Set ? context.allowed_channels : null;
 
@@ -201,7 +215,7 @@ export class Notification {
         if (this._isRepeatSuppressed(alert, context)) return;
 
         log(this.App, 'INFO', 'Notification',
-            `Triggering alert "${alert.name}" (${actions.length} action(s))`);
+            `Firing alert "${alert.name}" (${actions.length} action(s))`);
 
         // Fan channels out concurrently so a hung SMTP send can't delay the
         // audio annunciator of the same alert. Audio actions stay serial
@@ -253,19 +267,19 @@ export class Notification {
     }
 
     /**
-     * Trigger a system alert by its stable key (e.g. 'node.offline').
+     * Watch a system alert by its stable key (e.g. 'node.offline').
      * Keys live in alert_.system_key — decoupled from display names.
      *
      * @param {string} key
      * @param {object} [context]
      */
-    async triggerSystem(key, context = {}) {
+    async fireSystem(key, context = {}) {
         const alert_id = this.SYSTEM_ALERTS.get(key);
         if (!alert_id) {
             log(this.App, 'WARN', 'Notification', `System alert key not found: "${key}"`);
             return;
         }
-        await this.trigger(alert_id, { event_type: 'system', ...context });
+        await this.fire(alert_id, { event_type: 'system', ...context });
     }
 
     /**
@@ -282,7 +296,7 @@ export class Notification {
      * @param {string} phase   'offline' | 'recovered'
      * @param {object} context template tokens (node_name, node_cid, ...)
      */
-    async triggerOffline(tier, phase, context = {}) {
+    async fireOffline(tier, phase, context = {}) {
         if (tier === 'benign') return;   // offline is normal — stay silent
 
         const pol     = this.App.config?.offline_policy?.[tier]?.[phase] ?? {};
@@ -299,13 +313,13 @@ export class Notification {
             ? (tier === 'critical' ? 'node.offline.critical' : 'node.offline')
             : 'node.online';
 
-        await this.triggerSystem(key, {
-            // Expose the canonical {triggering_device_name} token (the only
+        await this.fireSystem(key, {
+            // Expose the canonical {source_device_name} token (the only
             // "Device Name" token in the picker / TEMPLATE_TOKENS) alongside the
             // legacy {node_name} the seeded templates use, so a user who edits an
             // offline/online alert with the documented token gets the name, not
             // the literal placeholder.
-            triggering_device_name: context.node_name,
+            source_device_name: context.node_name,
             ...context,
             allowed_channels:   allowed,
             bypass_suppression: bypass,
@@ -720,7 +734,10 @@ export class Notification {
     _resolveTts(template, context) {
         if (!template) return '';
         return template.replace(/\{(\w+)\}/g, (match, key) => {
-            return context[key] !== undefined ? String(context[key]) : match;
+            const resolved = context[key] !== undefined
+                ? context[key]
+                : context[_LEGACY_PLACEHOLDERS[key]];
+            return resolved !== undefined ? String(resolved) : match;
         });
     }
 
@@ -1153,8 +1170,8 @@ export class Notification {
      * execution context carries, in priority order:
      *
      *   1. context.target_cid    — an explicit override from the caller
-     *   2. triggering_group_cid  — the group whose member fired the watch
-     *   3. triggering_cluster_cid— the service (endpoint) whose attribute fired
+     *   2. source_group_cid  — the group whose member fired the watch
+     *   3. source_cluster_cid— the service (endpoint) whose attribute fired
      *   4. node_cid              — the device (offline/online system alerts)
      *   5. routine_cid           — the routine that posted the notification
      *
@@ -1163,8 +1180,8 @@ export class Notification {
      */
     _targetCidFromContext(context = {}) {
         return context.target_cid
-            ?? context.triggering_group_cid
-            ?? context.triggering_cluster_cid
+            ?? context.source_group_cid
+            ?? context.source_cluster_cid
             ?? context.node_cid
             ?? context.routine_cid
             ?? null;

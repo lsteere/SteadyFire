@@ -417,10 +417,10 @@ export function nodeHandlers(app) {
 
             // Probe mode — return impacts without modifying anything
             if (!force) {
-                const triggerRows = await app.Database.all(
-                    `SELECT DISTINCT t.trigger_cid, t.name
-                     FROM trigger t
-                     JOIN trigger_source ts ON ts.trigger_cid = t.trigger_cid
+                const watchRows = await app.Database.all(
+                    `SELECT DISTINCT t.watch_cid, t.name
+                     FROM watch t
+                     JOIN watch_source ts ON ts.watch_cid = t.watch_cid
                      WHERE ts.target_cid LIKE ?`,
                     [`${params.node_cid}.%`]
                 );
@@ -433,12 +433,12 @@ export function nodeHandlers(app) {
                     [`${params.node_cid}.%`]
                 );
 
-                const triggers = triggerRows.map(r => ({ trigger_cid: r.trigger_cid, name: r.name }));
+                const watches = watchRows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
                 const routines = routineRows.map(r => ({ routine_cid: r.routine_cid, name: r.name }));
 
                 return {
-                    confirm_required: triggers.length > 0 || routines.length > 0,
-                    triggers,
+                    confirm_required: watches.length > 0 || routines.length > 0,
+                    watches,
                     routines,
                 };
             }

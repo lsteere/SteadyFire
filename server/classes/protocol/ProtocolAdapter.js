@@ -124,7 +124,7 @@ export class ProtocolAdapter {
      *
      * Implementations read each value live and route it through
      * App.Event.onEndpointAttributeChange() — exactly like a device push — so all
-     * downstream handling (state refresh, telemetry write, trigger evaluation)
+     * downstream handling (state refresh, telemetry write, watch evaluation)
      * is reused, not duplicated.
      *
      * Default is a no-op: protocols that stream every reading (e.g. YoLink, whose
@@ -290,7 +290,7 @@ export class ProtocolAdapter {
      * @param {string}  cluster_cid  - Composite cluster ID
      * @param {string}  command_name - Protocol command name
      * @param {*|null}  value        - Optional value parameter
-     * @param {string}  initiated_by - Origin of the command (e.g. 'ui', 'trigger')
+     * @param {string}  initiated_by - Origin of the command (e.g. 'ui', 'watch')
      * @returns {{cluster_cid:string, command_name:string, value:*}} normalized command
      */
     resolveCommand(cluster_cid, command_name, value = null, initiated_by = null) {

@@ -49,9 +49,9 @@ export function notificationHandlers(app) {
             return { sounds };
         },
 
-        [COMMANDS.NOTIFICATION_TRIGGER]: async (params, user) => {
+        [COMMANDS.NOTIFICATION_FIRE]: async (params, user) => {
             requireParams(params, ['alert_id']);
-            await app.Notification.trigger(params.alert_id, params.context ?? {});
+            await app.Notification.fire(params.alert_id, params.context ?? {});
             return {};
         },
 
@@ -219,7 +219,7 @@ export function notificationHandlers(app) {
                 `DELETE FROM alert_ WHERE alert_id = ?`,
                 [params.alert_id]
             );
-            // Remove this alert's links from any owner (triggers + modes).
+            // Remove this alert's links from any owner (watches + modes).
             await app.Database.run(
                 `DELETE FROM action WHERE action_cid = ?`,
                 [params.alert_id]
@@ -323,7 +323,7 @@ export function notificationHandlers(app) {
             // Use a Proxy as context so any {token} in the message template
             // renders as the token name itself rather than an unresolved placeholder.
             const context = new Proxy({}, { get: (_, key) => String(key) });
-            await app.Notification.trigger(params.alert_id, context);
+            await app.Notification.fire(params.alert_id, context);
             return {};
         },
 

@@ -20,7 +20,7 @@ export default function AutomationManagerPage({ open, onClose, send, devices, ro
     const setRoutines = onRoutinesChange ?? (() => {});
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
-    const [triggers,    setTriggers]    = useState([]);
+    const [watches,    setWatches]    = useState([]);
 
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [deleteImpacts,     setDeleteImpacts]     = useState({});
@@ -44,7 +44,7 @@ export default function AutomationManagerPage({ open, onClose, send, devices, ro
             setRunMsg(null);
         } else {
             loadRoutines();
-            send(COMMANDS.TRIGGER_GET_ALL).then(r => setTriggers(r.triggers || [])).catch(() => {});
+            send(COMMANDS.WATCH_GET_ALL).then(r => setWatches(r.watches || [])).catch(() => {});
         }
     }, [open]); // eslint-disable-line
 
@@ -74,7 +74,7 @@ export default function AutomationManagerPage({ open, onClose, send, devices, ro
             setDeleteImpacts(result);
             setDeleteConfirmOpen(true);
         } catch {
-            setDeleteImpacts({ triggers: [], routines: [] });
+            setDeleteImpacts({ watches: [], routines: [] });
             setDeleteConfirmOpen(true);
         } finally {
             setDeleteProbing(false);
@@ -126,7 +126,7 @@ export default function AutomationManagerPage({ open, onClose, send, devices, ro
                             <CardRoutine
                                 auto={auto}
                                 send={send}
-                                triggers={triggers}
+                                watches={watches}
                                 onOpenEdit={onOpenRoutineEdit}
                                 onDelete={cid => { const r = routines.find(x => x.routine_cid === cid); if (r) handleDeletePress(r); }}
                                 onRun={(cid, dryRun) => runRoutine(cid, dryRun)}
@@ -157,10 +157,10 @@ export default function AutomationManagerPage({ open, onClose, send, devices, ro
                     return (
                         <>
                             <p>{t('common.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('common.delete_q2')}</p>
-                            {deleteImpacts.triggers?.length > 0 && (
+                            {deleteImpacts.watches?.length > 0 && (
                                 <div style={impactStyle}>
                                     <p><strong>{t('routines.fired_by_watches')}</strong></p>
-                                    <ul>{deleteImpacts.triggers.map(tr => <li key={tr.trigger_cid}>{tr.name}</li>)}</ul>
+                                    <ul>{deleteImpacts.watches.map(tr => <li key={tr.watch_cid}>{tr.name}</li>)}</ul>
                                 </div>
                             )}
                             {deleteImpacts.routines?.length > 0 && (

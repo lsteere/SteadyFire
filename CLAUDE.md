@@ -54,7 +54,7 @@ All classes that need it, receive a reference to the root `AutoServer` instance 
 this.App.Database
 this.App.DeviceService
 this.App.Matter
-this.App.Trigger
+this.App.Watch
 // etc.
 ```
 
@@ -74,7 +74,7 @@ This avoids complex parameter passing while keeping dependencies clear.
 | `App.SyncService` | SyncService | Syncs protocol data to DB and memory indexes |
 | `App.DeviceService` | DeviceService | Flat in-memory index; device commands and state |
 | `App.Event` | Event | Protocol-agnostic event routing |
-| `App.Trigger` | Trigger | Trigger matching and modifier evaluation |
+| `App.Watch` | Watch | Watch matching and modifier evaluation |
 | `App.Routine` | Routine | Routine execution engine |
 | `App.Client` | ClientConnector | WebSocket transport for remote clients |
 | `App.Commands` | Commands | All command handlers and routing |
@@ -137,7 +137,7 @@ The word "device" is NOT used in code or database contexts wherever it can be av
 - Routines can execute other Routines (via a "Run Routine" Action)
 - Echo suppression must be maintained to prevent cascade loops
 
-### Trigger Modifiers
+### Watch Modifiers
 - Mode
 - Time of day (range)
 - Day(s) of week
@@ -185,7 +185,7 @@ server/
       Cluster.js                     — Cluster domain object
     routine/
       Event.js                       — Event routing
-      Trigger.js                     — Trigger matching
+      Watch.js                        — Watch matching
       Routine.js                     — Routine execution
     client/
       ClientConnector.js             — WebSocket server (Console.js)
@@ -247,9 +247,9 @@ client/
 - Versioned schema migrations, auto-applied at startup (Migrator.js) — replaces hand-run SQL
 - Mode management
 - Routine execution engine (was "Automation execution engine" — renamed)
-- Mode changes create an event which can be used to trip a trigger. Or maybe they just trigger Routines directly?
+- Mode changes create an event which can be used to trip a watch. Or maybe they just fire Routines directly?
 - Progressive Web App client using javascript and react.
-- Trigger matching using modifiers (mode, time, day, device state)
+- Watch matching using modifiers (mode, time, day, device state)
 - Group management
 - Sunrise/sunset calculations with location data
 
@@ -258,7 +258,7 @@ client/
 
 ### Upcoming
 - Commission via device broadcast.
-- Routine and trigger conflict detection logic
+- Routine and watch conflict detection logic
 - Zigbee/Z-Wave protocol adapters
 
 ---

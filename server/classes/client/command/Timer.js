@@ -14,7 +14,7 @@ export function timerHandlers(app) {
         //
         // Requires target_cid, action ('on'|'off'), and either duration_seconds
         // (converted to fire_at = now + duration) or an explicit fire_at ISO
-        // timestamp. Hold watches are triggers now — created via TRIGGER_CREATE.
+        // timestamp. Hold watches are watches now — created via WATCH_CREATE.
         [COMMANDS.TIMER_SET]: async (params, user) => {
             requireParams(params, ['target_cid', 'action']);
 

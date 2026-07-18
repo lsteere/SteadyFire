@@ -11,10 +11,10 @@ import path from 'path';
 // same command (sender resolved from its 'ai' role), which does NOT wake it —
 // preventing a self-loop. The wrapper can post 'system' notices (e.g. failures).
 
-// Debounced trigger so a burst of user posts results in ONE run that reads the
+// Debounced watch so a burst of user posts results in ONE run that reads the
 // whole recent thread. The script's own flock is the backstop against overlap.
 let _agentTimer = null;
-function _triggerNotesAgent(app) {
+function _fireNotesAgent(app) {
     clearTimeout(_agentTimer);
     _agentTimer = setTimeout(() => {
         const script = path.join(ROOT_PATH, 'scripts', 'notes-agent.sh');
@@ -118,7 +118,7 @@ export function chatHandlers(app) {
                 app.broadcastEvent(EVENTS.CHAT_MESSAGE, { owner_user_id: owner, message });
 
                 // Only a human post wakes the agent — never an ai/system post.
-                if (sender === 'user') _triggerNotesAgent(app);
+                if (sender === 'user') _fireNotesAgent(app);
 
                 return { message };
             },

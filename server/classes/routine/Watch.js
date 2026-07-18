@@ -1,11 +1,11 @@
 // ============================================================================
-// TRIGGER ENGINE
+// WATCH ENGINE
 // ============================================================================
-// Owns the full trigger evaluation pipeline:
-//   1. Match incoming endpoint events to enabled triggers (direct or group)
+// Owns the full watch evaluation pipeline:
+//   1. Match incoming endpoint events to enabled watches (direct or group)
 //   2. Evaluate all modifiers (mode, schedule, endpoint_state)
 //   3. Build rich context for downstream routine execution
-//   4. Hand off to Routine for each trigger that passes
+//   4. Hand off to Routine for each watch that passes
 //
 // Called exclusively by Event.onEndpointAttributeChange() after state has been
 // updated and broadcast. Never called directly by protocol adapters or
@@ -25,15 +25,15 @@ import { log, buildUUID }        from '../../../shared/Utils.js';
 import { parseId }               from '../../../shared/cid.js';
 import { formatDurationHMS } from '../../../shared/Shared.js';
 
-export class Trigger {
+export class Watch {
     constructor(app) {
         this.app = app;
     }
 
-    /** Fetch a trigger row by cid — used by the centralized cid name resolver. */
-    async getById(trigger_cid) {
+    /** Fetch a watch row by cid — used by the centralized cid name resolver. */
+    async getById(watch_cid) {
         return await this.app.Database.get(
-            `SELECT trigger_cid, name FROM trigger WHERE trigger_cid = ?`, [trigger_cid]
+            `SELECT watch_cid, name FROM watch WHERE watch_cid = ?`, [watch_cid]
         );
     }
 
@@ -42,7 +42,7 @@ export class Trigger {
     // ========================================================================
 
     /**
-     * Evaluate triggers for an incoming attribute change.
+     * Evaluate watches for an incoming attribute change.
      * Called by Event after DeviceService has updated state and broadcast.
      *
      * @param {string} attribute_cid       - Attribute-level composite ID (depth 6)
@@ -50,14 +50,14 @@ export class Trigger {
      * @param {*}      new_value           - Converted value from ValueResolver
      * @param {number} user_initiated      - 1 if physical user interaction
      * @param {string} user_initiated_at   - ISO timestamp of user action
-     * @param {string} attribute_event_id  - EventLog ID of the triggering attribute change
+     * @param {string} attribute_event_id  - EventLog ID of the firing attribute change
      */
-    async evaluateTrigger(attribute_cid, old_value, new_value, user_initiated = 0, user_initiated_at = null, attribute_event_id = null) {
-        const candidates = await this._findCandidateTriggers(attribute_cid);
+    async evaluateWatch(attribute_cid, old_value, new_value, user_initiated = 0, user_initiated_at = null, attribute_event_id = null) {
+        const candidates = await this._findCandidateWatches(attribute_cid);
 
         if (candidates.length === 0) return false;
 
-        log(this.app, 'DEBUG', 'Trigger', `Found ${candidates.length} candidate trigger(s) for ${attribute_cid}`);
+        log(this.app, 'DEBUG', 'Watch', `Found ${candidates.length} candidate watch(s) for ${attribute_cid}`);
 
         // Execution mode is house-wide config (default 'serial'):
         //   serial   — each matching watch runs to completion (routines and all)
@@ -84,12 +84,12 @@ export class Trigger {
             // before the routine kickoff, so this is safe.
             // allSettled so one watch's failure can't abort the rest.
             const outcomes = await Promise.allSettled(
-                candidates.map(({ trigger, sources }) =>
-                    this._handleEventTrigger(trigger, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id, true))
+                candidates.map(({ watch, sources }) =>
+                    this._handleEventWatch(watch, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id, true))
             );
             for (const o of outcomes) {
                 if (o.status === 'rejected') {
-                    log(this.app, 'ERROR', 'Trigger', `Watch evaluation failed: ${o.reason?.message ?? o.reason}`);
+                    log(this.app, 'ERROR', 'Watch', `Watch evaluation failed: ${o.reason?.message ?? o.reason}`);
                 }
             }
             return outcomes.some(o => o.status === 'fulfilled' && o.value);
@@ -97,21 +97,21 @@ export class Trigger {
 
         // Serial: isolate each watch so one failure can't abort the rest.
         let fired = false;
-        for (const { trigger, sources } of candidates) {
+        for (const { watch, sources } of candidates) {
             try {
-                if (await this._handleEventTrigger(trigger, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id)) {
+                if (await this._handleEventWatch(watch, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id)) {
                     fired = true;
                 }
             } catch (err) {
-                log(this.app, 'ERROR', 'Trigger', `Watch evaluation failed: ${err?.message ?? err}`);
+                log(this.app, 'ERROR', 'Watch', `Watch evaluation failed: ${err?.message ?? err}`);
             }
         }
         return fired;
     }
 
-    // ── Event trigger handler (original evaluateTrigger loop body) ────────────
+    // ── Event watch handler (original evaluateWatch loop body) ────────────
 
-    async _handleEventTrigger(trigger, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id, detachActions = false) {
+    async _handleEventWatch(watch, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id, detachActions = false) {
         // A watch is a set of sources, each with its own fire_mode. An incoming
         // attribute change is dispatched per affected source:
         //
@@ -126,52 +126,52 @@ export class Trigger {
         const changedHoldSources = sources.filter(s =>
             s.fire_mode === 'hold' && this._sourceMatchesAttribute(s, attribute_cid));
         for (const source of changedHoldSources) {
-            await this._handleHoldSource(trigger, source, attribute_cid, old_value, new_value);
+            await this._handleHoldSource(watch, source, attribute_cid, old_value, new_value);
         }
 
         const changeSources = sources.filter(s => s.fire_mode === 'change');
-        const firingSource  = this._evaluateSources(trigger, changeSources, attribute_cid, old_value, new_value);
+        const firingSource  = this._evaluateSources(watch, changeSources, attribute_cid, old_value, new_value);
 
         if (!firingSource) {
             // No change source fired now (a hold edge may still have been handled
             // above). Stay quiet unless there were change sources to consider.
             if (changeSources.length > 0) {
-                log(this.app, 'DEBUG', 'Trigger',
-                    `Trigger "${trigger.name}" change sources not met (no rising edge or AND conditions unmet) — skipping`);
+                log(this.app, 'DEBUG', 'Watch',
+                    `Watch "${watch.name}" change sources not met (no rising edge or AND conditions unmet) — skipping`);
             }
             return false;
         }
 
-        const conditionsMet = await this._evaluateModifiers(trigger.trigger_cid);
+        const conditionsMet = await this._evaluateModifiers(watch.watch_cid);
 
         if (!conditionsMet) {
-            log(this.app, 'DEBUG', 'Trigger',
-                `Trigger "${trigger.name}" modifiers not met — skipping`);
+            log(this.app, 'DEBUG', 'Watch',
+                `Watch "${watch.name}" modifiers not met — skipping`);
             return false;
         }
 
-        const trigger_event_id = buildUUID('Event');
+        const watch_event_id = buildUUID('Event');
 
         this.app.EventLog.record({
-            event_id:        trigger_event_id,
+            event_id:        watch_event_id,
             parent_event_id: attribute_event_id,
-            event_type:      'trigger',
+            event_type:      'watch',
             source:          user_initiated ? 'user' : 'system',
             target_cid:      attribute_cid,
             new_value:       String(new_value),
-            initiated_by:    'trigger',
+            initiated_by:    'watch',
             metadata:        user_initiated_at
-                ? { trigger_name: trigger.name, user_initiated_at }
-                : { trigger_name: trigger.name },
+                ? { watch_name: watch.name, user_initiated_at }
+                : { watch_name: watch.name },
         });
 
         // The firing source's group_cid (if any) is recorded in context for
         // downstream alert template resolution.
-        const triggering_group_cid = this._sourceGroupCid(firingSource);
+        const source_group_cid = this._sourceGroupCid(firingSource);
 
         const context = {
-            ...await this._buildContext(trigger, attribute_cid, new_value, user_initiated, user_initiated_at, triggering_group_cid),
-            parent_event_id: trigger_event_id,
+            ...await this._buildContext(watch, attribute_cid, new_value, user_initiated, user_initiated_at, source_group_cid),
+            parent_event_id: watch_event_id,
         };
 
         // Parallel mode: kick off the routines but don't await them, so the
@@ -179,14 +179,14 @@ export class Trigger {
         // device commands. The watch has already "fired" — its action count is
         // logged when the routines settle.
         if (detachActions) {
-            this._runActions(firingSource.source_cid, trigger.trigger_cid, context)
-                .then(count => log(this.app, 'INFO', 'Trigger', `Trigger "${trigger.name}" fired ${count} action(s)`))
-                .catch(err => log(this.app, 'ERROR', 'Trigger', `Trigger "${trigger.name}" actions failed: ${err?.message ?? err}`));
+            this._runActions(firingSource.source_cid, watch.watch_cid, context)
+                .then(count => log(this.app, 'INFO', 'Watch', `Watch "${watch.name}" fired ${count} action(s)`))
+                .catch(err => log(this.app, 'ERROR', 'Watch', `Watch "${watch.name}" actions failed: ${err?.message ?? err}`));
             return true;
         }
 
-        const count = await this._runActions(firingSource.source_cid, trigger.trigger_cid, context);
-        log(this.app, 'INFO', 'Trigger', `Trigger "${trigger.name}" fired ${count} action(s)`);
+        const count = await this._runActions(firingSource.source_cid, watch.watch_cid, context);
+        log(this.app, 'INFO', 'Watch', `Watch "${watch.name}" fired ${count} action(s)`);
         return true;
     }
 
@@ -197,55 +197,55 @@ export class Trigger {
     /**
      * Build the execution context that flows through the full routine chain.
      *
-     * This is the authoritative context builder for all trigger-driven execution.
+     * This is the authoritative context builder for all watch-driven execution.
      * Routine._buildDefaultContext() is only used for manual invocation.
      *
      * Context shape:
      *   routine_cid              — populated by Routine as it executes each one
-     *   triggered_by             — trigger_cid that fired (e.g. "trigger.5")
-     *   triggering_cluster_cid   — the cluster whose attribute change matched
-     *   triggering_attribute_id  — the specific attribute that changed
-     *   triggering_value         — the value that matched the trigger
-     *   triggering_device_name   — user-assigned name of the device that fired
-     *   triggering_group_cid     — group_cid if triggered via a group source, else null
-     *   triggering_group_name    — display name of the group, else null
+     *   run_by             — watch_cid that fired (e.g. "watch.5")
+     *   source_cluster_cid   — the cluster whose attribute change matched
+     *   source_attribute_id  — the specific attribute that changed
+     *   source_value         — the value that matched the watch
+     *   source_device_name   — user-assigned name of the device that fired
+     *   source_group_cid     — group_cid if fired via a group source, else null
+     *   source_group_name    — display name of the group, else null
      *   depth                    — recursion counter, starts at 0
-     *   dry_run                  — always false for trigger-driven execution
+     *   dry_run                  — always false for watch-driven execution
      *   started_at               — ISO timestamp for log correlation
      *
-     * @param {object} trigger               - triggers row
+     * @param {object} watch               - watches row
      * @param {string} attribute_cid         - Attribute-level composite ID
      * @param {*}      new_value             - Resolved value that matched
      * @param {number} user_initiated
      * @param {string} user_initiated_at
-     * @param {string} triggering_group_cid  - group_cid if this fired via a group source
+     * @param {string} source_group_cid  - group_cid if this fired via a group source
      * @returns {Promise<object>}
      */
-    async _buildContext(trigger, attribute_cid, new_value, user_initiated = 0, user_initiated_at = null, triggering_group_cid = null) {
+    async _buildContext(watch, attribute_cid, new_value, user_initiated = 0, user_initiated_at = null, source_group_cid = null) {
         // attribute_cid: protocol.fabricId.nodeId.endpointId.clusterId.attributeId
         const { cluster_cid, endpoint_cid, attribute_id } = parseId(attribute_cid);
 
         // Resolve the owning device's name via the centralized Device API.
-        let triggering_device_name = endpoint_cid;
+        let source_device_name = endpoint_cid;
         try {
-            triggering_device_name = (await this.app.Device.getName({ endpoint_cid })) || endpoint_cid;
+            source_device_name = (await this.app.Device.getName({ endpoint_cid })) || endpoint_cid;
         } catch { /* leave fallback */ }
 
         // Resolve group name from in-memory index (no DB query needed).
-        const triggering_group_name = triggering_group_cid
-            ? (this.app.Group.getGroup(triggering_group_cid)?.name ?? null)
+        const source_group_name = source_group_cid
+            ? (this.app.Group.getGroup(source_group_cid)?.name ?? null)
             : null;
 
         return {
             routine_cid:             null,             // set by Routine as each one runs
-            origin:                  'trigger',        // origin actor → recorded as initiated_by
-            triggered_by:            trigger.trigger_cid,
-            triggering_cluster_cid:  cluster_cid,
-            triggering_attribute_id: String(attribute_id),
-            triggering_value:        new_value,
-            triggering_device_name,
-            triggering_group_cid,
-            triggering_group_name,
+            origin:                  'watch',        // origin actor → recorded as initiated_by
+            run_by:            watch.watch_cid,
+            source_cluster_cid:  cluster_cid,
+            source_attribute_id: String(attribute_id),
+            source_value:        new_value,
+            source_device_name,
+            source_group_cid,
+            source_group_name,
             depth:                   0,
             dry_run:                 false,
             started_at:              new Date().toISOString(),
@@ -258,7 +258,7 @@ export class Trigger {
      * The group_cid a source targets, or null for a direct cluster source.
      * A group source's target_cid is "group_cid:attribute_id".
      *
-     * @param {object} source - trigger_source row
+     * @param {object} source - watch_source row
      * @returns {string|null}
      */
     _sourceGroupCid(source) {
@@ -268,30 +268,30 @@ export class Trigger {
     }
 
     // ========================================================================
-    // TRIGGER MATCHING
+    // WATCH MATCHING
     // ========================================================================
 
     /**
-     * Find all enabled, non-broken triggers that have at least one source
+     * Find all enabled, non-broken fires that have at least one source
      * whose target_cid matches the changed attribute. Returns ALL sources
-     * for each matched trigger so _evaluateSources can apply AND/OR logic
+     * for each matched watch so _evaluateSources can apply AND/OR logic
      * against current in-memory state.
      *
-     * Column aliases on trigger_source prevent name collisions with trigger columns.
+     * Column aliases on watch_source prevent name collisions with watch columns.
      *
      * @param {string} attribute_cid
-     * @returns {Promise<Array<{trigger: object, sources: object[]}>>}
+     * @returns {Promise<Array<{watch: object, sources: object[]}>>}
      */
-    async _findCandidateTriggers(attribute_cid) {
-        const candidateTriggerCids = new Set();
+    async _findCandidateWatches(attribute_cid) {
+        const candidateWatchCids = new Set();
 
         // 1. Direct cluster source match (existing path)
         const directRows = await this.app.Database.all(
-            `SELECT trigger_cid FROM trigger_source
+            `SELECT watch_cid FROM watch_source
              WHERE target_cid = ? AND enabled = 1`,
             [attribute_cid]
         );
-        for (const row of directRows) candidateTriggerCids.add(row.trigger_cid);
+        for (const row of directRows) candidateWatchCids.add(row.watch_cid);
 
         // 2. Group source match — find groups containing the fired cluster
         const { cluster_cid: fired_cluster_cid, attribute_id: fired_attribute_id } = parseId(attribute_cid);
@@ -304,23 +304,23 @@ export class Trigger {
             );
             const placeholders = groupTargetCids.map(() => '?').join(', ');
             const groupRows = await this.app.Database.all(
-                `SELECT DISTINCT trigger_cid FROM trigger_source
+                `SELECT DISTINCT watch_cid FROM watch_source
                  WHERE target_type = 'group'
                    AND target_cid IN (${placeholders})
                    AND enabled = 1`,
                 groupTargetCids
             );
-            for (const row of groupRows) candidateTriggerCids.add(row.trigger_cid);
+            for (const row of groupRows) candidateWatchCids.add(row.watch_cid);
         }
 
-        if (candidateTriggerCids.size === 0) return [];
+        if (candidateWatchCids.size === 0) return [];
 
-        // 3. Load triggers + all their sources in one query
-        const cidList      = [...candidateTriggerCids];
+        // 3. Load watches + all their sources in one query
+        const cidList      = [...candidateWatchCids];
         const placeholders = cidList.map(() => '?').join(', ');
 
         const rows = await this.app.Database.all(
-            `SELECT t.trigger_cid, t.name, t.enabled, t.is_broken, t.source_logic,
+            `SELECT t.watch_cid, t.name, t.enabled, t.is_broken, t.source_logic,
                     ts.source_cid          AS src_source_cid,
                     ts.target_cid          AS src_target_cid,
                     ts.target_type         AS src_target_type,
@@ -333,23 +333,23 @@ export class Trigger {
                     ts.hold_duration_seconds      AS src_hold_duration_seconds,
                     ts.recurring_interval_minutes AS src_recurring_interval_minutes,
                     ts.max_repeats                AS src_max_repeats
-             FROM trigger t
-             JOIN trigger_source ts ON ts.trigger_cid = t.trigger_cid
-             WHERE t.trigger_cid IN (${placeholders})
+             FROM watch t
+             JOIN watch_source ts ON ts.watch_cid = t.watch_cid
+             WHERE t.watch_cid IN (${placeholders})
                AND t.enabled   = 1
                AND t.is_broken = 0
                AND ts.enabled  = 1
-             ORDER BY t.trigger_cid, ts.evaluation_order`,
+             ORDER BY t.watch_cid, ts.evaluation_order`,
             cidList
         );
 
-        // Group rows into { trigger, sources[] } pairs
-        const triggerMap = new Map();
+        // Group rows into { watch, sources[] } pairs
+        const watchMap = new Map();
         for (const row of rows) {
-            if (!triggerMap.has(row.trigger_cid)) {
-                triggerMap.set(row.trigger_cid, {
-                    trigger: {
-                        trigger_cid:  row.trigger_cid,
+            if (!watchMap.has(row.watch_cid)) {
+                watchMap.set(row.watch_cid, {
+                    watch: {
+                        watch_cid:  row.watch_cid,
                         name:         row.name,
                         enabled:      row.enabled,
                         is_broken:    row.is_broken,
@@ -358,7 +358,7 @@ export class Trigger {
                     sources: [],
                 });
             }
-            triggerMap.get(row.trigger_cid).sources.push({
+            watchMap.get(row.watch_cid).sources.push({
                 source_cid:                 row.src_source_cid,
                 target_cid:                 row.src_target_cid,
                 target_type:                row.src_target_type,
@@ -374,7 +374,7 @@ export class Trigger {
             });
         }
 
-        return [...triggerMap.values()];
+        return [...watchMap.values()];
     }
 
     /**
@@ -388,15 +388,15 @@ export class Trigger {
      * AND logic — fires if a matching change source has a rising edge AND every
      *             other change source is currently satisfied in memory.
      *
-     * @param {object}   trigger        - Trigger row with source_logic field
+     * @param {object}   watch        - Watch row with source_logic field
      * @param {object[]} sources        - the watch's CHANGE-mode sources
      * @param {string}   attribute_cid  - The attribute that just changed
      * @param {*}        old_value      - Previous attribute value
      * @param {*}        new_value      - Current attribute value
      * @returns {object|null} the firing source, or null if none fired
      */
-    _evaluateSources(trigger, sources, attribute_cid, old_value, new_value) {
-        const logic = trigger.source_logic ?? 'or';
+    _evaluateSources(watch, sources, attribute_cid, old_value, new_value) {
+        const logic = watch.source_logic ?? 'or';
 
         const changedSources = sources.filter(s => this._sourceMatchesAttribute(s, attribute_cid));
 
@@ -413,16 +413,16 @@ export class Trigger {
             return allMet ? firingSource : null;
         }
 
-        log(this.app, 'WARN', 'Trigger', `Unknown source_logic "${logic}" on trigger "${trigger.name}" — treating as or`);
+        log(this.app, 'WARN', 'Watch', `Unknown source_logic "${logic}" on watch "${watch.name}" — treating as or`);
         return firingSource;
     }
 
     /**
      * Returns true only when the condition transitions from false → true.
-     * Never fires on first report (old_value null) to avoid spurious triggers
+     * Never fires on first report (old_value null) to avoid spurious watches
      * on device reconnect.
      *
-     * @param {object} source     - trigger_source row
+     * @param {object} source     - watch_source row
      * @param {*}      old_value  - Previous attribute value
      * @param {*}      new_value  - Current attribute value
      * @returns {boolean}
@@ -437,7 +437,7 @@ export class Trigger {
      * Never fires on first report (old_value null). Used by hold watches to
      * cancel an in-progress countdown when the held condition is released.
      *
-     * @param {object} source     - trigger_source row
+     * @param {object} source     - watch_source row
      * @param {*}      old_value  - Previous attribute value
      * @param {*}      new_value  - Current attribute value
      * @returns {boolean}
@@ -453,7 +453,7 @@ export class Trigger {
      * A group source ("group_cid:attribute_id") matches when the attribute_id
      * lines up and the group contains the fired cluster.
      *
-     * @param {object} source        - trigger_source row
+     * @param {object} source        - watch_source row
      * @param {string} attribute_cid - The attribute that just changed (depth 6)
      * @returns {boolean}
      */
@@ -480,7 +480,7 @@ export class Trigger {
      * For between/outside, internal_value is the lower bound and
      * threshold_value is the upper bound (both inclusive for between).
      *
-     * @param {object} source - trigger_source row with comparison_operator,
+     * @param {object} source - watch_source row with comparison_operator,
      *                          internal_value, threshold_value
      * @param {*}      value  - Value to test
      * @returns {boolean}
@@ -514,7 +514,7 @@ export class Trigger {
             }
 
             default:
-                log(this.app, 'WARN', 'Trigger',
+                log(this.app, 'WARN', 'Watch',
                     `Unknown comparison_operator "${op}" on source ${source.target_cid} — returning false`);
                 return false;
         }
@@ -546,7 +546,7 @@ export class Trigger {
     // HOLD SOURCES (fire_mode='hold')
     // ========================================================================
     // A hold source fires only after its condition has been held for
-    // hold_duration_seconds. Trigger owns all edge detection; the generic Timer
+    // hold_duration_seconds. Watch owns all edge detection; the generic Timer
     // scheduler owns the countdown. On the rising edge a countdown starts; on the
     // falling edge it is cancelled; on expiry executeHeldSource runs the watch's
     // modifiers + the source's run-list and decides whether to re-arm. A watch
@@ -554,22 +554,22 @@ export class Trigger {
     // (keyed in Timer by source_cid + member).
     //
     // Group holds are monitored per member: the firing member's cluster_cid is
-    // part of the countdown key AND the context's triggering_cluster_cid, so a
-    // routine action targeting '@trigger' acts on exactly the member that held.
+    // part of the countdown key AND the context's source_cluster_cid, so a
+    // routine action targeting '@watch' acts on exactly the member that held.
 
     /**
      * Handle an attribute change for one hold source: start the countdown on a
      * rising edge, cancel it on a falling edge.
      *
-     * @param {object} trigger        - candidate trigger
+     * @param {object} watch        - candidate watch
      * @param {object} source         - the hold source (with fire_mode='hold' + hold fields)
      * @param {string} attribute_cid  - the attribute that changed (depth 6)
      * @param {*}      old_value
      * @param {*}      new_value
      */
-    async _handleHoldSource(trigger, source, attribute_cid, old_value, new_value) {
+    async _handleHoldSource(watch, source, attribute_cid, old_value, new_value) {
         // The member that fired — the specific cluster for both cluster and group
-        // sources. Doubles as the per-member countdown key and the '@trigger' target.
+        // sources. Doubles as the per-member countdown key and the '@watch' target.
         const member_cluster_cid = parseId(attribute_cid).cluster_cid;
 
         if (this._isRisingEdge(source, old_value, new_value)) {
@@ -578,28 +578,28 @@ export class Trigger {
             // counts down even when its conditions are false. The fire-time check in
             // executeHeldSource stays as a safety net for conditions that change
             // during the hold.
-            const conditionsMet = await this._evaluateModifiers(trigger.trigger_cid);
+            const conditionsMet = await this._evaluateModifiers(watch.watch_cid);
             if (!conditionsMet) {
-                log(this.app, 'DEBUG', 'Trigger',
-                    `Hold source on "${trigger.name}" rising edge ignored — modifiers not met`);
+                log(this.app, 'DEBUG', 'Watch',
+                    `Hold source on "${watch.name}" rising edge ignored — modifiers not met`);
                 return;
             }
 
             const duration = source.hold_duration_seconds ?? 0;
             this.app.Timer.startHold(
-                trigger.trigger_cid,
+                watch.watch_cid,
                 source.source_cid,
                 member_cluster_cid,
                 duration,
-                () => this.executeHeldSource(trigger, source, member_cluster_cid, 0)
+                () => this.executeHeldSource(watch, source, member_cluster_cid, 0)
             );
-            log(this.app, 'DEBUG', 'Trigger',
-                `Hold source on "${trigger.name}" started countdown for ${member_cluster_cid}`);
+            log(this.app, 'DEBUG', 'Watch',
+                `Hold source on "${watch.name}" started countdown for ${member_cluster_cid}`);
             return;
         }
 
         if (this._isFallingEdge(source, old_value, new_value)) {
-            this.app.Timer.cancelHold(trigger.trigger_cid, source.source_cid, member_cluster_cid);
+            this.app.Timer.cancelHold(watch.watch_cid, source.source_cid, member_cluster_cid);
         }
     }
 
@@ -609,49 +609,49 @@ export class Trigger {
      * the source is recurring, the condition still holds, and the repeat cap is
      * not yet reached.
      *
-     * @param {object} trigger             - candidate trigger
+     * @param {object} watch             - candidate watch
      * @param {object} source              - the hold source (with hold fields)
      * @param {string} member_cluster_cid  - the member that held the condition
      * @param {number} fire_count          - alerts already fired this episode
      */
-    async executeHeldSource(trigger, source, member_cluster_cid, fire_count) {
+    async executeHeldSource(watch, source, member_cluster_cid, fire_count) {
         const attribute_id         = this._holdAttributeId(source);
         const member_attribute_cid = `${member_cluster_cid}.${attribute_id}`;
 
         // Modifiers gate whether routines run this cycle (evaluated at fire time).
-        const conditionsMet = await this._evaluateModifiers(trigger.trigger_cid);
+        const conditionsMet = await this._evaluateModifiers(watch.watch_cid);
 
         if (conditionsMet) {
-            const triggering_group_cid = this._sourceGroupCid(source);
+            const source_group_cid = this._sourceGroupCid(source);
 
-            const trigger_event_id = buildUUID('Event');
+            const watch_event_id = buildUUID('Event');
             this.app.EventLog.record({
-                event_id:        trigger_event_id,
+                event_id:        watch_event_id,
                 parent_event_id: null,
-                event_type:      'trigger',
+                event_type:      'watch',
                 source:          'system',
                 target_cid:      member_attribute_cid,
                 new_value:       String(source.internal_value),
-                initiated_by:    'trigger',
-                metadata:        { trigger_name: trigger.name, hold_duration_seconds: source.hold_duration_seconds },
+                initiated_by:    'watch',
+                metadata:        { watch_name: watch.name, hold_duration_seconds: source.hold_duration_seconds },
             });
 
             const duration_seconds = source.hold_duration_seconds ?? 0;
             const context = {
-                ...await this._buildContext(trigger, member_attribute_cid, source.internal_value, 0, null, triggering_group_cid),
-                parent_event_id:  trigger_event_id,
+                ...await this._buildContext(watch, member_attribute_cid, source.internal_value, 0, null, source_group_cid),
+                parent_event_id:  watch_event_id,
                 // Hold-specific context for alert templates
-                // ("{triggering_device_name} has been open for {duration}").
+                // ("{source_device_name} has been open for {duration}").
                 duration_seconds,
                 duration:         formatDurationHMS(duration_seconds),
             };
 
-            const count = await this._runActions(source.source_cid, trigger.trigger_cid, context);
-            log(this.app, 'INFO', 'Trigger',
-                `Hold source on "${trigger.name}" fired ${count} action(s) for ${member_cluster_cid}`);
+            const count = await this._runActions(source.source_cid, watch.watch_cid, context);
+            log(this.app, 'INFO', 'Watch',
+                `Hold source on "${watch.name}" fired ${count} action(s) for ${member_cluster_cid}`);
         } else {
-            log(this.app, 'DEBUG', 'Trigger',
-                `Hold source on "${trigger.name}" modifiers not met — skipping routines this cycle`);
+            log(this.app, 'DEBUG', 'Watch',
+                `Hold source on "${watch.name}" modifiers not met — skipping routines this cycle`);
         }
 
         // Re-arm: recurring interval set, condition still holds, cap not reached.
@@ -665,14 +665,14 @@ export class Trigger {
             && !cap_reached) {
             const interval_seconds = source.recurring_interval_minutes * 60;
             this.app.Timer.startHold(
-                trigger.trigger_cid,
+                watch.watch_cid,
                 source.source_cid,
                 member_cluster_cid,
                 interval_seconds,
-                () => this.executeHeldSource(trigger, source, member_cluster_cid, next_count)
+                () => this.executeHeldSource(watch, source, member_cluster_cid, next_count)
             );
-            log(this.app, 'INFO', 'Trigger',
-                `Hold source on "${trigger.name}" re-armed for ${member_cluster_cid} — next fire in ${source.recurring_interval_minutes} min`);
+            log(this.app, 'INFO', 'Watch',
+                `Hold source on "${watch.name}" re-armed for ${member_cluster_cid} — next fire in ${source.recurring_interval_minutes} min`);
         }
     }
 
@@ -681,7 +681,7 @@ export class Trigger {
      * Cluster source: last segment of the attribute_cid.
      * Group source ("group_cid:attribute_id"): the part after the colon.
      *
-     * @param {object} source - trigger_source row
+     * @param {object} source - watch_source row
      * @returns {string}
      */
     _holdAttributeId(source) {
@@ -698,7 +698,7 @@ export class Trigger {
      * a falling edge that landed while routines were awaited is honoured instead
      * of clobbered by an unconditional re-arm.
      *
-     * @param {object} source             - trigger_source row
+     * @param {object} source             - watch_source row
      * @param {string} member_cluster_cid - cluster owning the condition attribute
      * @returns {boolean}
      */
@@ -721,57 +721,57 @@ export class Trigger {
     /**
      * Fire a schedule source (ScheduleEngine's onFire callback).
      *
-     * @param {object} trigger     - the owning trigger row
+     * @param {object} watch     - the owning watch row
      * @param {object} source      - the schedule source (fire_mode='schedule')
      * @param {string} fired_label - human label of the occurrence ("21:30",
      *                               "sunset -30m") for the event log
      * @returns {Promise<boolean>} true if actions ran (modifiers passed)
      */
-    async fireScheduleSource(trigger, source, fired_label = null) {
-        const conditionsMet = await this._evaluateModifiers(trigger.trigger_cid);
+    async fireScheduleSource(watch, source, fired_label = null) {
+        const conditionsMet = await this._evaluateModifiers(watch.watch_cid);
 
         if (!conditionsMet) {
-            log(this.app, 'DEBUG', 'Trigger',
-                `Schedule source on "${trigger.name}" modifiers not met — skipping this occurrence`);
+            log(this.app, 'DEBUG', 'Watch',
+                `Schedule source on "${watch.name}" modifiers not met — skipping this occurrence`);
             return false;
         }
 
-        const trigger_event_id = buildUUID('Event');
+        const watch_event_id = buildUUID('Event');
         this.app.EventLog.record({
-            event_id:        trigger_event_id,
+            event_id:        watch_event_id,
             parent_event_id: null,
-            event_type:      'trigger',
+            event_type:      'watch',
             source:          'system',
             target_cid:      source.source_cid,
             new_value:       fired_label,
-            initiated_by:    'trigger',
-            metadata:        { trigger_name: trigger.name, schedule: fired_label },
+            initiated_by:    'watch',
+            metadata:        { watch_name: watch.name, schedule: fired_label },
         });
 
-        // No triggering device/attribute exists for a schedule, so the context
+        // No firing device/attribute exists for a schedule, so the context
         // is built inline rather than via _buildContext (which needs one). A
-        // schedule program acts on its target set via groups, not '@trigger'.
+        // schedule program acts on its target set via groups, not '@watch'.
         const context = {
             routine_cid:             null,
-            origin:                  'trigger',
-            triggered_by:            trigger.trigger_cid,
-            triggering_cluster_cid:  null,
-            triggering_attribute_id: null,
-            triggering_value:        null,
-            triggering_device_name:  trigger.name,
-            triggering_group_cid:    null,
-            triggering_group_name:   null,
+            origin:                  'watch',
+            run_by:            watch.watch_cid,
+            source_cluster_cid:  null,
+            source_attribute_id: null,
+            source_value:        null,
+            source_device_name:  watch.name,
+            source_group_cid:    null,
+            source_group_name:   null,
             depth:                   0,
             dry_run:                 false,
             started_at:              new Date().toISOString(),
             user_initiated:          0,
             user_initiated_at:       null,
-            parent_event_id:         trigger_event_id,
+            parent_event_id:         watch_event_id,
         };
 
-        const count = await this._runActions(source.source_cid, trigger.trigger_cid, context);
-        log(this.app, 'INFO', 'Trigger',
-            `Schedule source on "${trigger.name}" fired ${count} action(s)${fired_label ? ` (${fired_label})` : ''}`);
+        const count = await this._runActions(source.source_cid, watch.watch_cid, context);
+        log(this.app, 'INFO', 'Watch',
+            `Schedule source on "${watch.name}" fired ${count} action(s)${fired_label ? ` (${fired_label})` : ''}`);
         return true;
     }
 
@@ -780,7 +780,7 @@ export class Trigger {
     // ========================================================================
 
     /**
-     * Evaluate every modifier row for a trigger.
+     * Evaluate every modifier row for a watch.
      * All modifier types must pass (AND logic between types).
      * Within a single type, OR logic applies (any entry passing is sufficient).
      *
@@ -789,16 +789,16 @@ export class Trigger {
      *   'schedule'       — now must be inside one of the listed reusable Schedules
      *   'endpoint_state' — at least one listed endpoint must match the condition
      *
-     * Unknown modifier types log a warning but do NOT block the trigger,
+     * Unknown modifier types log a warning but do NOT block the watch,
      * keeping the system forward-compatible as new types are added.
      *
-     * @param {string} trigger_cid
+     * @param {string} watch_cid
      * @returns {Promise<boolean>} true if all modifiers pass (or none exist)
      */
-    async _evaluateModifiers(trigger_cid) {
+    async _evaluateModifiers(watch_cid) {
         const mods = await this.app.Database.all(
-            `SELECT modifier, value FROM trigger_mod WHERE trigger_cid = ?`,
-            [trigger_cid]
+            `SELECT modifier, value FROM watch_mod WHERE watch_cid = ?`,
+            [watch_cid]
         );
 
         if (mods.length === 0) return true;
@@ -808,8 +808,8 @@ export class Trigger {
             try {
                 values = JSON.parse(mod.value);
             } catch {
-                log(this.app, 'ERROR', 'Trigger',
-                    `Invalid JSON in trigger_mod for ${trigger_cid}: ${mod.value}`);
+                log(this.app, 'ERROR', 'Watch',
+                    `Invalid JSON in watch_mod for ${watch_cid}: ${mod.value}`);
                 continue;  // Malformed modifier — don't block
             }
 
@@ -829,8 +829,8 @@ export class Trigger {
                     break;
 
                 default:
-                    log(this.app, 'WARN', 'Trigger',
-                        `Unknown modifier type: "${mod.modifier}" on trigger ${trigger_cid} — ignoring`);
+                    log(this.app, 'WARN', 'Watch',
+                        `Unknown modifier type: "${mod.modifier}" on watch ${watch_cid} — ignoring`);
                     passed = true;  // Unknown types don't block — forward-compatible
             }
 
@@ -899,7 +899,7 @@ export class Trigger {
     // ========================================================================
 
     /**
-     * Set is_broken = 1 on all trigger records that reference clusters or groups
+     * Set is_broken = 1 on all watch records that reference clusters or groups
      * belonging to the given node.
      *
      * @param {object} db       - Database or transaction object
@@ -907,21 +907,21 @@ export class Trigger {
      */
     async flagBrokenByNode(db, node_cid) {
         await db.run(
-            `UPDATE trigger
+            `UPDATE watch
              SET is_broken = 1, broken_cid = ts.target_cid
-             FROM trigger_source ts
-             WHERE ts.trigger_cid = trigger.trigger_cid
+             FROM watch_source ts
+             WHERE ts.watch_cid = watch.watch_cid
                AND ts.target_cid LIKE ?
                AND ts.target_type = 'cluster'`,
             [`${node_cid}.%`]
         );
 
         await db.run(
-            `UPDATE trigger
+            `UPDATE watch
              SET is_broken = 1, broken_cid = cgm.cluster_cid
-             FROM trigger_source ts
+             FROM watch_source ts
              INNER JOIN cluster_group_member cgm ON cgm.cluster_group_cid = ts.target_cid
-             WHERE ts.trigger_cid = trigger.trigger_cid
+             WHERE ts.watch_cid = watch.watch_cid
                AND ts.target_type = 'group'
                AND cgm.cluster_cid LIKE ?`,
             [`${node_cid}.%`]
@@ -929,14 +929,14 @@ export class Trigger {
     }
 
     /**
-     * Clear is_broken on all trigger records that were flagged due to this node.
+     * Clear is_broken on all watch records that were flagged due to this node.
      *
      * @param {object} db       - Database or transaction object
      * @param {string} node_cid
      */
     async clearBrokenByNode(db, node_cid) {
         await db.run(
-            `UPDATE trigger
+            `UPDATE watch
              SET is_broken = 0, broken_cid = NULL
              WHERE broken_cid LIKE ?`,
             [`${node_cid}.%`]
@@ -951,19 +951,19 @@ export class Trigger {
      * Run the actions — routines AND alerts — for the source that fired, in the
      * single order the user arranged them. Per-source runs override the watch
      * default: if the firing source owns action rows (owner_cid = source_cid),
-     * those run; otherwise the watch-level default (owner_cid = trigger_cid).
+     * those run; otherwise the watch-level default (owner_cid = watch_cid).
      * Actions are stored with on_event '' in the unified `action` table; dispatch
-     * lives on Routine.runActions so triggers and modes share one execution path.
+     * lives on Routine.runActions so watches and modes share one execution path.
      *
      * @param {string} source_cid    the firing source (null for legacy callers)
-     * @param {string} trigger_cid   the owning watch (the default run-list)
+     * @param {string} watch_cid   the owning watch (the default run-list)
      * @param {object} context       execution context passed to each action
      * @returns {Promise<number>} number of actions run
      */
-    async _runActions(source_cid, trigger_cid, context) {
+    async _runActions(source_cid, watch_cid, context) {
         const own = source_cid && await this.app.Database.get(
             `SELECT 1 AS present FROM action WHERE owner_cid = ? LIMIT 1`, [source_cid]);
-        const owner_cid = own ? source_cid : trigger_cid;
+        const owner_cid = own ? source_cid : watch_cid;
         return await this.app.Routine.runActions(owner_cid, '', context);
     }
 }

@@ -11,7 +11,7 @@
 // Props:
 //   send          — WS command sender
 //   command       — COMMANDS.*_DELETE to run
-//   idParams      — { <id_key>: value } identifying the record (e.g. { trigger_cid })
+//   idParams      — { <id_key>: value } identifying the record (e.g. { watch_cid })
 //   itemName      — record name, shown in the confirm question
 //   label         — button text (e.g. "Delete Watch")
 //   title         — ModalConfirm heading

@@ -20,7 +20,7 @@ export function useFilterFlash(open, filterActive) {
     const [flashing, setFlashing] = useState(false);
 
     // Read through a ref so the effect keys on `open` alone — the active state
-    // at open time decides, later filter edits don't re-trigger.
+    // at open time decides, later filter edits don't re-watch.
     const activeRef   = useRef(filterActive);
     activeRef.current = filterActive;
 

@@ -34,7 +34,7 @@ import tabStyles          from './pageServiceDetail.module.css';
 
 // The editable attribute_dict flags, in display order (label via i18n).
 const _ATTR_FLAGS = [
-    'suppress_trigger', 'suppress_routine', 'log_changes',
+    'suppress_watch', 'suppress_routine', 'log_changes',
     'user_interactive', 'is_telemetry', 'display_in_ui',
 ];
 

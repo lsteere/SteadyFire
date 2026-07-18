@@ -113,24 +113,24 @@ export const COMMANDS = {
     CALENDAR_UPDATE_CUSTOM: 'calendar.updateCustom',
     CALENDAR_DELETE_CUSTOM: 'calendar.deleteCustom',
 
-    // Triggers
-    TRIGGER_GET_ALL:            'trigger.getAll',
-    TRIGGER_GET:                'trigger.get',
-    TRIGGER_CREATE:             'trigger.create',
-    TRIGGER_UPDATE:             'trigger.update',
-    TRIGGER_DELETE:             'trigger.delete',
-    TRIGGER_TOGGLE:             'trigger.toggle',
-    TRIGGER_GET_ENDPOINT_ATTRS: 'trigger.getEndpointAttrs',
-    TRIGGER_GET_GROUP_ATTRS:   'trigger.getGroupAttrs',
-    TRIGGER_SOURCE_ADD:        'trigger.source.add',
-    TRIGGER_SOURCE_DELETE:     'trigger.source.delete',
-    TRIGGER_SOURCE_REORDER:    'trigger.source.reorder',
-    TRIGGER_HOLD_CANCEL:       'trigger.hold.cancel',
+    // Watches
+    WATCH_GET_ALL:            'watch.getAll',
+    WATCH_GET:                'watch.get',
+    WATCH_CREATE:             'watch.create',
+    WATCH_UPDATE:             'watch.update',
+    WATCH_DELETE:             'watch.delete',
+    WATCH_TOGGLE:             'watch.toggle',
+    WATCH_GET_ENDPOINT_ATTRS: 'watch.getEndpointAttrs',
+    WATCH_GET_GROUP_ATTRS:   'watch.getGroupAttrs',
+    WATCH_SOURCE_ADD:        'watch.source.add',
+    WATCH_SOURCE_DELETE:     'watch.source.delete',
+    WATCH_SOURCE_REORDER:    'watch.source.reorder',
+    WATCH_HOLD_CANCEL:       'watch.hold.cancel',
 
     // Routines
     ROUTINE_GET_ALL:         'automation.getAll',
     ROUTINE_GET:             'automation.get',
-    ROUTINE_GET_TRIGGERS:    'automation.getTriggers',
+    ROUTINE_GET_WATCHES:    'routine.getWatches',
     ROUTINE_CREATE:          'automation.create',
     ROUTINE_UPDATE:          'automation.update',
     ROUTINE_DELETE:          'automation.delete',
@@ -193,7 +193,7 @@ export const COMMANDS = {
 
     // Notification
     NOTIFICATION_TEST:         'notification.test',
-    NOTIFICATION_TRIGGER:      'notification.trigger',
+    NOTIFICATION_FIRE:       'notification.fire',
     NOTIFICATION_CHANNEL_LIST: 'notification.channel.list',
     NOTIFICATION_CHANNEL_SET:  'notification.channel.set',
     NOTIFICATION_PREF_LIST:    'notification.pref.list',
@@ -286,7 +286,7 @@ export const EVENTS = {
     ATTRIBUTE_WRITE_FAILED:    'attribute_write_failed',
 
     // Routine
-    ROUTINE_TRIGGERED:         'automation.triggered',
+    ROUTINE_WATCHED:         'automation.fired',
     ROUTINE_EXECUTED:          'automation.executed',
     ROUTINE_NOTIFICATION:      'automation.notification',
 
@@ -315,15 +315,15 @@ export const EVENTS = {
     // { cluster_cid, endpoint_cid, active, held_state, held_since }
     OVERRIDE_HOLD_CHANGED:  'override.hold.changed',
 
-    // Hold-source countdowns (fire_mode='hold') — carry { trigger_cid,
+    // Hold-source countdowns (fire_mode='hold') — carry { watch_cid,
     // source_cid, member_cluster_cid }. member_cluster_cid is set only for
     // per-member group-hold countdowns.
-    TRIGGER_HOLD_STARTED:   'trigger.hold.started',
-    TRIGGER_HOLD_CLEARED:   'trigger.hold.cleared',
-    TRIGGER_HOLD_FIRED:     'trigger.hold.fired',
+    WATCH_HOLD_STARTED:   'watch.hold.started',
+    WATCH_HOLD_CLEARED:   'watch.hold.cleared',
+    WATCH_HOLD_FIRED:     'watch.hold.fired',
 
     // Schedule sources (fire_mode='schedule') — armed/re-armed with the next
-    // fire time { trigger_cid, source_cid, fire_at }. Sent on startup, after
+    // fire time { watch_cid, source_cid, fire_at }. Sent on startup, after
     // saves, and after each fire.
     SCHEDULE_ARMED:         'schedule.armed',
 };
@@ -331,7 +331,7 @@ export const EVENTS = {
 // ========================================================================
 // DAY-OF-WEEK BITMASK
 // ========================================================================
-// Shared by the day_of_week trigger modifier (server evaluation) and the
+// Shared by the day_of_week watch modifier (server evaluation) and the
 // day-chip pickers (client). Bit order matches Date.getDay().
 
 export const DAYS = {
@@ -369,9 +369,9 @@ export const ERRORS = {
     MATTER_NOT_CONNECTED:   'MATTER_NOT_CONNECTED',
     COMMISSION_FAILED:      'COMMISSION_FAILED',
 
-    // Mode / Trigger
+    // Mode / Watch
     MODE_NOT_FOUND:         'MODE_NOT_FOUND',
-    TRIGGER_NOT_FOUND:      'TRIGGER_NOT_FOUND',
+    WATCH_NOT_FOUND:      'WATCH_NOT_FOUND',
 
     // General operation
     NOT_FOUND:              'NOT_FOUND',
@@ -388,10 +388,10 @@ export const ERRORS = {
 // runtime context object.
 
 export const TEMPLATE_TOKENS = [
-    { token: '{triggering_device_name}', label: 'Device Name',  description: 'Name of the device that triggered' },
-    { token: '{triggering_group_name}',  label: 'Group Name',   description: 'Name of the group (if group trigger)' },
-    { token: '{triggering_value}',       label: 'Trigger Value', description: 'The value that fired the trigger (e.g. On, Off)' },
-    { token: '{started_at}',             label: 'Time',          description: 'Timestamp when the trigger fired' },
+    { token: '{source_device_name}', label: 'Device Name',  description: 'Name of the device that fired' },
+    { token: '{source_group_name}',  label: 'Group Name',   description: 'Name of the group (if group watch)' },
+    { token: '{source_value}',       label: 'Watch Value', description: 'The value that fired the watch (e.g. On, Off)' },
+    { token: '{started_at}',             label: 'Time',          description: 'Timestamp when the watch fired' },
     { token: '{duration}',               label: 'Hold Duration', description: 'How long the condition was held, for hold watches (e.g. 30m)' },
 ];
 
@@ -466,7 +466,7 @@ export function userCan(user, cap) {
 // (Authz.allowedCommands), so hiding/showing follows the exact policy the
 // server enforces. UI-only — the server re-checks on every request.
 //
-//   canRun(user, COMMANDS.TRIGGER_GET_ALL) → true/false
+//   canRun(user, COMMANDS.WATCH_GET_ALL) → true/false
 //   canRun(user, undefined/null)           → true
 export function canRun(user, command) {
     if (!command) return true;

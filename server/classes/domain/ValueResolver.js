@@ -18,7 +18,7 @@
 // Does NOT know about:
 //   - Protocol wire formats (that's the adapter)
 //   - How values are stored in the cluster index (that's DeviceService)
-//   - Trigger evaluation (that's Trigger)
+//   - Watch evaluation (that's Watch)
 // ============================================================================
 
 import { log }          from '../../../shared/Utils.js';
@@ -210,10 +210,10 @@ export class ValueResolver {
      * active bit so device-type-specific display names and hot_value are used
      * when available. Falls back to the generic row for bits with no override.
      *
-     * new_value is stored as the raw integer so downstream logic (triggers,
+     * new_value is stored as the raw integer so downstream logic (watches,
      * automations) can do bitwise comparisons against the original value.
      * The zero-value row's internal_value ('None') is used as new_value when
-     * no bits are set, giving triggers a clean discrete value to compare
+     * no bits are set, giving fires a clean discrete value to compare
      * against rather than a raw 0.
      *
      * @param {object} Attribute_       - Row from attribute_dict
@@ -374,7 +374,7 @@ export class ValueResolver {
      * is already a parsed JS object or array from the protocol adapter —
      * store it as-is and produce a terse display string.
      *
-     * Complex attributes are not evaluated by triggers or automations at
+     * Complex attributes are not evaluated by watches or automations at
      * this level; that is a future concern handled on a per-field basis.
      *
      * @param {object} _Attribute_ - Row from attribute_dict (reserved for future per-attribute overrides)

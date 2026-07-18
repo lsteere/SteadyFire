@@ -15,24 +15,24 @@
 // isGroup + onOpenGroupBehaviors to render a single launcher into the same
 // two-lens page. Otherwise this lists a real device's services.
 //
-// Behavior data (triggers / routines / groups) comes from App's live state as
+// Behavior data (watches / routines / groups) comes from App's live state as
 // props, so a watch or routine created in the editor reflects here immediately
-// (App keeps that state fresh via upsertTrigger/upsertRoutine and its own
+// (App keeps that state fresh via upsertWatch/upsertRoutine and its own
 // timer-event refresh) — no local loading or reload-on-return needed.
 //
 // Props:
 //   device                — the device POJO
-//   triggers/routines/groups — App's live behavior state
+//   watches/routines/groups — App's live behavior state
 //   onOpenServiceBehaviors — (service) → push the service's behaviors pane
 // ============================================================================
 
 import { useState } from 'react';
 import { serviceLabel, subjectBehaviorCounts } from '../utils/helpers.js';
 import CollapseCard from './_collapseCard.jsx';
-import { ChevyRightIcon, TriggerIcon, ActionIcon, ICON_SIZE } from '../utils/Icons.jsx';
+import { ChevyRightIcon, WatchIcon, ActionIcon, ICON_SIZE } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-// The two lens counts as icon + amber pill: TriggerIcon (watch) = "when this
+// The two lens counts as icon + amber pill: WatchIcon (watch) = "when this
 // changes" sources, ActionIcon (routine) = routines that control it. A category
 // is shown only when non-zero; both zero renders nothing. Icons carry a title
 // tooltip in lieu of a text label.
@@ -42,7 +42,7 @@ function CountPills({ watches, routines, t }) {
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
             {watches > 0 && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={t('behaviors.count_watches')}>
-                    <TriggerIcon size={ICON_SIZE} /><span className="dim">=</span><span className="count-badge">{watches}</span>
+                    <WatchIcon size={ICON_SIZE} /><span className="dim">=</span><span className="count-badge">{watches}</span>
                 </span>
             )}
             {routines > 0 && (
@@ -54,14 +54,14 @@ function CountPills({ watches, routines, t }) {
     );
 }
 
-export default function BehaviorsSection({ device, triggers = [], routines = [], groups = [], onOpenServiceBehaviors, onOpenGroupBehaviors, isGroup = false, ep_filter = null }) {
+export default function BehaviorsSection({ device, watches = [], routines = [], groups = [], onOpenServiceBehaviors, onOpenGroupBehaviors, isGroup = false, ep_filter = null }) {
     const { t } = useT();
     const [open, setOpen] = useState(false);
 
     // A GROUP is itself the atomic subject — one launcher straight into the
     // group's two lenses (the same pageServiceBehaviors, group-shaped).
     if (isGroup) {
-        const counts = subjectBehaviorCounts({ cluster_group_cid: device?.device_cid }, { triggers, routines, groups });
+        const counts = subjectBehaviorCounts({ cluster_group_cid: device?.device_cid }, { watches, routines, groups });
         return (
             <div className="card">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
@@ -82,7 +82,7 @@ export default function BehaviorsSection({ device, triggers = [], routines = [],
     // Per-service lens counts, and a device-level summary computed over ALL the
     // device's endpoints at once (so a watch/routine touching two services counts
     // once in the summary, not twice).
-    const svcCounts = (svc) => subjectBehaviorCounts({ endpoint_cid: svc.endpoint_cid }, { triggers, routines, groups });
+    const svcCounts = (svc) => subjectBehaviorCounts({ endpoint_cid: svc.endpoint_cid }, { watches, routines, groups });
 
     if (services.length === 0) return null;
 
@@ -105,7 +105,7 @@ export default function BehaviorsSection({ device, triggers = [], routines = [],
 
     const summaryCounts = subjectBehaviorCounts(
         { endpoint_cids: services.map(s => s.endpoint_cid) },
-        { triggers, routines, groups });
+        { watches, routines, groups });
 
     return (
         <CollapseCard

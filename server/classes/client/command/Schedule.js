@@ -44,19 +44,19 @@ export function scheduleHandlers(app) {
             const force = params.force ?? true;
 
             // Probe: which watches reference this schedule as a gating modifier
-            // (trigger_mod 'schedule'). A Schedule can no longer be a fire source —
+            // (watch_mod 'schedule'). A Schedule can no longer be a fire source —
             // it only gates a device-change watch.
             if (!force) {
                 const rows = await app.Database.all(
-                    `SELECT DISTINCT t.trigger_cid, t.name
-                     FROM trigger t
-                     JOIN trigger_mod tm
-                       ON tm.trigger_cid = t.trigger_cid AND tm.modifier = 'schedule'
+                    `SELECT DISTINCT t.watch_cid, t.name
+                     FROM watch t
+                     JOIN watch_mod tm
+                       ON tm.watch_cid = t.watch_cid AND tm.modifier = 'schedule'
                      WHERE tm.value LIKE ?`,
                     [`%${params.schedule_cid}%`]
                 );
-                const triggers = rows.map(r => ({ trigger_cid: r.trigger_cid, name: r.name }));
-                return { confirm_required: triggers.length > 0, triggers };
+                const watches = rows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
+                return { confirm_required: watches.length > 0, watches };
             }
 
             await app.Schedule.delete(params.schedule_cid);

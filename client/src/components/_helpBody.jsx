@@ -43,7 +43,7 @@ export function HelpBody({ lead, children }) {
     );
 }
 
-// The ⓘ trigger. Owns its own open state and renders the sheet, so a caller just
+// The ⓘ watch. Owns its own open state and renders the sheet, so a caller just
 // drops it into a card header (or anywhere) with the help content as children.
 // stopPropagation keeps a tap from also toggling a clickable ancestor (e.g. the
 // CollapseCard header that opens/closes the card).

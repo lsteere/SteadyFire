@@ -4,7 +4,7 @@
 // Manages Kits — user-authored co-locations of DISSIMILAR services (a viewport,
 // not a controllable unit). A Kit just groups service leaves together for
 // display; it has no node, no protocol, no state, no collective control, and is
-// NOT trigger-targetable.
+// NOT watch-targetable.
 //
 // Distinct from Group: a Group is homogeneous (all members share a cluster type)
 // and drives collective automation. A Kit is heterogeneous and "dumb" — each
@@ -23,7 +23,7 @@
 //
 // Does NOT know about:
 // - Protocol-specific anything
-// - Trigger / routine logic (kits are never automation targets)
+// - Watch / routine logic (kits are never automation targets)
 // - cluster state or protocol commands
 // ============================================================================
 

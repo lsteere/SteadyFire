@@ -3,7 +3,7 @@
 // ============================================================================
 // Manages system modes (Home, Away, Sleep, etc.)
 // Modes are a global system state — mutually exclusive, only one active
-// at a time. Many components reference the active mode: triggers check it,
+// at a time. Many components reference the active mode: watches check it,
 // the UI displays it, routines condition on it.
 //
 // Responsibilities:
@@ -14,7 +14,7 @@
 //
 // Does NOT know about:
 // - Routine execution logic
-// - Trigger evaluation
+// - Watch evaluation
 // - Protocol-specific anything
 // ============================================================================
 
@@ -56,7 +56,7 @@ export class Mode {
      * @param {number} [depth=0] - Cascade depth of the caller. A routine's
      *   set_mode action passes its own depth+1 so the mode's select/deselect
      *   routines continue the recursion count and the engine's MAX_DEPTH guard
-     *   governs routine→mode→routine chains. User/trigger-initiated changes
+     *   governs routine→mode→routine chains. User/watch-initiated changes
      *   start at 0.
      * @returns {object|null} The activated mode
      */
@@ -110,11 +110,11 @@ export class Mode {
 
     async _runModeActions(mode_cid, on_event, depth = 0) {
         // Routines AND alerts linked to this mode/event, dispatched through the
-        // single shared path (same one the Trigger engine uses). `depth` carries
+        // single shared path (same one the Watch engine uses). `depth` carries
         // the caller's cascade depth so a routine that changes mode does not reset
         // the recursion counter — the engine's MAX_DEPTH guard then bounds
         // routine→mode→routine loops.
-        await this.app.Routine?.runActions(mode_cid, on_event, { origin: 'mode', triggered_by: 'mode', depth });
+        await this.app.Routine?.runActions(mode_cid, on_event, { origin: 'mode', run_by: 'mode', depth });
     }
 
     // ========================================================================

@@ -23,7 +23,7 @@ import { log } from '../../../../shared/Utils.js';
 
 // The attribute_dict flag columns this editor owns. All booleans.
 const _ATTR_FLAGS = [
-    'suppress_trigger', 'suppress_routine', 'log_changes',
+    'suppress_watch', 'suppress_routine', 'log_changes',
     'user_interactive', 'is_telemetry', 'display_in_ui',
 ];
 

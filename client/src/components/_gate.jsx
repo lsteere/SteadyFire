@@ -5,7 +5,7 @@
 // allowed to run the given command (canRun over user.allowed_commands, the
 // policy-resolved list the server sends with the user object).
 //
-//   <Gate run={COMMANDS.TRIGGER_GET_ALL}> ...watch UI... </Gate>
+//   <Gate run={COMMANDS.WATCH_GET_ALL}> ...watch UI... </Gate>
 //
 // UI-only: the server re-checks the command on every request. Use canRun()
 // directly where a boolean is needed instead of wrapped markup.

@@ -67,20 +67,20 @@ export function modeHandlers(app) {
             const force = params.force ?? true;
 
             if (!force) {
-                const triggerRows = await app.Database.all(
-                    `SELECT DISTINCT t.trigger_cid, t.name
-                     FROM trigger t
-                     JOIN trigger_mod tm ON tm.trigger_cid = t.trigger_cid
+                const watchRows = await app.Database.all(
+                    `SELECT DISTINCT t.watch_cid, t.name
+                     FROM watch t
+                     JOIN watch_mod tm ON tm.watch_cid = t.watch_cid
                      WHERE tm.modifier = 'mode'
                        AND tm.value LIKE ?`,
                     [`%${params.mode_cid}%`]
                 );
 
-                const triggers = triggerRows.map(r => ({ trigger_cid: r.trigger_cid, name: r.name }));
+                const watches = watchRows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
 
                 return {
-                    confirm_required: triggers.length > 0,
-                    triggers,
+                    confirm_required: watches.length > 0,
+                    watches,
                 };
             }
 

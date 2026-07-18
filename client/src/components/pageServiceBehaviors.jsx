@@ -21,7 +21,7 @@
 //     no invoker is run manually or by another routine ("(manual)").
 //
 // A lens is shown only when the subject is CAPABLE of it (decision #12): the
-// "When changes" lens needs triggerable attributes; the "Control" lens needs
+// "When changes" lens needs watchable attributes; the "Control" lens needs
 // commands/writable attributes. An incapable lens collapses away entirely; a
 // capable-but-empty lens shows just its ＋ and an empty hint.
 //
@@ -54,8 +54,8 @@ import { useT }      from '../context/I18nContext.jsx';
 export default function ServiceBehaviorsPage({
     open, send, service, group = null, node_cid, devices, onClose,
     onOpenWatchEdit, onOpenRoutineEdit, onOpenModeEdit, onOpenAlertEdit,
-    triggers = [], routines = [], groups = [], modes = [], alerts = [],
-    onTriggersChange, onGroupsChange, onRoutinesChange,
+    watches = [], routines = [], groups = [], modes = [], alerts = [],
+    onWatchesChange, onGroupsChange, onRoutinesChange,
 }) {
     const { t } = useT();
 
@@ -71,7 +71,7 @@ export default function ServiceBehaviorsPage({
     const presetSource = isGroup ? { cluster_group_cid: groupCid } : { node_cid, endpoint_cid };
     const controlTarget = isGroup ? groupCid : endpoint_cid;
 
-    // Behavior data (triggers/routines/groups/modes) is App's live state via
+    // Behavior data (watches/routines/groups/modes) is App's live state via
     // props, so anything created in the editor appears here immediately. Only the
     // per-subject capability flags are loaded locally.
     const [canWatch,   setCanWatch]   = useState(false);
@@ -80,10 +80,10 @@ export default function ServiceBehaviorsPage({
     // When the chosen add-to-existing watch references a group this service could
     // join, hold it here so the user can pick: add individually vs add to the
     // group (affects every behavior using it) — decision #16.
-    const [groupChoice, setGroupChoice] = useState(null); // the chosen trigger
+    const [groupChoice, setGroupChoice] = useState(null); // the chosen watch
     const [controlAddOpen, setControlAddOpen] = useState(false);
 
-    // Capability: does this subject have triggerable attrs / controllable
+    // Capability: does this subject have watchable attrs / controllable
     // actions? Per-subject, so not derivable from the global behavior lists.
     useEffect(() => {
         if (!open || (!endpoint_cid && !groupCid)) return;
@@ -91,11 +91,11 @@ export default function ServiceBehaviorsPage({
         (async () => {
             const [attrs, acts] = isGroup
                 ? await Promise.all([
-                    send(COMMANDS.TRIGGER_GET_GROUP_ATTRS,   { cluster_group_cid: groupCid }).catch(() => ({ attrs: [] })),
+                    send(COMMANDS.WATCH_GET_GROUP_ATTRS,   { cluster_group_cid: groupCid }).catch(() => ({ attrs: [] })),
                     send(COMMANDS.ROUTINE_GET_GROUP_ACTIONS,  { cluster_group_cid: groupCid }).catch(() => ({ actions: [] })),
                 ])
                 : await Promise.all([
-                    send(COMMANDS.TRIGGER_GET_ENDPOINT_ATTRS, { endpoint_cid }).catch(() => ({ attrs: [] })),
+                    send(COMMANDS.WATCH_GET_ENDPOINT_ATTRS, { endpoint_cid }).catch(() => ({ attrs: [] })),
                     send(COMMANDS.ROUTINE_GET_ENDPOINT_ACTIONS, { endpoint_cid }).catch(() => ({ actions: [] })),
                 ]);
             if (cancelled) return;
@@ -123,24 +123,24 @@ export default function ServiceBehaviorsPage({
         (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.'))));
 
     // ── "When this changes" — this subject as a SOURCE ──────────────────────
-    // [{ trigger, viaGroup, groupCid, routines }] — direct sources first, then
+    // [{ watch, viaGroup, groupCid, routines }] — direct sources first, then
     // (service only) group-inherited. `routines` = everything the watch runs, so
     // each row reads "when this changes → watch fires → these routines run".
     const whenRows = [];
     const seenWhen = new Set();
-    for (const tg of triggers) {
+    for (const tg of watches) {
         const isSource = isGroup ? watchWatchesGroup(tg, groupCid) : watchWatchesEndpoint(tg, epCids);
         if (isSource) {
-            whenRows.push({ trigger: tg, routines: subjectRoutinesAll(tg), alerts: subjectAlertsAll(tg) });
-            seenWhen.add(tg.trigger_cid);
+            whenRows.push({ watch: tg, routines: subjectRoutinesAll(tg), alerts: subjectAlertsAll(tg) });
+            seenWhen.add(tg.watch_cid);
         }
     }
     for (const g of memberGroups) {
-        for (const tg of triggers) {
-            if (seenWhen.has(tg.trigger_cid)) continue;
+        for (const tg of watches) {
+            if (seenWhen.has(tg.watch_cid)) continue;
             if (watchWatchesGroup(tg, g.cluster_group_cid)) {
-                whenRows.push({ trigger: tg, viaGroup: g.name, groupCid: g.cluster_group_cid, routines: subjectRoutinesAll(tg), alerts: subjectAlertsAll(tg) });
-                seenWhen.add(tg.trigger_cid);
+                whenRows.push({ watch: tg, viaGroup: g.name, groupCid: g.cluster_group_cid, routines: subjectRoutinesAll(tg), alerts: subjectAlertsAll(tg) });
+                seenWhen.add(tg.watch_cid);
             }
         }
     }
@@ -164,8 +164,8 @@ export default function ServiceBehaviorsPage({
 
     // Fan-out tier 2 (decision #6): existing condition watches this service is
     // NOT already part of — "add to existing" grows their inline source set.
-    const addExistingCandidates = triggers.filter(tg =>
-        watchFireMode(tg) !== 'schedule' && !seenWhen.has(tg.trigger_cid));
+    const addExistingCandidates = watches.filter(tg =>
+        watchFireMode(tg) !== 'schedule' && !seenWhen.has(tg.watch_cid));
 
     // ── "Control this" — routine-rooted hierarchy (invoker(s) → routine) ────
     // Pivot on the ROUTINE (it's what actually touches the service) so several
@@ -177,7 +177,7 @@ export default function ServiceBehaviorsPage({
         if (!controlByRoutine.has(r.routine_cid)) controlByRoutine.set(r.routine_cid, { routine: r, invokers: [] });
         return controlByRoutine.get(r.routine_cid);
     };
-    for (const tg of triggers)
+    for (const tg of watches)
         for (const r of subjectRoutinesOf(watchRoutineCids(tg)))
             blockFor(r).invokers.push({ kind: 'watch', record: tg, schedule: watchFireMode(tg) === 'schedule' });
     for (const m of (modes || []))
@@ -205,7 +205,7 @@ export default function ServiceBehaviorsPage({
             if (!groupClusterId || !svcClusterIds.has(groupClusterId)) continue;
             const cluster_cid = `${endpoint_cid}.${groupClusterId}`;
             if ((group.members || []).includes(cluster_cid)) continue;  // already in
-            const count = triggers.filter(t => (t.sources || []).some(x =>
+            const count = watches.filter(t => (t.sources || []).some(x =>
                 x.target_type === 'group' && (x.target_cid || '').startsWith(group_cid + ':'))).length;
             out.push({ group, cluster_cid, count });
         }
@@ -216,10 +216,10 @@ export default function ServiceBehaviorsPage({
     // group, offer the local-vs-group choice; otherwise add an individual source.
     function pickAddExisting(cid) {
         setAddExistingOpen(false);
-        const tg = triggers.find(t => t.trigger_cid === cid);
+        const tg = watches.find(t => t.watch_cid === cid);
         if (!tg) return;
         if (!isGroup && compatibleGroupsFor(tg).length > 0) setGroupChoice(tg);
-        else onOpenWatchEdit({ trigger: tg, presetSource, intent: 'condition', addSource: true });
+        else onOpenWatchEdit({ watch: tg, presetSource, intent: 'condition', addSource: true });
     }
 
     function chooseGroupOption(value) {
@@ -227,7 +227,7 @@ export default function ServiceBehaviorsPage({
         setGroupChoice(null);
         if (!tg) return;
         if (value === '__individual__') {
-            onOpenWatchEdit({ trigger: tg, presetSource, intent: 'condition', addSource: true });
+            onOpenWatchEdit({ watch: tg, presetSource, intent: 'condition', addSource: true });
             return;
         }
         const compat = compatibleGroupsFor(tg).find(c => c.group.cluster_group_cid === value);
@@ -238,10 +238,10 @@ export default function ServiceBehaviorsPage({
         try {
             await send(COMMANDS.GROUP_ADD_MEMBER, { cluster_group_cid, cluster_cid });
             const [tg, gr] = await Promise.all([
-                send(COMMANDS.TRIGGER_GET_ALL).catch(() => null),
+                send(COMMANDS.WATCH_GET_ALL).catch(() => null),
                 send(COMMANDS.GROUP_GET_ALL).catch(() => null),
             ]);
-            if (tg) onTriggersChange?.(tg.triggers || []);
+            if (tg) onWatchesChange?.(tg.watches || []);
             if (gr) onGroupsChange?.(gr.groups || []);
         } catch { /* server validates cluster compatibility; ignore on failure */ }
     }
@@ -314,12 +314,12 @@ export default function ServiceBehaviorsPage({
                         {controlBlocks.map(({ routine, invokers }) => (
                             <div key={`blk-${routine.routine_cid}`} style={{ marginBottom: 6 }}>
                                 {invokers.map((inv, i) => inv.kind === 'watch'
-                                    ? linkRow(`inv-${routine.routine_cid}-w-${inv.record.trigger_cid}-${i}`, inv.record.name,
+                                    ? linkRow(`inv-${routine.routine_cid}-w-${inv.record.watch_cid}-${i}`, inv.record.name,
                                         // A control invoker can be a schedule (program) OR a device-change
                                         // (condition) watch — match the editor intent to the watch's own
                                         // type, not a fixed 'program', so a condition watch (e.g. one whose
                                         // sources were removed) opens Edit Watch, not Edit Schedule.
-                                        () => onOpenWatchEdit({ trigger: inv.record, presetSource, intent: inv.schedule ? 'program' : 'condition', controlTarget }),
+                                        () => onOpenWatchEdit({ watch: inv.record, presetSource, intent: inv.schedule ? 'program' : 'condition', controlTarget }),
                                         { icon: inv.schedule ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} /> })
                                     : linkRow(`inv-${routine.routine_cid}-m-${inv.record.mode_cid ?? inv.record.name}-${i}`, inv.record.name,
                                         () => onOpenModeEdit?.(inv.record),
@@ -345,26 +345,26 @@ export default function ServiceBehaviorsPage({
                         headerRight={(
                             <button className="btn btn-icon btn-icon--small" title={t('behaviors.add_watch')}
                                     style={{ marginLeft: 'auto' }}
-                                    onClick={e => { e.stopPropagation(); onOpenWatchEdit({ trigger: null, presetSource, intent: 'condition' }); }}>
+                                    onClick={e => { e.stopPropagation(); onOpenWatchEdit({ watch: null, presetSource, intent: 'condition' }); }}>
                                 <AddIcon />
                             </button>
                         )}
                     >
                         {whenRows.length === 0 && emptyHint(t('behaviors.when_none'))}
-                        {whenRows.map(({ trigger, viaGroup, groupCid: gc, routines: rs, alerts: as }) => (
-                            <div key={trigger.trigger_cid} style={{ marginBottom: 6 }}>
+                        {whenRows.map(({ watch, viaGroup, groupCid: gc, routines: rs, alerts: as }) => (
+                            <div key={watch.watch_cid} style={{ marginBottom: 6 }}>
                                 {linkRow(
-                                    `w-${trigger.trigger_cid}`,
-                                    viaGroup ? `${trigger.name} ${t('behaviors.via_group', { name: viaGroup })}` : trigger.name,
+                                    `w-${watch.watch_cid}`,
+                                    viaGroup ? `${watch.name} ${t('behaviors.via_group', { name: viaGroup })}` : watch.name,
                                     () => onOpenWatchEdit({
-                                        trigger,
+                                        watch,
                                         presetSource: gc ? { cluster_group_cid: gc } : presetSource,
                                         intent: 'condition',
                                     }),
-                                    { icon: watchFireMode(trigger) === 'schedule' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true },
+                                    { icon: watchFireMode(watch) === 'schedule' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true },
                                 )}
-                                {routineChildren(rs, `w-${trigger.trigger_cid}`)}
-                                {alertChildren(as, `w-${trigger.trigger_cid}`)}
+                                {routineChildren(rs, `w-${watch.watch_cid}`)}
+                                {alertChildren(as, `w-${watch.watch_cid}`)}
                             </div>
                         ))}
                         {addExistingCandidates.length > 0 && actionRow(t('behaviors.add_to_existing'), () => setAddExistingOpen(true))}
@@ -379,7 +379,7 @@ export default function ServiceBehaviorsPage({
             <BottomSheet
                 open={addExistingOpen}
                 title={t('behaviors.add_to_existing')}
-                options={addExistingCandidates.map(tg => ({ value: tg.trigger_cid, label: tg.name }))}
+                options={addExistingCandidates.map(tg => ({ value: tg.watch_cid, label: tg.name }))}
                 onSelect={pickAddExisting}
                 onClose={() => setAddExistingOpen(false)}
             />
@@ -427,9 +427,9 @@ export default function ServiceBehaviorsPage({
                 ]}
                 onSelect={kind => {
                     setControlAddOpen(false);
-                    if      (kind === 'schedule') onOpenWatchEdit({ trigger: null, presetSource, intent: 'program', controlTarget });
+                    if      (kind === 'schedule') onOpenWatchEdit({ watch: null, presetSource, intent: 'program', controlTarget });
                     else if (kind === 'routine')  onOpenRoutineEdit?.(null, { presetTarget: controlTarget });
-                    else                          onOpenWatchEdit({ trigger: null, intent: 'condition', controlTarget });
+                    else                          onOpenWatchEdit({ watch: null, intent: 'condition', controlTarget });
                 }}
                 onClose={() => setControlAddOpen(false)}
             />

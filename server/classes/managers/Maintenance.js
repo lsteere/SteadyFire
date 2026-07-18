@@ -70,7 +70,7 @@ export class Maintenance {
     // Re-read the sweep cadence from config and re-arm the interval. Called by
     // App.Config after a live config.maintenance edit. Deliberately does NOT
     // fire an immediate sweep (unlike start's run_on_start path) — re-arming the
-    // schedule shouldn't trigger a surprise prune just because a value changed.
+    // schedule shouldn't cause a surprise prune just because a value changed.
     reload() {
         const wasRunning = !!this._timer;
         this.stop();

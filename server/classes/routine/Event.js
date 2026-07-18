@@ -10,25 +10,25 @@
 //
 // IMPORTANT: All state changes flow through DeviceService.processAttributeChange().
 // This class does NOT update endpoint state or broadcast to clients directly.
-// It routes protocol events to the device service and evaluates triggers.
+// It routes protocol events to the device service and evaluates watches.
 //
 // State change flows:
 //
 //   UI/API command:
 //     Command → DeviceService.setEndpointState()
 //       → sends protocol command → updates state → broadcasts
-//       → Event.evaluateTriggers()
+//       → Event.evaluateWatches()
 //
 //   Protocol event (e.g. Matter attribute_updated):
 //     Matter → Event.onEndpointAttributeChange()
 //       → DeviceService.processAttributeChange()
 //         → updates state → broadcasts
-//         → Event.evaluateTriggers()
+//         → Event.evaluateWatches()
 //
 //   Routine action:
 //     Routine → DeviceService.processClusterCommand()
 //       → sends protocol command → updates state → broadcasts
-//       (no trigger evaluation — prevents cascade)
+//       (no watch evaluation — prevents cascade)
 //
 //   Node structural changes (add/update/remove):
 //     Matter → Event.onNodeChange()
@@ -101,7 +101,7 @@ export class Event {
      *
      * @param {string} cluster_cid     - Composite cluster ID
      * @param {number} attribute_id    - Attribute ID
-     * @param {string} origin          - initiated_by actor (ui/timer/trigger/routine/mode/curve…)
+     * @param {string} origin          - initiated_by actor (ui/timer/watch/routine/mode/curve…)
      * @param {string} source          - command mechanism ('routine' | 'client' | …)
      * @param {string} [commandEventId]- event_id of the command log row (audit chain)
      */
@@ -120,7 +120,7 @@ export class Event {
      * Stamp every attribute a command drives in one call. Each effect carries its
      * own origin, so a single command can attribute its outcomes to different
      * actors — e.g. a curve-driven On→MoveToLevelWithOnOff records the brightness
-     * change as 'curve' while the on/off change stays the routine/trigger.
+     * change as 'curve' while the on/off change stays the routine/watch.
      *
      * @param {Array<{cluster_cid, attribute_id, initiated_by}>} effects
      * @param {string} source
@@ -252,7 +252,7 @@ export class Event {
 
     /**
      * Process a single attribute change: update state, broadcast, evaluate
-     * triggers and timers. Runs under the per-attribute FIFO from
+     * watches and timers. Runs under the per-attribute FIFO from
      * onEndpointAttributeChange, so for a given attribute the previous report has
      * fully settled (state committed) before the next one starts here.
      *
@@ -317,7 +317,7 @@ export class Event {
         this._resolveVerification(cluster_cid, attribute_id, new_value);
 
         // User override: if the user just set an on/off service by hand (physical
-        // or in-app), arm/release the override NOW — before trigger evaluation
+        // or in-app), arm/release the override NOW — before watch evaluation
         // below — so a routine this very change would fire can't beat it. When an
         // automation sets the state, record it as the reference toggle mode
         // countermands against.
@@ -326,7 +326,7 @@ export class Event {
             // A physical/in-app ON also brings the light up at its configured
             // brightness-by-time-of-day (the server couldn't pre-set it; follow up).
             await this.app.DeviceService.applyConfiguredLevelOnPhysicalOn(cluster_cid, new_value, initiated_by);
-        } else if (initiated_by === 'trigger' || initiated_by === 'routine' || initiated_by === 'mode') {
+        } else if (initiated_by === 'watch' || initiated_by === 'routine' || initiated_by === 'mode') {
             this.app.DeviceService.recordAutoOnOffState(cluster_cid, new_value);
         }
 
@@ -347,9 +347,9 @@ export class Event {
             }
         }
 
-        // event_id anchors the audit chain — trigger/routine rows link back via
+        // event_id anchors the audit chain — watch/routine rows link back via
         // parent_event_id. Always mint it and build the entry so the anchor is
-        // available if this change trips a trigger below; the id is free until
+        // available if this change trips a watch below; the id is free until
         // the entry is actually persisted.
         const attribute_event_id = buildUUID('Event');
         const eventEntry = {
@@ -367,7 +367,7 @@ export class Event {
         // A discrete audited change is logged now. Telemetry stays out of
         // event_log (it lives in the telemetry store), and an unaudited change
         // (log_changes=0) is not written here. Either may still be anchored
-        // lazily below if it trips a trigger — a server action must be auditable.
+        // lazily below if it trips a watch — a server action must be auditable.
         //
         // Transition-coalescing attributes (dimmer ramps) collapse a burst to a
         // single settled row: recordAudit returns false while a change is HELD
@@ -378,26 +378,26 @@ export class Event {
             auditAnchored = this.app.EventLog.recordAudit(eventEntry, coalesce);
         }
 
-        // Echo of our own routine-initiated write: skip trigger evaluation to
+        // Echo of our own routine-initiated write: skip watch evaluation to
         // prevent cascade loops (a routine's effect re-firing a watch). Identified
         // by the origin stamp's command source, claimed above.
         if (stamp_source === 'routine') return;
 
-        if (!this.app.Trigger) return;
+        if (!this.app.Watch) return;
 
         try {
-            const fired = await this.app.Trigger.evaluateTrigger(attribute_cid, old_value, resolved_values.new_value, user_initiated, user_initiated_at, attribute_event_id);
+            const fired = await this.app.Watch.evaluateWatch(attribute_cid, old_value, resolved_values.new_value, user_initiated, user_initiated_at, attribute_event_id);
 
-            // A change that tripped a trigger is a server action and must be
+            // A change that tripped a watch is a server action and must be
             // auditable — anchor it in event_log now (unless it was already
-            // durably written above) so the trigger's parent_event_id resolves.
+            // durably written above) so the watch's parent_event_id resolves.
             // This overrides log_changes/telemetry routing AND coalescing: a
             // held mid-ramp value that caused an action still gets its own row.
             if (fired && !auditAnchored) {
                 this.app.EventLog.recordAnchor(eventEntry);
             }
         } catch (err) {
-            log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Trigger evaluation failed: ${err.message}`);
+            log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Watch evaluation failed: ${err.message}`);
         }
 
         if (this.app.Timer) {
@@ -466,14 +466,14 @@ export class Event {
     // ========================================================================
 
     /**
-     * Handle a time-based trigger firing.
-     * Called by a future scheduler when a scheduled trigger's time arrives.
+     * Handle a time-based watch firing.
+     * Called by a future scheduler when a scheduled watch's time arrives.
      *
-     * @param {string} trigger_cid - Trigger to fire
+     * @param {string} watch_cid - Watch to fire
      */
-    async scheduledEvent(trigger_cid) {
-        // TODO: Build a minimal context and call trigger.executeLinkedRoutines()
-        log(this.app, 'INFO', 'Event', `Scheduled trigger: ${trigger_cid}`);
+    async scheduledEvent(watch_cid) {
+        // TODO: Build a minimal context and call watch.executeLinkedRoutines()
+        log(this.app, 'INFO', 'Event', `Scheduled watch: ${watch_cid}`);
     }
 
     // ========================================================================
@@ -488,7 +488,7 @@ export class Event {
      * @param {number} offset     - Minutes before (negative) or after the event
      */
     async sunEvent(event_type, offset = 0) {
-        // TODO: Map to matching triggers and fire them
+        // TODO: Map to matching watches and fire them
         log(this.app, 'INFO', 'Event', `Sun event: ${event_type} offset=${offset}min`);
     }
 }

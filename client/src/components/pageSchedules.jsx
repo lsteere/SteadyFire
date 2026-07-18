@@ -23,7 +23,7 @@ import { watchFireMode } from '../utils/helpers.js';
 
 export default function ScheduleManagerPage({
     open, active = true, onClose, send, devices = [], routines = [],
-    triggers = [], onTriggersChange,
+    watches = [], onWatchesChange,
     onOpenScheduleEdit, onOpenWatchEdit,
 }) {
     const { t } = useT();
@@ -34,7 +34,7 @@ export default function ScheduleManagerPage({
     const [chooserOpen, setChooserOpen] = useState(false);
 
     // One delete modal serves both kinds; `deleteKind` picks the command + the
-    // impact copy. Programs delete via TRIGGER_DELETE, windows via SCHEDULE_DELETE.
+    // impact copy. Programs delete via WATCH_DELETE, windows via SCHEDULE_DELETE.
     const [deleteKind,        setDeleteKind]        = useState(null); // 'program' | 'window'
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [deleteImpacts,     setDeleteImpacts]     = useState({});
@@ -42,8 +42,8 @@ export default function ScheduleManagerPage({
     const [deleteProbing,     setDeleteProbing]     = useState(false);
 
     // The "Do" group is the schedule-fired watches (programs); they live in the
-    // App-owned trigger list (kept fresh by the editor's onSaved), like pageWatches.
-    const programs = triggers.filter(tr => watchFireMode(tr) === 'schedule');
+    // App-owned watch list (kept fresh by the editor's onSaved), like pageWatches.
+    const programs = watches.filter(tr => watchFireMode(tr) === 'schedule');
 
     // Reload whenever this page becomes the active (top) pane — covers the
     // initial open and returning from an editor. The page stays mounted while
@@ -65,11 +65,11 @@ export default function ScheduleManagerPage({
         }
     }
 
-    function updateTriggers(updater) {
+    function updateWatches(updater) {
         const next = typeof updater === 'function' ? updater(programs) : updater;
-        // Splice the program changes back into the full App trigger list.
-        const others = triggers.filter(tr => watchFireMode(tr) !== 'schedule');
-        onTriggersChange?.([...others, ...next]);
+        // Splice the program changes back into the full App watch list.
+        const others = watches.filter(tr => watchFireMode(tr) !== 'schedule');
+        onWatchesChange?.([...others, ...next]);
     }
 
     function chooseNew(kind) {
@@ -85,7 +85,7 @@ export default function ScheduleManagerPage({
         setDeleteProbing(true);
         try {
             const result = kind === 'program'
-                ? await send(COMMANDS.TRIGGER_DELETE,  { trigger_cid: record.trigger_cid,   force: false })
+                ? await send(COMMANDS.WATCH_DELETE,  { watch_cid: record.watch_cid,   force: false })
                 : await send(COMMANDS.SCHEDULE_DELETE, { schedule_cid: record.schedule_cid, force: false });
             setDeleteImpacts(result);
         } catch {
@@ -100,8 +100,8 @@ export default function ScheduleManagerPage({
         setDeleteConfirmOpen(false);
         try {
             if (deleteKind === 'program') {
-                await send(COMMANDS.TRIGGER_DELETE, { trigger_cid: deleteTarget.trigger_cid, force: true });
-                updateTriggers(prev => prev.filter(tr => tr.trigger_cid !== deleteTarget.trigger_cid));
+                await send(COMMANDS.WATCH_DELETE, { watch_cid: deleteTarget.watch_cid, force: true });
+                updateWatches(prev => prev.filter(tr => tr.watch_cid !== deleteTarget.watch_cid));
             } else {
                 await send(COMMANDS.SCHEDULE_DELETE, { schedule_cid: deleteTarget.schedule_cid, force: true });
                 setSchedules(prev => prev.filter(s => s.schedule_cid !== deleteTarget.schedule_cid));
@@ -113,22 +113,22 @@ export default function ScheduleManagerPage({
 
     function renderPrograms() {
         if (programs.length === 0) return <p className="status-loading">{t('schedules.none_do')}</p>;
-        return programs.map((trigger, i) => {
-            const key = trigger._key ?? trigger.trigger_cid ?? `p-${i}`;
+        return programs.map((watch, i) => {
+            const key = watch._key ?? watch.watch_cid ?? `p-${i}`;
             return (
-                <IssueCard key={key} record={trigger} devices={devices} routines={routines}>
+                <IssueCard key={key} record={watch} devices={devices} routines={routines}>
                     <CardWatch
-                        trigger={trigger}
+                        watch={watch}
                         send={send}
                         devices={devices}
                         routines={routines}
                         tag={t('schedules.do_header')}
-                        onOpenEdit={() => onOpenWatchEdit?.({ trigger })}
-                        onDelete={() => probeDelete('program', trigger)}
-                        onUpdate={updated => updateTriggers(prev => prev.map(tr =>
-                            tr.trigger_cid === updated.trigger_cid ? { ...updated, _key: tr._key ?? updated.trigger_cid } : tr
+                        onOpenEdit={() => onOpenWatchEdit?.({ watch })}
+                        onDelete={() => probeDelete('program', watch)}
+                        onUpdate={updated => updateWatches(prev => prev.map(tr =>
+                            tr.watch_cid === updated.watch_cid ? { ...updated, _key: tr._key ?? updated.watch_cid } : tr
                         ))}
-                        onDuplicate={copy => updateTriggers(prev => [...prev, copy])}
+                        onDuplicate={copy => updateWatches(prev => [...prev, copy])}
                     />
                 </IssueCard>
             );
@@ -211,10 +211,10 @@ export default function ScheduleManagerPage({
                                     <ul>{deleteImpacts.routines.map(r => <li key={r.routine_cid}>{r.name}</li>)}</ul>
                                 </div>
                             )}
-                            {deleteKind === 'window' && deleteImpacts.triggers?.length > 0 && (
+                            {deleteKind === 'window' && deleteImpacts.watches?.length > 0 && (
                                 <div style={impactStyle}>
                                     <p><strong>{t('schedules.used_by_watches')}</strong></p>
-                                    <ul>{deleteImpacts.triggers.map(tr => <li key={tr.trigger_cid}>{tr.name}</li>)}</ul>
+                                    <ul>{deleteImpacts.watches.map(tr => <li key={tr.watch_cid}>{tr.name}</li>)}</ul>
                                 </div>
                             )}
                         </>

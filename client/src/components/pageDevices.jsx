@@ -101,7 +101,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     // through GROUP_DELETE; real devices/bridges through NODE_REMOVE. The list
     // refreshes itself on the resulting DEVICE_REMOVED / DEVICE_LIST_CHANGED event.
     const [removeTarget,      setRemoveTarget]      = useState(null);
-    const [removeImpacts,     setRemoveImpacts]     = useState({ triggers: [], routines: [] });
+    const [removeImpacts,     setRemoveImpacts]     = useState({ watches: [], routines: [] });
     const [removeProbing,     setRemoveProbing]     = useState(false);
     const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
 
@@ -115,9 +115,9 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                 : device.is_kit
                 ? await send(COMMANDS.KIT_DELETE,   { kit_cid: device.device_cid, force: false })
                 : await send(COMMANDS.NODE_REMOVE,  { node_cid: device.node_cid, force: false });
-            setRemoveImpacts({ triggers: result.triggers || [], routines: result.routines || [] });
+            setRemoveImpacts({ watches: result.watches || [], routines: result.routines || [] });
         } catch {
-            setRemoveImpacts({ triggers: [], routines: [] });
+            setRemoveImpacts({ watches: [], routines: [] });
         } finally {
             setRemoveProbing(false);
             setRemoveConfirmOpen(true);
@@ -486,10 +486,10 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                                 {t('devices.remove_device_q1')}<strong>{deviceLabel(tgt)}</strong>{t('devices.remove_device_q2')}
                             </p>
                         )}
-                        {removeImpacts.triggers?.length > 0 && (
+                        {removeImpacts.watches?.length > 0 && (
                             <div style={impactStyle}>
                                 <p><strong>{t('devices.watches_break')}</strong></p>
-                                <ul>{removeImpacts.triggers.map(x => <li key={x.trigger_cid}>{x.name}</li>)}</ul>
+                                <ul>{removeImpacts.watches.map(x => <li key={x.watch_cid}>{x.name}</li>)}</ul>
                             </div>
                         )}
                         {removeImpacts.routines?.length > 0 && (

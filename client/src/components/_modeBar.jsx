@@ -88,7 +88,7 @@ export default function ModeBar({
         try {
             setDeleteImpacts(await send(COMMANDS.MODE_DELETE, { mode_cid: mode.mode_cid, force: false }));
         } catch {
-            setDeleteImpacts({ triggers: [] });
+            setDeleteImpacts({ watches: [] });
         } finally {
             deleteProbingRef.current = false;
             setDeleteConfirmOpen(true);
@@ -181,10 +181,10 @@ export default function ModeBar({
                 body={
                     <>
                         <p>{t('modebar.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('modebar.delete_q2')}</p>
-                        {deleteImpacts.triggers?.length > 0 && (
+                        {deleteImpacts.watches?.length > 0 && (
                             <div style={{ marginTop: '0.75rem', fontSize: '0.875rem', color: 'var(--text-muted)' }}>
                                 <p><strong>{t('modebar.watches_suppressed')}</strong></p>
-                                <ul>{deleteImpacts.triggers.map(tr => <li key={tr.trigger_cid}>{tr.name}</li>)}</ul>
+                                <ul>{deleteImpacts.watches.map(tr => <li key={tr.watch_cid}>{tr.name}</li>)}</ul>
                             </div>
                         )}
                     </>

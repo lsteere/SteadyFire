@@ -17,14 +17,14 @@
 //
 // Props:
 //   open           — whether the page is visible
-//   initialTrigger — trigger summary to edit (with trigger_cid), or null for new
+//   initialWatch — watch summary to edit (with watch_cid), or null for new
 //   presetSource   — { node_cid, endpoint_cid } | { cluster_group_cid } to lock
 //                    the source device/group (device page); null for the free picker
 //   intent         — 'condition' | 'program' creation intent for a NEW watch
 //                    (ignored on edit — the saved sources decide the mode)
 //   send           — WebSocket send(command, params)
 //   devices, endpoints, locations, modes, routines — picker context
-//   onSaved(savedTrigger) — persist callback; upserts the trigger into the parent list
+//   onSaved(savedWatch) — persist callback; upserts the watch into the parent list
 //   onClose()             — dismiss the page (pop the nav stack)
 //   navGuardRef    — ref the page populates while dirty so back-navigation prompts
 // ============================================================================
@@ -141,7 +141,7 @@ function numericDisplayValue(op, lo, hi) {
 
 export default function WatchEditPage({
     open,
-    initialTrigger = null,
+    initialWatch = null,
     presetSource = null,
     // Creation intent from the entry point (no in-editor type toggle): 'condition'
     // (watch a device changing — change/hold sources) or 'program' (run on a
@@ -172,13 +172,13 @@ export default function WatchEditPage({
 }) {
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
-    const trigger = initialTrigger || {};
-    const isNew   = !trigger.trigger_cid;
+    const watch = initialWatch || {};
+    const isNew   = !watch.watch_cid;
 
     // Node the broken cascade blamed (offline device) — used to flag the
     // source(s) that reference it, the way the routine editor flags actions.
-    const brokenSourceNode = trigger.is_broken === 1 && trigger.broken_cid
-        ? nodeCidOf(trigger.broken_cid) : null;
+    const brokenSourceNode = watch.is_broken === 1 && watch.broken_cid
+        ? nodeCidOf(watch.broken_cid) : null;
 
     // Source device is locked to the current device/group on the device page.
     const presetGroupCid = presetSource?.cluster_group_cid ?? null;
@@ -192,16 +192,16 @@ export default function WatchEditPage({
     // ── Name / description ─────────────────────────────────────────────────
     // The description is editable; when left blank it falls back to the
     // auto-generated summary (buildDescription) at save time.
-    const [nameValue, setNameValue] = useState(trigger.name || '');
-    const [descriptionValue, setDescriptionValue] = useState(trigger.description || '');
+    const [nameValue, setNameValue] = useState(watch.name || '');
+    const [descriptionValue, setDescriptionValue] = useState(watch.description || '');
     // A watch name/description defaults to a summary derived from its config (the
     // first "When" condition). While a value is still that auto default it FOLLOWS
     // the config: on save it re-derives from the current conditions, so editing the
     // "When" never leaves a stale name behind. Typing a custom value opts out;
     // clearing the field back to blank re-arms auto. The auto/custom state is the
     // persisted auto_derived_* flag (read on load), not a guess from the text.
-    const [nameIsAuto, setNameIsAuto] = useState(!trigger.name);
-    const [descIsAuto, setDescIsAuto] = useState(!trigger.description);
+    const [nameIsAuto, setNameIsAuto] = useState(!watch.name);
+    const [descIsAuto, setDescIsAuto] = useState(!watch.description);
     const onNameChange = (v) => { setNameValue(v); setNameIsAuto(v.trim() === ''); };
     const onDescChange = (v) => { setDescriptionValue(v); setDescIsAuto(v.trim() === ''); };
 
@@ -214,13 +214,13 @@ export default function WatchEditPage({
     // The source list is device-only (change/hold); a schedule source is surfaced
     // through the "Fires on" picker, so it's filtered out here.
     const [editSources, setEditSources] = useState(
-        () => (trigger.sources || []).filter(s => s.fire_mode !== 'schedule').slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }))
+        () => (watch.sources || []).filter(s => s.fire_mode !== 'schedule').slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }))
     );
     const [sourceForm,             setSourceForm]             = useState(null);
     const [closingSourceIndex,     setClosingSourceIndex]     = useState(null);
     const [pendingSourceDeleteIdx, setPendingSourceDeleteIdx] = useState(null);
 
-    const [sourceLogic,          setSourceLogic]          = useState(trigger.source_logic ?? 'or');
+    const [sourceLogic,          setSourceLogic]          = useState(watch.source_logic ?? 'or');
     const [sourceLogicSheetOpen, setSourceLogicSheetOpen] = useState(false);
 
     // ── Editor mode (inferred from context — no in-editor type toggle) ────────
@@ -231,15 +231,15 @@ export default function WatchEditPage({
     const nextRowKey = () => `pr-${++rowKeyRef.current}`;
 
     const [editorMode] = useState(
-        () => (trigger.sources?.length
-            ? (watchFireMode(trigger) === 'schedule' ? 'program' : 'condition')
+        () => (watch.sources?.length
+            ? (watchFireMode(watch) === 'schedule' ? 'program' : 'condition')
             : (intent === 'program' ? 'program' : 'condition'))
     );
     const isProgram = editorMode === 'program';
 
     // Program rows (one per schedule source). Seeded from the summary for the
     // pre-load view; the full-detail load effect re-seeds with per-row runs.
-    const [programRows, setProgramRows] = useState(() => scheduleSourcesToRows(trigger.sources, [], nextRowKey));
+    const [programRows, setProgramRows] = useState(() => scheduleSourcesToRows(watch.sources, [], nextRowKey));
 
     // Run picklist scoping (ask #3): when a program is authored against a device
     // service (controlTarget), restrict its Run picklist to routines that act on
@@ -279,12 +279,12 @@ export default function WatchEditPage({
 
     // ── Mode modifier + routines ─────────────────────────────────────────────
     const [selectedModeCids, setSelectedModeCids] = useState(
-        () => (trigger.mode_modifier || []).map(m => m.mode_cid)
+        () => (watch.mode_modifier || []).map(m => m.mode_cid)
     );
     // Buffered picks in the open mode sheet — committed on Done, discarded on
     // Cancel (the Kit member / Run buffered multi-select pattern). Reset each open.
     const [pendingModeCids, setPendingModeCids] = useState([]);
-    const [selectedScheduleCids, setSelectedScheduleCids] = useState(() => trigger.schedule_cids ?? []);
+    const [selectedScheduleCids, setSelectedScheduleCids] = useState(() => watch.schedule_cids ?? []);
     const [editRoutines, setEditRoutines] = useState([]);
 
     // Armed while the user is off creating a new mode in its editor; baseline is
@@ -322,15 +322,15 @@ export default function WatchEditPage({
 
     // ── On mount: load full detail (edit) or seed the preset source (new) ─────
     // The page remounts per edit (App keys it on the descriptor), so the [] mount
-    // effect always runs against a fresh `initialTrigger`.
+    // effect always runs against a fresh `initialWatch`.
     useEffect(() => {
         if (!open) return;
         (async () => {
             send(COMMANDS.GROUP_GET_ALL).then(r => setGroups(r.groups || [])).catch(() => {});
-            if (!isNew && trigger.trigger_cid) {
+            if (!isNew && watch.watch_cid) {
                 try {
-                    const result = await send(COMMANDS.TRIGGER_GET, { trigger_cid: trigger.trigger_cid });
-                    const full = result.trigger;
+                    const result = await send(COMMANDS.WATCH_GET, { watch_cid: watch.watch_cid });
+                    const full = result.watch;
                     // Merge linked routines + alerts into one ordered action list.
                     const acts = [
                         ...(full.routines || []).map(r => ({ kind: 'routine', routine_cid: r.routine_cid, name: r.name, execution_order: r.execution_order, enabled: r.enabled })),
@@ -378,7 +378,7 @@ export default function WatchEditPage({
                     name: '', description: '', mode: editorMode, sources: [], sourceLogic,
                     modeCids: [], scheduleCids: [], routines: [], programRows: [],
                 });
-                if (!isProgram && sourceLocked && (trigger.sources || []).length === 0) {
+                if (!isProgram && sourceLocked && (watch.sources || []).length === 0) {
                     // New condition watch on a device page — open the source form
                     // pre-seeded to the locked device so the user only picks attr + value.
                     openAddSourceForm();
@@ -389,16 +389,16 @@ export default function WatchEditPage({
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Derived ──────────────────────────────────────────────────────────────
-    // Flat list of selectable SERVICE sources — ONE entry per triggerable
+    // Flat list of selectable SERVICE sources — ONE entry per watchable
     // endpoint across all real devices, labelled "Service (Location)" through the
     // shared resolver (labelService). The source picker selects a service directly
     // (no device→service two-step), so every option matches the resolved labels
     // shown in the When list and everywhere else — a multi-service device simply
     // contributes one option per service rather than a single device-named row.
-    const triggerServices = (() => {
-        const triggerableEpCids = new Set(
+    const watchServices = (() => {
+        const watchableEpCids = new Set(
             (endpoints || [])
-                .filter(ep => ep.has_trigger_attrs && ep.status !== 3)
+                .filter(ep => ep.has_watch_attrs && ep.status !== 3)
                 .map(ep => ep.endpoint_cid)
         );
         const out = [];
@@ -407,7 +407,7 @@ export default function WatchEditPage({
             if (d.is_group)  continue; // groups come from the `groups` prop — avoid a duplicate entry
             if (d.is_kit)    continue; // kits are display-only co-locations, never automation sources/targets
             for (const s of (d.services || [])) {
-                if (!triggerableEpCids.has(s.endpoint_cid)) continue;
+                if (!watchableEpCids.has(s.endpoint_cid)) continue;
                 // Picklist rows show the full location path (not the minimal suffix).
                 const { label, location } = labelService(s, d, { fullPath: true });
                 out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location, icon_name: s.icon_name ?? null });
@@ -435,7 +435,7 @@ export default function WatchEditPage({
         setGroupAttrs([]);
         setPickerAttrCid(''); setPickerValue('');
         try {
-            const result = await send(COMMANDS.TRIGGER_GET_GROUP_ATTRS, { cluster_group_cid });
+            const result = await send(COMMANDS.WATCH_GET_GROUP_ATTRS, { cluster_group_cid });
             const rows = result.attrs || [];
             setGroupAttrs(rows);
             const seen = new Set();
@@ -452,7 +452,7 @@ export default function WatchEditPage({
         setEndpointAttrs([]);
         if (!preserve) { setPickerAttrCid(''); setPickerValue(''); }
         try {
-            const result = await send(COMMANDS.TRIGGER_GET_ENDPOINT_ATTRS, { endpoint_cid });
+            const result = await send(COMMANDS.WATCH_GET_ENDPOINT_ATTRS, { endpoint_cid });
             const rows = result.attrs || [];
             setEndpointAttrs(rows);
             return rows;
@@ -495,10 +495,10 @@ export default function WatchEditPage({
             autoSelectAttr(rows);
         } else if (presetNodeCid) {
             setPickerNodeCid(presetNodeCid);
-            // Auto-select when the locked node exposes exactly one triggerable
+            // Auto-select when the locked node exposes exactly one watchable
             // service (the common single-service case); otherwise leave it for the
             // user to pick the specific service from the flat source list.
-            const svcs = triggerServices.filter(s => s.node_cid === presetNodeCid);
+            const svcs = watchServices.filter(s => s.node_cid === presetNodeCid);
             if (svcs.length === 1) {
                 setPickerEpCid(svcs[0].endpoint_cid);
                 const rows = await loadEndpointAttrs(svcs[0].endpoint_cid);
@@ -752,7 +752,7 @@ export default function WatchEditPage({
         }
         // target_cid is attribute-level — trim to the endpoint to find the service.
         const { endpoint_cid } = parseId(source.target_cid);
-        const svc = triggerServices.find(s => s.endpoint_cid === endpoint_cid);
+        const svc = watchServices.find(s => s.endpoint_cid === endpoint_cid);
         return deviceOrGroupOption({ endpoint_cid, name: '',
             icon_name: svc?.icon_name ?? null }).icon;
     }
@@ -940,7 +940,7 @@ export default function WatchEditPage({
             name:              g.name,
             icon_name:         groupIconByCid.get(g.cluster_group_cid) ?? null,
         })),
-        ...triggerServices,
+        ...watchServices,
     ].sort(byDeviceName).map(deviceOrGroupOption);
 
     async function onSourceChange(value) {
@@ -1096,14 +1096,14 @@ export default function WatchEditPage({
         setSaveError(null);
         setSaving(true);
         try {
-            let cid = trigger.trigger_cid;
+            let cid = watch.watch_cid;
             if (cid) {
-                await send(COMMANDS.TRIGGER_UPDATE, {
-                    trigger_cid:  cid,
+                await send(COMMANDS.WATCH_UPDATE, {
+                    watch_cid:  cid,
                     name, description,
                     auto_derived_name:        nameAuto ? 1 : 0,
                     auto_derived_description: descAuto ? 1 : 0,
-                    enabled:      trigger.enabled ?? 1,
+                    enabled:      watch.enabled ?? 1,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModeCids,
                     schedule_cids: selectedScheduleCids,
@@ -1111,7 +1111,7 @@ export default function WatchEditPage({
                     sources,
                 });
             } else {
-                const result = await send(COMMANDS.TRIGGER_CREATE, {
+                const result = await send(COMMANDS.WATCH_CREATE, {
                     name, description,
                     auto_derived_name:        nameAuto ? 1 : 0,
                     auto_derived_description: descAuto ? 1 : 0,
@@ -1121,25 +1121,25 @@ export default function WatchEditPage({
                     actions,
                     sources,
                 });
-                cid = result.trigger_cid;
+                cid = result.watch_cid;
             }
             // Hand off the canonical server projection (sources + run +
-            // routine_cids, exactly what TRIGGER_GET_ALL yields) rather than a
+            // routine_cids, exactly what WATCH_GET_ALL yields) rather than a
             // hand-built partial — otherwise the upserted watch is missing the
             // routine links the device "Control" reverse lens matches on, and it
             // stays invisible until a full refresh. Fall back to a minimal object
             // only if the refetch fails.
-            const fresh = await send(COMMANDS.TRIGGER_GET, { trigger_cid: cid }).catch(() => null);
-            onSaved?.(fresh?.trigger ?? {
-                ...trigger,
-                trigger_cid:  cid,
+            const fresh = await send(COMMANDS.WATCH_GET, { watch_cid: cid }).catch(() => null);
+            onSaved?.(fresh?.watch ?? {
+                ...watch,
+                watch_cid:  cid,
                 name, description,
                 auto_derived_name:        nameAuto ? 1 : 0,
                 auto_derived_description: descAuto ? 1 : 0,
                 source_logic: sourceLogic,
                 sources,
-                enabled:      trigger.enabled ?? 1,
-                is_broken:    trigger.is_broken ?? 0,
+                enabled:      watch.enabled ?? 1,
+                is_broken:    watch.is_broken ?? 0,
             });
             if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
             onClose();
@@ -1240,10 +1240,10 @@ export default function WatchEditPage({
                             : (pickerEpCid || pickerNodeCid)
                                 ? (() => {
                                     // Selected service: full location path via the shared
-                                    // resolver so the closed trigger matches the open picklist
+                                    // resolver so the closed watch matches the open picklist
                                     // (the compact When rows keep the minimal suffix); icon from
                                     // the flat service entry.
-                                    const svc = triggerServices.find(x => x.endpoint_cid === pickerEpCid);
+                                    const svc = watchServices.find(x => x.endpoint_cid === pickerEpCid);
                                     return <ServiceOptionLabel icon_name={svc?.icon_name}
                                         label={pickerEpCid ? fromCid(pickerEpCid, { fullPath: true }).qualified : pickerNodeCid} />;
                                 })()
@@ -1638,9 +1638,9 @@ export default function WatchEditPage({
                     {!isNew && (
                         <DeleteFooter
                             send={send}
-                            command={COMMANDS.TRIGGER_DELETE}
-                            idParams={{ trigger_cid: trigger.trigger_cid }}
-                            itemName={nameValue || trigger.name}
+                            command={COMMANDS.WATCH_DELETE}
+                            idParams={{ watch_cid: watch.watch_cid }}
+                            itemName={nameValue || watch.name}
                             label={t(isProgram ? 'schededit.delete' : 'watchedit.delete')}
                             title={t(isProgram ? 'schedules.delete_title' : 'watches.delete_title')}
                             renderImpacts={r => (
@@ -1648,7 +1648,7 @@ export default function WatchEditPage({
                                     items={r.routines} keyOf={x => x.routine_cid} />
                             )}
                             navGuardRef={navGuardRef}
-                            onDeleted={() => onDeleted?.(trigger.trigger_cid)}
+                            onDeleted={() => onDeleted?.(watch.watch_cid)}
                         />
                     )}
                 </div>

@@ -217,7 +217,7 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus } 
 
         // Probe the socket by sending a ping. If the response doesn't arrive
         // within PROBE_TIMEOUT_MS, the socket is a zombie — force-close to
-        // trigger an immediate reconnect.
+        // force an immediate reconnect.
         function probeAlive() {
             if (probeTimer) return;
             const ws = wsRef.current;

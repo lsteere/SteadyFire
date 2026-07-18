@@ -13,19 +13,19 @@ import IssueCard       from './_issueCard.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 import { watchFireMode } from '../utils/helpers.js';
 
-export default function WatchManagerPage({ open, onClose, send, devices, routines, initialTriggers, onTriggersChange, onOpenWatchEdit }) {
+export default function WatchManagerPage({ open, onClose, send, devices, routines, initialWatches, onWatchesChange, onOpenWatchEdit }) {
 
     const { t } = useT();
-    // Controlled over App's trigger list: App loads it at startup and keeps it
+    // Controlled over App's watch list: App loads it at startup and keeps it
     // fresh (the editor's onSaved upserts into it), so the cards reflect edits on
     // return without a reload. NavViewport keeps this page mounted behind the
     // editor with `open` permanently true, so a disconnected local copy would
     // never see those edits.
-    const triggers = initialTriggers || [];
+    const allWatches = initialWatches || [];
     // Programs (all schedule-fired) now live on the Schedules page (the "Do"
     // group); the Watches page is condition-only. We still keep the full list
     // for delete/update bookkeeping, but only render the condition watches.
-    const watches = triggers.filter(tr => watchFireMode(tr) !== 'schedule');
+    const watches = allWatches.filter(tr => watchFireMode(tr) !== 'schedule');
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
 
@@ -34,23 +34,23 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
     const [deleteTarget,      setDeleteTarget]      = useState(null);
     const [deleteProbing,     setDeleteProbing]     = useState(false);
 
-    function updateTriggers(updater) {
-        const next = typeof updater === 'function' ? updater(triggers) : updater;
-        onTriggersChange?.(next);
+    function updateWatches(updater) {
+        const next = typeof updater === 'function' ? updater(allWatches) : updater;
+        onWatchesChange?.(next);
     }
 
     // Refresh from the server when the page mounts (each navigation here is a
-    // fresh mount under NavViewport), in case triggers changed server-side.
+    // fresh mount under NavViewport), in case watches changed server-side.
     useEffect(() => {
-        if (open) loadTriggers();
+        if (open) loadWatches();
     }, [open]); // eslint-disable-line
 
-    async function loadTriggers() {
+    async function loadWatches() {
         setListLoading(true);
         setListError(null);
         try {
-            const result = await send(COMMANDS.TRIGGER_GET_ALL);
-            onTriggersChange?.(result.triggers || []);
+            const result = await send(COMMANDS.WATCH_GET_ALL);
+            onWatchesChange?.(result.watches || []);
         } catch (e) {
             setListError(e.message);
         } finally {
@@ -58,12 +58,12 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
         }
     }
 
-    async function handleDeletePress(trigger) {
+    async function handleDeletePress(watch) {
         if (deleteProbing) return;
-        setDeleteTarget(trigger);
+        setDeleteTarget(watch);
         setDeleteProbing(true);
         try {
-            const result = await send(COMMANDS.TRIGGER_DELETE, { trigger_cid: trigger.trigger_cid, force: false });
+            const result = await send(COMMANDS.WATCH_DELETE, { watch_cid: watch.watch_cid, force: false });
             setDeleteImpacts(result);
             setDeleteConfirmOpen(true);
         } catch {
@@ -77,8 +77,8 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
     async function handleDeleteConfirm() {
         setDeleteConfirmOpen(false);
         try {
-            await send(COMMANDS.TRIGGER_DELETE, { trigger_cid: deleteTarget.trigger_cid, force: true });
-            updateTriggers(prev => prev.filter(t => t.trigger_cid !== deleteTarget.trigger_cid));
+            await send(COMMANDS.WATCH_DELETE, { watch_cid: deleteTarget.watch_cid, force: true });
+            updateWatches(prev => prev.filter(t => t.watch_cid !== deleteTarget.watch_cid));
         } catch {}
         setDeleteTarget(null);
     }
@@ -93,21 +93,21 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
                     <p className="status-loading">{t('watches.none')}</p>
                 )}
 
-                {watches.map((trigger, i) => {
-                    const key = trigger._key ?? trigger.trigger_cid ?? `t-${i}`;
+                {watches.map((watch, i) => {
+                    const key = watch._key ?? watch.watch_cid ?? `t-${i}`;
                     return (
-                        <IssueCard key={key} record={trigger} devices={devices} routines={routines}>
+                        <IssueCard key={key} record={watch} devices={devices} routines={routines}>
                             <CardWatch
-                                trigger={trigger}
+                                watch={watch}
                                 send={send}
                                 devices={devices}
                                 routines={routines}
-                                onOpenEdit={() => onOpenWatchEdit({ trigger })}
-                                onDelete={cid => { const t = triggers.find(x => x.trigger_cid === cid); if (t) handleDeletePress(t); }}
-                                onUpdate={updated => updateTriggers(prev => prev.map(t =>
-                                    t.trigger_cid === updated.trigger_cid ? { ...updated, _key: t._key ?? updated.trigger_cid } : t
+                                onOpenEdit={() => onOpenWatchEdit({ watch })}
+                                onDelete={cid => { const t = allWatches.find(x => x.watch_cid === cid); if (t) handleDeletePress(t); }}
+                                onUpdate={updated => updateWatches(prev => prev.map(t =>
+                                    t.watch_cid === updated.watch_cid ? { ...updated, _key: t._key ?? updated.watch_cid } : t
                                 ))}
-                                onDuplicate={copy => updateTriggers(prev => [...prev, copy])}
+                                onDuplicate={copy => updateWatches(prev => [...prev, copy])}
                             />
                         </IssueCard>
                     );

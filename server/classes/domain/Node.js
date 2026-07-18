@@ -17,7 +17,7 @@
 // Does NOT know about:
 //   - Protocol-specific wire formats (that's the adapter)
 //   - WebSocket clients or commands
-//   - Automation triggers or events
+//   - Routine watches or events
 //   - Sync traversal (that's SyncService)
 // ============================================================================
 
@@ -48,7 +48,7 @@ export class Node {
         this.status = Data.status ?? 4;
 
         // Set when a broken-flag DB write failed — cleared by reconciliation.
-        // Memory only — not persisted. A server restart triggers a full sync
+        // Memory only — not persisted. A server restart fires a full sync
         // which naturally corrects any inconsistent state.
         this.needs_reconciliation = false;
 

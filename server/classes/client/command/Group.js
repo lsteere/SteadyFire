@@ -83,15 +83,15 @@ export function groupHandlers(app) {
             const cid   = params.cluster_group_cid;
             const force = params.force ?? true;
 
-            // Probe pass (force:false) — report every trigger/routine that
+            // Probe pass (force:false) — report every watch/routine that
             // references this group so the client can warn before deleting.
             // The group cid (Group.*) is globally unique, so matching target_cid
             // alone is sufficient.
             if (!force) {
-                const triggerRows = await app.Database.all(
-                    `SELECT DISTINCT t.trigger_cid, t.name
-                     FROM trigger t
-                     JOIN trigger_source ts ON ts.trigger_cid = t.trigger_cid
+                const watchRows = await app.Database.all(
+                    `SELECT DISTINCT t.watch_cid, t.name
+                     FROM watch t
+                     JOIN watch_source ts ON ts.watch_cid = t.watch_cid
                      WHERE ts.target_cid = ?`,
                     [cid]
                 );
@@ -102,11 +102,11 @@ export function groupHandlers(app) {
                      WHERE ra.target_cid = ?`,
                     [cid]
                 );
-                const triggers = triggerRows.map(r => ({ trigger_cid: r.trigger_cid, name: r.name }));
+                const watches = watchRows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
                 const routines = routineRows.map(r => ({ routine_cid: r.routine_cid, name: r.name }));
                 return {
-                    confirm_required: triggers.length > 0 || routines.length > 0,
-                    triggers,
+                    confirm_required: watches.length > 0 || routines.length > 0,
+                    watches,
                     routines,
                 };
             }
@@ -185,16 +185,16 @@ export function groupHandlers(app) {
 
                 if (filter_cluster_id !== null && String(cluster_id) !== String(filter_cluster_id)) continue;
 
-                // Only include clusters whose TYPE declares at least one triggerable
-                // attribute. This is the same criterion used to determine trigger-capability
-                // on endpoints, and it naturally covers both group-as-trigger-source and
+                // Only include clusters whose TYPE declares at least one watchable
+                // attribute. This is the same criterion used to determine watch-capability
+                // on endpoints, and it naturally covers both group-as-watch-source and
                 // group-as-action-target. Deliberately dictionary-driven — NOT derived from
                 // the live attribute values — because an offline device (or one that hasn't
                 // reported yet) has clusters with no stored values and must still be offered
                 // as a candidate.
                 const dict_attrs = attrDict?.[protocol]?.[cluster_id];
                 const hasGroupableAttr = dict_attrs
-                    ? Object.values(dict_attrs).some(a => !a.suppress_trigger)
+                    ? Object.values(dict_attrs).some(a => !a.suppress_watch)
                     : false;
                 if (!hasGroupableAttr) continue;
 

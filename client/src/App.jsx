@@ -123,9 +123,9 @@ const PAGE_COMMAND = {
     location:          COMMANDS.LOCATION_UPDATE,
     routine:           COMMANDS.ROUTINE_UPDATE,
     routine_edit:      COMMANDS.ROUTINE_UPDATE,
-    service_behaviors: COMMANDS.ROUTINE_GET_TRIGGERS,
-    watches:           COMMANDS.TRIGGER_GET_ALL,
-    watch_edit:        COMMANDS.TRIGGER_GET_ALL,
+    service_behaviors: COMMANDS.ROUTINE_GET_WATCHES,
+    watches:           COMMANDS.WATCH_GET_ALL,
+    watch_edit:        COMMANDS.WATCH_GET_ALL,
     schedules:         COMMANDS.SCHEDULE_GET_ALL,
     schedule_edit:     COMMANDS.SCHEDULE_GET_ALL,
     curves:            COMMANDS.CURVE_GET_ALL,
@@ -340,12 +340,12 @@ export default function App() {
     const [lastCreatedLocationId, setLastCreatedLocationId] = useState(null);
     const [routines,      setRoutines]      = useState(() => readCache('routines',  []));
     const [alerts,        setAlerts]        = useState(() => readCache('alerts',    []));
-    const [triggers,      setTriggers]      = useState(() => readCache('triggers',  []));
+    const [watches,      setWatches]      = useState(() => readCache('watches',  []));
     // ids of the most recently created routine/alert/watch/mode, so a picker can
     // auto-link them on return from the corresponding editor.
     const [lastCreatedRoutineId, setLastCreatedRoutineId] = useState(null);
     const [lastCreatedAlertId,   setLastCreatedAlertId]   = useState(null);
-    const [lastCreatedTriggerId, setLastCreatedTriggerId] = useState(null);
+    const [lastCreatedWatchId, setLastCreatedWatchId] = useState(null);
     const [lastCreatedModeId,    setLastCreatedModeId]    = useState(null);
     const [lastCreatedScheduleId, setLastCreatedScheduleId] = useState(null);
     const [lastCreatedCurveId, setLastCreatedCurveId] = useState(null);
@@ -360,7 +360,7 @@ export default function App() {
     useEffect(() => { writeCache('locations',      locations);      }, [locations]);
     useEffect(() => { writeCache('routines',       routines);       }, [routines]);
     useEffect(() => { writeCache('alerts',         alerts);         }, [alerts]);
-    useEffect(() => { writeCache('triggers',       triggers);       }, [triggers]);
+    useEffect(() => { writeCache('watches',       watches);       }, [watches]);
     useEffect(() => { writeCache('favorites',      [...favorites]); }, [favorites]);
     useEffect(() => { writeCache('favoritesOrder', favoritesOrder); }, [favoritesOrder]);
     useEffect(() => { writeCache('modes',          modes);          }, [modes]);
@@ -413,11 +413,11 @@ export default function App() {
         return next;
     });
 
-    // Upsert a saved watch (trigger) into the list so other surfaces stay in sync.
+    // Upsert a saved watch (watch) into the list so other surfaces stay in sync.
     // A brand-new watch also arms the routine editor's "＋ New watch…" return.
-    const upsertTrigger = (saved) => setTriggers(prev => {
-        const i = prev.findIndex(t => t.trigger_cid === saved.trigger_cid);
-        if (i === -1) { setLastCreatedTriggerId(saved.trigger_cid); return [...prev, saved]; }
+    const upsertWatch = (saved) => setWatches(prev => {
+        const i = prev.findIndex(t => t.watch_cid === saved.watch_cid);
+        if (i === -1) { setLastCreatedWatchId(saved.watch_cid); return [...prev, saved]; }
         const next = [...prev];
         next[i] = { ...next[i], ...saved };
         return next;
@@ -425,7 +425,7 @@ export default function App() {
 
     // An editor's "Delete …" footer pruned a record — drop it from the shared
     // list and pop back to the manager (which already reflects the removal).
-    const removeTrigger = (trigger_cid) => { setTriggers(prev => prev.filter(t => t.trigger_cid !== trigger_cid)); popPage(); };
+    const removeWatch = (watch_cid) => { setWatches(prev => prev.filter(t => t.watch_cid !== watch_cid)); popPage(); };
     const removeRoutine = (routine_cid) => { setRoutines(prev => prev.filter(r => r.routine_cid !== routine_cid)); popPage(); };
     const removeAlert   = (alert_id)    => { setAlerts(prev => prev.filter(a => a.alert_id !== alert_id));       popPage(); };
 
@@ -541,7 +541,7 @@ export default function App() {
                 .then(result => setEndpoints(result.endpoints || []))
                 .catch(() => {});
             // Group membership changes also broadcast DEVICE_LIST_CHANGED — keep
-            // the raw groups list (used by home, triggers, routines) in sync too.
+            // the raw groups list (used by home, watches, routines) in sync too.
             send(COMMANDS.GROUP_GET_ALL)
                 .then(result => setGroups(result.groups || []))
                 .catch(() => {});
@@ -583,13 +583,13 @@ export default function App() {
                 }
 
                 // A node status change also flips is_broken on any routine
-                // actions or triggers that reference it. Re-fetch both so the
+                // actions or fires that reference it. Re-fetch both so the
                 // home screen issues list reflects the new broken state immediately.
                 send(COMMANDS.ROUTINE_GET_ALL)
                     .then(result => setRoutines(result.routines || []))
                     .catch(() => {});
-                send(COMMANDS.TRIGGER_GET_ALL)
-                    .then(result => setTriggers(result.triggers || []))
+                send(COMMANDS.WATCH_GET_ALL)
+                    .then(result => setWatches(result.watches || []))
                     .catch(() => {});
             } else if (data.device_cid) {
                 // When a service is updated (service_image, etc.), Kits that contain that
@@ -651,19 +651,19 @@ export default function App() {
             event === EVENTS.TIMER_FIRED           ||
             event === EVENTS.TIMER_CANCELLED       ||
             event === EVENTS.OVERRIDE_HOLD_CHANGED ||
-            event === EVENTS.TRIGGER_HOLD_STARTED  ||
-            event === EVENTS.TRIGGER_HOLD_CLEARED  ||
-            event === EVENTS.TRIGGER_HOLD_FIRED    ||
+            event === EVENTS.WATCH_HOLD_STARTED  ||
+            event === EVENTS.WATCH_HOLD_CLEARED  ||
+            event === EVENTS.WATCH_HOLD_FIRED    ||
             event === EVENTS.SCHEDULE_ARMED
         ) {
-            // Hold countdowns and schedule next-fires live on triggers — refresh
+            // Hold countdowns and schedule next-fires live on watches — refresh
             // so countdown lists and "next fire" labels stay current.
-            if (event === EVENTS.TRIGGER_HOLD_STARTED ||
-                event === EVENTS.TRIGGER_HOLD_CLEARED ||
-                event === EVENTS.TRIGGER_HOLD_FIRED   ||
+            if (event === EVENTS.WATCH_HOLD_STARTED ||
+                event === EVENTS.WATCH_HOLD_CLEARED ||
+                event === EVENTS.WATCH_HOLD_FIRED   ||
                 event === EVENTS.SCHEDULE_ARMED) {
-                send(COMMANDS.TRIGGER_GET_ALL)
-                    .then(result => setTriggers(result.triggers || []))
+                send(COMMANDS.WATCH_GET_ALL)
+                    .then(result => setWatches(result.watches || []))
                     .catch(() => {});
             }
             timerListenersRef.current.forEach(fn => {
@@ -763,9 +763,9 @@ export default function App() {
                 .then(result => setAlerts(result.alerts || []))
                 .catch(() => {});
         }
-        if (canRun(authed_user, COMMANDS.TRIGGER_GET_ALL)) {
-            send(COMMANDS.TRIGGER_GET_ALL)
-                .then(result => setTriggers(result.triggers || []))
+        if (canRun(authed_user, COMMANDS.WATCH_GET_ALL)) {
+            send(COMMANDS.WATCH_GET_ALL)
+                .then(result => setWatches(result.watches || []))
                 .catch(() => {});
         }
     }
@@ -956,13 +956,13 @@ export default function App() {
     const openSpecialDates          = () => pushPage({ page: 'special_dates' });
     const openRoutineManager        = () => pushPage({ page: 'routine' });
     const openRoutineEdit           = (routine_cid = null, opts = {}) => pushPage({ page: 'routine_edit', routine_cid, ...opts });
-    // Open the watch editor page. `opts` carries the trigger summary to edit
+    // Open the watch editor page. `opts` carries the watch summary to edit
     // (null for new), the locked source (device page), and the creation `intent`
     // ('condition' | 'program') that fixes the editor mode for a new watch. A
     // fresh _editKey forces the keyed editor to remount per invocation.
     const openWatchEdit             = (opts = null) => pushPage({
         page:         'watch_edit',
-        trigger:      opts?.trigger ?? null,
+        watch:      opts?.watch ?? null,
         presetSource: opts?.presetSource ?? null,
         intent:       opts?.intent ?? 'condition',
         addSource:    opts?.addSource ?? false,
@@ -1103,7 +1103,7 @@ export default function App() {
     }
     // Blocking gate: every account (new or pre-existing) must accept the
     // liability/suitability disclaimer at the current version before
-    // reaching the app. Re-triggers if DISCLAIMER_VERSION is ever bumped.
+    // reaching the app. Re-watches if DISCLAIMER_VERSION is ever bumped.
     if (user && user.disclaimer_version !== DISCLAIMER_VERSION) {
         return <DisclaimerPage send={send} onComplete={handleDisclaimerAccepted} onDecline={handleSignOut} />;
     }
@@ -1153,7 +1153,7 @@ export default function App() {
     // spread into every page that hosts an action picker (watch + mode editors).
     // `active` and `alerts` are passed per-call-site (they vary by page).
     const actionPickerProps = {
-        onCreateRoutine:     () => openRoutineEdit(null, { hideTriggers: true }),
+        onCreateRoutine:     () => openRoutineEdit(null, { hideWatches: true }),
         onCreateAlert:       () => openAlertEdit(),
         newRoutineId:        lastCreatedRoutineId,
         newAlertId:          lastCreatedAlertId,
@@ -1172,7 +1172,7 @@ export default function App() {
                         devices={devices}
                         groups={groups}
                         routines={routines}
-                        triggers={triggers}
+                        watches={watches}
                         endpoints={endpoints}
                         modes={modes}
                         activeModeCid={activeModeCid}
@@ -1192,7 +1192,7 @@ export default function App() {
                         onToggleFavorite={toggleFavorite}
                         onFavoritesReorder={setFavoritesOrder}
                         onRoutinesChange={setRoutines}
-                        onTriggersChange={setTriggers}
+                        onWatchesChange={setWatches}
                         onOpenRoutineEdit={openRoutineEdit}
                         onOpenNotification={navigateToCid}
                         user={user}
@@ -1246,7 +1246,7 @@ export default function App() {
                         send={send}
                         devices={devices}
                         locations={locations}
-                        triggers={triggers}
+                        watches={watches}
                         routines={routines}
                         groups={groups}
                         navGuardRef={navGuardRef}
@@ -1276,11 +1276,11 @@ export default function App() {
                         send={send}
                         devices={devices}
                         locations={locations}
-                        triggers={triggers}
+                        watches={watches}
                         routines={routines}
                         groups={groups}
                         onGroupsChange={setGroups}
-                        onTriggersChange={setTriggers}
+                        onWatchesChange={setWatches}
                         active={active}
                         onAddLocation={openLocationManager}
                         newLocationId={lastCreatedLocationId}
@@ -1394,12 +1394,12 @@ export default function App() {
                         onClose={popPage}
                         onDeleted={removeRoutine}
                         navGuardRef={navGuardRef}
-                        hideTriggers={d.hideTriggers ?? false}
+                        hideWatches={d.hideWatches ?? false}
                         presetTarget={d.presetTarget ?? null}
                         active={active}
                         onCreateWatch={() => openWatchEdit()}
-                        newTriggerId={lastCreatedTriggerId}
-                        onConsumeNewTrigger={() => setLastCreatedTriggerId(null)}
+                        newWatchId={lastCreatedWatchId}
+                        onConsumeNewWatch={() => setLastCreatedWatchId(null)}
                         onCreateAlert={() => openAlertEdit()}
                         newAlertId={lastCreatedAlertId}
                         onConsumeNewAlert={() => setLastCreatedAlertId(null)}
@@ -1421,8 +1421,8 @@ export default function App() {
                         send={send}
                         devices={devices}
                         routines={routines}
-                        initialTriggers={triggers}
-                        onTriggersChange={setTriggers}
+                        initialWatches={watches}
+                        onWatchesChange={setWatches}
                         onOpenWatchEdit={openWatchEdit}
                     />
                 );
@@ -1431,7 +1431,7 @@ export default function App() {
                 return (
                     <WatchEditPage
                         open
-                        initialTrigger={d.trigger ?? null}
+                        initialWatch={d.watch ?? null}
                         presetSource={d.presetSource ?? null}
                         intent={d.intent ?? 'condition'}
                         addSource={d.addSource ?? false}
@@ -1445,17 +1445,17 @@ export default function App() {
                         alerts={alerts}
                         active={active}
                         {...actionPickerProps}
-                        onCreateRoutine={() => openRoutineEdit(null, { hideTriggers: true, presetTarget: d.controlTarget ?? null })}
-                        onOpenRoutine={(routine_cid) => openRoutineEdit(routine_cid, { hideTriggers: true })}
+                        onCreateRoutine={() => openRoutineEdit(null, { hideWatches: true, presetTarget: d.controlTarget ?? null })}
+                        onOpenRoutine={(routine_cid) => openRoutineEdit(routine_cid, { hideWatches: true })}
                         onCreateMode={() => openModeEdit()}
                         newModeId={lastCreatedModeId}
                         onConsumeNewMode={() => setLastCreatedModeId(null)}
                         onCreateSchedule={() => openScheduleEdit()}
                         newScheduleId={lastCreatedScheduleId}
                         onConsumeNewSchedule={() => setLastCreatedScheduleId(null)}
-                        onSaved={upsertTrigger}
+                        onSaved={upsertWatch}
                         onClose={popPage}
-                        onDeleted={removeTrigger}
+                        onDeleted={removeWatch}
                         navGuardRef={navGuardRef}
                     />
                 );
@@ -1469,12 +1469,12 @@ export default function App() {
                         group={d.group ?? null}
                         node_cid={d.node_cid ?? null}
                         devices={devices}
-                        triggers={triggers}
+                        watches={watches}
                         routines={routines}
                         groups={groups}
                         modes={modes}
                         alerts={alerts}
-                        onTriggersChange={setTriggers}
+                        onWatchesChange={setWatches}
                         onGroupsChange={setGroups}
                         onRoutinesChange={setRoutines}
                         onClose={popPage}
@@ -1493,8 +1493,8 @@ export default function App() {
                         send={send}
                         devices={devices}
                         routines={routines}
-                        triggers={triggers}
-                        onTriggersChange={setTriggers}
+                        watches={watches}
+                        onWatchesChange={setWatches}
                         onClose={popPage}
                         onOpenScheduleEdit={openScheduleEdit}
                         onOpenWatchEdit={openWatchEdit}

@@ -421,7 +421,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                             <MessageInput
                                 value={messageTemplate}
                                 onChange={setMessageTemplate}
-                                placeholder={t('alertedit.message_placeholder', { token: '{triggering_device_name}' })}
+                                placeholder={t('alertedit.message_placeholder', { token: '{source_device_name}' })}
                                 rows={2}
                             />
                         </div>

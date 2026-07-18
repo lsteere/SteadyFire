@@ -2,7 +2,7 @@
 // _schedulePicker.jsx
 // ============================================================================
 // Reusable picker for attaching one or more reusable Schedules (by
-// schedule_cid) to anything — trigger modifiers, notes, etc. Self-contained:
+// schedule_cid) to anything — watch modifiers, notes, etc. Self-contained:
 // fetches the schedule list, renders a sheet-trigger + multi-select BottomSheet,
 // and handles the "＋ New schedule…" round-trip (push the editor, auto-select
 // the schedule on return) when the host wires the create callbacks.

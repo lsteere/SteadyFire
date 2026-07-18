@@ -19,7 +19,7 @@ import { parseId } from '../../../shared/cid.js';
 import { formatAttributeValue, serviceLabel, locationPathFull } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, TriggerIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from './pageServiceDetail.module.css';
 
 function formatEventTime(timestamp, settings) {
@@ -36,7 +36,7 @@ function formatEventTime(timestamp, settings) {
 
 // ---- EventOrigin ------------------------------------------------------------
 // The initiated_by column on an event row. Shows the origin actor as an icon;
-// origins that act *through* a routine (trigger, mode) render as an
+// origins that act *through* a routine (watch, mode) render as an
 // origin→routine chain. Autonomous device reports show nothing (kept blank so
 // the common case stays uncluttered).
 
@@ -47,7 +47,7 @@ const ORIGIN_META = {
     routine:  { Icon: ActionIcon,     labelKey: 'detail.origin_routine' },
     curve:    { Icon: CurveIcon,      labelKey: 'detail.origin_curve' },
     'curve-follow': { Icon: CurveIcon, labelKey: 'detail.origin_curve' },
-    trigger:  { Icon: TriggerIcon,    labelKey: 'detail.origin_trigger', viaRoutine: true },
+    watch:  { Icon: WatchIcon,    labelKey: 'detail.origin_watch', viaRoutine: true },
     mode:     { Icon: ModeIcon,       labelKey: 'detail.origin_mode',    viaRoutine: true },
     device:   { Icon: null,           labelKey: 'detail.origin_device' },
 };

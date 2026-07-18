@@ -12,7 +12,7 @@
 // Props:
 //   auto         — routine summary (routine_cid, name, description, enabled, …)
 //   send         — server comms function
-//   triggers     — all triggers, for the "(N triggers)" count
+//   watches     — all watches, for the "(N watches)" count
 //   onOpenEdit(routine_cid) — open the editor page for this routine
 //   onDelete(cid)           — request delete confirm in the parent
 //   onRun(cid)              — run the routine
@@ -28,11 +28,11 @@ import { recordHealth } from '../utils/helpers.js';
 import EditableCard from './_editableCard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
-export default function CardRoutine({ auto, send, triggers = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
+export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
     const { t } = useT();
     const hasBroken    = auto.actions?.some(a => a.is_broken);
     const actionCount  = auto.actions?.length ?? auto.action_count ?? 0;
-    const triggerCount = triggers.filter(t => (t.routine_cids || []).includes(auto.routine_cid)).length;
+    const watchCount = watches.filter(t => (t.routine_cids || []).includes(auto.routine_cid)).length;
 
     // Plain-language reason when this routine is broken (does nothing / dangling
     // device). Same health resolver the watch card uses; devices/routines aren't
@@ -95,7 +95,7 @@ export default function CardRoutine({ auto, send, triggers = [], onOpenEdit, onD
         >
             {showMenu && (
                 <div className="font-sm dim">
-                    {`(${t('cardroutine.action_count', { count: actionCount })}) (${t('cardroutine.trigger_count', { count: triggerCount })})`}
+                    {`(${t('cardroutine.action_count', { count: actionCount })}) (${t('cardroutine.watch_count', { count: watchCount })})`}
                 </div>
             )}
             {reasonKey && (

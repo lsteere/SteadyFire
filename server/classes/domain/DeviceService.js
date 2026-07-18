@@ -15,7 +15,7 @@
 //
 // Does NOT know about:
 //   - Protocol wire formats (that's the adapter)
-//   - Automation triggers or events (that's Event/Trigger)
+//   - Routine watches or events (that's Event/Watch)
 //   - Sync traversal (that's SyncService)
 // ============================================================================
 
@@ -38,7 +38,7 @@ export class DeviceService {
 
         // User override — toggle (latch) mode. See the USER OVERRIDE section.
         this.OVERRIDE_HELD   = {};  // on/off cluster_cid -> { held_state, held_since } (active toggle holds)
-        this.LAST_AUTO_STATE = {};  // on/off cluster_cid -> 'on'|'off' last set by trigger/routine/mode
+        this.LAST_AUTO_STATE = {};  // on/off cluster_cid -> 'on'|'off' last set by watch/routine/mode
 
         // Per-service "brightness by time of day" config (Level only).
         this.LEVEL_CURVE_CIDS = {};  // endpoint_cid -> curve_cid (App.Curve library)
@@ -456,13 +456,13 @@ export class DeviceService {
     /**
      * Process an inbound attribute change from a protocol adapter.
      * Updates cluster attribute state and broadcasts to all clients.
-     * Does NOT fire triggers — that is Event's responsibility.
+     * Does NOT fire watches — that is Event's responsibility.
      *
      * event_cid always stops at the attribute level (depth 6) — no value
      * suffix regardless of value_category. ValueResolver handles all
      * conversion including mapped lookups, numeric math, and string passthrough.
      *
-     * Returns the resolved value so Event can pass it to the trigger engine.
+     * Returns the resolved value so Event can pass it to the watch engine.
      *
      * @param {object} normalized_event - Full normalized event from adapter:
      *   {
@@ -615,7 +615,7 @@ export class DeviceService {
      * Each effect carries its own initiated_by so a single command can attribute
      * its outcomes to different actors — e.g. a curve-driven On→MoveToLevelWithOnOff
      * records the brightness change as 'curve' while the on/off change keeps the
-     * routine/trigger that issued it. The primary takes primaryInitiatedBy (the
+     * routine/watch that issued it. The primary takes primaryInitiatedBy (the
      * curve override) when given, else the command's origin; each side effect takes
      * its own declared initiated_by, else the command's origin.
      *
@@ -675,7 +675,7 @@ export class DeviceService {
      * Map a command's mechanism (source) + routine execution context to the
      * origin actor recorded as initiated_by on the command and its state-change
      * echo. 'client' is a direct UI action; 'timer' an ad-hoc timer; everything
-     * else is engine work whose finer origin (trigger / mode / manual run) is
+     * else is engine work whose finer origin (watch / mode / manual run) is
      * carried on context.origin.
      */
     _deriveInitiatedBy(source, context) {
@@ -688,10 +688,10 @@ export class DeviceService {
     // USER OVERRIDE
     // ------------------------------------------------------------------------
     // Don't fight the user: when someone sets an on/off service by hand, routine/
-    // trigger/mode control of that service is suppressed. Enforcement lives at the
+    // watch/mode control of that service is suppressed. Enforcement lives at the
     // two command chokepoints below (processClusterCommand + writeClusterAttribute),
     // the sole callers of the adapter's send/write. Origin is read from
-    // initiated_by: {trigger, routine, mode} are suppressed; {ui, physical, timer}
+    // initiated_by: {watch, routine, mode} are suppressed; {ui, physical, timer}
     // pass. Two modes, selected per service (and resolved from user_override_seconds):
     //
     //   TIMER  (> 0 seconds): suppression for a fixed window, then auto-release.
@@ -703,14 +703,14 @@ export class DeviceService {
     //
     // A toggle hold can also drive a per-service indicator (e.g. a night light) on
     // while held and off on release, and broadcasts OVERRIDE_HOLD_CHANGED so the
-    // home screen and any future trigger can react to it.
+    // home screen and any future watch can react to it.
 
     /** initiated_by values that a user override suppresses. 'curve-follow' is the
      *  standing curve re-assertion (App.CurveFollower) — an autonomous actor, so it
      *  yields to a held service. (The one-shot activation swap uses 'curve', which
      *  is NOT suppressed: it only ever completes a manual/routine on the user just
      *  asked for.) */
-    static _AUTONOMOUS_ORIGINS = ['trigger', 'routine', 'mode', 'curve-follow'];
+    static _AUTONOMOUS_ORIGINS = ['watch', 'routine', 'mode', 'curve-follow'];
 
     /** user_override_seconds sentinel selecting the indefinite toggle latch. */
     static OVERRIDE_TOGGLE = -1;
@@ -884,8 +884,8 @@ export class DeviceService {
      *  1. a routine action targeting this on/off cluster or any cluster on its
      *     endpoint (target_cid = cluster_cid or endpoint_cid.%),
      *  2. a routine action targeting a group this cluster belongs to, and
-     *  3. an enabled trigger source watching this service — a manual touch could
-     *     fire it (e.g. a routine acting on '@trigger', the touched cluster itself).
+     *  3. an enabled watch source watching this service — a manual touch could
+     *     fire it (e.g. a routine acting on '@watch', the touched cluster itself).
      *
      * @param {string} cluster_cid  the on/off cluster the user just set
      * @returns {Promise<boolean>}
@@ -917,18 +917,18 @@ export class DeviceService {
             if (groupRoutine) return true;
         }
 
-        // 3. An enabled trigger source watching this service.
-        const watchingTrigger = await this.app.Database.get(
-            `SELECT 1 FROM trigger_source
+        // 3. An enabled watch source watching this service.
+        const watchingWatch = await this.app.Database.get(
+            `SELECT 1 FROM watch_source
              WHERE enabled = 1 AND target_cid LIKE ?
              LIMIT 1`,
             [endpointLike]
         );
-        return !!watchingTrigger;
+        return !!watchingWatch;
     }
 
     /**
-     * Record the on/off state an autonomous actor (trigger/routine/mode) just set.
+     * Record the on/off state an autonomous actor (watch/routine/mode) just set.
      * This is the reference toggle mode countermands against. Called from Event on
      * autonomous on/off changes.
      *
@@ -943,7 +943,7 @@ export class DeviceService {
     /**
      * Handle a user (physical/ui) on/off change: release an active toggle hold if
      * the user flipped back, otherwise arm the configured override (timer window
-     * or toggle latch). Called from Event BEFORE trigger evaluation so a routine
+     * or toggle latch). Called from Event BEFORE watch evaluation so a routine
      * this very change would fire can't beat the suppression.
      *
      * @param {string} cluster_cid   the on/off cluster the user just set
@@ -967,7 +967,7 @@ export class DeviceService {
         }
 
         // Nothing autonomous can fight the user on this service — no routine,
-        // group, or trigger targets it — so there is nothing to suppress. Skip
+        // group, or watch targets it — so there is nothing to suppress. Skip
         // arming the override entirely (no timer window, no toggle latch).
         if (!(await this._serviceHasAutomationTarget(cluster_cid))) return;
 
@@ -1380,7 +1380,7 @@ export class DeviceService {
      * unchanged (including 0 for an automatic on, which turns the service off).
      *
      * @param {string} endpoint_cid
-     * @param {string} initiated_by  - 'physical' | 'ui' | 'routine' | 'trigger' | 'mode' | 'device'
+     * @param {string} initiated_by  - 'physical' | 'ui' | 'routine' | 'watch' | 'mode' | 'device'
      * @returns {number|null} raw level 0–254, or null for "no curve override"
      */
     getConfiguredLevelForActivation(endpoint_cid, initiated_by) {
@@ -1441,7 +1441,7 @@ export class DeviceService {
             command_name: 'MoveToLevelWithOnOff',
             value:        this._levelCurveValue(level),
             // The brightness is the curve's doing — record CurrentLevel as 'curve'.
-            // The on/off side effect keeps the original origin (the routine/trigger
+            // The on/off side effect keeps the original origin (the routine/watch
             // that asked to turn the service on), so the log shows on=routine,
             // brightness=curve rather than both as one actor.
             primary_initiated_by: 'curve',
@@ -1462,7 +1462,7 @@ export class DeviceService {
         // automatic on but must not fight a manual one).
         const initiated_by = this._deriveInitiatedBy(source, context);
 
-        // User override: don't let routines/triggers/modes fight a state the user
+        // User override: don't let routines/watches/modes fight a state the user
         // just set by hand. Checked BEFORE the adapter's command swap below — that
         // swap can retarget the command to a sibling cluster (On →
         // MoveToLevelWithOnOff on LevelControl), which would slip past an override
@@ -1523,7 +1523,7 @@ export class DeviceService {
         // would wrongly engage the override). primary_initiated_by lets a normalized
         // command attribute its primary outcome to a different actor than its own
         // origin — the curve swap records the brightness as 'curve' while the on/off
-        // side effect stays the routine/trigger that issued the On.
+        // side effect stays the routine/watch that issued the On.
         const effects = this._buildCommandEffects(cluster_cid, expected, sideEffects, initiated_by, resolved.primary_initiated_by);
 
         // Stamp the affected attributes BEFORE the send so an echo that races back

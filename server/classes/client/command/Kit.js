@@ -5,7 +5,7 @@ import { buildUUID } from '../../../../shared/Utils.js';
 // ============================================================================
 // KIT HANDLERS — co-location viewports of dissimilar services (display only).
 // Mirrors the group member-management contract, but members are ENDPOINTS
-// (endpoint_cid) and a kit is never a trigger/routine target, so there is no
+// (endpoint_cid) and a kit is never a watch/routine target, so there is no
 // candidate filter, no homogeneity rule, and no delete impact probe.
 // ============================================================================
 export function kitHandlers(app) {
@@ -34,11 +34,11 @@ export function kitHandlers(app) {
             requireParams(params, ['kit_cid']);
             const force = params.force ?? true;
 
-            // A kit is never a trigger/routine target, so a delete never breaks
+            // A kit is never a watch/routine target, so a delete never breaks
             // automation. The probe pass mirrors GROUP_DELETE's shape so the
             // client can reuse the same confirm flow, but it always reports clear.
             if (!force) {
-                return { confirm_required: false, triggers: [], routines: [] };
+                return { confirm_required: false, watches: [], routines: [] };
             }
 
             await app.Kit.deleteKit(params.kit_cid);

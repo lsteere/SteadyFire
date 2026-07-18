@@ -3,8 +3,8 @@
 // ============================================================================
 // Full-screen routine editor page. Pushed onto the nav stack to add a new
 // routine or edit an existing one; replaces the old inline card drawer in
-// cardRoutine.jsx. Loads the routine (and its trigger links) when opened, and
-// self-loads the trigger/group context the action picker needs.
+// cardRoutine.jsx. Loads the routine (and its watch links) when opened, and
+// self-loads the watch/group context the action picker needs.
 //
 // Props:
 //   open             — whether the page is visible
@@ -35,7 +35,7 @@ import SwipeRow from './_swipeRow.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 
-const { COMMAND_GET_ARG_SCHEMA, ROUTINE_GET_ENDPOINT_ACTIONS, ROUTINE_GET_GROUP_ACTIONS, ROUTINE_GET_TRIGGERS, TRIGGER_GET, TRIGGER_UPDATE } = COMMANDS;
+const { COMMAND_GET_ARG_SCHEMA, ROUTINE_GET_ENDPOINT_ACTIONS, ROUTINE_GET_GROUP_ACTIONS, ROUTINE_GET_WATCHES, WATCH_GET, WATCH_UPDATE } = COMMANDS;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -156,7 +156,7 @@ function buildDescription(actions, devices, routines, groups, alerts, modes, t, 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function RoutineEditPage({
-    open, auto, send, devices, endpoints, routines, favorites, onToggleFavorite, onSaved, onClose, onDeleted, navGuardRef, hideTriggers = false,
+    open, auto, send, devices, endpoints, routines, favorites, onToggleFavorite, onSaved, onClose, onDeleted, navGuardRef, hideWatches = false,
     // Soft anchor: when a routine is authored from a service's "Control" lens,
     // open the first action pre-targeted to that service (endpoint_cid) so the
     // user only picks the command — the routine then acts on the service, which
@@ -165,9 +165,9 @@ export default function RoutineEditPage({
     // "＋ New …" picker flows. `active` is the pane-active flag from renderPage;
     // the return effects only fire when this page is back on top.
     active,
-    onCreateWatch, newTriggerId, onConsumeNewTrigger,
+    onCreateWatch, newWatchId, onConsumeNewWatch,
     onCreateAlert, newAlertId, onConsumeNewAlert,
-    // Opens a service page (by endpoint_cid) — used by the Triggered-by rows.
+    // Opens a service page (by endpoint_cid) — used by the Fired-by rows.
     onOpenService,
 }) {
     const { t } = useT();
@@ -175,15 +175,15 @@ export default function RoutineEditPage({
     const isNew = !auto?.routine_cid;
 
     // ── Self-loaded picker context ───────────────────────────────────────────
-    // Triggers (for the "Triggered by" picker + name) and groups (for the action
+    // Watches (for the "Fired by" picker + name) and groups (for the action
     // device/group picker) load on open.
-    const [triggers, setTriggers] = useState([]);
+    const [watches, setWatches] = useState([]);
     const [groups,   setGroups]   = useState([]);
     const [modes,    setModes]    = useState([]);   // for the Change Mode action picker
 
     // Representative service icon per group, read from the synthetic is_group
     // device DEVICE_GET_ALL emits alongside real devices. Shared by the action
-    // picker and the Triggered-by watch icons.
+    // picker and the Fired-by watch icons.
     const groupIconByCid = new Map((devices || []).filter(d => d.is_group).map(d => [d.device_cid, d.services?.[0]?.icon_name ?? null]));
     // Service-type icon per endpoint — resolves a watch source's device image.
     const serviceIconByEp = new Map((devices || []).flatMap(d => (d.services || []).map(s => [s.endpoint_cid, s.icon_name ?? null])));
@@ -222,16 +222,16 @@ export default function RoutineEditPage({
     const actionKeyRef = useRef(0);
     const nextActionKey = () => `ak-${++actionKeyRef.current}`;
 
-    // ── Trigger links state ──────────────────────────────────────────────────
-    const [selectedTriggerCids, setSelectedTriggerCids] = useState([]);
-    const [origTriggerCids,     setOrigTriggerCids]     = useState([]);
-    const [triggerSheetOpen,    setTriggerSheetOpen]    = useState(false);
-    // Buffered picks in the open trigger sheet — committed on Done, discarded on
+    // ── Watch links state ──────────────────────────────────────────────────
+    const [selectedWatchCids, setSelectedWatchCids] = useState([]);
+    const [origWatchCids,     setOrigWatchCids]     = useState([]);
+    const [watchSheetOpen,    setWatchSheetOpen]    = useState(false);
+    // Buffered picks in the open watch sheet — committed on Done, discarded on
     // Cancel/overlay dismissal (same pattern as the watch editor's mode sheet).
-    const [pendingTriggerCids,  setPendingTriggerCids]  = useState([]);
+    const [pendingWatchCids,  setPendingWatchCids]  = useState([]);
 
     // ── "＋ New …" create round-trips ─────────────────────────────────────────
-    // Armed while the user is off creating a new watch (Triggered by) or alert
+    // Armed while the user is off creating a new watch (Fired by) or alert
     // (alert-package action) in its editor. The baseline is the newest id at arm
     // time, so only an id that actually changed on return gets auto-linked.
     const [awaitingWatch, setAwaitingWatch] = useState(false);
@@ -311,21 +311,21 @@ export default function RoutineEditPage({
                 cid = result.routine_cid;
             }
             onSaved({ ...auto, routine_cid: cid, name, description, ...autoFlags, actions: currentActions, action_count: currentActions.length });
-            // Save trigger links: update any triggers that were added or removed
+            // Save watch links: update any fires that were added or removed
             if (cid) {
-                const added   = selectedTriggerCids.filter(c => !origTriggerCids.includes(c));
-                const removed = origTriggerCids.filter(c => !selectedTriggerCids.includes(c));
-                for (const trigger_cid of [...added, ...removed]) {
+                const added   = selectedWatchCids.filter(c => !origWatchCids.includes(c));
+                const removed = origWatchCids.filter(c => !selectedWatchCids.includes(c));
+                for (const watch_cid of [...added, ...removed]) {
                     try {
-                        const full = await send(TRIGGER_GET, { trigger_cid });
-                        const existing = (full.trigger.routines || []).map(r => r.routine_cid);
-                        const updated  = added.includes(trigger_cid)
+                        const full = await send(WATCH_GET, { watch_cid });
+                        const existing = (full.watch.routines || []).map(r => r.routine_cid);
+                        const updated  = added.includes(watch_cid)
                             ? [...new Set([...existing, cid])]  // a watch created from here already links this routine — don't add it twice
                             : existing.filter(c => c !== cid);
-                        await send(TRIGGER_UPDATE, { trigger_cid, routine_cids: updated });
+                        await send(WATCH_UPDATE, { watch_cid, routine_cids: updated });
                     } catch {}
                 }
-                setOrigTriggerCids(selectedTriggerCids);
+                setOrigWatchCids(selectedWatchCids);
             }
         } catch {}
         if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
@@ -342,12 +342,12 @@ export default function RoutineEditPage({
         ]));
     }
 
-    // Load the routine (and its trigger links) whenever the page opens or the
-    // edited routine changes, and self-load the trigger/group picker context.
+    // Load the routine (and its watch links) whenever the page opens or the
+    // edited routine changes, and self-load the watch/group picker context.
     useEffect(() => {
         if (!open || !auto) return;
         let cancelled = false;
-        send(COMMANDS.TRIGGER_GET_ALL).then(r => !cancelled && setTriggers(r.triggers || [])).catch(() => {});
+        send(COMMANDS.WATCH_GET_ALL).then(r => !cancelled && setWatches(r.watches || [])).catch(() => {});
         send(COMMANDS.GROUP_GET_ALL).then(r => !cancelled && setGroups(r.groups || [])).catch(() => {});
         send(COMMANDS.MODE_GET_ALL).then(r => !cancelled && setModes(r.modes || [])).catch(() => {});
         // Alert list is needed up front so alert-action summaries resolve to the
@@ -377,13 +377,13 @@ export default function RoutineEditPage({
             let cids = [];
             if (full.routine_cid) {
                 try {
-                    const r = await send(ROUTINE_GET_TRIGGERS, { routine_cid: full.routine_cid });
-                    cids = r.trigger_cids || [];
+                    const r = await send(ROUTINE_GET_WATCHES, { routine_cid: full.routine_cid });
+                    cids = r.watch_cids || [];
                 } catch {}
             }
             if (cancelled) return;
-            setSelectedTriggerCids(cids);
-            setOrigTriggerCids(cids);
+            setSelectedWatchCids(cids);
+            setOrigWatchCids(cids);
 
             // Soft anchor for a Control-authored routine: open an action form
             // pre-targeted to the service (or group) so the user only picks the
@@ -399,57 +399,57 @@ export default function RoutineEditPage({
         return () => { cancelled = true; };
     }, [open, auto?.routine_cid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    function toggleTrigger(trigger_cid) {
-        setSelectedTriggerCids(prev =>
-            prev.includes(trigger_cid) ? prev.filter(c => c !== trigger_cid) : [...prev, trigger_cid]
+    function toggleWatch(watch_cid) {
+        setSelectedWatchCids(prev =>
+            prev.includes(watch_cid) ? prev.filter(c => c !== watch_cid) : [...prev, watch_cid]
         );
     }
 
     // Endpoint of a watch's first service source (skips group/time sources) — the
     // service its row icon represents, so tapping the row opens that service page.
-    function watchSourceEp(trigger) {
-        const src = (trigger?.sources || []).find(s => s.target_cid && s.target_type !== 'group');
+    function watchSourceEp(watch) {
+        const src = (watch?.sources || []).find(s => s.target_cid && s.target_type !== 'group');
         return src ? (parseId(src.target_cid).endpoint_cid || null) : null;
     }
 
-    // Triggered-by sheet tap router: the "＋ New watch…" row arms the create
+    // Fired-by sheet tap router: the "＋ New watch…" row arms the create
     // round-trip (and closes the sheet — it portals to <body>, so it would float
     // over the pushed editor); every other row toggles the pending buffer.
-    function handlePickTrigger(value) {
+    function handlePickWatch(value) {
         if (value === ADD_WATCH) {
-            watchBaselineRef.current = newTriggerId ?? null;
+            watchBaselineRef.current = newWatchId ?? null;
             setAwaitingWatch(true);
-            setTriggerSheetOpen(false);
+            setWatchSheetOpen(false);
             onCreateWatch?.();
             return;
         }
-        setPendingTriggerCids(prev => prev.includes(value) ? prev.filter(c => c !== value) : [...prev, value]);
+        setPendingWatchCids(prev => prev.includes(value) ? prev.filter(c => c !== value) : [...prev, value]);
     }
 
-    // Open the trigger sheet with the buffer seeded from the committed selection.
-    function openTriggerSheet() {
-        setPendingTriggerCids(selectedTriggerCids);
-        setTriggerSheetOpen(true);
+    // Open the watch sheet with the buffer seeded from the committed selection.
+    function openWatchSheet() {
+        setPendingWatchCids(selectedWatchCids);
+        setWatchSheetOpen(true);
     }
 
     // Done: commit the buffer to the live selection.
-    function commitTriggerSheet() {
-        setSelectedTriggerCids(pendingTriggerCids);
-        setTriggerSheetOpen(false);
+    function commitWatchSheet() {
+        setSelectedWatchCids(pendingWatchCids);
+        setWatchSheetOpen(false);
     }
 
     // On return from the watch editor, auto-select the new watch if one appeared
-    // (id changed vs. arm-time baseline). Refresh the local trigger list first so
+    // (id changed vs. arm-time baseline). Refresh the local watch list first so
     // the new watch resolves its name in the chip. No sheet reopen.
     useEffect(() => {
         if (!awaitingWatch || !active) return;
-        if (newTriggerId != null && newTriggerId !== watchBaselineRef.current) {
-            send(COMMANDS.TRIGGER_GET_ALL).then(r => setTriggers(r.triggers || [])).catch(() => {});
-            setSelectedTriggerCids(prev => prev.includes(newTriggerId) ? prev : [...prev, newTriggerId]);
-            onConsumeNewTrigger?.();
+        if (newWatchId != null && newWatchId !== watchBaselineRef.current) {
+            send(COMMANDS.WATCH_GET_ALL).then(r => setWatches(r.watches || [])).catch(() => {});
+            setSelectedWatchCids(prev => prev.includes(newWatchId) ? prev : [...prev, newWatchId]);
+            onConsumeNewWatch?.();
         }
         setAwaitingWatch(false);
-    }, [awaitingWatch, active, newTriggerId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [awaitingWatch, active, newWatchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // On return from the alert editor (alert-package action), select the new
     // alert if one appeared, refresh the alert list so its name resolves, and
@@ -998,7 +998,7 @@ export default function RoutineEditPage({
                             }
                             if (pickerEpCid || pickerNodeCid) {
                                 // Selected service: full location path via the shared resolver
-                                // so the closed trigger matches the open picklist (the compact
+                                // so the closed watch matches the open picklist (the compact
                                 // action summaries keep the minimal suffix); icon from the flat
                                 // service entry.
                                 const svc = (routineSources || []).find(x => x.endpoint_cid === pickerEpCid);
@@ -1215,7 +1215,7 @@ export default function RoutineEditPage({
     const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
     const isDirty = open && editAuto !== null && (
         `${nameValue.trim()}|${descValue.trim()}|${actionsSig(editActions)}` !== loadedSig.current
-        || !sameSet(selectedTriggerCids, origTriggerCids)
+        || !sameSet(selectedWatchCids, origWatchCids)
         || !!actionForm?.dirty
     );
     const isDirtyRef = useRef(false);
@@ -1367,31 +1367,31 @@ export default function RoutineEditPage({
                         </>
                         </div>
 
-                        {/* ── Triggered by ── (hidden when created from a Watch/
+                        {/* ── Fired by ── (hidden when created from a Watch/
                             Mode picker — the owner establishes that link itself) */}
-                        {!hideTriggers && (triggers.length > 0 || onCreateWatch) && (
+                        {!hideWatches && (watches.length > 0 || onCreateWatch) && (
                             <div className="separator-line">
                                 <div className="section-header">
                                     <div className="name font-lg dim">
-                                        {t('routineedit.triggered_by')}
+                                        {t('routineedit.run_by')}
                                         <button className="btn btn-icon btn-icon--small" title={t('common.add')}
-                                            onClick={openTriggerSheet}><AddIcon/></button>
+                                            onClick={openWatchSheet}><AddIcon/></button>
                                     </div>
                                 </div>
-                                {selectedTriggerCids.length === 0 && (
-                                    <p className="detail-empty">{t('routineedit.triggered_by_none')}</p>
+                                {selectedWatchCids.length === 0 && (
+                                    <p className="detail-empty">{t('routineedit.run_by_none')}</p>
                                 )}
-                                {selectedTriggerCids.map(cid => {
-                                    const trigger = triggers.find(tr => tr.trigger_cid === cid);
-                                    const ep = watchSourceEp(trigger);
+                                {selectedWatchCids.map(cid => {
+                                    const watch = watches.find(tr => tr.watch_cid === cid);
+                                    const ep = watchSourceEp(watch);
                                     return (
                                         <div key={cid}>
-                                            <SwipeRow className="item-row" onDelete={() => toggleTrigger(cid)}>
+                                            <SwipeRow className="item-row" onDelete={() => toggleWatch(cid)}>
                                                 <div className="item-header">
                                                     <span className="font-md"
                                                         style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: ep ? 'pointer' : 'default' }}
                                                         onClick={ep ? () => onOpenService?.(ep) : undefined}>
-                                                        {getWatchIcon(trigger, groupIconByCid, serviceIconByEp)}{trigger?.name ?? cid}
+                                                        {getWatchIcon(watch, groupIconByCid, serviceIconByEp)}{watch?.name ?? cid}
                                                     </span>
                                                 </div>
                                             </SwipeRow>
@@ -1412,7 +1412,7 @@ export default function RoutineEditPage({
                             renderImpacts={r => (
                                 <>
                                     <ImpactList heading={t('routines.fired_by_watches')}
-                                        items={r.triggers} keyOf={x => x.trigger_cid} />
+                                        items={r.watches} keyOf={x => x.watch_cid} />
                                     <ImpactList heading={t('routines.called_by')}
                                         items={r.routines} keyOf={x => x.routine_cid} />
                                 </>
@@ -1535,17 +1535,17 @@ export default function RoutineEditPage({
                 onClose={() => setRoutineSheetOpen(false)}
             />
             <BottomSheet
-                open={triggerSheetOpen}
-                title={t('routineedit.triggered_by_title')}
+                open={watchSheetOpen}
+                title={t('routineedit.run_by_title')}
                 options={[
-                    ...triggers.map(tr => ({ value: tr.trigger_cid, label: tr.name || tr.trigger_cid, icon: getWatchIcon(tr, groupIconByCid, serviceIconByEp) })),
+                    ...watches.map(tr => ({ value: tr.watch_cid, label: tr.name || tr.watch_cid, icon: getWatchIcon(tr, groupIconByCid, serviceIconByEp) })),
                     ...newItemOption(ADD_WATCH, t('noun.watch'), !!onCreateWatch),
                 ]}
                 multiSelect
-                values={pendingTriggerCids}
-                onSelect={handlePickTrigger}
-                onClose={commitTriggerSheet}
-                onCancel={() => setTriggerSheetOpen(false)}
+                values={pendingWatchCids}
+                onSelect={handlePickWatch}
+                onClose={commitWatchSheet}
+                onCancel={() => setWatchSheetOpen(false)}
             />
             <BottomSheet
                 open={onErrorSheetOpen}

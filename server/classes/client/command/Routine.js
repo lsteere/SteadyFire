@@ -54,15 +54,15 @@ export function routineHandlers(app) {
             return { routine };
         },
 
-        // Returns trigger_cids for all triggers that include this routine.
-        [COMMANDS.ROUTINE_GET_TRIGGERS]: async (params, user) => {
+        // Returns watch_cids for all fires that include this routine.
+        [COMMANDS.ROUTINE_GET_WATCHES]: async (params, user) => {
             requireParams(params, ['routine_cid']);
             const rows = await app.Database.all(
-                `SELECT DISTINCT owner_cid AS trigger_cid FROM action
+                `SELECT DISTINCT owner_cid AS watch_cid FROM action
                  WHERE action_cid = ? AND owner_cid LIKE 'Trig.%'`,
                 [params.routine_cid]
             );
-            return { trigger_cids: rows.map(r => r.trigger_cid) };
+            return { watch_cids: rows.map(r => r.watch_cid) };
         },
 
         // Returns a unified flat list of commands and writable attributes for an endpoint.
@@ -362,10 +362,10 @@ export function routineHandlers(app) {
             const force = params.force ?? true;
 
             if (!force) {
-                const triggerRows = await app.Database.all(
-                    `SELECT DISTINCT t.trigger_cid, t.name
-                     FROM trigger t
-                     JOIN action a ON a.owner_cid = t.trigger_cid
+                const watchRows = await app.Database.all(
+                    `SELECT DISTINCT t.watch_cid, t.name
+                     FROM watch t
+                     JOIN action a ON a.owner_cid = t.watch_cid
                      WHERE a.action_cid = ?`,
                     [params.routine_cid]
                 );
@@ -379,12 +379,12 @@ export function routineHandlers(app) {
                     [params.routine_cid]
                 );
 
-                const triggers = triggerRows.map(r => ({ trigger_cid: r.trigger_cid, name: r.name }));
+                const watches = watchRows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
                 const routines = callerRows.map(r  => ({ routine_cid: r.routine_cid, name: r.name }));
 
                 return {
-                    confirm_required: triggers.length > 0 || routines.length > 0,
-                    triggers,
+                    confirm_required: watches.length > 0 || routines.length > 0,
+                    watches,
                     routines,
                 };
             }

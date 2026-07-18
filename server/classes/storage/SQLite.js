@@ -17,7 +17,7 @@
 //
 // node:sqlite is flagged experimental and emits an ExperimentalWarning the first
 // time it loads. The adapter is dynamically imported only when db.type=sqlite,
-// so PostgreSQL deployments never trigger it. Suppress in production with
+// so PostgreSQL deployments never watch it. Suppress in production with
 // `node --disable-warning=ExperimentalWarning` or NODE_NO_WARNINGS=1.
 // ============================================================================
 

@@ -3,7 +3,7 @@
 // ============================================================================
 // Runtime accessor for config.json and .env. Persists patches to disk,
 // updates the live this.App.config object, reinitializes affected components
-// (email transporter, etc.), and triggers a process exit when a setting
+// (email transporter, etc.), and fires a process exit when a setting
 // requires a full restart.
 //
 // Mounted on App.Config. No initialize() — methods are called on demand.

@@ -6,15 +6,15 @@
 // summary plus the enable / duplicate affordances. All editing logic lives in
 // pageWatchEdit.jsx so the device/group page reuses the exact same editor.
 //
-// (User-facing term is "Watch"; the code/DB term remains "trigger".)
+// (User-facing term is "Watch"; the code/DB term remains "watch".)
 //
 // Props:
-//   trigger      — watch summary (trigger_cid, name, enabled, sources, …)
+//   watch      — watch summary (watch_cid, name, enabled, sources, …)
 //   send         — server comms function
 //   onOpenEdit() — open the editor page for this watch
 //   onDelete(cid)        — request delete in the parent
-//   onUpdate(trigger)    — patch the watch in the parent list (enable toggle)
-//   onDuplicate(trigger) — append a duplicated watch to the parent list
+//   onUpdate(watch)    — patch the watch in the parent list (enable toggle)
+//   onDuplicate(watch) — append a duplicated watch to the parent list
 //   viaGroup   — group name shown as a dim "via <group>" line when this watch is
 //                inherited from a group the device belongs to.
 //   onNavigate — when set the card is a navigation row (group page → member
@@ -43,19 +43,19 @@ function formatHoldCountdown(fireMs, t) {
     return t('watch.counting_down', { time });
 }
 
-export default function CardWatch({ trigger, send, onOpenEdit, viaGroup = null, onNavigate = null, showMenu = true, tag = null, devices = null, routines = null, onDelete, onUpdate, onDuplicate }) {
+export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, onNavigate = null, showMenu = true, tag = null, devices = null, routines = null, onDelete, onUpdate, onDuplicate }) {
     const { settings } = useUser();
     const { t } = useT();
-    const isNew = !trigger.trigger_cid;
+    const isNew = !watch.watch_cid;
 
     // ── Card actions ─────────────────────────────────────────────────────────
     async function handleToggle() {
-        const result = await send(COMMANDS.TRIGGER_TOGGLE, { trigger_cid: trigger.trigger_cid }).catch(() => null);
-        if (result) onUpdate({ ...trigger, enabled: result.enabled });
+        const result = await send(COMMANDS.WATCH_TOGGLE, { watch_cid: watch.watch_cid }).catch(() => null);
+        if (result) onUpdate({ ...watch, enabled: result.enabled });
     }
 
     async function duplicate() {
-        const { trigger: full } = await send(COMMANDS.TRIGGER_GET, { trigger_cid: trigger.trigger_cid });
+        const { watch: full } = await send(COMMANDS.WATCH_GET, { watch_cid: watch.watch_cid });
         // Carry each source's full per-source shape — fire_mode, hold/schedule
         // fields, and its own run-list (run → actions) — so the copy behaves
         // identically (program rows and all).
@@ -78,7 +78,7 @@ export default function CardWatch({ trigger, send, onOpenEdit, viaGroup = null, 
             ...(full.alerts   || []).map(a => ({ order: a.execution_order ?? 0, kind: 'alert',   id: a.alert_id })),
         ].sort((x, y) => x.order - y.order).map(({ kind, id }) => ({ kind, id }));
 
-        const result = await send(COMMANDS.TRIGGER_CREATE, {
+        const result = await send(COMMANDS.WATCH_CREATE, {
             name:         t('common.copy_of', { name: full.name }),
             description:  full.description ?? null,
             source_logic: full.source_logic ?? 'or',
@@ -89,8 +89,8 @@ export default function CardWatch({ trigger, send, onOpenEdit, viaGroup = null, 
         });
         if (onDuplicate) {
             onDuplicate({
-                trigger_cid:   result.trigger_cid,
-                _key:          `dup-${result.trigger_cid}`,
+                watch_cid:   result.watch_cid,
+                _key:          `dup-${result.watch_cid}`,
                 name:          t('common.copy_of', { name: full.name }),
                 description:   full.description ?? null,
                 source_logic:  full.source_logic ?? 'or',
@@ -103,8 +103,8 @@ export default function CardWatch({ trigger, send, onOpenEdit, viaGroup = null, 
         }
     }
 
-    // ── Live hold countdown (active_holds comes from TRIGGER_GET_ALL) ──────────
-    const activeHolds = trigger.active_holds || [];
+    // ── Live hold countdown (active_holds comes from WATCH_GET_ALL) ──────────
+    const activeHolds = watch.active_holds || [];
     const [, setCountdownTick] = useState(0);
     useEffect(() => {
         if (activeHolds.length === 0) return;
@@ -116,37 +116,37 @@ export default function CardWatch({ trigger, send, onOpenEdit, viaGroup = null, 
         : null;
 
     // ── Render ────────────────────────────────────────────────────────────────
-    const srcCount   = trigger.sources?.length ?? 0;
-    const autoCount  = trigger.routine_count ?? (trigger.routines || []).length;
-    const isSchedule = watchFireMode(trigger) === 'schedule';
+    const srcCount   = watch.sources?.length ?? 0;
+    const autoCount  = watch.routine_count ?? (watch.routines || []).length;
+    const isSchedule = watchFireMode(watch) === 'schedule';
 
-    // The armed next fire of a schedule trigger, honoring the user's date/time
+    // The armed next fire of a schedule watch, honoring the user's date/time
     // format + timezone (e.g. "Today, 8:26 PM").
-    const nextFire = isSchedule && trigger.next_fire_at
-        ? formatDateTime(trigger.next_fire_at, settings)
+    const nextFire = isSchedule && watch.next_fire_at
+        ? formatDateTime(watch.next_fire_at, settings)
         : null;
 
     // Plain-language reason when this watch is broken (does nothing / dangling
     // device). The IssueCard wrapper already tints the card by the same health;
     // this surfaces WHY inline. Suppressed for unsaved drafts still being built.
-    const { reasonKey } = isNew ? { reasonKey: null } : recordHealth(trigger, devices, routines);
+    const { reasonKey } = isNew ? { reasonKey: null } : recordHealth(watch, devices, routines);
 
     return (
         <EditableCard
-            saved={!!trigger.trigger_cid}
-            enabled={trigger.enabled !== 0}
-            broken={trigger.is_broken === 1}
-            name={trigger.name || (isNew ? t('watch.new') : t('common.unnamed_paren'))}
+            saved={!!watch.watch_cid}
+            enabled={watch.enabled !== 0}
+            broken={watch.is_broken === 1}
+            name={watch.name || (isNew ? t('watch.new') : t('common.unnamed_paren'))}
             nameAccessories={tag ? <span style={CARD_TAG_STYLE}>{tag}</span> : null}
             onOpen={() => {
                 if (onNavigate) { onNavigate(); return; }
                 if (!isNew) onOpenEdit();
             }}
-            onDelete={() => onDelete(trigger.trigger_cid)}
+            onDelete={() => onDelete(watch.watch_cid)}
             onToggle={handleToggle}
             onDuplicate={duplicate}
             duplicateTitle={t('watch.duplicate_title')}
-            duplicateBody={t('watch.duplicate_body', { name: trigger.name })}
+            duplicateBody={t('watch.duplicate_body', { name: watch.name })}
             showMenu={showMenu && !onNavigate}
             swipe={!onNavigate}
             rightActions={onNavigate && (
@@ -175,8 +175,8 @@ export default function CardWatch({ trigger, send, onOpenEdit, viaGroup = null, 
             {nextFire && (
                 <div className="font-sm" style={{ color: 'var(--accent)' }}>{t('watch.next', { time: nextFire })}</div>
             )}
-            {trigger.description && (
-                <div className="item-desc"><span className="font-sm dim">{trigger.description}</span></div>
+            {watch.description && (
+                <div className="item-desc"><span className="font-sm dim">{watch.description}</span></div>
             )}
         </EditableCard>
     );

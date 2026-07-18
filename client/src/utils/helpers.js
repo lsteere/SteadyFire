@@ -87,12 +87,12 @@ export function firstServiceEpFilter(devices, node_cid) {
 }
 
 // The watch's overall "type" derived from its sources' per-source fire_mode.
-// (The server dissolved the watch-level trigger_type into per-source fire_mode;
+// (The server dissolved the watch-level watch_type into per-source fire_mode;
 // this is the client's single point of truth for the legacy single-type view —
 // 'hold' if any source holds, 'schedule' if all sources are clock-driven, else
 // 'change'. Mixed watches read as their dominant device behaviour.)
-export function watchFireMode(trigger) {
-    const sources = trigger?.sources || [];
+export function watchFireMode(watch) {
+    const sources = watch?.sources || [];
     if (sources.some(s => s.fire_mode === 'hold')) return 'hold';
     if (sources.length > 0 && sources.every(s => s.fire_mode === 'schedule')) return 'schedule';
     return 'change';
@@ -102,31 +102,31 @@ export function watchFireMode(trigger) {
 // The two directions of a behavior-edge for a given service (its endpoint):
 //   • "When this changes" — the service is a SOURCE  (outbound edge)
 //   • "Control this"      — the service is a TARGET  (inbound edge)
-// Both are pure matchers over already-loaded triggers/routines/groups so the
+// Both are pure matchers over already-loaded watches/routines/groups so the
 // device page and the manager page share one definition of each relationship.
 
-// True if `trigger` has a device-condition source (change/hold) reading an
+// True if `watch` has a device-condition source (change/hold) reading an
 // attribute on any of `epCids`. Schedule sources have no device target, so they
 // never match here. This is the "When this changes" lens.
-export function watchWatchesEndpoint(trigger, epCids) {
-    return (trigger.sources || []).some(s =>
+export function watchWatchesEndpoint(watch, epCids) {
+    return (watch.sources || []).some(s =>
         (s.fire_mode ?? 'change') !== 'schedule'
         && (s.target_type ?? 'cluster') === 'cluster'
         && epCids.some(ep => (s.target_cid || '').startsWith(ep + '.')));
 }
 
-// True if `trigger` has a group source covering `cluster_group_cid` (group
+// True if `watch` has a group source covering `cluster_group_cid` (group
 // sources target `cluster_group_cid:attribute_id`).
-export function watchWatchesGroup(trigger, cluster_group_cid) {
-    return (trigger.sources || []).some(s =>
+export function watchWatchesGroup(watch, cluster_group_cid) {
+    return (watch.sources || []).some(s =>
         s.target_type === 'group' && (s.target_cid || '').startsWith(cluster_group_cid + ':'));
 }
 
 // The routine_cids a watch runs: its watch-default routines plus any per-source
 // run routines (the program-grid per-row Run). De-duped.
-export function watchRoutineCids(trigger) {
-    const cids = new Set(trigger.routine_cids || []);
-    for (const s of (trigger.sources || [])) {
+export function watchRoutineCids(watch) {
+    const cids = new Set(watch.routine_cids || []);
+    for (const s of (watch.sources || [])) {
         for (const r of (s.run || [])) {
             if (r.kind === 'routine' && r.action_cid) cids.add(r.action_cid);
         }
@@ -136,9 +136,9 @@ export function watchRoutineCids(trigger) {
 
 // The alert_ids a watch fires: its watch-default alerts plus any per-source run
 // alerts (the program-grid per-row Run). De-duped. Twin of watchRoutineCids.
-export function watchAlertIds(trigger) {
-    const ids = new Set(trigger.alert_ids || []);
-    for (const s of (trigger.sources || [])) {
+export function watchAlertIds(watch) {
+    const ids = new Set(watch.alert_ids || []);
+    for (const s of (watch.sources || [])) {
         for (const r of (s.run || [])) {
             if (r.kind === 'alert' && r.action_cid) ids.add(r.action_cid);
         }
@@ -147,12 +147,12 @@ export function watchAlertIds(trigger) {
 }
 
 // True if ONE routine has an action that acts on a cluster of `epCids` —
-// directly, or via a group whose members include such a cluster. The '@trigger'
+// directly, or via a group whose members include such a cluster. The '@watch'
 // sentinel resolves to whatever fired (the source), not a fixed service, so it
 // is NOT a control of this service and is skipped.
 //   groups — group list ({cluster_group_cid, members:[cluster_cid]})
 export function routineControlsEndpoint(routine, epCids, groups) {
-    const onEp = (cid) => !!cid && cid !== '@trigger' && epCids.some(ep => cid.startsWith(ep + '.'));
+    const onEp = (cid) => !!cid && cid !== '@watch' && epCids.some(ep => cid.startsWith(ep + '.'));
     const groupHitsEp = (cid) => {
         const g = (groups || []).find(g => g.cluster_group_cid === cid);
         return !!g && (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.')));
@@ -175,14 +175,14 @@ export function routinesControlEndpoint(routineCids, epCids, routineMap, groups)
 
 // "Control this" reverse lens for a WATCH: does any routine it runs act on the
 // service? (watch-default run + per-source program runs.)
-export function watchControlsEndpoint(trigger, epCids, routineMap, groups) {
-    return routinesControlEndpoint(watchRoutineCids(trigger), epCids, routineMap, groups);
+export function watchControlsEndpoint(watch, epCids, routineMap, groups) {
+    return routinesControlEndpoint(watchRoutineCids(watch), epCids, routineMap, groups);
 }
 
 // "Control this" reverse lens for a WATCH against a GROUP subject: does any
 // routine it runs act on the group directly (action target_cid === group_cid)?
-export function watchControlsGroup(trigger, cluster_group_cid, routineMap) {
-    return watchRoutineCids(trigger).some(rcid =>
+export function watchControlsGroup(watch, cluster_group_cid, routineMap) {
+    return watchRoutineCids(watch).some(rcid =>
         routineControlsGroup(routineMap?.get?.(rcid), cluster_group_cid));
 }
 
@@ -197,7 +197,7 @@ export function watchControlsGroup(trigger, cluster_group_cid, routineMap) {
 // counted between them.
 //   subject — { endpoint_cid } | { endpoint_cids:[...] } for a service (set), or
 //             { cluster_group_cid } for a group.
-export function subjectBehaviorCounts(subject, { triggers = [], routines = [], groups = [] } = {}) {
+export function subjectBehaviorCounts(subject, { watches = [], routines = [], groups = [] } = {}) {
     const isGroup  = !!subject?.cluster_group_cid;
     const groupCid = subject?.cluster_group_cid ?? null;
     const epCids   = subject?.endpoint_cids ?? (subject?.endpoint_cid ? [subject.endpoint_cid] : []);
@@ -207,7 +207,7 @@ export function subjectBehaviorCounts(subject, { triggers = [], routines = [], g
         .filter(g => (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.'))))
         .map(g => g.cluster_group_cid);
 
-    const watches = (triggers || []).filter(tg => isGroup
+    const watchCount = (watches || []).filter(tg => isGroup
         ? watchWatchesGroup(tg, groupCid)
         : (watchWatchesEndpoint(tg, epCids) || memberGroupCids.some(gc => watchWatchesGroup(tg, gc)))
     ).length;
@@ -216,7 +216,7 @@ export function subjectBehaviorCounts(subject, { triggers = [], routines = [], g
         ? routineControlsGroup(r, groupCid)
         : routineControlsEndpoint(r, epCids, groups);
 
-    return { watches, routines: (routines || []).filter(hitsSubject).length };
+    return { watches: watchCount, routines: (routines || []).filter(hitsSubject).length };
 }
 
 // "Also affected by" for a MODE: does any routine it runs on select/deselect
@@ -225,16 +225,16 @@ export function modeControlsEndpoint(mode, epCids, routineMap, groups) {
     return routinesControlEndpoint(mode?.routine_cids, epCids, routineMap, groups);
 }
 
-// The cids that caused a routine/trigger to be flagged broken (its broken_cid
+// The cids that caused a routine/watch to be flagged broken (its broken_cid
 // references), resolving to the offending device(s).
 //   Routine — its own broken_cid plus any broken action's broken_cid.
-//   Trigger — its own broken_cid PLUS, transitively, the causes of any broken
+//   Watch — its own broken_cid PLUS, transitively, the causes of any broken
 //             routine it runs. A watch isn't flagged in the DB when only a
 //             routine it executes is broken (it still fires, the routine just
 //             skips the dead action), so we surface that dependency here.
 //             Pass `routines` (array or Map by routine_cid) to enable this.
 export function brokenCauseCids(record, routines) {
-    if (record.trigger_cid) {
+    if (record.watch_cid) {
         const cids = record.broken_cid ? [record.broken_cid] : [];
         if (routines && Array.isArray(record.routine_cids)) {
             const byCid = routines instanceof Map
@@ -252,7 +252,7 @@ export function brokenCauseCids(record, routines) {
     return [...new Set(cids)];
 }
 
-// Card data-status for a broken routine/trigger, coloured by the OFFENDING
+// Card data-status for a broken routine/watch, coloured by the OFFENDING
 // device's offline tier (benign→grey, non_critical→amber, critical→red).
 // Breakage not tied to a currently-offline device (removed node, deleted group,
 // a routine broken by another routine) is genuinely wrong → red. Returns
@@ -260,7 +260,7 @@ export function brokenCauseCids(record, routines) {
 const _STATUS_RANK = { offline: 1, warning: 2, error: 3 };
 export function brokenCardStatus(record, devices, routines) {
     const cids = brokenCauseCids(record, routines);
-    // A trigger can be "affected" purely transitively (runs a broken routine)
+    // A watch can be "affected" purely transitively (runs a broken routine)
     // without its own is_broken flag, so affected = any resolved cause OR a
     // direct flag. A direct flag with no resolvable cause still needs attention.
     const directlyBroken = record.is_broken === 1 || (record.actions || []).some(a => a.is_broken);
@@ -293,7 +293,7 @@ export function brokenCardStatus(record, devices, routines) {
 // `reasonKey` is an i18n key for the inline reason line (null when healthy).
 // Structural wins when both apply — "add content" is the actionable fix.
 export function recordHealth(record, devices, routines) {
-    if (record.trigger_cid) {
+    if (record.watch_cid) {
         const sourceCount = record.source_count ?? (record.sources || []).length;
         if (sourceCount === 0) return { status: 'error', reasonKey: 'watch.broken_no_source' };
         const actionCount = record.routine_count ?? (record.routines || []).length;
@@ -304,7 +304,7 @@ export function recordHealth(record, devices, routines) {
     }
     const status = brokenCardStatus(record, devices, routines);
     const reasonKey = status
-        ? (record.trigger_cid ? 'watch.broken_orphaned' : 'cardroutine.broken_orphaned')
+        ? (record.watch_cid ? 'watch.broken_orphaned' : 'cardroutine.broken_orphaned')
         : null;
     return { status, reasonKey };
 }

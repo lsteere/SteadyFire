@@ -1,7 +1,7 @@
 // ============================================================================
 // ROUTINE ENGINE
 // ============================================================================
-// Owns routine execution — everything that happens AFTER a trigger fires.
+// Owns routine execution — everything that happens AFTER a watch fires.
 //
 // Responsibilities:
 //   - Concurrency guard (prevents the same routine running over itself)
@@ -14,11 +14,11 @@
 //   - Template resolution for notification and log messages
 //
 // Call chain:
-//   Event → Trigger.evaluateTrigger() → Routine.executeRoutine()
+//   Event → Watch.evaluateWatch() → Routine.executeRoutine()
 //   Commands (manual / dry_run)       → Routine.executeRoutine()
 //
 // Does NOT know about:
-//   - How triggers are matched or modifiers evaluated (that's Trigger)
+//   - How watches are matched or modifiers evaluated (that's Watch)
 //   - Protocol wire formats (that's the protocol adapter)
 //   - WebSocket clients directly (uses app.broadcastEvent)
 // ============================================================================
@@ -52,7 +52,7 @@ export class Routine {
     /**
      * Execute a single routine by ID.
      *
-     * Context is built by Trigger and passed through the entire chain.
+     * Context is built by Watch and passed through the entire chain.
      * When called manually (e.g. from Commands), context may be omitted
      * and a default is built here.
      *
@@ -63,7 +63,7 @@ export class Routine {
      *   - Missing routine records
      *
      * @param {string} routine_cid
-     * @param {object} [context]        Built by Trigger._buildContext(); optional
+     * @param {object} [context]        Built by Watch._buildContext(); optional
      *                                  for manual invocation.
      */
     async executeRoutine(routine_cid, context = null) {
@@ -111,7 +111,7 @@ export class Routine {
                 event_id:        context.event_id,
                 parent_event_id: context.parent_event_id,
                 event_type:      'routine',
-                source:          context.triggered_by === 'manual' ? 'user' : 'routine',
+                source:          context.run_by === 'manual' ? 'user' : 'routine',
                 initiated_by:    context.origin ?? 'routine',
                 target_cid:      routine_cid,
                 metadata:        {
@@ -124,7 +124,7 @@ export class Routine {
             log(this.app, 'INFO', 'Routine',
                 `${context.dry_run ? '[DRY RUN] ' : ''}Starting "${routine.name}" ` +
                 `(${actions.length} action(s), depth=${context.depth}, ` +
-                `triggered_by=${context.triggered_by})`);
+                `run_by=${context.run_by})`);
 
             let actionsRun = 0;
             let actionsSkipped = 0;
@@ -190,7 +190,7 @@ export class Routine {
     /**
      * Run all linked actions for an owner — routines AND alerts — in the single
      * shared execution_order the user arranged them. The one dispatch path for
-     * both the Trigger engine (owner_cid 'Trig.…', on_event '') and Mode
+     * both the Watch engine (owner_cid 'Trig.…', on_event '') and Mode
      * select/deselect (owner_cid 'Mode.…', on_event 'select'/'deselect').
      *
      * The action's kind is read from its cid prefix (parseId().type_id): a
@@ -199,7 +199,7 @@ export class Routine {
      * directly. No kind column — the cid is self-describing.
      *
      * @param {string} owner_cid    'Trig.…' or 'Mode.…'
-     * @param {string} [on_event]   '' for triggers; 'select'/'deselect' for modes
+     * @param {string} [on_event]   '' for watches; 'select'/'deselect' for modes
      * @param {object} [context]    execution context passed to each action
      * @returns {Promise<number>}   number of actions dispatched
      */
@@ -216,7 +216,7 @@ export class Routine {
         let dispatched = 0;
         for (const row of rows) {
             if (parseId(row.action_cid).type_id === 'Alert') {
-                await this.app.Notification.trigger(row.action_cid, context).catch(err =>
+                await this.app.Notification.fire(row.action_cid, context).catch(err =>
                     log(this.app, 'ERROR', 'Routine', `Alert ${row.action_cid} failed: ${err.message}`));
             } else {
                 // Routine: skip if disabled or missing (routine_enabled is NULL
@@ -234,8 +234,8 @@ export class Routine {
     // ========================================================================
 
     /**
-     * Build a minimal context for manual (non-trigger) execution.
-     * Trigger._buildContext() is used for all trigger-driven execution.
+     * Build a minimal context for manual (non-watch) execution.
+     * Watch._buildContext() is used for all watch-driven execution.
      *
      * @param {string}  routine_cid
      * @param {boolean} [dry_run=false]
@@ -245,13 +245,13 @@ export class Routine {
         return {
             routine_cid,
             origin:                  'routine',
-            triggered_by:            'manual',
-            triggering_cluster_cid:  null,
-            triggering_attribute_id: null,
-            triggering_value:        null,
-            triggering_device_name:  null,
-            triggering_group_cid:    null,
-            triggering_group_name:   null,
+            run_by:            'manual',
+            source_cluster_cid:  null,
+            source_attribute_id: null,
+            source_value:        null,
+            source_device_name:  null,
+            source_group_cid:    null,
+            source_group_name:   null,
             depth:                   0,
             dry_run,
             started_at:              new Date().toISOString(),
@@ -313,25 +313,25 @@ export class Routine {
     // ========================================================================
 
     /**
-     * Resolve an action's effective target_cid, expanding the '@trigger'
-     * sentinel to the device that triggered this execution.
+     * Resolve an action's effective target_cid, expanding the '@watch'
+     * sentinel to the device that fired this execution.
      *
-     * '@trigger' lets a single routine act on "the device that triggered" rather
+     * '@watch' lets a single routine act on "the device that fired" rather
      * than a fixed device — e.g. a hold watch "if a light is left on, turn IT
      * off" works for every member of a group, scoping to whichever member held
-     * the condition (Trigger sets context.triggering_cluster_cid per member).
+     * the condition (Watch sets context.source_cluster_cid per member).
      *
-     * Returns the literal target_cid for normal actions, the triggering cluster
-     * for '@trigger', or null when '@trigger' can't resolve (e.g. a manual run
-     * with no triggering device) so the caller can skip cleanly.
+     * Returns the literal target_cid for normal actions, the firing cluster
+     * for '@watch', or null when '@watch' can't resolve (e.g. a manual run
+     * with no firing device) so the caller can skip cleanly.
      *
      * @param {object} action
      * @param {object} context
      * @returns {string|null}
      */
     _resolveActionTarget(action, context) {
-        if (action.target_cid === '@trigger') {
-            return context?.triggering_cluster_cid ?? null;
+        if (action.target_cid === '@watch') {
+            return context?.source_cluster_cid ?? null;
         }
         return action.target_cid;
     }
@@ -343,7 +343,7 @@ export class Routine {
      * target_cid may be either:
      *   - a cluster_cid  (e.g. "Matter.fabric.node.ep.cluster")
      *   - a cluster_group_cid (e.g. "Group.<uuid>")
-     *   - the '@trigger' sentinel (resolved to the triggering device)
+     *   - the '@watch' sentinel (resolved to the firing device)
      *
      * Group targets fan-out in parallel via Promise.allSettled().
      * params JSON contains named arguments per cluster_command_arg_dict.
@@ -353,7 +353,7 @@ export class Routine {
         const target_cid = this._resolveActionTarget(action, context);
         if (target_cid == null) {
             log(this.app, 'WARN', 'Routine',
-                `Command action targets '@trigger' but context has no triggering device — skipping`);
+                `Command action targets '@watch' but context has no firing device — skipping`);
             return;
         }
         action = { ...action, target_cid };
@@ -490,14 +490,14 @@ export class Routine {
     /**
      * Write a value directly to a writable cluster attribute.
      * target_cid may be a cluster_cid, a cluster_group_cid (fan-out), or the
-     * '@trigger' sentinel (resolved to the triggering device).
+     * '@watch' sentinel (resolved to the firing device).
      * params JSON: { "attribute_id": <int>, "value": <any> }
      */
     async _executeWriteAttribute(action, context) {
         const target_cid = this._resolveActionTarget(action, context);
         if (target_cid == null) {
             log(this.app, 'WARN', 'Routine',
-                `write_attribute action targets '@trigger' but context has no triggering device — skipping`);
+                `write_attribute action targets '@watch' but context has no firing device — skipping`);
             return;
         }
         action = { ...action, target_cid };
@@ -591,7 +591,7 @@ export class Routine {
 
     /**
      * Invoke another routine recursively.
-     * Passes a new context with incremented depth and updated triggered_by.
+     * Passes a new context with incremented depth and updated run_by.
      * The depth guard in executeRoutine catches runaway chains.
      */
     async _executeRunRoutine(action, context) {
@@ -607,7 +607,7 @@ export class Routine {
         const nested_context = {
             ...context,
             routine_cid:     target_cid,
-            triggered_by:    context.routine_cid,
+            run_by:    context.routine_cid,
             depth:           context.depth + 1,
             event_id:        buildUUID('Event'),
             parent_event_id: context.event_id,
@@ -661,7 +661,7 @@ export class Routine {
     }
 
     /**
-     * Trigger a named alert through the Notification system.
+     * Watch a named alert through the Notification system.
      * params JSON: { "alert_id": "<uuid>" }
      */
     async _executeAlert(action, context) {
@@ -670,11 +670,11 @@ export class Routine {
         if (!alert_id) throw new Error(`alert action requires alert_id in params`);
 
         if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine', `[DRY RUN] Would trigger alert ${alert_id}`);
+            log(this.app, 'INFO', 'Routine', `[DRY RUN] Would watch alert ${alert_id}`);
             return;
         }
 
-        await this.app.Notification.trigger(alert_id, { ...context, event_type: 'routine' });
+        await this.app.Notification.fire(alert_id, { ...context, event_type: 'routine' });
     }
 
 

@@ -13,7 +13,7 @@
  * - DeviceService:     Protocol-agnostic device service layer (commands, state, index)
  * - Group:             Endpoint group management
  * - Kit:               Co-location of dissimilar services (display viewport)
- * - Trigger:           Trigger matching and modifier evaluation
+ * - Watch:           Watch matching and modifier evaluation
  * - Routine:           Routine execution
  * - Notification:      Alert output — push notifications, audio, and future channels
  * - Database:          Database abstraction
@@ -23,7 +23,7 @@
  *   Matter      commissioning, node management, sync
  *   Endpoint    device control
  *   Mode        mode management
- *   Trigger     trigger queries
+ *   Watch     watch queries
  *   Routine     routine queries
  *
  * Domain objects:
@@ -50,7 +50,7 @@ import { DeviceService }     from './classes/domain/DeviceService.js';
 import { SyncService }       from './classes/domain/SyncService.js';
 import { Event }             from './classes/routine/Event.js';
 import { ValueResolver }     from './classes/domain/ValueResolver.js';
-import { Trigger }           from './classes/routine/Trigger.js';
+import { Watch }           from './classes/routine/Watch.js';
 import { Routine }           from './classes/routine/Routine.js';
 import { Timer }             from './classes/routine/Timer.js';
 import { Schedule as ScheduleEngine } from './classes/routine/Schedule.js';
@@ -200,12 +200,12 @@ class AutoServer {
         this.DeviceService   = null;
 
         // Routine classes
-        this.Trigger         = null;
+        this.Watch         = null;
         this.Routine         = null;
         this.Timer           = null;
         this.Schedule        = null;   // schedule definitions + predicate (managers/Schedule.js)
         this.Curve           = null;   // reusable time-curve definitions + lookup (managers/Curve.js)
-        this.ScheduleEngine  = null;   // legacy schedule-trigger arming (routine/Schedule.js) — retired in Phase 3
+        this.ScheduleEngine  = null;   // legacy schedule-watch arming (routine/Schedule.js) — retired in Phase 3
         this.CurveFollower   = null;   // clock-driven level-curve re-assertion (routine/CurveFollower.js)
         this.EventLog        = null;
         this.TelemetryLog    = null;
@@ -291,7 +291,7 @@ class AutoServer {
             this.Favorites = new FavoriteService(this);
 
             // Initialize notification system — loads user and alert data used
-            // by Trigger and Routine immediately once they are ready.
+            // by Watch and Routine immediately once they are ready.
             this.Notification = new Notification(this);
             await this.Notification.initialize();
 
@@ -302,10 +302,10 @@ class AutoServer {
             // Runtime accessor for config.json / .env — no initialize() needed.
             this.Config = new Config(this);
 
-            // Initialize trigger and routine engines before connecting to
+            // Initialize watch and routine engines before connecting to
             // any protocol adapter — the startup sync may immediately detect
             // offline nodes and call _flagBrokenRecords(), which needs both.
-            this.Trigger  = new Trigger(this);
+            this.Watch  = new Watch(this);
             this.Routine  = new Routine(this);
             this.Timer    = new Timer(this);
             this.EventLog = new EventLog(this);
@@ -315,7 +315,7 @@ class AutoServer {
             // clients always see the correct timer state on first connection.
             await this.Timer.load();
 
-            // Arm schedule-type triggers (next future occurrence only — fires
+            // Arm schedule-type watches (next future occurrence only — fires
             // missed while the server was down are skipped).
             this.ScheduleEngine = new ScheduleEngine(this);
             await this.ScheduleEngine.load();

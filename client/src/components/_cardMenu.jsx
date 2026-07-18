@@ -1,14 +1,14 @@
 // ============================================================================
 // _cardMenu.jsx — Card kebab menu (shared)
 // ============================================================================
-// The "⋮" options menu on a collapsed card. Renders the trigger button and a
+// The "⋮" options menu on a collapsed card. Renders the watch button and a
 // fixed-position panel anchored to it (fixed escapes the card's overflow and
 // scroll containers). Flips above the button when there isn't room below, so
 // cards near the bottom of the screen don't clip the menu.
 //
 // Props:
 //   title    — button tooltip (default 'Actions')
-//   btnStyle — optional style object for the trigger button
+//   btnStyle — optional style object for the watch button
 //   children — render prop: receives close() so menu items can dismiss it
 //
 // Usage:

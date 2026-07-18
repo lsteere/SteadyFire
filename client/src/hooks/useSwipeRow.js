@@ -178,7 +178,7 @@ export function useSwipeRow(
             }
             // Resting closed: full right exposure disables; left past threshold deletes.
             if (d >= restOpenPx)               return arm('open');
-            // Delete is transient (unlike disable/enable it triggers no `open` prop
+            // Delete is transient (unlike disable/enable it fires no `open` prop
             // change to reset us), so snap the row back to rest before firing — else a
             // cancelled delete-confirm leaves the row stuck offset.
             if (onDismiss && d <= -threshold)  { set(0); return arm('left'); }

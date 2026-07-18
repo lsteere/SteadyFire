@@ -533,7 +533,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                             title={t('schedules.delete_title')}
                             renderImpacts={r => (
                                 <ImpactList heading={t('schedules.used_by_watches')}
-                                    items={r.triggers} keyOf={x => x.trigger_cid} />
+                                    items={r.watches} keyOf={x => x.watch_cid} />
                             )}
                             navGuardRef={navGuardRef}
                             onDeleted={onClose}

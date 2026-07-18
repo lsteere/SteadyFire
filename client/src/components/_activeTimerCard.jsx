@@ -31,12 +31,12 @@ export function formatCountdown(fire_at, t) {
 }
 
 // ── buildHoldCountdowns ──────────────────────────────────────────────────────
-// Flattens triggers' active hold-source countdowns into a flat list. Each row
+// Flattens watches' active hold-source countdowns into a flat list. Each row
 // names the routine(s) the watch will run, not the watch itself.
-export function buildHoldCountdowns(triggers, routines) {
+export function buildHoldCountdowns(watches, routines) {
     const routineNameByCid = new Map((routines || []).map(r => [r.routine_cid, r.name]));
     const out = [];
-    for (const tg of (triggers || [])) {
+    for (const tg of (watches || [])) {
         // Any watch with running hold-source countdowns contributes; a watch
         // without active_holds simply adds nothing (no type check needed).
         const routineNames = (tg.routine_cids || [])
@@ -45,7 +45,7 @@ export function buildHoldCountdowns(triggers, routines) {
             .join(', ');
         for (const h of (tg.active_holds || [])) {
             out.push({
-                trigger_cid:        tg.trigger_cid,
+                watch_cid:        tg.watch_cid,
                 member_cluster_cid: h.member_cluster_cid,
                 fire_at:            h.fire_at,
                 name:               routineNames || tg.name,
@@ -106,12 +106,12 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
             const navDevice    = endpoint_cid ? navDeviceForEndpoint(endpoint_cid) : null;
             const deviceName   = hd.member_cluster_cid ? fromCid(hd.member_cluster_cid).qualified : null;
             return {
-                key:      `${hd.trigger_cid}:${hd.member_cluster_cid}`,
+                key:      `${hd.watch_cid}:${hd.member_cluster_cid}`,
                 title:    deviceName || hd.name,
                 subtitle: t('home.hold_subtitle', { name: hd.name, time: formatCountdown(hd.fire_at, t) }),
                 navCid:   navDevice ? navDevice.node_cid : null,
-                onCancel: () => onCancelHold(hd.trigger_cid, hd.member_cluster_cid),
-                command:  COMMANDS.TRIGGER_HOLD_CANCEL,
+                onCancel: () => onCancelHold(hd.watch_cid, hd.member_cluster_cid),
+                command:  COMMANDS.WATCH_HOLD_CANCEL,
             };
         }),
         // Manual (toggle) holds: indefinite, so they count UP from when engaged
@@ -152,7 +152,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                         </div>
                         {/* Cancel/release is policy-gated per row — the three row
                             kinds route to different commands (timer.cancel /
-                            trigger.hold.cancel / override.hold.release), so e.g. a
+                            watch.hold.cancel / override.hold.release), so e.g. a
                             plain user can release their own manual hold but not
                             cancel a watch hold. */}
                         {canRun(user, item.command) && (

@@ -20,7 +20,7 @@ import {
     LocationIcon,
     MenuIcon,
     SettingsIcon,
-    TriggerIcon,
+    WatchIcon,
     ScheduleIcon,
     CurveIcon,
     AlertIcon,
@@ -37,12 +37,12 @@ export default function MenuHamburger() {
 
     function go(fn) { setOpen(false); fn(); }
 
-    const trigger = (
+    const watch = (
         <button className="btn btn-icon header-menu-btn" title={t('common.menu')} aria-label={t('common.menu')}><MenuIcon /></button>
     );
 
     return (
-        <MenuDropDown trigger={trigger} isOpen={open} onToggle={() => setOpen(o => !o)} onClose={() => setOpen(false)} align="right">
+        <MenuDropDown watch={watch} isOpen={open} onToggle={() => setOpen(o => !o)} onClose={() => setOpen(false)} align="right">
             <div className="drawer-item" onClick={() => go(onAccount)}>
                 <AccountIcon />{user?.display_name || user?.email || t('menu.account')}
             </div>
@@ -56,8 +56,8 @@ export default function MenuHamburger() {
             <Gate run={COMMANDS.ROUTINE_UPDATE}>
                 <div className="drawer-item" onClick={() => go(onRoutineManager)}><ActionIcon />{t('menu.routines')}</div>
             </Gate>
-            <Gate run={COMMANDS.TRIGGER_GET_ALL}>
-                <div className="drawer-item" onClick={() => go(onWatchesManager)}><TriggerIcon />{t('menu.watches')}</div>
+            <Gate run={COMMANDS.WATCH_GET_ALL}>
+                <div className="drawer-item" onClick={() => go(onWatchesManager)}><WatchIcon />{t('menu.watches')}</div>
             </Gate>
             <Gate run={COMMANDS.ALERT_LIST}>
                 <div className="drawer-item" onClick={() => go(onAlerts)}><AlertIcon />{t('menu.alerts')}</div>

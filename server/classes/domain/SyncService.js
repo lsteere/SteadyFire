@@ -21,7 +21,7 @@
 //
 // Removal:
 //   removeNode() — hard-deletes from the database, cascades broken flags to
-//                  dependent automation_action and trigger records, then removes
+//                  dependent automation_action and watch records, then removes
 //                  from DeviceService indexes.
 //
 // Availability:
@@ -35,7 +35,7 @@
 // Does NOT know about:
 //   - Protocol wire formats (that's the adapter)
 //   - WebSocket clients or commands
-//   - Automation triggers or events
+//   - Routine watches or events
 // ============================================================================
 
 import { log, cidName }             from '../../../shared/Utils.js';
@@ -72,7 +72,7 @@ export class SyncService {
 
         // Per-node sync serialization. Matter often emits a flurry of related
         // events (node_added + endpoint_added × N) back-to-back for newly
-        // commissioned nodes. Each event triggers syncNodeById fire-and-forget
+        // commissioned nodes. Each event fires syncNodeById fire-and-forget
         // from the protocol adapter's dispatchEvent. Without a lock these would
         // run concurrently and race on the DeviceService cluster index — each
         // sync wipes the index before rebuilding, so a later sync can blow away
@@ -395,7 +395,7 @@ export class SyncService {
         // node is unreachable (matter.js persists the attribute cache; YoLink
         // declares topology from its device map). Indexing endpoints AND
         // clusters keeps an offline node fully visible to pickers, groups and
-        // triggers — its values are just stale/absent until it returns. Fall
+        // watches — its values are just stale/absent until it returns. Fall
         // back to the DB endpoint rows when the adapter has nothing cached.
         if (!node_available) {
             if (current_status === 1) {
@@ -490,8 +490,8 @@ export class SyncService {
      *
      * Steps (all DB writes run in a single transaction):
      *   1. Flag automation_action records for all clusters on this node.
-     *   2. Flag direct cluster trigger records for all clusters on this node.
-     *   3. Flag group trigger records for groups that contain this node's clusters.
+     *   2. Flag direct cluster watch records for all clusters on this node.
+     *   3. Flag group watch records for groups that contain this node's clusters.
      *   4. Cascade-delete the node's device / device_service rows (endpoint
      *      type persistence rides on device_service — no `endpoint` table).
      *   5. Hard-delete the node record.
@@ -518,10 +518,10 @@ export class SyncService {
         }
 
         try {
-            await this.App.Trigger.flagBrokenByNode(db, node_cid);
-            log(this.App, 'INFO', 'SyncService.removeNode', `Flagged triggers for node ${node_cid}`);
+            await this.App.Watch.flagBrokenByNode(db, node_cid);
+            log(this.App, 'INFO', 'SyncService.removeNode', `Flagged watches for node ${node_cid}`);
         } catch (error) {
-            log(this.App, 'ERROR', 'SyncService.removeNode', `Failed to flag triggers: ${node_cid}`, error);
+            log(this.App, 'ERROR', 'SyncService.removeNode', `Failed to flag watches: ${node_cid}`, error);
         }
 
         try {
@@ -552,7 +552,7 @@ export class SyncService {
     // ========================================================================
 
     /**
-     * Mark a node as OFFLINE and flag all dependent automation and trigger
+     * Mark a node as OFFLINE and flag all dependent automation and watch
      * records as broken.
      *
      * Each statement runs independently — partial success is better than
@@ -663,7 +663,7 @@ export class SyncService {
 
         // Channels per tier come from the house offline_policy (config), not from
         // hard-coded rules. benign stays silent.
-        await this.App.Notification?.triggerOffline(tier, 'offline', {
+        await this.App.Notification?.fireOffline(tier, 'offline', {
             node_name: offline_name,
             node_cid,
         });
@@ -671,7 +671,7 @@ export class SyncService {
 
     /**
      * Restore a node that has come back ONLINE after being OFFLINE.
-     * Clears broken flags on all dependent automation and trigger records,
+     * Clears broken flags on all dependent automation and watch records,
      * then sets node status to ONLINE.
      *
      * Must be called BEFORE _syncNode() re-syncs the device data — this clears
@@ -727,7 +727,7 @@ export class SyncService {
         // Recovery notification follows the same tier policy as offline. Most
         // tiers stay quiet on recovery (no "back online" ping); critical
         // announces it by default.
-        await this.App.Notification?.triggerOffline(tier, 'recovered', {
+        await this.App.Notification?.fireOffline(tier, 'recovered', {
             node_name: online_name,
             node_cid,
         });
@@ -776,7 +776,7 @@ export class SyncService {
     // ========================================================================
 
     /**
-     * Flag all automation_action and trigger records broken for this node.
+     * Flag all automation_action and watch records broken for this node.
      * Each call runs independently — partial success is preserved.
      * Returns true if any statement failed (caller sets needs_reconciliation).
      *
@@ -794,9 +794,9 @@ export class SyncService {
         }
 
         try {
-            await this.App.Trigger.flagBrokenByNode(this.App.Database, node_cid);
+            await this.App.Watch.flagBrokenByNode(this.App.Database, node_cid);
         } catch (error) {
-            log(this.App, 'ERROR', 'SyncService._flagBrokenRecords', `Failed to flag triggers: ${node_cid}`, error);
+            log(this.App, 'ERROR', 'SyncService._flagBrokenRecords', `Failed to flag watches: ${node_cid}`, error);
             failed = true;
         }
 
@@ -804,7 +804,7 @@ export class SyncService {
     }
 
     /**
-     * Clear broken flags on all automation_action and trigger records for this node.
+     * Clear broken flags on all automation_action and watch records for this node.
      * Each call runs independently — partial success is preserved.
      * Returns true if any statement failed (caller sets needs_reconciliation).
      *
@@ -822,9 +822,9 @@ export class SyncService {
         }
 
         try {
-            await this.App.Trigger.clearBrokenByNode(this.App.Database, node_cid);
+            await this.App.Watch.clearBrokenByNode(this.App.Database, node_cid);
         } catch (error) {
-            log(this.App, 'ERROR', 'SyncService._clearBrokenRecords', `Failed to clear trigger flags: ${node_cid}`, error);
+            log(this.App, 'ERROR', 'SyncService._clearBrokenRecords', `Failed to clear watch flags: ${node_cid}`, error);
             failed = true;
         }
 

@@ -1,15 +1,15 @@
 // ============================================================================
 // SCHEDULE ENGINE (schedule-source armer)
 // ============================================================================
-// Arms the clock-driven SOURCES of watches (trigger_source.fire_mode='schedule').
+// Arms the clock-driven SOURCES of watches (watch_source.fire_mode='schedule').
 // A schedule source fires on an inline clock moment (target_type='moment',
 // time_spec=<TimeSpec JSON> — a fixed time / sunrise / sunset ± offset, optionally
 // gated to certain weekdays). This engine computes the next edge, arms a generic
-// Timer countdown for it, and on fire hands off to Trigger.fireScheduleSource()
+// Timer countdown for it, and on fire hands off to Watch.fireScheduleSource()
 // (which evaluates modifiers and runs the source's run-list) before re-arming for
 // the following edge.
 //
-// A named reusable Schedule is NOT a trigger source: a Schedule is a window /
+// A named reusable Schedule is NOT a watch source: a Schedule is a window /
 // predicate used to GATE a device-change watch (App.Schedule.isActive), never to
 // drive one. The "On a schedule" watch fork offers only moments.
 //
@@ -17,16 +17,16 @@
 //   App.Sun        — resolves an inline TimeSpec (fixed / sunrise / sunset ± offset) to a Date
 //   ScheduleEngine — arming lifecycle, per schedule SOURCE
 //   Timer          — pure countdown scheduling (startCountdown/cancelCountdown)
-//   Trigger        — sole evaluator: modifiers gate which fires actually run
+//   Watch        — sole evaluator: modifiers gate which fires actually run
 //
 // Nothing about the next fire is persisted — it is always recomputed, so a
 // restart simply re-derives. Fires missed while the server was down are skipped
 // (only future edges are armed).
 //
-// Mounted on App.ScheduleEngine. Commands.js calls rearm(trigger_cid) after any
+// Mounted on App.ScheduleEngine. Commands.js calls rearm(watch_cid) after any
 // save/toggle/delete of a watch; Config calls reloadAll() when the home location
-// or region changes (sun/holiday-relative edges shift). The per-trigger ARMED
-// index lets rearm/cancel work by trigger_cid even though arming is per source
+// or region changes (sun/holiday-relative edges shift). The per-watch ARMED
+// index lets rearm/cancel work by watch_cid even though arming is per source
 // (a watch's sources are deleted+reinserted with fresh source_cids on update).
 // ============================================================================
 
@@ -38,7 +38,7 @@ const _LOOKAHEAD_DAYS = 366;   // matches App.Schedule: resolve up to a year out
 export class Schedule {
     constructor(app) {
         this.app = app;
-        // trigger_cid → Set(source_cid) of its currently armed schedule sources.
+        // watch_cid → Set(source_cid) of its currently armed schedule sources.
         this.ARMED = {};
     }
 
@@ -49,13 +49,13 @@ export class Schedule {
     /** Arm every enabled schedule source. Called once by Server.js at startup. */
     async load() {
         const rows = await this.app.Database.all(
-            `SELECT DISTINCT ts.trigger_cid
-             FROM trigger_source ts
-             JOIN trigger t ON t.trigger_cid = ts.trigger_cid
+            `SELECT DISTINCT ts.watch_cid
+             FROM watch_source ts
+             JOIN watch t ON t.watch_cid = ts.watch_cid
              WHERE ts.fire_mode = 'schedule' AND ts.enabled = 1 AND t.enabled = 1`,
             []
         );
-        for (const row of rows) await this.rearm(row.trigger_cid);
+        for (const row of rows) await this.rearm(row.watch_cid);
         log(this.app, 'INFO', 'ScheduleEngine', `${rows.length} watch(es) with schedule sources loaded`);
     }
 
@@ -65,34 +65,34 @@ export class Schedule {
      * create/update/toggle — a watch that is disabled, deleted, or has no
      * schedule sources simply ends up unarmed.
      *
-     * @param {string} trigger_cid
+     * @param {string} watch_cid
      */
-    async rearm(trigger_cid) {
-        this.cancel(trigger_cid);
+    async rearm(watch_cid) {
+        this.cancel(watch_cid);
 
         const sources = await this.app.Database.all(
             `SELECT ts.source_cid, ts.target_cid, ts.target_type, ts.time_spec,
                     t.name
-             FROM trigger_source ts
-             JOIN trigger t ON t.trigger_cid = ts.trigger_cid
-             WHERE ts.trigger_cid = ? AND ts.fire_mode = 'schedule'
+             FROM watch_source ts
+             JOIN watch t ON t.watch_cid = ts.watch_cid
+             WHERE ts.watch_cid = ? AND ts.fire_mode = 'schedule'
                AND ts.enabled = 1 AND t.enabled = 1`,
-            [trigger_cid]
+            [watch_cid]
         );
 
         for (const row of sources) {
-            await this._armSource({ trigger_cid, name: row.name }, row);
+            await this._armSource({ watch_cid, name: row.name }, row);
         }
     }
 
     /** Cancel every armed countdown for a watch (delete/disable/pre-rearm). */
-    cancel(trigger_cid) {
-        const armed = this.ARMED[trigger_cid];
+    cancel(watch_cid) {
+        const armed = this.ARMED[watch_cid];
         if (!armed) return;
         for (const source_cid of armed) {
             this.app.Timer.cancelCountdown(this._key(source_cid));
         }
-        delete this.ARMED[trigger_cid];
+        delete this.ARMED[watch_cid];
     }
 
     /**
@@ -101,12 +101,12 @@ export class Schedule {
      */
     async reloadAll() {
         const rows = await this.app.Database.all(
-            `SELECT DISTINCT ts.trigger_cid
-             FROM trigger_source ts
+            `SELECT DISTINCT ts.watch_cid
+             FROM watch_source ts
              WHERE ts.fire_mode = 'schedule'`,
             []
         );
-        for (const row of rows) await this.rearm(row.trigger_cid);
+        for (const row of rows) await this.rearm(row.watch_cid);
         log(this.app, 'INFO', 'ScheduleEngine', `Re-armed ${rows.length} watch(es) with schedule sources`);
     }
 
@@ -122,8 +122,8 @@ export class Schedule {
      * The earliest armed next-fire across all of a watch's schedule sources, or
      * null. (Client projection — the watch's headline next fire.)
      */
-    nextFireAt(trigger_cid) {
-        const armed = this.ARMED[trigger_cid];
+    nextFireAt(watch_cid) {
+        const armed = this.ARMED[watch_cid];
         if (!armed) return null;
         let earliest = null;
         for (const source_cid of armed) {
@@ -150,14 +150,14 @@ export class Schedule {
     /**
      * Arm the next edge for a single schedule source.
      *
-     * @param {{trigger_cid: string, name: string}} trigger
+     * @param {{watch_cid: string, name: string}} watch
      * @param {object} source  - { source_cid, target_cid, target_type, time_spec }
      */
-    async _armSource(trigger, source) {
+    async _armSource(watch, source) {
         const next = await this._nextEdge(source);
         if (!next) {
             log(this.app, 'WARN', 'ScheduleEngine',
-                `Schedule source on "${trigger.name}" has no upcoming edge (empty/unresolvable) — not armed`);
+                `Schedule source on "${watch.name}" has no upcoming edge (empty/unresolvable) — not armed`);
             return;
         }
 
@@ -168,13 +168,13 @@ export class Schedule {
             () => this._fire(source.source_cid, label)
         );
 
-        (this.ARMED[trigger.trigger_cid] ??= new Set()).add(source.source_cid);
+        (this.ARMED[watch.watch_cid] ??= new Set()).add(source.source_cid);
 
         log(this.app, 'INFO', 'ScheduleEngine',
-            `Schedule source on "${trigger.name}" armed (${label}) — fires at ${fire_at}`);
+            `Schedule source on "${watch.name}" armed (${label}) — fires at ${fire_at}`);
 
         this.app.broadcastEvent(EVENTS.SCHEDULE_ARMED, {
-            trigger_cid: trigger.trigger_cid,
+            watch_cid: watch.watch_cid,
             source_cid:  source.source_cid,
             fire_at,
         });
@@ -188,7 +188,7 @@ export class Schedule {
      */
     async _nextEdge(source) {
         // A schedule source fires only on an inline clock moment. (A named Schedule
-        // is a gating predicate, never a trigger — App.Schedule.isActive.)
+        // is a gating predicate, never a watch — App.Schedule.isActive.)
         if (source.time_spec) {
             return this._nextMomentEdge(this._parseSpec(source.time_spec), new Date());
         }
@@ -239,9 +239,9 @@ export class Schedule {
     async _fire(source_cid, label) {
         const row = await this.app.Database.get(
             `SELECT ts.source_cid, ts.target_cid, ts.target_type, ts.time_spec,
-                    ts.trigger_cid, t.name
-             FROM trigger_source ts
-             JOIN trigger t ON t.trigger_cid = ts.trigger_cid
+                    ts.watch_cid, t.name
+             FROM watch_source ts
+             JOIN watch t ON t.watch_cid = ts.watch_cid
              WHERE ts.source_cid = ? AND ts.fire_mode = 'schedule'
                AND ts.enabled = 1 AND t.enabled = 1`,
             [source_cid]
@@ -253,14 +253,14 @@ export class Schedule {
             return;
         }
 
-        const trigger = { trigger_cid: row.trigger_cid, name: row.name };
+        const watch = { watch_cid: row.watch_cid, name: row.name };
         try {
-            await this.app.Trigger.fireScheduleSource(trigger, row, label);
+            await this.app.Watch.fireScheduleSource(watch, row, label);
         } catch (error) {
             log(this.app, 'ERROR', 'ScheduleEngine',
                 `Schedule source ${source_cid} fire failed: ${error.message}`);
         }
-        await this._armSource(trigger, row);
+        await this._armSource(watch, row);
     }
 
     _startOfDay(d) {

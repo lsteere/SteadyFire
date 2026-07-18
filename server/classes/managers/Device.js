@@ -17,7 +17,7 @@
 //
 // Does NOT know about:
 //   - Protocol-specific anything (read endpoint info from DeviceService)
-//   - Automation execution or trigger evaluation
+//   - Automation execution or watch evaluation
 //   - WebSocket transport
 // ============================================================================
 
@@ -568,8 +568,8 @@ export class Device {
     }
 
     /**
-     * Whether an endpoint exposes at least one trigger-eligible attribute (one
-     * not flagged suppress_trigger). Drives watch-source eligibility. Shared by
+     * Whether an endpoint exposes at least one watch-eligible attribute (one
+     * not flagged suppress_watch). Drives watch-source eligibility. Shared by
      * buildServicePojo and the ENDPOINT_GET_ALL endpoint list so the rule can't
      * drift between the two.
      *
@@ -578,11 +578,11 @@ export class Device {
      * @param {object}   attrDict    - Dictionaries.ATTRIBUTE_DICT
      * @returns {boolean}
      */
-    hasTriggerAttrs(ep, allClusters, attrDict) {
+    hasWatchAttrs(ep, allClusters, attrDict) {
         return ep.endpoint_id > 0 && Object.values(allClusters)
             .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
             .some(cl => cl.getAttributeIds().some(attr_id =>
-                !attrDict?.[ep.protocol]?.[cl.cluster_id]?.[attr_id]?.suppress_trigger));
+                !attrDict?.[ep.protocol]?.[cl.cluster_id]?.[attr_id]?.suppress_watch));
     }
 
     /**
@@ -639,14 +639,14 @@ export class Device {
                 endpoint_type_name: null,
                 name:               s.name ?? null,
                 primary_attrs:      [],
-                has_trigger_attrs:  false,
+                has_watch_attrs:  false,
                 on_off_cluster_cid: null,
                 service_image,
                 ...override,
             };
         }
 
-        const has_trigger_attrs = this.hasTriggerAttrs(ep, allClusters, attrDict);
+        const has_watch_attrs = this.hasWatchAttrs(ep, allClusters, attrDict);
 
         const dict_type_entry = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id];
         const dict_type_name  = dict_type_entry?.name ?? null;
@@ -661,7 +661,7 @@ export class Device {
             name:                   s.name ?? null,
             icon_name:              dict_type_name,  // canonical type key for CONTROL_REGISTRY/icon lookup
             primary_attrs:          this.buildPrimaryAttrs(ep, allClusters, attrDict),
-            has_trigger_attrs,
+            has_watch_attrs,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
             service_image:          service_image ?? dict_type_image ?? null,  // Three-level override
             // Type-level flag (endpoint_type_dict): pin the hot icon variant

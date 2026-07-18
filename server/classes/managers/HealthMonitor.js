@@ -2,7 +2,7 @@
 // HEALTH MONITOR
 // ============================================================================
 // Periodically checks critical connectivity subsystems and raises system
-// alerts (Notification.triggerSystem) on confirmed up→down and down→up
+// alerts (Notification.fireSystem) on confirmed up→down and down→up
 // transitions. Mounted on App.Health.
 //
 // This is the SINGLE source of truth for subsystem health: the Server Config
@@ -21,7 +21,7 @@
 //   network        — Pi LAN/WiFi reachability (ping the default gateway).
 //   database       — SQL adapter connection.
 //
-// Only `alerting` subsystems fire Notification.triggerSystem (network,
+// Only `alerting` subsystems fire Notification.fireSystem (network,
 // border_router have seeded system alerts). The rest are status-only: they
 // surface in the UI strip but don't raise alerts.
 //
@@ -43,7 +43,7 @@ const execAsync = promisify(exec);
 
 export class HealthMonitor {
     // Ordered registry — also the display order of the status strip.
-    // alerting=true subsystems fire Notification.triggerSystem on transitions.
+    // alerting=true subsystems fire Notification.fireSystem on transitions.
     static SUBSYSTEMS = [
         { key: 'matter',        alerting: false },
         { key: 'yolink',        alerting: false },
@@ -185,7 +185,7 @@ export class HealthMonitor {
     async _fire(key) {
         log(this.App, 'WARN', 'HealthMonitor', `Health transition → ${key}`);
         try {
-            await this.App.Notification?.triggerSystem(key, { event_type: 'system' });
+            await this.App.Notification?.fireSystem(key, { event_type: 'system' });
         } catch (err) {
             log(this.App, 'ERROR', 'HealthMonitor', `Failed to fire ${key}`, err);
         }

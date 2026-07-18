@@ -13,7 +13,7 @@ import { parseId } from './cid.js';
  * Build a composite CID using a type prefix and a UUIDv7.
  * Reserved for future use — kept here for upcoming features.
  * 
- * @param {string} type - Type prefix (e.g. 'automation', 'trigger')
+ * @param {string} type - Type prefix (e.g. 'automation', 'watch')
  * @returns {string} Composite CID: "type.uuidv7"
  */
 export function buildCid(type) {
@@ -68,7 +68,7 @@ const _ENTITY_SOURCES = {
     Sch:   async (app, cid) => (await app?.Schedule?.getById?.(cid))?.name,
     Loc:   async (app, cid) => (await app?.Location?.getById?.(cid))?.name,
     Rout:  async (app, cid) => (await app?.Routine?.getById?.(cid))?.name,
-    Trig:  async (app, cid) => (await app?.Trigger?.getById?.(cid))?.name,
+    Trig:  async (app, cid) => (await app?.Watch?.getById?.(cid))?.name,
 };
 
 // "Prefix.uuidv7" — the entity-cid shape. UUIDv7 is specific enough (version
@@ -298,7 +298,7 @@ function _emitLog(app, level, category, timestamp, message, dataStr, data, optio
     // dispatch itself logs an error.
     if (level === 'ERROR' && !options.suppress_alert && app?.Notification && category !== 'Notification') {
         const full_message = dataStr ? `${message}: ${dataStr}` : message;
-        Promise.resolve(app.Notification.triggerSystem('system.error', {
+        Promise.resolve(app.Notification.fireSystem('system.error', {
             category,
             message: full_message,
         })).catch(() => {});

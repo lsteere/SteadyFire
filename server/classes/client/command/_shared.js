@@ -3,7 +3,7 @@
 // ============================================================================
 // Cross-cutting scaffolding used by the domain command handlers and the router:
 // the CommandError type, param/manifest validation, the public-command set, and
-// the arg-list / trigger-attribute resolution helpers. One home for everything
+// the arg-list / watch-attribute resolution helpers. One home for everything
 // more than one handler section needs, so the logic lives in exactly one place.
 // ============================================================================
 
@@ -299,7 +299,7 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
 // with the endpoint-specific adapter override (cluster_adapter_dict) winning
 // over the universal endpoint_type_id=0 row. Written DB-portably: ROW_NUMBER()
 // instead of Postgres DISTINCT ON, and IN(...) instead of = ANY(array).
-// `kind` selects the suppression filter: 'trigger' or 'routine' (routine also
+// `kind` selects the suppression filter: 'watch' or 'routine' (routine also
 // requires writable attributes). Single-cluster callers pass [cluster_id].
 // `supportedAttrs` (Set of "cluster_id.attribute_id") restricts the result to
 // the attributes the device actually exposes.
@@ -308,7 +308,7 @@ export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol
     const placeholders = cluster_ids.map(() => '?').join(', ');
     const filter = kind === 'routine'
         ? 'ad.is_writable = 1 AND (ad.suppress_routine IS NULL OR ad.suppress_routine = 0)'
-        : '(ad.suppress_trigger IS NULL OR ad.suppress_trigger = 0)';
+        : '(ad.suppress_watch IS NULL OR ad.suppress_watch = 0)';
     const rows = await app.Database.all(
         `SELECT cluster_id, cluster_name, attribute_id, attribute_name, inbound_value, internal_value
          FROM (
@@ -344,10 +344,10 @@ export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol
         : rows;
 }
 
-// Flat trigger-attr list: one entry per resolved row, with value_category
+// Flat watch-attr list: one entry per resolved row, with value_category
 // derived from whether the (cluster, attribute) has any mapped value.
 // `cidFor(row)` builds the attribute_cid (endpoint- vs group-scoped).
-export function _buildTriggerAttrs(rows, cidFor) {
+export function _buildWatchAttrs(rows, cidFor) {
     const discreteKeys = new Set(
         rows.filter(r => r.internal_value !== null)
             .map(r => `${r.cluster_id}.${r.attribute_id}`)

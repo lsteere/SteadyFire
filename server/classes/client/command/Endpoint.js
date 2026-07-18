@@ -19,7 +19,7 @@ export function endpointHandlers(app) {
             const epTypeDict   = app.Dictionaries?.ENDPOINT_TYPE_DICT;
 
             // Pull each endpoint's service name (the single source of truth for
-            // display labels) so the trigger and routine editors can show the
+            // display labels) so the watch and routine editors can show the
             // best label without additional round trips.
             const svc_rows = await app.Database.all(
                 `SELECT endpoint_cid, name FROM device_service`
@@ -61,7 +61,7 @@ export function endpointHandlers(app) {
 
                 const primary_attrs = app.Device.buildPrimaryAttrs(ep, allClusters, attrDict);
 
-                const has_trigger_attrs = app.Device.hasTriggerAttrs(ep, allClusters, attrDict);
+                const has_watch_attrs = app.Device.hasWatchAttrs(ep, allClusters, attrDict);
 
                 return {
                     endpoint_cid:           ep.endpoint_cid,
@@ -76,7 +76,7 @@ export function endpointHandlers(app) {
                     status:                 nd.status                 ?? 2,
                     wifi_rssi:              nd.wifi_rssi              ?? null,
                     has_commands:           nd.has_commands           ?? false,
-                    has_trigger_attrs,
+                    has_watch_attrs,
                     primary_attrs,
                 };
             });

@@ -2,13 +2,13 @@
 // _issueCard.jsx
 // ============================================================================
 // Card wrapper for an editable routine/watch row. Centralizes the "broken"
-// tint so every list (Routines, Triggers, device-page Watches) behaves the
+// tint so every list (Routines, Watches, device-page Watches) behaves the
 // same: the card colours by the offending device's offline tier, and the tint
 // is suppressed while the card is expanded for editing (the editor body must
 // not inherit a warning/error background).
 //
 // Props:
-//   record   — the routine or trigger
+//   record   — the routine or watch
 //   devices  — full device list (needed to resolve the offending tier colour)
 //   routines — full routine list (lets a watch resolve a broken routine it runs)
 //   expanded — true while this card's editor is open → no tint

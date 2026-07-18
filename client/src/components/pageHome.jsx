@@ -122,7 +122,7 @@ export default function HomePage({
     devices,
     groups,
     routines,
-    triggers,
+    watches,
     endpoints,
     modes,
     activeModeCid,
@@ -140,7 +140,7 @@ export default function HomePage({
     onToggleFavorite,
     onFavoritesReorder,
     onRoutinesChange,
-    onTriggersChange,
+    onWatchesChange,
     onOpenRoutineEdit,
     onOpenNotification,
     user,
@@ -212,12 +212,12 @@ export default function HomePage({
         } catch { }
     }
 
-    // ── Active hold-watch countdowns (from triggers' active_holds) ─────────────
-    const holdCountdowns = useMemo(() => buildHoldCountdowns(triggers, routines), [triggers, routines]);
+    // ── Active hold-watch countdowns (from watches' active_holds) ─────────────
+    const holdCountdowns = useMemo(() => buildHoldCountdowns(watches, routines), [watches, routines]);
 
-    async function handleHoldCancel(trigger_cid, member_cluster_cid) {
+    async function handleHoldCancel(watch_cid, member_cluster_cid) {
         try {
-            await send(COMMANDS.TRIGGER_HOLD_CANCEL, { trigger_cid, member_cluster_cid });
+            await send(COMMANDS.WATCH_HOLD_CANCEL, { watch_cid, member_cluster_cid });
         } catch { }
     }
 
@@ -355,7 +355,7 @@ export default function HomePage({
         // beneath it) and loose routines (broken, but run by no affected watch).
         const groups = new Map(offlineDevices.map(d => [d.node_cid, { device: d, watches: [], looseRoutines: [] }]));
         const otherRoutines = [];
-        const otherTriggers = [];
+        const otherWatches = [];
 
         const classify = nc => {
             const d = devicesByNode.get(nc);
@@ -387,7 +387,7 @@ export default function HomePage({
         // Pass B — place watches, nesting the broken routines they run. A watch
         // is affected if directly broken or if it runs a broken routine.
         const nested = new Set();   // `${node_cid}|${routine_cid}` already shown under a watch
-        for (const t of (triggers || [])) {
+        for (const t of (watches || [])) {
             const runBroken = (t.routine_cids || [])
                 .map(rc => routineByCid.get(rc))
                 .filter(r => r && routineNodes.get(r.routine_cid)?.size);
@@ -410,7 +410,7 @@ export default function HomePage({
             // only causes are benign (silent).
             if (watchNodes.size === 0) {
                 const hasOther = direct.other || (t.routine_cids || []).some(rc => otherRoutineCids.has(rc));
-                if (hasOther) otherTriggers.push(t);
+                if (hasOther) otherWatches.push(t);
             }
         }
 
@@ -425,13 +425,13 @@ export default function HomePage({
         return {
             devices: offlineDevices.map(d => groups.get(d.node_cid)),
             otherRoutines,
-            otherTriggers,
+            otherWatches,
         };
-    }, [devices, routines, triggers]);
+    }, [devices, routines, watches]);
 
     const hasIssues = issueGroups.devices.length > 0
         || issueGroups.otherRoutines.length > 0
-        || issueGroups.otherTriggers.length > 0;
+        || issueGroups.otherWatches.length > 0;
 
     const hasAny = favDevices.length > 0 || favRoutines.length > 0 || hasIssues;
 
@@ -549,7 +549,7 @@ export default function HomePage({
                                     <>
                                         <div className="drawer-divider" />
                                         {watches.map(({ watch, routines: kids }) => (
-                                            <div key={watch.trigger_cid}>
+                                            <div key={watch.watch_cid}>
                                                 <IssueRow kind={t('home.kind_watch')} name={watch.name} />
                                                 {kids.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} depth={2} />)}
                                             </div>
@@ -561,12 +561,12 @@ export default function HomePage({
                         );
                     })}
 
-                    {(issueGroups.otherRoutines.length > 0 || issueGroups.otherTriggers.length > 0) && (
+                    {(issueGroups.otherRoutines.length > 0 || issueGroups.otherWatches.length > 0) && (
                         <div className="card" data-status="error">
                             <span className="font-md">{t('home.other_issues')}</span>
                             <div className="drawer-divider" />
                             {issueGroups.otherRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} />)}
-                            {issueGroups.otherTriggers.map(tr => <IssueRow key={tr.trigger_cid} kind={t('home.kind_watch')} name={tr.name} />)}
+                            {issueGroups.otherWatches.map(tr => <IssueRow key={tr.watch_cid} kind={t('home.kind_watch')} name={tr.name} />)}
                         </div>
                     )}
                 </>

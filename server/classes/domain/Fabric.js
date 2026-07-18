@@ -15,7 +15,7 @@
 // Does NOT know about:
 //   - Protocol-specific wire formats (that's the adapter)
 //   - WebSocket clients or commands
-//   - Automation triggers or events
+//   - Routine watches or events
 //   - Sync traversal (that's SyncService)
 // ============================================================================
 

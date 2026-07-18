@@ -12,7 +12,7 @@ import { useUser } from '../context/UserContext.js';
 
 // ----------------------------------------------------------------------------
 // deviceOrGroupOption — single source of truth for "Device or Group" picklist
-// option shape used by the trigger and routine editors.
+// option shape used by the watch and routine editors.
 // Input entry (normalised, single shape):
 //   { name, type?, location?, icon_name?, is_group?, cluster_group_cid?, node_cid?, endpoint_cid? }
 // Output: { value, label, icon } consumable by BottomSheet.
@@ -107,8 +107,8 @@ export function ServiceOptionLabel({ icon_name, label, isGroup = false }) {
 // group sources), or a schedule glyph for time-only watches. Builds through the
 // shared deviceOrGroupOption so row and picker never diverge. Accepts optional
 // serviceIconMap (endpoint_cid → icon_name) to avoid re-deriving from devices.
-export function getWatchIcon(trigger, groupIconByCid, serviceIconMap) {
-    const src = (trigger?.sources || []).find(s => s.target_cid);
+export function getWatchIcon(watch, groupIconByCid, serviceIconMap) {
+    const src = (watch?.sources || []).find(s => s.target_cid);
     if (!src) return <ScheduleIcon />;
     if (src.target_type === 'group') {
         const colon     = src.target_cid.indexOf(':');

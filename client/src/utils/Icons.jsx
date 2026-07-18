@@ -215,7 +215,7 @@ export const DeviceIcon           = (props) => <Glyph d={_d('NodeHardwareOutline
 export const GroupIcon            = (props) => <Glyph d={_d('LayoutGrid')} {...props} />;
 export const KitIcon              = (props) => <Glyph d={_d('Group')} {...props} />;
 export const ActionIcon           = (props) => <Glyph d={_d('Clapperboard')} {...props} />;
-export const TriggerIcon          = (props) => <Glyph d={_d('Eye')} {...props} />;
+export const WatchIcon          = (props) => <Glyph d={_d('Eye')} {...props} />;
 export const ScheduleIcon         = (props) => <Glyph d={_d('CalendarClock')} {...props} />;
 export const CurveIcon            = (props) => <Glyph d={_d('Curve')} {...props} />;
 export const SliderIcon           = (props) => <Glyph d={_d('SliderVertical')} {...props} />;

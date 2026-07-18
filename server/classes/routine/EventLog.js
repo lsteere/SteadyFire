@@ -38,12 +38,12 @@ export class EventLog {
      * @param {object} entry
      * @param {string}  entry.event_id        - Unique event ID (generated if omitted)
      * @param {string|null}  entry.parent_event_id
-     * @param {string}  entry.event_type      - 'attribute_change' | 'trigger' | 'automation' | 'command' | 'user_action'
+     * @param {string}  entry.event_type      - 'attribute_change' | 'watch' | 'automation' | 'command' | 'user_action'
      * @param {string}  entry.source          - 'device' | 'user' | 'automation' | 'system'
      * @param {string|null}  entry.target_cid
      * @param {*|null}       entry.old_value
      * @param {*|null}       entry.new_value
-     * @param {string}       entry.initiated_by    - origin actor: 'physical' | 'ui' | 'timer' | 'trigger' | 'mode' | 'routine' | 'device'; defaults to 'device'
+     * @param {string}       entry.initiated_by    - origin actor: 'physical' | 'ui' | 'timer' | 'watch' | 'mode' | 'routine' | 'device'; defaults to 'device'
      * @param {string|null}  entry.session_id
      * @param {string|null}  entry.ip_address
      * @param {object|null}  entry.metadata        - stored as JSON string
@@ -73,7 +73,7 @@ export class EventLog {
 
     /**
      * Force this exact change to be durably audited NOW — used when it tripped a
-     * Watch and must anchor the resulting trigger/routine rows, overriding
+     * Watch and must anchor the resulting watch/routine rows, overriding
      * coalescing. Marks the target so the burst's settle does not re-emit this
      * same value. Safe to call when no burst is pending.
      *
