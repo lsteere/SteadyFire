@@ -6,7 +6,7 @@ const pool = new Pool({
     port:     process.env.DB_PORT     || 5432,
     database: process.env.DB_NAME     || 'auto_db',
     user:     process.env.DB_USER     || 'auto_server',
-    password: process.env.DB_PASSWORD || '***REMOVED***'
+    password: process.env.DB_PASSWORD
 });
 
 export default pool;
