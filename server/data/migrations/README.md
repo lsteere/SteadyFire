@@ -35,20 +35,29 @@ files apply in ascending numeric order.
 
 - **Bucket 1 — product catalog** (`*_dict`, yolink `*_map`, `node_quirk`):
   developer-curated lookup data loaded into memory at startup. Ships as product
-  data (seeded here in `0002_catalog`). Future catalog edits ship as new
-  numbered migrations.
-- **Bucket 2 — user/runtime data** (nodes, routines, triggers, groups, human
+  data (seeded in `0002_seed`). Future catalog edits ship as new numbered
+  migrations.
+- **Bucket 2 — user/runtime data** (nodes, routines, watches, groups, human
   users, …): starts empty on a fresh install; migrations never seed or mutate it.
-- **Bucket 3 — system-default rows in shared tables** (alerts, retention,
-  sounds, notification channels): seeded with an `INSERT OR IGNORE` conflict
-  policy on fixed IDs, so a box that already carries a row keeps its own edits.
-  System alerts + their default actions ship in `0009_seed-system-alerts`
-  (`alert_.system_key` is a code contract for `Notification.triggerSystem()`).
-  The `ai-agent` service account (a fixed-ID `user_account` row the MCP bridge
-  authenticates as — a system identity, not a human user) ships in
-  `0011_seed-ai-agent`; its session token is a per-install secret and is minted
-  per box, never seeded here. Retention policy, sound library, and notification
-  channels are still pending.
+- **Bucket 3 — system-default rows in shared tables**: seeded with an
+  `INSERT OR IGNORE` conflict policy on fixed IDs, so a box that already carries
+  a row keeps its own edits. All of it ships in `0002_seed`:
+  - System alerts + their default actions (`alert_.system_key` is a code
+    contract for `Notification.triggerSystem()`). Scoped by
+    `system_key IS NOT NULL` — user-authored alerts have a NULL `system_key`
+    and are Bucket 2.
+  - The three default modes (Home / Away / Sleep), scoped by fixed `mode_cid`.
+    Modes a user adds later are Bucket 2.
+  - The authz policy tables (`authz_role`, `authz_role_grant`, `authz_command`)
+    — wholly system-owned, seeded in full.
+  - The `ai-agent` service account (a fixed-ID `user_account` row the MCP bridge
+    authenticates as — a system identity, not a human user). Its session token
+    is a per-install secret, minted per box and never seeded here; runtime
+    columns (`last_seen_at`, `last_login_at`) are omitted so their column
+    defaults stamp at install time.
+
+  Still **not** seeded: retention policy, sound library, notification channels.
+  See the retention-policy note under "Known gaps" below.
 
 ## Changing catalog/table data (authoring workflow)
 
@@ -103,9 +112,22 @@ Caveats:
 
 | Version | File | Purpose |
 |---|---|---|
-| 0001 | `0001_baseline.sqlite.sql` | Full schema as of adoption (SQLite). |
-| 0002 | `0002_catalog.sqlite.sql`  | Developer-curated product catalog (Bucket 1). |
-| 0003 | `0003_drop-endpoint-type-dead-columns.sqlite.sql` | Remove unused columns from endpoint_type_dict. |
+| 0001 | `0001_baseline.sqlite.sql` | Full schema for a fresh SQLite install. |
+| 0002 | `0002_seed.sqlite.sql`     | Shipped product catalog (Bucket 1) + system defaults (Bucket 3). |
+
+### Squash history
+
+These two files replace an earlier 33-migration stream (old `0001`–`0033`),
+squashed once the alpha schema settled. That stream had stopped being honest: a
+fresh install built a months-old schema and then mutated it 31 times — dropping
+a whole table (`endpoint`) and a dozen columns along the way. Both files here
+were regenerated **from the live database**, which is the source of truth for
+schema and curated catalog data, and verified by applying them to an empty
+scratch DB and diffing schema + seed contents against live.
+
+The old migrations remain in git history. Existing boxes were carried across by
+Migrator's adopt-at-head path (empty `schema_migrations` + an existing `node`
+table ⇒ stamp the new stream as applied without executing it).
 
 ## ⚠️ Dict table customization
 
@@ -118,9 +140,30 @@ If you (or downstream users) want to customize dict tables, do NOT edit them dir
 
 This pattern lets users upgrade without losing their customizations. TBD: implement this layer.
 
-## TODO — PostgreSQL variants
+## Known gaps
 
-`0001`/`0002` currently ship **SQLite only** — SQLite is the alpha-default,
-turnkey path. A fresh PostgreSQL install is **not yet supported** (the runner
-will find no `postgres`/generic variant for these versions and skip them).
+### PostgreSQL is not supported during alpha
+
+The whole stream ships **SQLite only**, and that is a deliberate alpha decision,
+not an oversight. Every initial install is SQLite; anyone wanting a different
+backend gets a migration path later, once that path has been simplified.
+
+A fresh PostgreSQL install does **not** work today: the runner finds no
+`postgres` or generic variant for `0001`/`0002`, logs a DEBUG skip for each, and
+leaves an empty database. If PG support is revived, the squash made it cheap —
+it now needs one translated `0001_baseline.postgres.sql`, not a 33-file
+dialect-parallel stream.
+
+### `retention_policy` ships empty
+
+`Maintenance.js` purges log tables according to `retention_policy` rows, but
+**no migration has ever seeded them** — the defaults on existing boxes came from
+a hand-run `add_retention_policy.sql` in the pre-migration era, which never made
+it into the stream. A fresh install therefore starts with an empty
+`retention_policy`, meaning `system_log`, `event_log`, `notification_log`, and
+`telemetry` grow without bound and are never purged.
+
+This predates the squash and was deliberately **not** fixed as part of it (a
+squash should reproduce shipped behaviour, not change it). Fixing it is a small
+Bucket-3 addition: seed the five default policy rows in a new `0003`.
 
