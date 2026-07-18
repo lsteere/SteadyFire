@@ -4,7 +4,6 @@
 design/                    export-ignore
 docs/                      export-ignore
 import/                    export-ignore
-prompts/                   export-ignore
 mcp-bridge/                export-ignore
 scripts/                   export-ignore
 server/tools/              export-ignore

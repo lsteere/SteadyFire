@@ -3,12 +3,10 @@
     "pwaPort": 8443,
     "matterServerUrl": "ws://localhost:5580/ws",
 
-    "_matter_comment": "Primary protocol adapter (local Matter fabric via matterjs-server + a Thread border router running locally). Enabled by default; set enabled:false for a YoLink-only (or other protocol-only) install to skip the whole Matter stack — it then reports as 'not configured', not down. url overrides matterServerUrl above when set.",
     "matter": {
         "enabled": true
     },
 
-    "_yolink_comment": "Second protocol adapter (cloud REST + MQTT). Get UAC id/secret from the YoLink app: Settings > Account > Advanced Settings > User Access Credentials. The secret is a credential — put it in .env as YOLINK_UAC_SECRET, not here.",
     "yolink": {
         "enabled": false,
         "uac_id": "ua_XXXXXXXXXXXXXXXX",
@@ -22,7 +20,6 @@
         "path": "./data/auto.db"
     },
 
-    "_update_check_comment": "Checks GitHub for a newer release and shows an 'Update available' notice in the client. No code is downloaded or run automatically.",
     "update_check": {
         "enabled": true,
         "repo": "lsteere/RapidFyer"
@@ -40,14 +37,12 @@
         "from":   "RapidFyer <you@proton.me>"
     },
 
-    "_piper_comment": "Optional TTS voice for audio alerts. Download a PERMISSIVELY-licensed Piper voice (e.g. en_US-ljspeech, public domain) from https://huggingface.co/rhasspy/piper-voices — check each voice's MODEL_CARD; some are research-only or non-commercial.",
     "piper_model": "/opt/rapidfyer/voices/en_US-ljspeech-medium.onnx",
     "sounds_dir":  "./sounds",
 
     "user_override_default_seconds": 0,
 
     "invite": {
-        "_comment": "public_url is auto-detected from this server's LAN address; set it only to override (e.g. a real domain).",
         "public_url": "",
         "invite_expiry_days": 7,
         "reset_expiry_hours": 24

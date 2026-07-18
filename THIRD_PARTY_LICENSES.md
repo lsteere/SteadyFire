@@ -66,13 +66,15 @@ http://www.apache.org/licenses/LICENSE-2.0
 
 ## Lucide
 
-Most of the UI glyph artwork — both the inline path data in
+All of the icon artwork in this project — both the inline path data in
 [`client/src/utils/Icons.jsx`](client/src/utils/Icons.jsx) and the `.svg`
-files under [`client/images/icons/`](client/images/icons/) (e.g. the system
-glyphs and the `car` / `sunset` mode icons) — is derived from the
-[Lucide](https://lucide.dev) icon set. The original work remains under the
-license below. A subset of Lucide icons is itself derived from the Feather
-project (MIT), whose notice is included.
+files under [`client/images/icons/`](client/images/icons/) — is derived from
+the [Lucide](https://lucide.dev) icon set. The original work remains under the
+license below.
+
+The following is Lucide's `LICENSE` file, reproduced verbatim. The icon list
+it contains is Lucide's own record of which of *their* icons derive from the
+Feather project (MIT) — it is not a list of the icons used by this project.
 
 ```
 ISC License
@@ -118,88 +120,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
----
-
-## Bootstrap Icons
-
-The `sunrise` mode icon
-([`client/images/icons/user/sunrise.svg`](client/images/icons/user/sunrise.svg))
-is from [Bootstrap Icons](https://icons.getbootstrap.com).
-
-```
-The MIT License (MIT)
-
-Copyright (c) 2019-2024 The Bootstrap Authors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
----
-
-## Microsoft Fluent UI System Icons
-
-The `airplane-take-off` mode icon
-([`client/images/icons/user/airplane-take-off.svg`](client/images/icons/user/airplane-take-off.svg))
-is from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons).
-
-```
-The MIT License (MIT)
-
-Copyright (c) 2020 Microsoft Corporation
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
----
-
-## Iconscout Unicons
-
-The `sleep` mode icon
-([`client/images/icons/user/sleep.svg`](client/images/icons/user/sleep.svg))
-is from the [Unicons](https://github.com/Iconscout/unicons) set by Iconscout,
-licensed under the Apache License 2.0.
-
-```
-Copyright (c) Iconscout
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use these files except in compliance with the License.
-The full license text is provided in licenses/Apache-2.0.txt and at
-http://www.apache.org/licenses/LICENSE-2.0
 ```
 
 ---
