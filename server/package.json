@@ -1,6 +1,6 @@
 {
   "name": "rapidfyer-server",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha",
   "license": "AGPL-3.0-or-later",
   "description": "middleware for device automation",
   "matterjsServer": "v1.2.6",
