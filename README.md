@@ -1,6 +1,22 @@
 # RapidFyer
 
-A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices (Matter and YoLink first, with other protocols possible), watches for events through **Watches**, and responds by running **Routines** — a series of Actions you define. It runs on a Raspberry Pi 5 or any mainstream Linux machine.
+> **⏳ Please hold off on installing for now — the installer is still being tested.**
+> If you've stumbled across this repo, you're early. The end-to-end install is being
+> verified right now, and until that's done a fresh install may not work cleanly.
+> Check back in a week or two (from **18 July 2026**) — by then this notice will be gone
+> and the install steps below will be trustworthy. Reading and starring is very welcome
+> in the meantime.
+
+A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices (Matter and YoLink first, with other protocols possible), watches for events through **Watches**, and responds by running **Routines** — a series of Actions you define. It runs on a Raspberry Pi 5 or any mainstream Linux machine, and you drive it from a phone-friendly web app rather than a cloud account — everything runs on your own hardware.
+
+Beyond basic on/off, it gives you:
+
+- **Modes** (Home / Away / Sleep …) that change how the house behaves
+- **Schedules** for when things should happen, and **Time-Curves** for values that follow the clock — a light that dims through the evening on its own
+- **User Override**, so operating something by hand pauses automatic control instead of fighting you
+- **Groups and Kits** to control related devices together
+- **Alerts and notifications** — in-app, email, or spoken aloud
+- **Multiple users** with roles and invitations
 
 > **Alpha software.** Expect rough edges. Please report problems via GitHub Issues and include the versions shown on the app's System card.
 
@@ -73,7 +89,6 @@ sudo rm -rf /opt/rapidfyer        # removes the database too — back it up firs
 
 - **[Optional features](optional-features.md)** — Thread border router, text-to-speech voice alerts, email notifications
 - **[Troubleshooting](troubleshooting.md)** — start here if devices report slowly or you run a firewall
-- **[Developer guide](Developer.md)** — architecture, running from a clone, adding device types
 
 ## Vocabulary
 
@@ -84,6 +99,8 @@ sudo rm -rf /opt/rapidfyer        # removes the database too — back it up firs
 | **Watch** | A condition that fires when something happens (state change, time, mode, …) |
 | **Routine** | A series of Actions executed when a Watch fires (or run manually) |
 | **Mode** | Mutually exclusive system states (e.g. Home / Away / Night); Watches can be tied to Modes |
+| **Time-Curve** | A value that follows the time of day — e.g. brightness that dims through the evening. Assign one to a dimmable service and it applies whenever the light turns on |
+| **User Override** | Operating a service by hand pauses Routines and Schedules from changing it back — for a set number of minutes, or until you switch it back |
 
 ## License
 
