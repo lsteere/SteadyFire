@@ -153,4 +153,10 @@ export class Authz {
     validRoles() {
         return this._assignable;
     }
+
+    // Every command the policy lists. Used by Commands.auditPolicy() to detect
+    // policy that has drifted out of step with the registered handlers.
+    policyCommands() {
+        return [...this._cmdCap.keys()];
+    }
 }

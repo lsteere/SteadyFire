@@ -390,6 +390,12 @@ class AutoServer {
             this.Commands = new Commands(this);
             this.Commands.registerAll();
 
+            // Reconcile handlers against the authz policy. Drift in either
+            // direction fails silently at runtime — a command missing from the
+            // policy is hidden from every role rather than erroring — so it is
+            // surfaced here at boot instead of as a mysteriously absent feature.
+            this.Commands.auditPolicy();
+
             // Start the WebSocket transport for remote clients (PWA)
             this.Client = new ClientConnector(this, { port: this.config.port });
             await this.Client.start();

@@ -13,6 +13,7 @@
 // ============================================================================
 
 import { ERRORS } from '../../../shared/Shared.js';
+import { log }    from '../../../shared/Utils.js';
 import { CommandError, validateParams, PUBLIC_COMMANDS } from './command/_shared.js';
 
 import { systemHandlers }        from './command/System.js';
@@ -94,6 +95,44 @@ export class Commands {
                 this.handlers[command]  = entry.handler;
                 this.manifests[command] = entry.manifest ?? null;
             }
+        }
+    }
+
+    /**
+     * Compare the registered handlers against the authz policy and log any
+     * drift. Called once at startup, after registerAll() and Authz.load().
+     *
+     * Both directions fail SILENTLY at runtime, which is why this exists:
+     *   - A handler with no policy row falls back to _DEFAULT_CAP, and
+     *     allowedCommands() omits it — so the UI hides the feature from every
+     *     role rather than showing an error. A rename that updates the handler
+     *     but not the policy makes a working page simply disappear.
+     *   - A policy row with no handler is always stale: the command it names
+     *     can no longer be dispatched.
+     *
+     * Warns rather than throws — an unlisted command already fails closed, so
+     * drift is a misconfiguration to fix, not a reason to refuse to boot.
+     */
+    auditPolicy() {
+        const registered = Object.keys(this.handlers);
+        const listed     = new Set(this.app.Authz.policyCommands());
+
+        const unlisted = registered.filter(c => !listed.has(c) && !PUBLIC_COMMANDS.has(c));
+        const stale    = [...listed].filter(c => !this.handlers[c]);
+
+        if (unlisted.length) {
+            log(this.app, 'WARN', 'Commands',
+                `${unlisted.length} command(s) have no authz_command row — they fail closed ` +
+                `and are hidden from every role: ${unlisted.join(', ')}`);
+        }
+        if (stale.length) {
+            log(this.app, 'WARN', 'Commands',
+                `${stale.length} authz_command row(s) name commands that no longer exist ` +
+                `(usually a rename that missed the policy table): ${stale.join(', ')}`);
+        }
+        if (!unlisted.length && !stale.length) {
+            log(this.app, 'INFO', 'Commands',
+                `Policy audit clean — ${registered.length} handler(s) reconciled against authz_command`);
         }
     }
 
