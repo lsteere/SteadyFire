@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 // ============================================================================
 // new-migration — scaffold an empty numbered migration for a HAND-WRITTEN
 // data/schema change (targeted INSERT/UPDATE/DELETE, e.g. toggling a

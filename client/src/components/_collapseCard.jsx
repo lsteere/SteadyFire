@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 // ============================================================================
 // _collapseCard.jsx — collapsible card with a chevron header (Watches pattern)
 // ============================================================================

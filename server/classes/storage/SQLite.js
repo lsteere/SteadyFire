@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 // ============================================================================
 // DATABASE ADAPTER — SQLite (node:sqlite, built-in)
 // ============================================================================

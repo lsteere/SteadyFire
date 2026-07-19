@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Larry Steere
+
 # ============================================================================
 # deploy/changelog.sh — generate a Markdown changelog from git history
 # ============================================================================

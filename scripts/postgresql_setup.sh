@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Larry Steere
+
 # =============================================================================
 # postgresql_setup.sh — One-time database setup for Auto Server
 #

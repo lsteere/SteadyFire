@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 // ============================================================================
 // dump-and-reload-migration — snapshot named live-DB tables into a numbered
 // migration as a full DELETE+INSERT reload. ALL columns are dumped, so

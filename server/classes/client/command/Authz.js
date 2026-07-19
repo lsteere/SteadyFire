@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 import { CommandError, requireParams, PUBLIC_COMMANDS } from './_shared.js';
 import { COMMANDS, EVENTS, ERRORS, CAP } from '../../../../shared/Shared.js';
 import { Authz } from '../../managers/Authz.js';

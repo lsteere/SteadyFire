@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 import { CommandError, requireParams, _resolveEndpointAttrRows, _buildWatchAttrs } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId } from '../../../../shared/cid.js';

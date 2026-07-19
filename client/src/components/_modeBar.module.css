@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Larry Steere */
+
 /* ============================================================================
    modeBar.module.css — home-screen mode bar (normal + edit mode)
    Reuses global .mode-bar / .mode-btn / .btn. Only edit-mode extras here.

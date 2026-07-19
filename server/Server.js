@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 /**
  * Matter Automation Server
  * Node.js middleware between protocol servers and routine system

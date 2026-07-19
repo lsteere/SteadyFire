@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 // ============================================================================
 // YoLink published-API catalog importer  (OFFLINE DEV TOOL — not runtime)
 // ============================================================================

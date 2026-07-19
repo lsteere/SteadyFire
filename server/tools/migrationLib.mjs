@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 // ============================================================================
 // Shared helpers for the migration-authoring CLIs (new-migration,
 // diff-migration, dump-and-reload-migration). Not runtime code — dev tooling only.

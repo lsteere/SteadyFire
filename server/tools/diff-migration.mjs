@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 // ============================================================================
 // diff-migration — compare live DB against a backup and generate surgical
 // migrations (UPDATE/INSERT/DELETE) for ONLY the changed rows.

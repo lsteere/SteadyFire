@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 import { useEffect } from 'react';
 
 // Body scroll lock, ref-counted at module scope so multiple simultaneously

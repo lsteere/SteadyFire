@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
 // Post a single message to the AI conversation from the wrapper (e.g. a
 // failure / out-of-tokens notice) — independent of the agent process, which may
 // have died. Uses the ai-agent token from .env via `node --env-file`.
