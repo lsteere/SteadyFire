@@ -747,7 +747,10 @@ export class Watch {
             source:          'system',
             target_cid:      source.source_cid,
             new_value:       fired_label,
-            initiated_by:    'watch',
+            // A clock-driven fire is attributed to 'schedule' (not 'watch'), so the
+            // event log shows the schedule icon on the routine's device changes.
+            // 'schedule' is an autonomous origin — see DeviceService._AUTONOMOUS_ORIGINS.
+            initiated_by:    'schedule',
             metadata:        { watch_name: watch.name, schedule: fired_label },
         });
 
@@ -756,7 +759,7 @@ export class Watch {
         // schedule program acts on its target set via groups, not '@watch'.
         const context = {
             routine_cid:             null,
-            origin:                  'watch',
+            origin:                  'schedule',
             run_by:            watch.watch_cid,
             source_cluster_cid:  null,
             source_attribute_id: null,

@@ -22,7 +22,7 @@ import { parseId } from '../../../shared/cid.js';
 import { formatAttributeValue, serviceLabel, locationPathFull } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from './pageServiceDetail.module.css';
 
 function formatEventTime(timestamp, settings) {
@@ -51,6 +51,7 @@ const ORIGIN_META = {
     curve:    { Icon: CurveIcon,      labelKey: 'detail.origin_curve' },
     'curve-follow': { Icon: CurveIcon, labelKey: 'detail.origin_curve' },
     watch:  { Icon: WatchIcon,    labelKey: 'detail.origin_watch', viaRoutine: true },
+    schedule: { Icon: ScheduleIcon,   labelKey: 'detail.origin_schedule', viaRoutine: true },
     mode:     { Icon: ModeIcon,       labelKey: 'detail.origin_mode',    viaRoutine: true },
     device:   { Icon: null,           labelKey: 'detail.origin_device' },
 };

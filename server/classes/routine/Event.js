@@ -329,7 +329,7 @@ export class Event {
             // A physical/in-app ON also brings the light up at its configured
             // brightness-by-time-of-day (the server couldn't pre-set it; follow up).
             await this.app.DeviceService.applyConfiguredLevelOnPhysicalOn(cluster_cid, new_value, initiated_by);
-        } else if (initiated_by === 'watch' || initiated_by === 'routine' || initiated_by === 'mode') {
+        } else if (initiated_by === 'watch' || initiated_by === 'schedule' || initiated_by === 'routine' || initiated_by === 'mode') {
             this.app.DeviceService.recordAutoOnOffState(cluster_cid, new_value);
         }
 

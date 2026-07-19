@@ -358,6 +358,7 @@
   "detail.origin_routine": "Routine",
   "detail.origin_curve": "Curve",
   "detail.origin_watch": "Watch",
+  "detail.origin_schedule": "Schedule",
   "detail.origin_mode": "Mode",
   "detail.origin_device": "Device",
   "detail.hold_engaged": "Hold engaged",

@@ -713,7 +713,7 @@ export class DeviceService {
      *  yields to a held service. (The one-shot activation swap uses 'curve', which
      *  is NOT suppressed: it only ever completes a manual/routine on the user just
      *  asked for.) */
-    static _AUTONOMOUS_ORIGINS = ['watch', 'routine', 'mode', 'curve-follow'];
+    static _AUTONOMOUS_ORIGINS = ['watch', 'schedule', 'routine', 'mode', 'curve-follow'];
 
     /** user_override_seconds sentinel selecting the indefinite toggle latch. */
     static OVERRIDE_TOGGLE = -1;
