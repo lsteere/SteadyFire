@@ -454,6 +454,11 @@ header h1 {
 .drawer-item:hover         { background: var(--surface); }
 .drawer-item.active        { color: var(--accent); --icon-color: currentColor; }
 .drawer-item--spread       { justify-content: space-between; }
+/* .drawer-item is a single-line nav row (white-space: nowrap). This opts a row
+   back into wrapping where it's reused as a block of prose — overflow-wrap
+   also breaks unspaced tokens (version strings, shell paths) that would
+   otherwise run past the card edge on a phone. */
+.drawer-item--wrap         { white-space: normal; overflow-wrap: anywhere; }
 
 /* Behaviors lens: rows that directly act on the subject read bright, while the
    supporting context rows (nested routines/alerts, invokers) are muted. Scoped

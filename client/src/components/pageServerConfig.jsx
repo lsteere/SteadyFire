@@ -853,7 +853,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 {sysInfo.appVersion && (
                     <div className="card">
                         <div className="drawer-section-title font-lg dim">{t('matter.system_section')}</div>
-                        <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                        <div className="drawer-item drawer-item--wrap" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
                             <span className="font-md" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                 {t('matter.version_line', { app: sysInfo.appVersion, schema: sysInfo.schemaVersion })}
                                 {sysInfo.updateAvailable && <UpdateBadge version={sysInfo.latestVersion} />}
