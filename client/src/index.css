@@ -996,15 +996,6 @@ header h1 {
     gap: 10px 20px;
 }
 
-/* Brand-logo <img> icons inside the subsystem row render at the same box as
-   the monochrome glyphs (which take a size prop). */
-.subsystem-icons .subsystem-icon-img {
-    width: var(--icon-size-lg);
-    height: var(--icon-size-lg);
-    display: block;
-    object-fit: contain;
-}
-
 /* Favorites lists are nested full-width blocks inside the card-grid flow;
    they masonry-pack their own cards with the same column breakpoints. */
 .fav-list {
@@ -1035,9 +1026,10 @@ header h1 {
     .fav-list { column-count: 4; }
 }
 
-/* ── Card status/badge icon (Matter/Thread logo, protocol text) ── */
-/* Sized at --icon-size so these <img> logos line up with the WiFi / battery
-   Glyph badges beside them in the identity row (all default to ICON_SIZE). */
+/* ── Card status/badge text fallback (unknown protocol label) ── */
+/* The protocol/Thread badges are Glyphs now; this styles only the text <span>
+   ProtoBadge falls back to for an unknown protocol, sized to line up with the
+   WiFi / battery Glyph badges beside it in the identity row (ICON_SIZE). */
 .card-icon {
     height: var(--icon-size);
     width: auto;

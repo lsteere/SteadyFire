@@ -56,20 +56,20 @@ const STATES = {
     not_configured: { color: '#5a6169', ink: '#cfd3d6', glyph: '–' },
 };
 
-// Subsystem icons render at the large token; the brand-logo <img>s are sized to
-// the matching --icon-size-lg CSS var, so JS and CSS stay on one value.
+// Subsystem icons render at the large token — all glyphs now, sized by the
+// size prop off the shared ICON_SIZE_LG constant.
 const ICON_PX = ICON_SIZE_LG;
 // Status pip = a corner badge, the canonical use of the small token.
 const PIP_PX  = ICON_SIZE_SM;
 
-// Subsystem identity icon. Brand logos render as <img> (multicolor, not
-// tintable); the generic ones are monochrome glyphs that inherit the strip's
-// near-white text color via currentColor.
+// Subsystem identity icon. Every one is now a line-art glyph sized to the large
+// token and coloured through currentColor (--icon-color), so the protocol badges
+// sit uniformly beside the generic ones.
 function SubsystemIcon({ subKey }) {
     switch (subKey) {
-        case 'matter':        return <ProtoBadge protocol="Matter" className="subsystem-icon-img" />;
-        case 'yolink':        return <ProtoBadge protocol="YoLink" className="subsystem-icon-img" />;
-        case 'border_router': return <ThreadBadge isThread className="subsystem-icon-img" />;
+        case 'matter':        return <ProtoBadge protocol="Matter" size={ICON_PX} />;
+        case 'yolink':        return <ProtoBadge protocol="YoLink" size={ICON_PX} />;
+        case 'border_router': return <ThreadBadge isThread size={ICON_PX} />;
         case 'bluetooth':     return <BluetoothIcon size={ICON_PX} />;
         case 'network':       return <NetworkIcon   size={ICON_PX} />;
         case 'database':      return <DatabaseIcon  size={ICON_PX} />;

@@ -9,24 +9,22 @@
 //
 // Four categories:
 //   1. Action/UI icons  — local inline-SVG components (currentColor, sizable)
-//   2. Protocol icons   — getProtocolIcon(name) / ProtoBadge for Matter etc.
+//   2. Protocol icons   — ProtoBadge / ThreadBadge for Matter, YoLink, Thread
 //   3. Mode icons       — getModeIcon(name) resolves an SVG URL from images/icons/
 //   4. Endpoint icons   — getEndpointIcon(systemName, hotValue) resolves hot/cold SVG
 //
 // Glyph artwork lives in images/icons/system/*.svg — one cleaned file per glyph,
 // loaded at build time and resolved by name through _FILE_MAP + _d(). To add or
 // swap an icon: drop its .svg in system/, run scripts/normalize-icons.mjs, add a
-// _FILE_MAP entry, and wire a named export. Brand logos (Matter/Thread) and
-// data-driven sets (mode, endpoint/service) stay file-based via <img>.
+// _FILE_MAP entry, and wire a named export. The protocol badges are ordinary
+// glyphs too (line-art, currentColor); only the data-driven sets (mode,
+// endpoint/service) stay file-based via <img>, since those are multicolor art.
 //
 // ICON ARTWORK CREDIT: the glyphs are from several icon sets (Lucide/Feather,
 // Bootstrap, Microsoft, Iconscout). Full per-source license text and required
 // notices are in ../../../THIRD_PARTY_LICENSES.md — keep it in sync when adding or
-// removing vendored artwork.
-
-import matterLogoSvg from '../../images/icons/system/matter-logo.svg';
-import threadLogoSvg from '../../images/icons/system/thread-logo.svg';
-import yolinkLogoSvg from '../../images/icons/system/yolink-logo.svg';
+// removing vendored artwork. The protocol lettermarks (Matter/Thread/YoLink) are
+// our own placeholders, not vendored — see their .svg headers.
 
 // The app's icon sizes — THE single source of truth for every icon size in
 // the app. Every icon renders at one of these, whether it's an inline <svg>
@@ -48,10 +46,14 @@ export const ICON_SIZE    = 23;
 export const ICON_SIZE_SM = 18;
 export const ICON_SIZE_LG = 30;
 const _STROKE = 1.5;
+// The protocol lettermarks (Matter/Thread/YoLink) are simple 1–2 stroke letters,
+// so they carry a heavier weight than the detailed UI glyphs and read as solid
+// badges. One value, shared by ProtoBadge and ThreadBadge.
+const _PROTO_STROKE = 2.5;
 
 // Mirror the size constants into CSS custom properties so CSS-sized icons
-// (.card-icon, .btn-icon--small, .mode-btn-icon, .mode-card-icon,
-// .subsystem-icon-img) resolve to the exact same values as the JS `size` prop.
+// (.card-icon, .btn-icon--small, .mode-btn-icon, .mode-card-icon)
+// resolve to the exact same values as the JS `size` prop.
 // Called once at boot from main.jsx — no CSS-side literal exists, so there's
 // nothing to keep in sync.
 export function applyIconSizeVars(root = document.documentElement) {
@@ -169,6 +171,10 @@ const _FILE_MAP = {
     SliderVertical:      'git-commit-vertical',
     Repeat:              'repeat',
     Info:                'info',
+    // Protocol badge lettermarks (our own placeholders, not vendored logos)
+    MatterLogo:          'matter-logo',
+    ThreadLogo:          'thread-logo',
+    YoLinkLogo:          'yolink-logo',
 };
 
 // Pulls the inner markup out of a raw <svg> string. The files are pre-cleaned
@@ -331,41 +337,43 @@ export function WifiIcon({ rssi, protocol, size = ICON_SIZE }) {
 }
 
 // ── Protocol icons ────────────────────────────────────────────────────────────
-// getProtocolIcon(protocol) returns an image URL for known protocols, or null.
-// ProtoBadge renders the icon as an <img>, or falls back to a text <span>.
+// ProtoBadge / ThreadBadge render the protocol lettermark as an ordinary Glyph —
+// line-art in currentColor, so it inherits --icon-color and sits identically
+// beside the Wi-Fi / battery glyphs in the same badge row. Unknown protocols
+// fall back to a text label (styled by .card-icon).
 
-const _PROTOCOL_ICONS = {
-    Matter: matterLogoSvg,
-    YoLink: yolinkLogoSvg,
+const _PROTOCOL_GLYPHS = {
+    Matter: 'MatterLogo',
+    YoLink: 'YoLinkLogo',
 };
 
-export function getProtocolIcon(protocol) {
-    return _PROTOCOL_ICONS[protocol] ?? null;
+export function ProtoBadge({ protocol, size = ICON_SIZE, className }) {
+    const key = _PROTOCOL_GLYPHS[protocol];
+    if (key) return <Glyph d={_d(key)} size={size} strokeWidth={_PROTO_STROKE} className={className} />;
+    return <span className={className ?? 'card-icon'}>{protocol}</span>;
 }
 
-export function ProtoBadge({ protocol, className = 'card-icon' }) {
-    const src = getProtocolIcon(protocol);
-    if (src) return <img src={src} className={className} alt={protocol} />;
-    return <span className={className}>{protocol}</span>;
-}
-
-// ThreadBadge renders the Thread logo for devices on a Thread network. When the
-// node takes part in mesh routing it carries a small "repeat" pip in the corner,
-// coloured by its role: amber = 'active' (Router/Leader, forwarding traffic now),
-// sage = 'standby' (REED, router-capable and promoted only when the mesh needs
-// it). The pip is a distinct glyph shape and the tooltip names the state, so the
-// distinction never leans on hue alone. repeaterRole null → no pip.
-export function ThreadBadge({ isThread, repeaterRole = null, className = 'card-icon' }) {
+// ThreadBadge renders the Thread lettermark for devices on a Thread network. When
+// the node takes part in mesh routing it carries a small "repeat" pip in the
+// corner, coloured by its role: amber = 'active' (Router/Leader, forwarding
+// traffic now), sage = 'standby' (REED, router-capable and promoted only when the
+// mesh needs it). The pip is a distinct glyph shape and the tooltip names the
+// state, so the distinction never leans on hue alone. repeaterRole null → no pip.
+export function ThreadBadge({ isThread, repeaterRole = null, size = ICON_SIZE, className }) {
     if (!isThread) return null;
     if (repeaterRole !== 'active' && repeaterRole !== 'standby') {
-        return <img src={threadLogoSvg} className={className} alt="Thread" title="Thread" />;
+        return (
+            <span title="Thread" style={{ display: 'inline-flex' }}>
+                <Glyph d={_d('ThreadLogo')} size={size} strokeWidth={_PROTO_STROKE} className={className} />
+            </span>
+        );
     }
     const label = repeaterRole === 'active'
         ? 'Thread repeater (active)'
         : 'Thread repeater (standby)';
     return (
         <span className={`thread-badge--repeater thread-badge--repeater-${repeaterRole}`} title={label} aria-label={label}>
-            <img src={threadLogoSvg} className={className} alt="" />
+            <Glyph d={_d('ThreadLogo')} size={size} strokeWidth={_PROTO_STROKE} className={className} />
             <span className="thread-repeater-pip" aria-hidden="true">
                 <Glyph d={_d('Repeat')} size={10} strokeWidth={2.5} />
             </span>
