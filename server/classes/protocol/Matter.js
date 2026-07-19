@@ -632,8 +632,9 @@ export class Matter extends ProtocolAdapter {
      *
      * Each live reading is routed through Event.onEndpointAttributeChange() — the
      * same path a real device push takes — so state refresh and the telemetry
-     * write (for any attribute flagged is_telemetry + log_changes) are reused, not
-     * duplicated. RSSI carries suppress_watch, so watch evaluation is a no-op.
+     * write (for any attribute flagged is_telemetry) are reused, not duplicated.
+     * Watch evaluation still runs on the reading, but no watch targets RSSI, so
+     * it is a no-op — there is no watch-suppression flag involved.
      *
      * Only nodes whose diagnostics cluster is already in the in-memory index are
      * polled: that's the Wi-Fi vs Thread filter (Thread nodes expose cluster 53

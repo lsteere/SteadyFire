@@ -48,6 +48,21 @@ export function requireParams(params, fields) {
     }
 }
 
+// Minimum length for any password the user sets. Single source of truth so the
+// invite/bootstrap claim path and the self-service change path share one policy.
+export const MIN_PASSWORD_LENGTH = 8;
+
+// Enforce the password policy on a NEW password (set or change). Both credential
+// entry points call this so the strength requirement can never drift between
+// them — an earlier gap let the invite/bootstrap set-password path accept an
+// empty or trivially short password while the change path required >= 8.
+export function validateNewPassword(new_password) {
+    if (typeof new_password !== 'string' || new_password.length < MIN_PASSWORD_LENGTH) {
+        throw new CommandError(ERRORS.INVALID_REQUEST,
+            `Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+    }
+}
+
 // Guard for Matter-only operations (commissioning, Wi-Fi / Thread credentials).
 // When the Matter adapter is disabled via config, app.Matter is null — throw a
 // clean, typed error instead of a raw TypeError.

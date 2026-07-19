@@ -1,11 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, requireSelfOrAdmin, isBootstrapWindow } from './_shared.js';
+import { CommandError, requireParams, requireSelfOrAdmin, isBootstrapWindow, validateNewPassword } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS, CAP, DISCLAIMER_VERSION } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
 import bcrypt from 'bcrypt';
 import path from 'path';
+
+// A deliberately vague failure for a bad email OR a bad password, so the login
+// response can't be used to tell a registered email from an unregistered one
+// (account enumeration). Paired with _burnPasswordCompare() below so the two
+// paths also match on timing.
+const _LOGIN_FAILED = 'Invalid email or password';
+
+// Spend the same ~bcrypt time on the unknown-email path that a real password
+// check costs, so response timing can't distinguish the two either. The decoy
+// hash is computed once, lazily; its value never matches any real password.
+let _decoyHashPromise = null;
+async function _burnPasswordCompare(password) {
+    if (!_decoyHashPromise) _decoyHashPromise = bcrypt.hash('decoy-not-a-real-password', 12);
+    try { await bcrypt.compare(String(password ?? ''), await _decoyHashPromise); }
+    catch { /* timing equalizer only — result is discarded */ }
+}
 
 // ============================================================================
 // USER HANDLERS — user account and settings
@@ -214,18 +230,23 @@ export function userHandlers(app) {
             const bootstrap = await isBootstrapWindow(app);
 
             if (!user) {
-                // Invite-only: an unknown email is rejected once the system is
-                // live. Only during genuine first-run bootstrap do we mint the
-                // very first account from this email and hand it the full owner
-                // role, then send it to password setup.
-                if (!bootstrap) {
-                    throw new CommandError(ERRORS.NOT_FOUND, 'User not found');
+                // First-run bootstrap mints the very first account from this
+                // email and hands it the full owner role, then sends it to
+                // password setup.
+                if (bootstrap) {
+                    user = await app.User.getOrCreateByEmail(email);
+                    // Top tier of the role ladder (dev ⊃ admin ⊃ user) — the
+                    // box's first account is its owner/developer.
+                    await app.User.updateRole(user.user_id, 'dev');
+                    return { needs_password_setup: true, user_id: user.user_id };
                 }
-                user = await app.User.getOrCreateByEmail(email);
-                // Top tier of the role ladder (dev ⊃ admin ⊃ user) — the
-                // box's first account is its owner/developer.
-                await app.User.updateRole(user.user_id, 'dev');
-                return { needs_password_setup: true, user_id: user.user_id };
+                // Live system: an unknown email must be INDISTINGUISHABLE from a
+                // valid email with the wrong password — same required params,
+                // same bcrypt cost, same error — so login can't enumerate which
+                // emails have accounts.
+                requireParams(params, ['password']);
+                await _burnPasswordCompare(params.password);
+                throw new CommandError(ERRORS.FORBIDDEN, _LOGIN_FAILED);
             }
 
             if (user.password_hash == null) {
@@ -243,7 +264,8 @@ export function userHandlers(app) {
             requireParams(params, ['password']);
             const valid = await bcrypt.compare(params.password, user.password_hash);
             if (!valid) {
-                throw new CommandError(ERRORS.FORBIDDEN, 'Invalid password');
+                // Same generic error as the unknown-email path above — see _LOGIN_FAILED.
+                throw new CommandError(ERRORS.FORBIDDEN, _LOGIN_FAILED);
             }
 
             const token = await app.Session.createToken(user.user_id);
@@ -252,6 +274,7 @@ export function userHandlers(app) {
 
         [COMMANDS.USER_SET_PASSWORD]: async (params) => {
             requireParams(params, ['new_password']);
+            validateNewPassword(params.new_password);
 
             // Two ways in:
             //   1. invite_token — the normal path; the token identifies the user,
@@ -325,10 +348,7 @@ export function userHandlers(app) {
                 throw new CommandError(ERRORS.FORBIDDEN, 'Current password is incorrect');
             }
 
-            if (typeof params.new_password !== 'string' || params.new_password.length < 8) {
-                throw new CommandError(ERRORS.INVALID_REQUEST,
-                    'New password must be at least 8 characters');
-            }
+            validateNewPassword(params.new_password);
 
             const hash = await bcrypt.hash(params.new_password, 12);
             await app.Database.run(
