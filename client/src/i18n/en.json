@@ -926,6 +926,8 @@
   "matter.system_section": "System",
   "matter.version_line": "Rapidfyer server v{app} · schema v{schema}",
   "matter.app_update_hint": "To install it, run on the server: sudo bash /opt/rapidfyer/current/deploy/update.sh",
+  "matter.license_line": "© 2026 Larry Steere · AGPL-3.0-or-later ·",
+  "matter.source_link": "Source code",
   "matter.thread_section": "Thread Network",
   "matter.dataset_label": "Operational Dataset",
   "matter.set_masked": "●●●●●●●●  (set)",

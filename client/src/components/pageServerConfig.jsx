@@ -248,7 +248,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
     const [loadError, setLoadError] = useState(null);
     const [configRef, setConfigRef] = useState(null);
     const [envFlags,  setEnvFlags]  = useState({ email_password_is_set: false, db_password_is_set: false });
-    const [sysInfo,   setSysInfo]   = useState({ appVersion: null, latestVersion: null, updateAvailable: false, schemaVersion: null });
+    const [sysInfo,   setSysInfo]   = useState({ appVersion: null, latestVersion: null, updateAvailable: false, schemaVersion: null, sourceRepo: null });
 
     // Draft state — one object per section
     const [dbDraft,      setDbDraft]      = useState({});
@@ -368,6 +368,9 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     latestVersion:   result.app_latest_version   ?? null,
                     updateAvailable: result.app_update_available ?? false,
                     schemaVersion:   result.schema_version       ?? null,
+                    // AGPL s13 source link — a fork running modified code points
+                    // this at its own repo via update_check.repo.
+                    sourceRepo:      c.update_check?.repo ?? 'lsteere/RapidFyer',
                 });
                 setDbDraft     ({
                     host:     c.db?.host     ?? '',
@@ -857,6 +860,18 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     {t('matter.app_update_hint')}
                                 </span>
                             )}
+                            {/* AGPL s13: remote users must be offered the source. */}
+                            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                {t('matter.license_line')}{' '}
+                                <a
+                                    href={`https://github.com/${sysInfo.sourceRepo}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{ color: 'var(--accent)' }}
+                                >
+                                    {t('matter.source_link')}
+                                </a>
+                            </span>
                         </div>
                     </div>
                 )}

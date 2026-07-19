@@ -104,8 +104,21 @@ sudo rm -rf /opt/rapidfyer        # removes the database too — back it up firs
 
 ## License
 
-RapidFyer is licensed under [AGPL-3.0-or-later](LICENSE). Third-party code,
-artwork, and data bundled with the project are attributed in
+Copyright © 2026 Larry Steere.
+
+RapidFyer is free software: you can redistribute it and/or modify it under the
+terms of the [GNU Affero General Public License](LICENSE) as published by the
+Free Software Foundation, either version 3 of the License, or (at your option)
+any later version. It is distributed in the hope that it will be useful, but
+**WITHOUT ANY WARRANTY** — without even the implied warranty of merchantability
+or fitness for a particular purpose. See the license for details.
+
+Because RapidFyer is a network-facing application, AGPL section 13 applies: if
+you run a modified version and let others interact with it over a network, you
+must offer those users the corresponding source. The app links to its source
+from **Server Config → System** to make that straightforward.
+
+Third-party code, artwork, and data bundled with the project are attributed in
 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). See the
 [Disclaimer](DISCLAIMER.md) for suitability and liability terms beyond the
 license's own warranty disclaimer.
