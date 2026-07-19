@@ -11,10 +11,7 @@ limitation of liability in Sections 15–16 of the [LICENSE](LICENSE)
 
 ## No warranty
 
-RapidFyer is provided **"as is," with no warranty of any kind**, express or
-implied — including no warranty of merchantability, fitness for a particular
-purpose, or non-infringement. You use it entirely at your own risk.
-
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE!
 ## Not a life-safety, security, or fire/gas-detection system
 
 RapidFyer is **not certified** to any life-safety, security, fire, smoke,
