@@ -7,13 +7,13 @@
 > and the install steps below will be trustworthy. Reading and starring is very welcome
 > in the meantime.
 
-A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices (Matter and YoLink first, with other protocols possible), watches for events through **Watches**, and responds by running **Routines** — a series of Actions you define. It runs on a Raspberry Pi 5 or any mainstream Linux machine, and you drive it from a phone-friendly web app rather than a cloud account — everything runs on your own hardware.
+A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices (Matter and YoLink(Web) first, with other protocols possible),  It runs on a Raspberry Pi 5 or any mainstream Linux machine, and you drive it from a phone-friendly web app rather than a cloud account — everything runs on your own hardware.
 
 Beyond basic on/off, it gives you:
 
 - **Modes** (Home / Away / Sleep …) that change how the house behaves
 - **Schedules** for when things should happen, and **Time-Curves** for values that follow the clock — a light that dims through the evening on its own
-- **User Override**, so operating something by hand pauses automatic control instead of fighting you
+- **User Override**, so operating devices by hand pauses automatic control instead of fighting you
 - **Groups and Kits** to control related devices together
 - **Alerts and notifications** — in-app, email, or spoken aloud
 - **Multiple users** with roles and invitations

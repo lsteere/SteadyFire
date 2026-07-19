@@ -1,51 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!-- Generator: Adobe Illustrator 15.0.0, SVG Export Plug-In  -->
-
-<svg
-   version="1.1"
-   x="0px"
-   y="0px"
-   width="24"
-   height="24"
-   viewBox="0 0 24 24"
-   overflow="visible"
-   enable-background="new 0 0 165 165"
-   xml:space="preserve"
-   id="svg2"
-   sodipodi:docname="thread-logo.svg"
-   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
-   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
-   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
-   xmlns="http://www.w3.org/2000/svg"
-   xmlns:svg="http://www.w3.org/2000/svg"><sodipodi:namedview
-   id="namedview2"
-   pagecolor="#ffffff"
-   bordercolor="#000000"
-   borderopacity="0.25"
-   inkscape:showpageshadow="2"
-   inkscape:pageopacity="0.0"
-   inkscape:pagecheckerboard="0"
-   inkscape:deskcolor="#d1d1d1"
-   inkscape:zoom="16"
-   inkscape:cx="28.21875"
-   inkscape:cy="22"
-   inkscape:window-width="2560"
-   inkscape:window-height="1026"
-   inkscape:window-x="0"
-   inkscape:window-y="0"
-   inkscape:window-maximized="1"
-   inkscape:current-layer="svg2" />
-<defs
-   id="defs1">
-</defs>
-<path
-   fill="#5cc7ac"
-   d="m 12.0425,0.9375 c -5.9855263,0 -10.855,4.9567866 -10.855,11.049369 0,6.051464 4.8039474,10.979856 10.733289,11.046691 V 11.996647 l -3.5528943,-2.68e-4 c -1.0556579,0 -1.915,0.874617 -1.915,1.950275 0,1.074586 0.8593421,1.948935 1.915,1.948935 v 2.40821 c -2.3603947,0 -4.2807894,-1.954829 -4.2807894,-4.357145 0,-2.403388 1.9203947,-4.3587524 4.2807894,-4.3587524 l 3.5528943,5.357e-4 V 8.370135 c 0,-1.9999658 1.598158,-3.6270476 3.5625,-3.6270476 1.964737,0 3.563422,1.6270818 3.563422,3.6270476 0,1.999832 -1.598685,3.627048 -3.563422,3.627048 l -1.196973,-1.34e-4 v 10.800914 c 4.912895,-1.055434 8.61171,-5.501246 8.61171,-10.811094 C 22.898026,5.8942866 18.028289,0.9375 12.0425,0.9375 Z"
-   id="path1"
-   style="stroke-width:0.132753" />
-<path
-   fill="#5cc7ac"
-   d="m 16.680658,8.370135 c 0,-0.6718342 -0.537105,-1.2185701 -1.197369,-1.2185701 -0.659868,0 -1.196973,0.5467359 -1.196973,1.2185701 v 1.2184362 l 1.196973,1.34e-4 c 0.660264,0 1.197369,-0.546602 1.197369,-1.2185702 z"
-   id="path2"
-   style="stroke-width:0.132753" />
+<!-- PLACEHOLDER mark for the Thread protocol badge — a generic "T" lettermark,
+     not the official Thread logo (which is a trademark we have no licence to
+     use). Replace this file only with a mark we are permitted to ship; no code
+     change needed, ProtoBadge resolves it by the protocol name. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none">
+  <rect x="1" y="1" width="22" height="22" rx="5" fill="#5dc6b2" />
+  <path d="M7 7 L17 7 M12 7 L12 17.5"
+        stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
 </svg>
