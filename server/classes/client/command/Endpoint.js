@@ -33,10 +33,9 @@ export function endpointHandlers(app) {
             // Pre-compute per-node derived values to avoid recomputing per endpoint
             const nodeData = {};
             for (const [node_cid, node] of Object.entries(allNodes)) {
-                const wifi_cluster = allClusters[`${node_cid}.0.54`];
                 const has_commands = Object.values(allEndpoints)
                     .filter(ep => ep.endpoint_cid.startsWith(node_cid + '.')
-                        && ep.endpoint_id > 0)
+                        && !app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id))
                     .some(ep => Object.values(allClusters)
                         .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
                         .some(cl =>
@@ -53,7 +52,7 @@ export function endpointHandlers(app) {
                     status:       node.status,
                     is_bridge:    node.is_bridge,
                     protocol:     node.protocol,
-                    wifi_rssi:    wifi_cluster?.getAttribute(4) ?? null,
+                    wifi_rssi:    app.DeviceService.getWifiRssi(node_cid, node.protocol),
                     has_commands,
                 };
             }

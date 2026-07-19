@@ -89,6 +89,45 @@ export class Dictionaries {
     }
 
     /**
+     * Does this endpoint type represent the NODE ITSELF rather than anything it
+     * does? Only the root/administrative type (endpoint_type_dict.class 'Node')
+     * qualifies. Such an endpoint must never become a service row.
+     *
+     * This replaces per-protocol conventions like "endpoint 0 is the root" —
+     * a Matter detail that has no business outside Matter.js and says nothing
+     * about how other protocols number their endpoints.
+     *
+     * @param {string} protocol
+     * @param {number} endpoint_type_id
+     * @returns {boolean}
+     */
+    isNodeEndpointType(protocol, endpoint_type_id) {
+        return this.ENDPOINT_TYPE_DICT?.[protocol]?.[endpoint_type_id]?.class === 'Node';
+    }
+
+    /**
+     * Is this endpoint type a good stand-in for the whole device when naming it?
+     *
+     * Narrower than isNodeEndpointType, and deliberately so — the two answer
+     * different questions. scope 'Node' types describe the device rather than a
+     * capability of it (PowerSource, OTARequestor/Provider, ElectricalSensor),
+     * so naming a device after one gives "Power Source" or "Electrical Sensor"
+     * where the product name would have read far better. Some of them are still
+     * legitimate services in their own right, which is why they are filtered
+     * here and not by isNodeEndpointType.
+     *
+     * Unseeded types (scope null) count as representative: a type we haven't
+     * classified yet is far more likely to be a real service than plumbing.
+     *
+     * @param {string} protocol
+     * @param {number} endpoint_type_id
+     * @returns {boolean}
+     */
+    isRepresentativeEndpointType(protocol, endpoint_type_id) {
+        return this.ENDPOINT_TYPE_DICT?.[protocol]?.[endpoint_type_id]?.scope !== 'Node';
+    }
+
+    /**
      * Load a database table into a nested in-memory map and store it as an
      * UPPERCASE property on this instance (e.g. attribute_dict →
      * this.ATTRIBUTE_DICT).

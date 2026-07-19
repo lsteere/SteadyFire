@@ -334,10 +334,12 @@ export function deviceHandlers(app) {
 
             const allClusters = app.DeviceService.getAllClusters();
 
-            // Find first user-facing endpoint (endpoint_id > 0) with the Identify cluster (id=3)
+            // Find first user-facing endpoint with the Identify cluster (id=3) —
+            // skip the node's administrative root endpoint, which also carries one.
             const identifyCluster = Object.values(allClusters).find(cl => {
                 if (!cl.cluster_cid.startsWith(node.node_cid + '.') || cl.cluster_id !== 3) return false;
-                return parseId(cl.cluster_cid).endpoint_id > 0;
+                const ep = app.DeviceService.getEndpoint(parseId(cl.cluster_cid).endpoint_cid);
+                return ep && !app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id);
             });
 
             if (!identifyCluster) {
@@ -467,7 +469,7 @@ export function deviceHandlers(app) {
             // buildPrimaryAttrs so every extra (thermostat setpoints, telemetry
             // readings, …) is covered, not just each cluster's primary attribute.
             for (const ep of Object.values(allEndpoints)) {
-                if (ep.endpoint_id === 0) continue;  // skip root endpoint — not user-facing
+                if (app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id)) continue;  // skip administrative root — not user-facing
 
                 for (const attr of app.Device.buildPrimaryAttrs(ep, allClusters, attrDict)) {
                     if (attr.value === null || attr.value === undefined) continue;

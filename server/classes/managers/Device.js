@@ -110,8 +110,11 @@ export class Device {
         // ----------------------------------------------------------------
         const groupings = [];
 
+        // Root/administrative endpoints never become services, on any protocol.
+        const Dict = this.App.Dictionaries;
+
         if (node.is_bridge) {
-            const endpointTypeDict = this.App.Dictionaries?.ENDPOINT_TYPE_DICT;
+            const endpointTypeDict = Dict?.ENDPOINT_TYPE_DICT;
             const aggregatorTypeId = Object.values(endpointTypeDict?.[node.protocol] ?? {})
                 .find(e => e.name === 'Aggregator')?.endpoint_type_id ?? null;
             const aggregator = aggregatorTypeId != null
@@ -128,7 +131,7 @@ export class Device {
             }
 
             for (const ep of endpoints) {
-                if (ep.endpoint_id <= 0) continue;
+                if (Dict?.isNodeEndpointType(node.protocol, ep.endpoint_type_id)) continue;
                 if (aggregator && ep.endpoint_cid === aggregator.endpoint_cid) continue;
                 groupings.push({
                     key:          `ep:${ep.endpoint_cid}`,
@@ -137,7 +140,7 @@ export class Device {
                 });
             }
         } else {
-            const serviceEps = endpoints.filter(ep => ep.endpoint_id > 0);
+            const serviceEps = endpoints.filter(ep => !Dict?.isNodeEndpointType(node.protocol, ep.endpoint_type_id));
             if (serviceEps.length > 0) {
                 groupings.push({
                     key:          `node:${node.node_cid}`,
@@ -582,7 +585,7 @@ export class Device {
      * @returns {boolean}
      */
     hasWatchAttrs(ep, allClusters, attrDict) {
-        return ep.endpoint_id > 0 && Object.values(allClusters)
+        return !this.App.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id) && Object.values(allClusters)
             .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
             .some(cl => cl.getAttributeIds().some(attr_id =>
                 !attrDict?.[ep.protocol]?.[cl.cluster_id]?.[attr_id]?.suppress_watch));

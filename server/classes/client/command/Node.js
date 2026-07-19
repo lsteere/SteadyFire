@@ -26,8 +26,8 @@ export function nodeHandlers(app) {
                     .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.'))
                     .map(ep => {
                         // Collect primary attributes (attribute_id=0) for this endpoint's clusters.
-                        // Skip endpoint 0 — it is the administrative root endpoint, not user-facing.
-                        const primary_attrs = ep.endpoint_id === 0 ? [] : Object.values(allClusters)
+                        // Skip the administrative root endpoint — not user-facing.
+                        const primary_attrs = app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id) ? [] : Object.values(allClusters)
                             .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.') && cl.hasAttribute(0))
                             .map(cl => ({
                                 cluster_cid:   cl.cluster_cid,
@@ -52,13 +52,14 @@ export function nodeHandlers(app) {
                         };
                     });
 
-                // WiFi RSSI from cluster 54 (WiFi Network Diagnostics), attribute 4, on endpoint 0
-                const wifi_cluster = allClusters[node.node_cid + '.0.54'];
-                const wifi_rssi    = wifi_cluster?.getAttribute(4) ?? null;
+                // Signal strength — resolved protocol-agnostically (cluster/attr
+                // by name, any endpoint) rather than assuming Matter's cluster 54
+                // on the root endpoint.
+                const wifi_rssi = app.DeviceService.getWifiRssi(node.node_cid, node.protocol);
 
                 const has_commands = Object.values(allEndpoints)
                     .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.')
-                        && ep.endpoint_id > 0)
+                        && !app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id))
                     .some(ep => Object.values(allClusters)
                         .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
                         .some(cl =>
@@ -104,7 +105,7 @@ export function nodeHandlers(app) {
             const endpoints = Object.values(allEndpoints)
                 .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.'))
                 .map(ep => {
-                    const primary_attrs = ep.endpoint_id === 0 ? [] : Object.values(allClusters)
+                    const primary_attrs = app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id) ? [] : Object.values(allClusters)
                         .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.') && cl.hasAttribute(0))
                         .map(cl => ({
                             cluster_id:  cl.cluster_id,
@@ -266,7 +267,7 @@ export function nodeHandlers(app) {
 
             const nodeEndpoints = Object.values(allEndpoints)
                 .filter(ep => {
-                    if (!ep.endpoint_cid.startsWith(node.node_cid + '.') || ep.endpoint_id === 0) return false;
+                    if (!ep.endpoint_cid.startsWith(node.node_cid + '.') || app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id)) return false;
                     if (params.endpoint_cid) return ep.endpoint_cid === params.endpoint_cid;
                     return true;
                 })

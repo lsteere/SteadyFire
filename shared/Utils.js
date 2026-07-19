@@ -113,10 +113,15 @@ export async function cidName(app, cid) {
         segments.push(_endpointTypeLabel(Endpoint));
     } else if (depth === 3) {
         if (!DS?.getNode?.(node_cid)) return cid;
-        // A node self-labels from its (first) service's type — matching the
-        // device label — falling back to product/vendor, then the protocol.
+        // A node self-labels from its first REPRESENTATIVE service's type —
+        // matching the device label — falling back to product/vendor, then the
+        // protocol. getEndpointsByNode is the raw index, so it still holds the
+        // root/administrative endpoint and the node-scoped utility types; taking
+        // [0] blindly labelled every Matter node after its root endpoint
+        // ("Root Node"), since that endpoint sorts first on every node.
         const Node = DS.getNode(node_cid);
-        const Endpoint = DS.getEndpointsByNode?.(node_cid)?.[0];
+        const Endpoint = DS.getEndpointsByNode?.(node_cid)
+            ?.find(ep => dict?.isRepresentativeEndpointType?.(protocol, ep.endpoint_type_id));
         segments.push(
             (Endpoint && _endpointTypeLabel(Endpoint) !== 'Service' && _endpointTypeLabel(Endpoint))
             || Node.product_name || Node.vendor_name || protocol
@@ -147,7 +152,7 @@ export async function cidName(app, cid) {
         );
     }
 
-    return segments.join('-');
+    return segments.join(' - ');
 }
 
 /**
