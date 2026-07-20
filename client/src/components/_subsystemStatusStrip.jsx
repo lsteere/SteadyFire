@@ -150,7 +150,7 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                                 style={{
                                     position: 'absolute', right: -5, bottom: -5,
                                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                                    width: PIP_PX, height: PIP_PX, borderRadius: '50%',
+                                    width: PIP_PX, height: PIP_PX, borderRadius: 'var(--radius-round)',
                                     background: s.color, color: s.ink,
                                     // Ring matches the page background so the pip
                                     // reads as a cutout over the icon on any theme.

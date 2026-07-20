@@ -50,7 +50,7 @@
     color: var(--text-muted);
     cursor: pointer;
     padding: var(--space-2) var(--space-4);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
 }
 .crumb:hover    { color: var(--text); background: var(--surface); }
 .crumbActive    { color: var(--text); cursor: default; }

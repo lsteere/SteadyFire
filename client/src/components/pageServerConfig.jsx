@@ -1024,7 +1024,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                         color:      adapter.up ? 'var(--success, #16a34a)' : 'var(--text-muted)',
                                         background: adapter.up ? 'rgba(22,163,74,0.1)'     : 'transparent',
                                         border:     `1px solid ${adapter.up ? 'rgba(22,163,74,0.3)' : 'var(--border)'}`,
-                                        borderRadius: 4, padding: 'var(--space-2) var(--space-6)',
+                                        borderRadius: 'var(--radius-sm)', padding: 'var(--space-2) var(--space-6)',
                                     }}>
                                         {adapter.up ? 'UP' : 'DOWN'}
                                     </span>
@@ -1057,7 +1057,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             {btPermErr && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)',
                                     background: 'var(--bg)', border: '1px solid var(--border)',
-                                    borderRadius: 6, padding: 'var(--space-10) var(--space-12)', fontSize: '0.85rem' }}>
+                                    borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: '0.85rem' }}>
                                     <span style={{ color: 'var(--danger)' }}>{t('serverconfig.bt_perm_denied')}</span>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                                         <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
@@ -1077,7 +1077,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             {btSetupErr && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)',
                                     background: 'var(--bg)', border: '1px solid var(--border)',
-                                    borderRadius: 6, padding: 'var(--space-10) var(--space-12)', fontSize: '0.85rem' }}>
+                                    borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: '0.85rem' }}>
                                     <span style={{ color: 'var(--danger)' }}>{t('serverconfig.bt_setup_required')}</span>
                                     {[
                                         `sudo sed -i '/^\\[Service\\]/a EnvironmentFile=-${btSetup?.envFile ?? ''}' ${btSetup?.service ?? ''}`,
@@ -1263,7 +1263,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     title={is_default ? t('serverconfig.default_device') : t('serverconfig.set_default')}
                                     onClick={() => setDefaultDeviceId(prev => prev === device.id ? null : device.id)}
                                     style={{
-                                        width: 18, height: 18, borderRadius: '50%', flexShrink: 0,
+                                        width: 18, height: 18, borderRadius: 'var(--radius-round)', flexShrink: 0,
                                         border: `2px solid ${is_default ? 'var(--primary-value)' : 'var(--border)'}`,
                                         background: is_default ? 'var(--primary-value)' : 'transparent',
                                         cursor: 'pointer', padding: 0,

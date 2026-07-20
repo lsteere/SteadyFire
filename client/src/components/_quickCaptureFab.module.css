@@ -11,7 +11,7 @@
     z-index: var(--z-fab);
     width: 45px;
     height: 45px;
-    border-radius: 50%;
+    border-radius: var(--radius-round);
     border: none;
     background: var(--accent);
     color: var(--text-on-accent);
@@ -53,7 +53,7 @@
     min-height: 64px;
     background: var(--surface2);
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     color: var(--text);
     padding: var(--space-6) var(--space-8);
     font-family: inherit;

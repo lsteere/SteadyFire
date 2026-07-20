@@ -254,7 +254,7 @@ function LevelSlider({ levelAttr, online, send }) {
                     width:         PILL_W,
                     height:        PILL_H,
                     flexShrink:    0,
-                    borderRadius:  PILL_W / 2,
+                    borderRadius:  'var(--radius-pill)',
                     overflow:      'hidden',
                     background:    'var(--surface2)',
                     border:        '1px solid var(--border)',

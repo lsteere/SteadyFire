@@ -528,7 +528,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         {threadPermErr && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', width: '100%',
                                 background: 'var(--bg)', border: '1px solid var(--border)',
-                                borderRadius: 6, padding: 'var(--space-10) var(--space-12)', fontSize: '0.85rem' }}>
+                                borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: '0.85rem' }}>
                                 <span style={{ color: 'var(--danger)' }}>
                                     {t('matter.perm_denied')}
                                 </span>

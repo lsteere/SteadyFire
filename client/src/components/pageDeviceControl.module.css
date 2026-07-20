@@ -143,7 +143,7 @@
 .input {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     color: var(--text);
     font-size: var(--fs-body);
     padding: var(--space-6) var(--space-10);

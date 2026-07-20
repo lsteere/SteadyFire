@@ -8,7 +8,7 @@
     bottom: 0;
     background: var(--surface2);
     border-top: 1px solid var(--border);
-    border-radius: 16px 16px 0 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     padding: var(--space-16) var(--space-16);
     padding-bottom: calc(var(--space-16) + env(safe-area-inset-bottom, 0px));
     text-align: center;

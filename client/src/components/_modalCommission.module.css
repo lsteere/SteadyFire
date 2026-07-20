@@ -23,7 +23,7 @@
     width: 100%;
     aspect-ratio: 1;
     background: var(--video-bg);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     overflow: hidden;
 }
 
@@ -33,7 +33,7 @@
     position: absolute;
     inset: 20%;
     border: 2px solid var(--accent);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     pointer-events: none;
 }
 
@@ -55,6 +55,6 @@
     color: var(--palette-amber);
     background: var(--palette-amber-bg);
     border: 1px solid var(--palette-amber-border);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     padding: var(--space-4) var(--space-8);
 }

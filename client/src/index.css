@@ -175,8 +175,17 @@
     --card-shadow:      0 2px 5px rgba(0,0,0,0.4), inset 0 2px 0 rgba(255,255,255,0.05);
     --test-shadow:      0px 2px 5px 0px rgba(0,0,0,0.4), inset 0 2px 0 rgba(255,255,255,0.05);
 
-    /* ── Shape ── */
-    --radius:           10px;
+    /* ── Shape — corner radii (px; a visual constant, NOT font-scaled) ──
+       Every border-radius resolves to one of these. `--radius` (10px) is the
+       default (cards). `--radius-round` = circles; `--radius-pill` = fully-
+       rounded ends at any size (toggles, count badges, pills). */
+    --radius-xs:        2px;      /* hairline bars, status dots, progress fills */
+    --radius-sm:        4px;      /* inputs, small badges, chips */
+    --radius-md:        6px;      /* buttons, drawers */
+    --radius:           10px;     /* default — cards */
+    --radius-lg:        16px;     /* bottom sheet, large panels */
+    --radius-round:     50%;      /* circles */
+    --radius-pill:      9999px;   /* fully-rounded ends — toggles, count badges */
 
     /* ── Spacing scale (rem — so spacing scales with the user's font size) ──
        The canonical, ENFORCED spacing standard: every gap/padding/margin snaps
@@ -428,7 +437,7 @@ header h1 {
     background: var(--surface2);
     color: var(--text-muted);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     cursor: pointer;
     transition: background 0.15s, color 0.15s, border-color 0.15s;
     white-space: nowrap;
@@ -526,7 +535,7 @@ header h1 {
     z-index: var(--z-dropdown);
     background: var(--surface2);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     min-width: 100%;
     width: max-content;
     box-shadow: 0 4px 16px rgba(0,0,0,0.25);
@@ -582,7 +591,7 @@ header h1 {
 .bottom-sheet {
     width: 100%;
     background: var(--surface);
-    border-radius: 16px 16px 0 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     max-height: 70vh;
     overflow: hidden;
     display: flex;
@@ -735,7 +744,7 @@ header h1 {
 
 .btn {
     padding: var(--space-4) var(--space-10);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     border: none;
     cursor: pointer;
     background: transparent;
@@ -807,7 +816,7 @@ header h1 {
     height: 2px;
     width: 0%;
     background: var(--accent);
-    border-radius: 2px;
+    border-radius: var(--radius-xs);
     transition: none;
 }
 .longpress-progress.pressing::after {
@@ -836,7 +845,7 @@ header h1 {
     position: absolute;
     inset: 0;
     background: var(--toggle-track);
-    border-radius: 20px;
+    border-radius: var(--radius-pill);
     transition: background var(--t);
     cursor: pointer;
 }
@@ -849,7 +858,7 @@ header h1 {
     left: 3px;
     top: 3px;
     background: var(--palette-white);
-    border-radius: 50%;
+    border-radius: var(--radius-round);
     transition: transform var(--t);
 }
 
@@ -1002,7 +1011,7 @@ header h1 {
     z-index: var(--z-card-menu);
     background: var(--surface2);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     min-width: 180px;
     box-shadow: 0 4px 16px rgba(0,0,0,0.25);
     overflow: hidden;
@@ -1113,7 +1122,7 @@ header h1 {
     background: var(--repeater-color);
     --icon-color: #101316;   /* dark glyph on the light-ish disc, like the status pip */
     border: 2px solid var(--card-bg, var(--surface));
-    border-radius: 50%;
+    border-radius: var(--radius-round);
 }
 
 /* ── Card left/right layout ── */
@@ -1239,7 +1248,7 @@ header h1 {
     align-items: center;
     gap: var(--space-4);
     padding: var(--space-4) var(--space-8);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     border: 1px solid var(--border);
     background: transparent;
     color: var(--text-muted);
@@ -1265,7 +1274,7 @@ header h1 {
     height: 3px;
     width: 0%;
     background: var(--accent);
-    border-radius: 12px 12px 0 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     transition: none;
 }
 .mode-btn.pressing::after {
@@ -1304,7 +1313,7 @@ header h1 {
     align-items: center;
     justify-content: center;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
@@ -1374,7 +1383,7 @@ header h1 {
     display: block;
     width: 1.5px;
     background: var(--wifi-bar-active);
-    border-radius: 1px;
+    border-radius: var(--radius-xs);
 }
 
 /* ── Disconnected message ── */
@@ -1411,7 +1420,7 @@ header h1 {
     height: 22px;
     border: 3px solid var(--border);
     border-top-color: var(--text-muted);
-    border-radius: 50%;
+    border-radius: var(--radius-round);
     animation: connection-spin 0.8s linear infinite;
 }
 @keyframes connection-spin { to { transform: rotate(360deg); } }
@@ -1435,7 +1444,7 @@ header h1 {
 .active-dot {
     width: 8px;
     height: 8px;
-    border-radius: 50%;
+    border-radius: var(--radius-round);
     flex-shrink: 0;
     background: transparent;
 }
@@ -1466,7 +1475,7 @@ header h1 {
     padding: var(--space-12) 0;
     border-bottom: 1px solid var(--table-divider);
     cursor: pointer;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     transition: background 0.15s, transform 0.15s ease, opacity 0.15s ease;
 }
 .list-row:last-child { border-bottom: none; }
@@ -1526,7 +1535,7 @@ textarea,
 .sheet-trigger {
     background: var(--surface2);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     color: var(--text);
     padding: var(--space-8) var(--space-10);
     width: 100%;
@@ -1557,7 +1566,7 @@ textarea:focus { border-color: var(--accent); }
     background: var(--surface2);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     text-align: left;
     padding: var(--space-2) var(--space-6);
     outline: none;
@@ -1568,7 +1577,7 @@ textarea:focus { border-color: var(--accent); }
 .row-name-input {
     background: var(--surface2);
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     color: var(--text);
     padding: var(--space-2) var(--space-6);
     margin-top: var(--space-4);
@@ -1644,7 +1653,7 @@ textarea:focus { border-color: var(--accent); }
 .attr-writable {
     color: var(--accent);
     border: 1px solid var(--accent);
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     padding: 0 var(--space-2);
     vertical-align: middle;
     margin-left: var(--space-4);
@@ -1660,7 +1669,7 @@ textarea:focus { border-color: var(--accent); }
 .status-indicator {
     width: 6px;
     height: 22px;
-    border-radius: 2px;
+    border-radius: var(--radius-xs);
     border: 0.5px solid var(--text-muted);
     background: transparent;
     cursor: pointer;
@@ -1703,7 +1712,7 @@ textarea:focus { border-color: var(--accent); }
     color: var(--warning-fg);
     background: var(--warning-bg);
     border: 1px solid var(--warning-border);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     padding: var(--space-2) var(--space-6);
 }
 
@@ -1718,7 +1727,7 @@ textarea:focus { border-color: var(--accent); }
     height: 18px;
     padding: 0 var(--space-4);
     box-sizing: border-box;
-    border-radius: 9px;
+    border-radius: var(--radius-pill);
     background: var(--palette-silver);
     color: var(--palette-gray-700);
     font-size: 0.7rem;
@@ -1737,7 +1746,7 @@ textarea:focus { border-color: var(--accent); }
     height: 18px;
     padding: 0 var(--space-4);
     box-sizing: border-box;
-    border-radius: 9px;
+    border-radius: var(--radius-pill);
     background: var(--accent);
     color: #fff;
     font-size: 0.7rem;

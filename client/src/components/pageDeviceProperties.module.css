@@ -106,7 +106,7 @@
 .featureDot {
     width: 5px;
     height: 5px;
-    border-radius: 50%;
+    border-radius: var(--radius-round);
     background: currentColor;
     flex-shrink: 0;
 }

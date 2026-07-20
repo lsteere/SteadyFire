@@ -7,7 +7,7 @@
     flex-shrink: 0;
     margin: var(--space-8) var(--space-12) var(--space-4);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--surface);
     overflow: hidden;
 }
@@ -65,7 +65,7 @@
     white-space: pre-wrap;
     word-break: break-word;
     padding: var(--space-6) var(--space-8);
-    border-radius: 8px;
+    border-radius: var(--radius);
     max-width: 90%;
 }
 
@@ -116,7 +116,7 @@
     box-sizing: border-box;
     background: var(--surface2);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     color: var(--text);
     padding: var(--space-6) var(--space-8);
     outline: none;

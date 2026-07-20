@@ -63,7 +63,7 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                 <div style={{
                     maxHeight: '40vh', overflowY: 'auto', margin: 'var(--space-12) 0',
                     padding: 'var(--space-4) var(--space-12)', border: '1px solid var(--border)',
-                    borderRadius: 8, background: 'var(--surface)',
+                    borderRadius: 'var(--radius)', background: 'var(--surface)',
                 }}>
                     {SECTIONS.map(section => (
                         <div key={section} style={{ margin: 'var(--space-12) 0' }}>

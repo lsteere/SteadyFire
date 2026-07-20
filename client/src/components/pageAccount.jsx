@@ -108,7 +108,7 @@ export default function AccountPage({ open, send, onClose }) {
                         <span>{t('account.privileges')}</span>
                         {user?.role
                             ? <span style={{
-                                  padding: 'var(--space-2) var(--space-10)', fontSize: '0.75rem', borderRadius: 4,
+                                  padding: 'var(--space-2) var(--space-10)', fontSize: '0.75rem', borderRadius: 'var(--radius-sm)',
                                   border: '1px solid var(--border)', color: 'var(--text-muted)',
                               }}>{user.role}</span>
                             : <span className="dim">—</span>}
