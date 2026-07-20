@@ -291,7 +291,7 @@ header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: var(--space-12);
     padding: 12px 20px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
@@ -303,7 +303,7 @@ header {
 
 /* Trailing menu button sits 24px from the preceding action icon (12px container
    gap + 12px here). Defined once so every header — home and sub-page — matches. */
-.header-menu-btn { margin-left: 12px; }
+.header-menu-btn { margin-left: var(--space-12); }
 
 
 header h1 {
@@ -375,30 +375,30 @@ header h1 {
 .drawer-body {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px 0;
+    gap: var(--space-8);
+    padding: var(--space-10) 0;
 }
 
 .drawer-body--wrap {
     flex-direction: row;
     flex-wrap: wrap;
-    padding: 8px 16px 10px;
+    padding: var(--space-8) var(--space-16) var(--space-10);
 }
 
 .editor-section {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-6);
     border-top: 1px solid var(--border);
-    padding-top: 8px;
+    padding-top: var(--space-8);
 }
 
 .separator-line {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-6);
     border-top: 1px solid var(--border);
-    padding-top: 8px;
+    padding-top: var(--space-8);
 }
 
 /* First section in the editor has nothing above it — no leading divider. */
@@ -408,7 +408,7 @@ header h1 {
 }
 
 .drawer-section-title {
-    margin-bottom: 12px;
+    margin-bottom: var(--space-12);
     color: var(--text);
 }
 
@@ -448,7 +448,7 @@ header h1 {
 .drawer-toggle {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-6);
     background: transparent;
     color: var(--text);
     border: none;
@@ -476,7 +476,7 @@ header h1 {
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: 8px;
+    gap: var(--space-8);
     width: 100%;
     padding: 8px 14px;
     margin: 0;
@@ -638,7 +638,7 @@ header h1 {
 .bottom-sheet-header-actions {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: var(--space-16);
 }
 .bottom-sheet-done {
     background: none;
@@ -678,7 +678,7 @@ header h1 {
     padding: 4px 18px 18px;
 }
 .help-lead {
-    margin: 8px 0 4px;
+    margin: var(--space-8) 0 var(--space-4);
     color: var(--text-muted);
     font-size: 0.95rem;
     line-height: 1.5;
@@ -705,14 +705,14 @@ header h1 {
 .editor-content {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 10px 0 4px;
+    gap: var(--space-10);
+    padding: var(--space-10) 0 var(--space-4);
 }
 
 /* Destructive "Delete …" action, pinned to the bottom of an editor's content. */
 .editor-delete-footer {
     margin-top: 22px;
-    padding-top: 16px;
+    padding-top: var(--space-16);
     border-top: 1px solid var(--border);
     display: flex;
     justify-content: center;
@@ -721,7 +721,7 @@ header h1 {
 .editor-delete-footer .btn-danger {
     width: 100%;
     max-width: 320px;
-    padding: 10px;
+    padding: var(--space-10);
 }
 
 .editor-section:first-child {
@@ -732,7 +732,7 @@ header h1 {
 /* ── Buttons ── */
 
 .btn {
-    padding: 4px 10px;
+    padding: var(--space-4) var(--space-10);
     border-radius: 6px;
     border: none;
     cursor: pointer;
@@ -869,10 +869,10 @@ header h1 {
     background: var(--card-bg);
     border: 0px solid var(--border);
     border-radius: var(--radius);
-    padding: 10px;
+    padding: var(--space-10);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-6);
     width: 100%;
     box-sizing: border-box;
     transition: border-color var(--t), box-shadow var(--t);
@@ -945,7 +945,7 @@ header h1 {
 .card-body {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-4);
     flex: 1;
 }
 
@@ -953,7 +953,7 @@ header h1 {
     display: flex;
     justify-content: flex-end;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     margin-top: auto;
 }
 
@@ -978,7 +978,7 @@ header h1 {
         width: auto;
         background: var(--card-bg, var(--surface));
         margin: -10px -10px 0;
-        padding: 10px 10px 8px;
+        padding: var(--space-10) var(--space-10) var(--space-8);
         border-radius: var(--radius) var(--radius) 0 0;
     }
 }
@@ -1015,12 +1015,12 @@ header h1 {
    so a single px-based auto-fill threshold can't yield the same column count
    on both. Breakpoints make the count deterministic per viewport width. */
 .card-grid {
-    padding: 12px;
-    column-gap: 10px;
+    padding: var(--space-12);
+    column-gap: var(--space-10);
 }
 .card-grid > * {
     break-inside: avoid;
-    margin-bottom: 10px;
+    margin-bottom: var(--space-10);
 }
 /* Full-width children span all columns. */
 .card-grid > .empty-state,
@@ -1041,11 +1041,11 @@ header h1 {
 /* Favorites lists are nested full-width blocks inside the card-grid flow;
    they masonry-pack their own cards with the same column breakpoints. */
 .fav-list {
-    column-gap: 10px;
+    column-gap: var(--space-10);
 }
 .fav-list > * {
     break-inside: avoid;
-    margin-bottom: 10px;
+    margin-bottom: var(--space-10);
 }
 
 /* Allow a card to shrink to its track so a narrow column clips/wraps its
@@ -1106,7 +1106,7 @@ header h1 {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 2px;
+    padding: var(--space-2);
     line-height: 0;
     background: var(--repeater-color);
     --icon-color: #101316;   /* dark glyph on the light-ish disc, like the status pip */
@@ -1117,7 +1117,7 @@ header h1 {
 /* ── Card left/right layout ── */
 .card-layout {
     display: flex;
-    gap: 8px;
+    gap: var(--space-8);
     flex: 1;
     width: 100%;
 }
@@ -1183,8 +1183,8 @@ header h1 {
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 16px;
-    padding-bottom: 4px;
+    gap: var(--space-16);
+    padding-bottom: var(--space-4);
     position: relative;
 }
 
@@ -1192,7 +1192,7 @@ header h1 {
     grid-column: 1 / -1;
     color: var(--text-muted);
     letter-spacing: 0.05em;
-    padding: 8px 0 4px;
+    padding: var(--space-8) 0 var(--space-4);
     border-bottom: 1px solid var(--border);
 }
 
@@ -1206,9 +1206,9 @@ header h1 {
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 6px 0 10px;
-    margin-bottom: 2px;
+    gap: var(--space-10);
+    padding: var(--space-6) 0 var(--space-10);
+    margin-bottom: var(--space-2);
     overflow: hidden;
 }
 
@@ -1220,7 +1220,7 @@ header h1 {
 
 .mode-bar-scroll {
     display: flex;
-    gap: 6px;
+    gap: var(--space-6);
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -1235,8 +1235,8 @@ header h1 {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    padding: 4px 8px;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-8);
     border-radius: 6px;
     border: 1px solid var(--border);
     background: transparent;
@@ -1293,7 +1293,7 @@ header h1 {
 .icon-picker-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--space-8);
 }
 .icon-picker-swatch {
     width: 44px;
@@ -1355,7 +1355,7 @@ header h1 {
     grid-column: 1 / -1;
     text-align: center;
     color: var(--text-muted);
-    padding: 12px 0;
+    padding: var(--space-12) 0;
 }
 
 .empty-state {
@@ -1365,7 +1365,7 @@ header h1 {
     color: var(--text-muted);
 }
 
-.empty-state p { margin-top: 8px; }
+.empty-state p { margin-top: var(--space-8); }
 
 
 .wifi-bar {
@@ -1394,7 +1394,7 @@ header h1 {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-10);
     padding: 14px 8px;
     background: var(--surface2);
     color: var(--text-muted);
@@ -1443,7 +1443,7 @@ header h1 {
 .item-info {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-2);
     flex: 1;
     min-width: 0;
 }
@@ -1452,7 +1452,7 @@ header h1 {
 .row-actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--space-4);
     flex-shrink: 0;
 }
 
@@ -1461,7 +1461,7 @@ header h1 {
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 12px 0;
+    padding: var(--space-12) 0;
     border-bottom: 1px solid var(--table-divider);
     cursor: pointer;
     border-radius: 4px;
@@ -1480,7 +1480,7 @@ header h1 {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 4px;
+    margin-bottom: var(--space-4);
 }
 .section-header .drawer-section-title { margin-bottom: 0; }
 
@@ -1491,8 +1491,8 @@ header h1 {
 .item-row {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 10px 0;
+    gap: var(--space-4);
+    padding: var(--space-10) 0;
     border-bottom: 1px solid var(--table-divider);
     transition: transform 0.15s ease, opacity 0.15s ease;
 }
@@ -1500,7 +1500,7 @@ header h1 {
 .item-header {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     justify-content: space-between;
 }
 
@@ -1510,10 +1510,10 @@ header h1 {
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    margin: 8px 0;
+    margin: var(--space-8) 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-4);
 }
 
 /* ── Block text input / select / textarea ── */
@@ -1526,7 +1526,7 @@ textarea,
     border: 1px solid var(--border);
     border-radius: 6px;
     color: var(--text);
-    padding: 8px 10px;
+    padding: var(--space-8) var(--space-10);
     width: 100%;
     outline: none;
     transition: border-color var(--t);
@@ -1545,7 +1545,7 @@ textarea:focus { border-color: var(--accent); }
     color: var(--text);
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-6);
 }
 
 
@@ -1557,7 +1557,7 @@ textarea:focus { border-color: var(--accent); }
     border: 1px solid var(--border);
     border-radius: 4px;
     text-align: left;
-    padding: 2px 6px;
+    padding: var(--space-2) var(--space-6);
     outline: none;
     font-family: inherit;
     box-sizing: border-box;
@@ -1568,8 +1568,8 @@ textarea:focus { border-color: var(--accent); }
     border: 1px solid var(--border);
     border-radius: 4px;
     color: var(--text);
-    padding: 2px 6px;
-    margin-top: 4px;
+    padding: var(--space-2) var(--space-6);
+    margin-top: var(--space-4);
     width: 100%;
     outline: none;
     font-family: inherit;
@@ -1581,7 +1581,7 @@ textarea:focus { border-color: var(--accent); }
     border: none;
     border-bottom: 1px solid var(--border);
     color: var(--text-muted);
-    padding: 0 0 2px;
+    padding: 0 0 var(--space-2);
     width: 100%;
     outline: none;
 }
@@ -1591,7 +1591,7 @@ textarea:focus { border-color: var(--accent); }
     display: flex;
     gap: 20px;
     justify-content: flex-end;
-    margin-top: 4px;
+    margin-top: var(--space-4);
 }
 
 /* ============================================================
@@ -1601,7 +1601,7 @@ textarea:focus { border-color: var(--accent); }
 .page-header {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--space-12);
     padding: 12px 20px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
@@ -1618,7 +1618,7 @@ textarea:focus { border-color: var(--accent); }
 .page-hero {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     padding: 14px 20px 4px;
 }
 
@@ -1645,13 +1645,13 @@ textarea:focus { border-color: var(--accent); }
     border-radius: 3px;
     padding: 0 3px;
     vertical-align: middle;
-    margin-left: 4px;
+    margin-left: var(--space-4);
 }
 
 .detail-empty {
     color: var(--text-muted);
     font-style: italic;
-    padding: 6px 0;
+    padding: var(--space-6) 0;
 }
 
 /* ── Card left/right layout ── */
@@ -1678,7 +1678,7 @@ textarea:focus { border-color: var(--accent); }
 
 .item-desc {
     color: var(--text-muted);
-    margin-top: 2px;
+    margin-top: var(--space-2);
 }
 
 .primary-value {
@@ -1733,7 +1733,7 @@ textarea:focus { border-color: var(--accent); }
     right: 2px;
     min-width: 18px;
     height: 18px;
-    padding: 0 4px;
+    padding: 0 var(--space-4);
     box-sizing: border-box;
     border-radius: 9px;
     background: var(--accent);
@@ -1766,12 +1766,12 @@ textarea:focus { border-color: var(--accent); }
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 24px;
+    padding: var(--space-24);
     width: 100%;
     max-width: 400px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--space-16);
     /* A modal taller than the viewport (e.g. commissioning a many-service
        device) scrolls inside itself instead of clipping. */
     max-height: calc(100dvh - 40px);
@@ -1780,7 +1780,7 @@ textarea:focus { border-color: var(--accent); }
 
 .modal p  { color: var(--text-muted); line-height: 1.5; }
 
-.modal-buttons { display: flex; gap: 10px; justify-content: flex-end; }
+.modal-buttons { display: flex; gap: var(--space-10); justify-content: flex-end; }
 
 .bright   { color: var(--text-bright); }
 .dim      { color: var(--text-muted); }
