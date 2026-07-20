@@ -85,7 +85,7 @@ export default function CollapseCard({ title, summary, expanded, defaultExpanded
     return (
         <div className="card">
             <div className="card-header--sticky"
-                 style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+                 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', cursor: 'pointer' }}
                  onClick={toggle}>
                 {headerLeft}
                 <CollapseChevron open={open} onToggle={toggle} />

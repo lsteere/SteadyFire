@@ -46,11 +46,11 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
     return (
         <div style={{
             display: 'flex', flexDirection: 'column', alignItems: 'center',
-            justifyContent: 'center', minHeight: '100dvh', padding: '24px',
+            justifyContent: 'center', minHeight: '100dvh', padding: 'var(--space-24)',
             background: 'var(--bg)',
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 480 }}>
-                <div style={{ textAlign: 'center', marginBottom: 16 }}>
+                <div style={{ textAlign: 'center', marginBottom: 'var(--space-16)' }}>
                     <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-bright)' }}>
                         {t('disclaimer.title')}
                     </div>
@@ -61,27 +61,27 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                 </p>
 
                 <div style={{
-                    maxHeight: '40vh', overflowY: 'auto', margin: '12px 0',
-                    padding: '4px 12px', border: '1px solid var(--border)',
+                    maxHeight: '40vh', overflowY: 'auto', margin: 'var(--space-12) 0',
+                    padding: 'var(--space-4) var(--space-12)', border: '1px solid var(--border)',
                     borderRadius: 8, background: 'var(--surface)',
                 }}>
                     {SECTIONS.map(section => (
-                        <div key={section} style={{ margin: '12px 0' }}>
+                        <div key={section} style={{ margin: 'var(--space-12) 0' }}>
                             <div style={{ fontWeight: 600, color: 'var(--text-bright)', fontSize: '0.9rem' }}>
                                 {t(`disclaimer.${section}_title`)}
                             </div>
-                            <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: 2 }}>
+                            <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: 'var(--space-2)' }}>
                                 {t(`disclaimer.${section}_body`)}
                             </div>
                         </div>
                     ))}
-                    <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: 16, fontStyle: 'italic' }}>
+                    <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: 'var(--space-16)', fontStyle: 'italic' }}>
                         {t('disclaimer.full_text_note')}
                     </div>
                 </div>
 
                 <label style={{
-                    display: 'flex', alignItems: 'flex-start', gap: 8,
+                    display: 'flex', alignItems: 'flex-start', gap: 'var(--space-8)',
                     fontSize: '0.85rem', color: 'var(--text-bright)', cursor: 'pointer',
                 }}>
                     <input
@@ -89,13 +89,13 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                         checked={checked}
                         onChange={e => setChecked(e.target.checked)}
                         disabled={loading}
-                        style={{ marginTop: 2 }}
+                        style={{ marginTop: 'var(--space-2)' }}
                     />
                     {t('disclaimer.checkbox_label')}
                 </label>
 
                 {error && (
-                    <div style={{ color: 'var(--danger)', fontSize: '0.85rem', marginTop: 8 }}>{error}</div>
+                    <div style={{ color: 'var(--danger)', fontSize: '0.85rem', marginTop: 'var(--space-8)' }}>{error}</div>
                 )}
 
                 <button
@@ -103,7 +103,7 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                     className="btn btn-primary"
                     disabled={!checked || loading}
                     onClick={handleAccept}
-                    style={{ marginTop: 16, width: '100%' }}
+                    style={{ marginTop: 'var(--space-16)', width: '100%' }}
                 >
                     {loading ? t('disclaimer.accepting') : t('disclaimer.accept')}
                 </button>
@@ -112,7 +112,7 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                     className="btn btn-secondary"
                     disabled={loading}
                     onClick={onDecline}
-                    style={{ marginTop: 8, width: '100%' }}
+                    style={{ marginTop: 'var(--space-8)', width: '100%' }}
                 >
                     {t('disclaimer.decline')}
                 </button>

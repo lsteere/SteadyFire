@@ -137,7 +137,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
 
     return (
         <>
-            <div className="grid-section-header font-lg" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="grid-section-header font-lg" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                 <span>{t('home.active_timers')}</span>
                 <span className="count-badge">{items.length}</span>
             </div>
@@ -161,7 +161,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                         {canRun(user, item.command) && (
                             <button
                                 className="btn btn-secondary"
-                                style={{ fontSize: '0.75rem', padding: '2px 10px', flexShrink: 0 }}
+                                style={{ fontSize: '0.75rem', padding: 'var(--space-2) var(--space-10)', flexShrink: 0 }}
                                 onClick={e => { e.stopPropagation(); item.onCancel(); }}
                             >
                                 {t(item.cancelLabel || 'common.cancel')}

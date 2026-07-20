@@ -75,7 +75,7 @@ function ClusterSection({ protocol, cid, meta, attrState, toggleAttr, t }) {
                 const a = attrState[ak];
                 if (!a) return null;
                 return (
-                    <div key={ak} style={{ paddingLeft: 8 }}>
+                    <div key={ak} style={{ paddingLeft: 'var(--space-8)' }}>
                         <div className="drawer-item"><span className="font-sm dim">{r.name}</span></div>
                         {_ATTR_FLAGS.map(flag => (
                             <label key={flag} className="drawer-item drawer-item--spread">
@@ -393,7 +393,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                             if (!attrOpts.length) return null;
                                             return ['primary_attribute_id', 'identity_attribute_id'].map(col => (
                                                 <label key={col} className="drawer-item"
-                                                    style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                                                    style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-4)' }}>
                                                     <span className="dim">{t(`devicecatalog.${col}`)}</span>
                                                     <select value={et[col] ?? 0}
                                                         style={{ alignSelf: 'stretch' }}
@@ -411,7 +411,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                         {/* ── Attributes, grouped by cluster (common ones excluded) ── */}
                                         {hasAttrRows && <>
                                             <div className="drawer-divider" />
-                                            <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+                                            <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-2)' }}>
                                                 <span className="name font-md">{t('devicecatalog.attributes')}</span>
                                                 <span className="dim font-sm" style={{ whiteSpace: 'normal' }}>{t('devicecatalog.telemetry_hint')}</span>
                                             </div>

@@ -103,11 +103,11 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
 
             <Sheet open={open} title={t('timespec.set_time')} onClose={() => setOpen(false)} keyboardAware>
                 {/* Kind selector */}
-                <div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
+                <div style={{ display: 'flex', gap: 'var(--space-6)', marginBottom: 14 }}>
                     {modes.map(m => (
                         <button key={m.v}
                             className={`btn ${activeMode === m.v ? 'btn-primary' : 'btn-secondary'}`}
-                            style={{ flex: 1, padding: '8px 0' }}
+                            style={{ flex: 1, padding: 'var(--space-8) 0' }}
                             onClick={() => setMode(m.v)}>
                             {m.label}
                         </button>
@@ -118,7 +118,7 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
                     <div className="field">
                         <label className="font-sm dim">{t('timespec.time_of_day')}</label>
                         <input type="time"
-                            style={{ fontSize: '1.4rem', padding: '8px 10px', width: '100%' }}
+                            style={{ fontSize: '1.4rem', padding: 'var(--space-8) var(--space-10)', width: '100%' }}
                             value={value?.time ?? ''}
                             onChange={e => onChange({ type: 'fixed', time: e.target.value })} />
                     </div>
@@ -127,24 +127,24 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
                 {(kind === 'sunrise' || kind === 'sunset') && (
                     <div className="field">
                         <label className="font-sm dim">{t('timespec.offset_from', { kind: t('timespec.' + kind) })}</label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-                            <button className="btn btn-secondary" style={{ width: 44, padding: '8px 0' }}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', marginTop: 'var(--space-4)' }}>
+                            <button className="btn btn-secondary" style={{ width: 44, padding: 'var(--space-8) 0' }}
                                 onClick={() => bumpOff(-5)}>−</button>
                             <input className="name-edit" type="number" step="5" style={{ width: 90, textAlign: 'center' }}
                                 value={off}
                                 onChange={e => onChange({ ...value, offset_minutes: parseInt(e.target.value, 10) || 0 })} />
-                            <button className="btn btn-secondary" style={{ width: 44, padding: '8px 0' }}
+                            <button className="btn btn-secondary" style={{ width: 44, padding: 'var(--space-8) 0' }}
                                 onClick={() => bumpOff(5)}>+</button>
                             <span className="font-sm dim">{t('timespec.min')}</span>
                         </div>
-                        <p className="font-sm dim" style={{ marginTop: 6 }}>
+                        <p className="font-sm dim" style={{ marginTop: 'var(--space-6)' }}>
                             {off === 0 ? t('timespec.exactly_at', { kind: t('timespec.' + kind) })
                                 : t('timespec.offset_desc', { n: Math.abs(off), dir: off > 0 ? t('timespec.after') : t('timespec.before'), kind: t('timespec.' + kind) })}
                         </p>
                     </div>
                 )}
 
-                <button className="btn btn-primary font-md" style={{ marginTop: 16, width: '100%' }}
+                <button className="btn btn-primary font-md" style={{ marginTop: 'var(--space-16)', width: '100%' }}
                     onClick={() => setOpen(false)}>
                     {t('common.done')}
                 </button>
@@ -160,7 +160,7 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
 export function DayChips({ value = 0, onToggle, mutedMask = 0 }) {
     const { t } = useT();
     return (
-        <div style={{ display: 'flex', gap: 6, marginTop: '4px' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-6)', marginTop: 'var(--space-4)' }}>
             {DAY_LABELS.map((label, i) => {
                 const bit    = 1 << i;   // matches DAYS bit order (Sunday = 1)
                 const active = (value & bit) !== 0;
@@ -168,7 +168,7 @@ export function DayChips({ value = 0, onToggle, mutedMask = 0 }) {
                 return (
                     <button key={i}
                         className={`btn ${active ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '4px 0', width: 38, opacity: muted ? 0.45 : 1 }}
+                        style={{ padding: 'var(--space-4) 0', width: 38, opacity: muted ? 0.45 : 1 }}
                         onClick={() => onToggle(bit)}>
                         {t(label)}
                     </button>

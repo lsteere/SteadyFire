@@ -102,8 +102,8 @@ export default function NotificationPrefsCard({ open, send }) {
             <div style={{
                 display: 'grid',
                 gridTemplateColumns: `1fr repeat(${CHANNELS.length}, 100px)`,
-                padding: '0.5rem 1rem 0.25rem',
-                gap: 8,
+                padding: 'var(--space-8) var(--space-16) var(--space-4)',
+                gap: 'var(--space-8)',
             }}>
                 <span />
                 {CHANNELS.map(ch => (
@@ -126,13 +126,13 @@ export default function NotificationPrefsCard({ open, send }) {
                         display: 'grid',
                         gridTemplateColumns: `1fr repeat(${CHANNELS.length}, 100px)`,
                         padding: '0.6rem 1rem',
-                        gap: 8,
+                        gap: 'var(--space-8)',
                         alignItems: 'start',
                         // Dim event types the server can't notify on yet.
                         opacity: evt.live ? 1 : 0.5,
                     }}>
                         {/* Row label + description */}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 4, minWidth: 0 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', paddingTop: 'var(--space-4)', minWidth: 0 }}>
                             <span style={{ fontSize: '0.9rem' }}>
                                 {t(evt.labelKey)}
                                 {!evt.live && <span className="font-sm dim"> · {t('notifprefs.coming_soon')}</span>}
@@ -150,7 +150,7 @@ export default function NotificationPrefsCard({ open, send }) {
                             return (
                                 <div key={ch.key} style={{
                                     display: 'flex', flexDirection: 'column',
-                                    alignItems: 'center', gap: 6,
+                                    alignItems: 'center', gap: 'var(--space-6)',
                                 }}>
                                     {/* Active toggle — disabled for not-yet-live event types */}
                                     <label style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
@@ -177,7 +177,7 @@ export default function NotificationPrefsCard({ open, send }) {
             ))}
 
             <div className="drawer-divider" />
-            <div style={{ padding: '0.5rem 1rem', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+            <div style={{ padding: 'var(--space-8) var(--space-16)', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
                 Off = this kind of notification is suppressed on this channel.
                 Emergency alerts are never suppressed.
             </div>

@@ -72,12 +72,12 @@ function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
     if (!notifications || notifications.length === 0) return null;
     return (
         <>
-            <div className="grid-section-header font-lg" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="grid-section-header font-lg" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                 <span>{t('home.notifications')}</span>
                 <span className="font-md dim">({notifications.length})</span>
                 <button
                     className="btn btn-secondary"
-                    style={{ marginLeft: 'auto', fontSize: '0.75rem', padding: '2px 8px' }}
+                    style={{ marginLeft: 'auto', fontSize: '0.75rem', padding: 'var(--space-2) var(--space-8)' }}
                     onClick={onAckAll}
                 >
                     {t('home.ack_all')}
@@ -98,17 +98,17 @@ function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
                         >
                             <span className="font-md">
                                 {n.event_type === 'system' && (
-                                    <span className="font-xs" style={{ color: 'var(--palette-amber)', marginRight: 6 }}>{t('home.system_tag')}</span>
+                                    <span className="font-xs" style={{ color: 'var(--palette-amber)', marginRight: 'var(--space-6)' }}>{t('home.system_tag')}</span>
                                 )}
                                 {n.title}
-                                {canOpen && <span className="font-xs dim" style={{ marginLeft: 6 }} aria-hidden="true">›</span>}
+                                {canOpen && <span className="font-xs dim" style={{ marginLeft: 'var(--space-6)' }} aria-hidden="true">›</span>}
                             </span>
                             {n.message && <span className="font-sm dim">{n.message}</span>}
                             {n.sent_at && <span className="font-xs dim">{formatDateTime(n.sent_at, settings)}</span>}
                         </div>
                         <button
                             className="btn btn-secondary"
-                            style={{ fontSize: '0.75rem', padding: '2px 10px' }}
+                            style={{ fontSize: '0.75rem', padding: 'var(--space-2) var(--space-10)' }}
                             onClick={() => onAck(n.log_id)}
                         >
                             {t('home.ack')}

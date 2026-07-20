@@ -233,7 +233,7 @@ export default function RoutineList({
                         open={holdable && item.enabled === 0}>
                         <div className="item-header">
                             <span className="font-md"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, ...(canOpen ? { cursor: 'pointer' } : {}) }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-6)', ...(canOpen ? { cursor: 'pointer' } : {}) }}
                                 onClick={canOpen ? () => onOpenRoutine(itemId(item)) : undefined}>
                                 {item.execution_order}: {itemKind(item) === 'alert' ? <AlertIcon /> : <ActionIcon />}{item.name || itemId(item)}
                             </span>
@@ -248,7 +248,7 @@ export default function RoutineList({
                             </div>
                         </div>
                         {missing && (
-                            <div style={{ paddingLeft: 4 }}>
+                            <div style={{ paddingLeft: 'var(--space-4)' }}>
                                 <span className="font-sm" style={{ color: 'var(--palette-amber)' }}>{t('routinelist.broken_missing', { refs: missing })}</span>
                             </div>
                         )}

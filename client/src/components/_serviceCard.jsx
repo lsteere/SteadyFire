@@ -82,7 +82,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} showValue />}
             </div>
 
-            <div className="card-left" style={{ flexDirection: 'row', gap: 8, alignItems: 'stretch' }}>
+            <div className="card-left" style={{ flexDirection: 'row', gap: 'var(--space-8)', alignItems: 'stretch' }}>
 
                 <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                     <div className="name font-lg">

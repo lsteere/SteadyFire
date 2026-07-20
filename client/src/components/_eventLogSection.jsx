@@ -164,7 +164,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
             <div className="card">
                 {/* Chevron header — toggles the on-demand event list. */}
                 <div className="card-header--sticky"
-                     style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+                     style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', cursor: 'pointer' }}
                      onClick={loaded ? hideEvents : (!loading ? loadEvents : undefined)}>
                     <button
                         className="btn btn-icon"
@@ -176,7 +176,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                     {loaded && (
                         <button
                             className="btn btn-secondary"
-                            style={{ marginLeft: 'auto', fontSize: '0.75rem', padding: '2px 8px' }}
+                            style={{ marginLeft: 'auto', fontSize: '0.75rem', padding: 'var(--space-2) var(--space-8)' }}
                             onClick={e => { e.stopPropagation(); loadEvents(); }}
                             disabled={loading}
                         >
@@ -187,7 +187,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
 
                 {/* Event list — directly on the card when expanded. */}
                 {loaded && (
-                    <div style={{ marginTop: 8 }}>
+                    <div style={{ marginTop: 'var(--space-8)' }}>
                         {/* One tab per service; the list filters to the selected one. */}
                         {tabs.length > 1 && (
                             <div className={styles.tabBar}>

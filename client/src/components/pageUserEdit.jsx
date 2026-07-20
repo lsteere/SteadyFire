@@ -234,7 +234,7 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
                     <div className="separator-line">
                         <div className="field">
                             <label className="dim">{t('useredit.privileges')}</label>
-                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-8)', flexWrap: 'wrap' }}>
                                 {privileges.map(p => {
                                     // Single-select ladder tier. Self-lockout guard:
                                     // you can never change your own role (the server

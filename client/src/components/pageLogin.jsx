@@ -63,20 +63,20 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
     return (
         <div style={{
             display: 'flex', flexDirection: 'column', alignItems: 'center',
-            justifyContent: 'center', minHeight: '100dvh', padding: '24px',
+            justifyContent: 'center', minHeight: '100dvh', padding: 'var(--space-24)',
             background: 'var(--bg)',
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 360 }}>
-                <div style={{ textAlign: 'center', marginBottom: 24 }}>
+                <div style={{ textAlign: 'center', marginBottom: 'var(--space-24)' }}>
                     <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-bright)' }}>
                         RapidFyer
                     </div>
-                    <div style={{ color: 'var(--text-muted)', marginTop: 4, fontSize: '0.9rem' }}>
+                    <div style={{ color: 'var(--text-muted)', marginTop: 'var(--space-4)', fontSize: '0.9rem' }}>
                         {t('app.tagline')}
                     </div>
                 </div>
 
-                <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-12)' }}>
                     <input
                         type="email"
                         placeholder={t('login.email_placeholder')}
@@ -102,7 +102,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                         type="submit"
                         className="btn btn-primary"
                         disabled={loading || !email.trim() || (!bootstrap && !password)}
-                        style={{ marginTop: 4 }}
+                        style={{ marginTop: 'var(--space-4)' }}
                     >
                         {loading ? t('login.submitting') : t('login.submit')}
                     </button>
@@ -112,7 +112,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                     Persists via changeLang → localStorage. */}
                 <div style={{
                     marginTop: 20, display: 'flex', alignItems: 'center',
-                    justifyContent: 'center', gap: 8,
+                    justifyContent: 'center', gap: 'var(--space-8)',
                     color: 'var(--text-muted)', fontSize: '0.8rem',
                 }}>
                     <label htmlFor="login-lang">{t('lang.label')}</label>

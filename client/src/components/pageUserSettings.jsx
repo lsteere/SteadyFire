@@ -79,7 +79,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
                 <CollapseCard title={t('settings.preferences')} persistKey="settings-preferences" defaultExpanded>
                     <label className="drawer-item drawer-item--spread">
                         <span>{t('settings.theme')}</span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                             <span className="dim font-sm">{t('settings.dark')}</span>
                             <span className="toggle-switch">
                                 <input
@@ -125,7 +125,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                     <label className="drawer-item drawer-item--spread">
                         <span>{t('settings.temperature')}</span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                             <span className="dim font-sm">°C</span>
                             <span className="toggle-switch">
                                 <input
@@ -143,7 +143,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                     <label className="drawer-item drawer-item--spread">
                         <span>{t('settings.time_format')}</span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                             <span className="dim font-sm">12h</span>
                             <span className="toggle-switch">
                                 <input
@@ -161,7 +161,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                     <div className="drawer-item drawer-item--spread" onClick={() => setDatePickerOpen(true)} style={{ cursor: 'pointer' }}>
                         <span>{t('settings.date_format')}</span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
                             <span className="dim font-sm">{s.date_format || 'MDY'}</span>
                             <span className="dim">›</span>
                         </span>
@@ -171,11 +171,11 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                     <div className="drawer-item drawer-item--spread">
                         <span>{t('settings.timezone')}</span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                             <span className="dim font-sm" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {s.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}
                             </span>
-                            <button className="btn" style={{ padding: '2px 10px', fontSize: '0.8rem' }} onClick={() => setTzPickerOpen(true)}>
+                            <button className="btn" style={{ padding: 'var(--space-2) var(--space-10)', fontSize: '0.8rem' }} onClick={() => setTzPickerOpen(true)}>
                                 {t('common.edit')}
                             </button>
                         </span>
@@ -211,7 +211,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                         <div className="drawer-item drawer-item--spread">
                             <span>{t('settings.start')}</span>
-                            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                                 <input
                                     type="time"
                                     value={s.quiet_start || ''}
@@ -224,7 +224,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                         <div className="drawer-item drawer-item--spread">
                             <span>{t('settings.end')}</span>
-                            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                                 <input
                                     type="time"
                                     value={s.quiet_end || ''}

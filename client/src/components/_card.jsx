@@ -52,7 +52,7 @@ export default function Card({
             {status}
             <div className="card-left">
                 <div className="name font-lg"
-                     style={nameAccessories ? { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } : undefined}>
+                     style={nameAccessories ? { display: 'flex', alignItems: 'center', gap: 'var(--space-6)', flexWrap: 'wrap' } : undefined}>
                     {broken && <span className="broken-badge" title={brokenTitle}>⚠</span>}
                     <span className="font-lg">{name}</span>
                     {nameAccessories}

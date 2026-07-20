@@ -484,16 +484,16 @@ export default function ContainerDetailPage({
 
                     {/* Member list — add/remove/reorder. */}
                     <div className="card">
-                        <div className="drawer-item card-header--sticky" style={{ gap: 8 }}>
+                        <div className="drawer-item card-header--sticky" style={{ gap: 'var(--space-8)' }}>
                             <span className="font-lg dim">{t('detail.members')}</span>
                             <button className="btn btn-icon btn-icon--small" onClick={() => openMemberPicker()} title={t('detail.add_member')}>
                                 <AddIcon />
                             </button>
                         </div>
-                        {services.length === 0 && <p className="detail-empty" style={{ padding: '8px 0' }}>—</p>}
+                        {services.length === 0 && <p className="detail-empty" style={{ padding: 'var(--space-8) 0' }}>—</p>}
                         {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => {
                             const card = (
-                                <div style={{ padding: '8px 0' }}>
+                                <div style={{ padding: 'var(--space-8) 0' }}>
                                 <ServiceCard
                                     svc={svc}
                                     primaryAttr={primaryAttr}

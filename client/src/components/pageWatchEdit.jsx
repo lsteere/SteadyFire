@@ -1229,7 +1229,7 @@ export default function WatchEditPage({
 
         return (
             <div className="editor-form">
-                <h4 style={{ marginBottom: '6px' }}>{isNewSource ? t('watchedit.add_condition') : t('watchedit.edit_condition')}</h4>
+                <h4 style={{ marginBottom: 'var(--space-6)' }}>{isNewSource ? t('watchedit.add_condition') : t('watchedit.edit_condition')}</h4>
 
                 {/* The device is always editable. Entering from a device page just
                     pre-fills the first condition (see openAddSourceForm); a watch
@@ -1453,7 +1453,7 @@ export default function WatchEditPage({
                     {isProgram && (
                         <>
                         {controlTarget && (
-                            <div className="field" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <div className="field" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', flexWrap: 'wrap' }}>
                                 <span className="font-sm dim">
                                     {showAllRuns ? t('watchedit.runs_all') : t('watchedit.runs_device')}
                                 </span>
@@ -1487,15 +1487,15 @@ export default function WatchEditPage({
                             <div className="name font-lg dim">
                                 {editSources.length >= 2 && !sourceForm ? (
                                     <button onClick={() => setSourceLogicSheetOpen(true)}
-                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                         {t('watchedit.when')} <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{sourceLogic === 'or' ? t('watchedit.any') : t('watchedit.all')}</span> {t('watchedit.are_true')} <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
                                     </button>
                                 ) : (<>{t('watchedit.when')}</>)}
                                 {!sourceForm && (
-                                    <button className="btn btn-icon btn-icon--small" onClick={openAddSourceForm} title={t('watchedit.add_condition')} style={{ marginLeft: '6px' }}><AddIcon/></button>
+                                    <button className="btn btn-icon btn-icon--small" onClick={openAddSourceForm} title={t('watchedit.add_condition')} style={{ marginLeft: 'var(--space-6)' }}><AddIcon/></button>
                                 )}
                                 {!sourceForm && canSaveAsGroup && (
-                                    <button className="btn btn-icon btn-icon--small" onClick={startSaveAsGroup} title={t('watchedit.save_as_group')} style={{ marginLeft: '2px' }}><GroupIcon/></button>
+                                    <button className="btn btn-icon btn-icon--small" onClick={startSaveAsGroup} title={t('watchedit.save_as_group')} style={{ marginLeft: 'var(--space-2)' }}><GroupIcon/></button>
                                 )}
                             </div>
                         </div>
@@ -1525,7 +1525,7 @@ export default function WatchEditPage({
                                             onEnable={source.enabled === 0 ? () => setSourceEnabled(index, true)  : undefined}
                                             open={source.enabled === 0}>
                                             <div className="item-header">
-                                                <span className="font-md" style={{ flex: 1, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                                                <span className="font-md" style={{ flex: 1, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-6)' }}
                                                     onClick={() => {
                                                         if (isEditing) { cancelSourceForm(); }
                                                         else if (!sourceForm) { setClosingSourceIndex(null); openEditSourceForm(index); }
@@ -1541,7 +1541,7 @@ export default function WatchEditPage({
                                                 </div>
                                             </div>
                                             {srcBroken && (
-                                                <div style={{ paddingLeft: 4 }}>
+                                                <div style={{ paddingLeft: 'var(--space-4)' }}>
                                                     <span className="font-sm" style={{ color: 'var(--palette-amber)' }}>{t('routinelist.broken_missing', { refs: source.target_cid })}</span>
                                                 </div>
                                             )}
@@ -1609,7 +1609,7 @@ export default function WatchEditPage({
                                 <div key={cid}>
                                     <SwipeRow className="item-row" onDelete={() => toggleMode(cid)}>
                                         <div className="item-header">
-                                            <span className="font-md" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                            <span className="font-md" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-6)' }}>
                                                 <ModeGlyph mode={mode} />{mode?.name ?? cid}
                                             </span>
                                         </div>
@@ -1675,7 +1675,7 @@ export default function WatchEditPage({
                     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setPendingSourceDeleteIdx(null)}>
                         <div className="modal">
                             <h2 className="font-xl">{t('watchedit.delete_source_title')}</h2>
-                            <p style={{ marginBottom: '1rem' }}>{t('watchedit.delete_source_body', { summary: sourceSummary(source) })}</p>
+                            <p style={{ marginBottom: 'var(--space-16)' }}>{t('watchedit.delete_source_body', { summary: sourceSummary(source) })}</p>
                             <div className="modal-buttons">
                                 <button className="btn btn-secondary" onClick={() => setPendingSourceDeleteIdx(null)}>{t('common.cancel')}</button>
                                 <button className="btn btn-primary" onClick={() => deleteSource(pendingSourceDeleteIdx)}>{t('common.delete')}</button>

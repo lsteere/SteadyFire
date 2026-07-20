@@ -469,7 +469,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
             body={(() => {
                 const tgt = removeTarget;
                 if (!tgt) return '';
-                const impactStyle = { marginTop: '0.75rem', fontSize: '0.875rem', color: 'var(--text-muted)' };
+                const impactStyle = { marginTop: 'var(--space-12)', fontSize: '0.875rem', color: 'var(--text-muted)' };
                 const memberCount = tgt.services?.length ?? 0;
                 return (
                     <>

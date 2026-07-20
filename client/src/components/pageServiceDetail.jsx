@@ -234,7 +234,7 @@ function LevelSlider({ levelAttr, online, send }) {
     // range input, so there's no −90° rotation hack and full styling control.
     const PILL_W = 35, PILL_H = 100;
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-6)' }}>
             <div
                 ref={pillRef}
                 role="slider"
@@ -997,7 +997,7 @@ export default function ServiceDetailPage({
                                     />
 
                                     {badgeAttrs.length > 0 && (
-                                        <div style={{ display: 'flex', gap: 6 }}>
+                                        <div style={{ display: 'flex', gap: 'var(--space-6)' }}>
                                             {badgeAttrs.map(b => (
                                                 <span key={`${b.cluster_cid}.${b.attribute_id}`} className="count-badge">
                                                     {primaryAttrText(b, settings)}
@@ -1029,7 +1029,7 @@ export default function ServiceDetailPage({
 
                 {/* Action row: Offline status (centered) | Timer · Power.
                     The favorite now lives in the page header, left of the menu. */}
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '8px 12px', flexShrink: 0 }}>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-8) var(--space-12)', flexShrink: 0 }}>
                     {!online && (
                         <span
                             className="font-md"
@@ -1041,13 +1041,13 @@ export default function ServiceDetailPage({
                             )}
                         </span>
                     )}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                         {/* Timer — opens the timer sheet; accent + countdown when one is set. */}
                         {!isGroup && targetClusterCid && canRun(user, COMMANDS.TIMER_SET) && (
                             <button
                                 className={styles.iconBtn}
                                 title={t('detail.timer')}
-                                style={{ color: adhocTimer ? 'var(--accent)' : undefined, background: 'transparent', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                                style={{ color: adhocTimer ? 'var(--accent)' : undefined, background: 'transparent', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)' }}
                                 onClick={() => { setTimerError(null); setTimerPanelOpen(true); }}
                             >
                                 <TimerIcon />
@@ -1089,11 +1089,11 @@ export default function ServiceDetailPage({
                                             }),
                                         })}
                                     </div>
-                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                                         <span>{t('detail.countdown')}: {formatCountdown(adhocTimer.fire_at, t)}</span>
                                         <button
                                             className="btn btn-secondary"
-                                            style={{ fontSize: '0.75rem', padding: '2px 8px' }}
+                                            style={{ fontSize: '0.75rem', padding: 'var(--space-2) var(--space-8)' }}
                                             onClick={() => handleCancelTimer(adhocTimer.timer_cid)}
                                         >
                                             {t('common.cancel')}
@@ -1102,14 +1102,14 @@ export default function ServiceDetailPage({
                                 </div>
                             </div>
                         ) : (
-                            <div style={{ padding: '0.5rem 1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                            <div style={{ padding: 'var(--space-8) var(--space-16) var(--space-12)', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
 
-                                <div className="font-md" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <div className="font-md" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', flexWrap: 'wrap' }}>
                                     {t('detail.timer_turn')}
                                     <button
                                         type="button"
                                         onClick={() => setTimerActionSheetOpen(true)}
-                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--accent)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--accent)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)' }}
                                     >
                                         {timerAction === 'on' ? t('detail.timer_on') : t('detail.timer_off')}
                                         <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
@@ -1138,7 +1138,7 @@ export default function ServiceDetailPage({
 
                                 <div className="field">
                                     <label className="font-sm dim">{t('detail.or_specific_time')}</label>
-                                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                    <div style={{ display: 'flex', gap: 'var(--space-8)', alignItems: 'center' }}>
                                         <input
                                             className="input"
                                             type="time"
@@ -1159,7 +1159,7 @@ export default function ServiceDetailPage({
                 )}
 
                 {/* Bars stack — Watches, Events */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '12px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-12)', padding: 'var(--space-12)' }}>
 
                 {/* Active Timers — same card as the home page, filtered to this
                     device: adhoc/override timers, hold-watch countdowns, and
@@ -1318,7 +1318,7 @@ export default function ServiceDetailPage({
                                 the same value (the device page is retired). */}
                             <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={() => setOfflineSheetOpen(true)}>
                                 <span className="dim">{t('detail.when_offline')}</span>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                                     <span className="font-md">{t(activeTier.labelKey)}</span>
                                     <ForwardIcon />
                                 </span>
@@ -1335,7 +1335,7 @@ export default function ServiceDetailPage({
                                     onClick={() => setImageSheetOpen(true)}
                                 >
                                     <span className="dim">{t('detail.service_image')}</span>
-                                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                                         <span className="font-md">{targetService.service_image ? targetService.service_image : t('detail.service_image_default')}</span>
                                         <ForwardIcon />
                                     </span>
@@ -1357,7 +1357,7 @@ export default function ServiceDetailPage({
                                         <span className="dim">{onOffSvcs.length > 1
                                             ? `${t('detail.user_override')} · ${serviceLabel(svc)}`
                                             : t('detail.user_override')}</span>
-                                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                                             <span className="font-md">{overrideLabel(svc.user_override_seconds ?? null)}</span>
                                             <ForwardIcon />
                                         </span>
@@ -1374,7 +1374,7 @@ export default function ServiceDetailPage({
                                             onClick={() => setIndicatorSheetSvc(svc)}
                                         >
                                             <span className="dim" style={{ flexShrink: 0 }}>{t('detail.hold_indicator')}</span>
-                                            <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
                                                 <span className="font-md" style={{ whiteSpace: 'normal', textAlign: 'right', wordBreak: 'break-word', minWidth: 0 }}>{indicatorLabel(svc)}</span>
                                                 <span style={{ flexShrink: 0, display: 'inline-flex' }}><ForwardIcon /></span>
                                             </span>

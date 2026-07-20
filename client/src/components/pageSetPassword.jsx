@@ -50,20 +50,20 @@ export default function SetPasswordPage({ userId, inviteToken, send, onComplete 
     return (
         <div style={{
             display: 'flex', flexDirection: 'column', alignItems: 'center',
-            justifyContent: 'center', minHeight: '100dvh', padding: '24px',
+            justifyContent: 'center', minHeight: '100dvh', padding: 'var(--space-24)',
             background: 'var(--bg)',
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 360 }}>
-                <div style={{ textAlign: 'center', marginBottom: 24 }}>
+                <div style={{ textAlign: 'center', marginBottom: 'var(--space-24)' }}>
                     <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-bright)' }}>
                         RapidFyer
                     </div>
-                    <div style={{ color: 'var(--text-muted)', marginTop: 4, fontSize: '0.9rem' }}>
+                    <div style={{ color: 'var(--text-muted)', marginTop: 'var(--space-4)', fontSize: '0.9rem' }}>
                         {t('setpw.tagline')}
                     </div>
                 </div>
 
-                <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-12)' }}>
                     <PasswordInput
                         placeholder={t('login.password_placeholder')}
                         value={password}
@@ -86,7 +86,7 @@ export default function SetPasswordPage({ userId, inviteToken, send, onComplete 
                         type="submit"
                         className="btn btn-primary"
                         disabled={loading || !password || !confirm}
-                        style={{ marginTop: 4 }}
+                        style={{ marginTop: 'var(--space-4)' }}
                     >
                         {loading ? t('setpw.submitting') : t('setpw.submit')}
                     </button>

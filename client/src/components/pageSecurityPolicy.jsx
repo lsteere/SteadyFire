@@ -241,7 +241,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                         ? <NameInput value={r.role_name} onChange={v => renameRole(r.role_name, v)} placeholder={t('securitypolicy.role_name')} />
                                         : <span className="name font-lg">{r.role_name}</span>}
                                     {!rolesInUse.has(r.role_name) && (
-                                        <button className="btn btn-secondary" style={{ fontSize: '0.75rem', padding: '2px 10px', flexShrink: 0 }}
+                                        <button className="btn btn-secondary" style={{ fontSize: '0.75rem', padding: 'var(--space-2) var(--space-10)', flexShrink: 0 }}
                                             onClick={() => setDeleteRoleName(r.role_name)}>
                                             {t('common.delete')}
                                         </button>
@@ -266,7 +266,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                         <span className="toggle-slider" />
                                     </span>
                                 </label>
-                                <div className="drawer-item" style={{ cursor: 'pointer', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}
+                                <div className="drawer-item" style={{ cursor: 'pointer', flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-4)' }}
                                     onClick={() => setGrantsSheetRole(r.role_name)}>
                                     <span className="dim">{t('securitypolicy.grants')}</span>
                                     {/* .drawer-item is nowrap by default — this list is

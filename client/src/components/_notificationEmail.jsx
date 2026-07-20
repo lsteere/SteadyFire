@@ -70,13 +70,13 @@ export default function NotificationEmail({ open, send }) {
             flexDirection: 'column',
             gap:           8,
             paddingTop:    '0.75rem',
-            paddingBottom: '0.75rem',
+            paddingBottom: 'var(--space-12)',
         }}>
             <span className="dim font-sm">{t('notifemail.label')}</span>
             {loadError && (
                 <span style={{ color: 'var(--danger)', fontSize: '0.8rem' }}>{loadError}</span>
             )}
-            <span style={{ display: 'flex', gap: 8, width: '100%', alignItems: 'center' }}>
+            <span style={{ display: 'flex', gap: 'var(--space-8)', width: '100%', alignItems: 'center' }}>
                 <input
                     type="email"
                     value={draft}

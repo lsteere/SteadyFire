@@ -144,11 +144,11 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
         : '';
 
     return (
-        <div style={{ padding: '8px 4px 4px' }}>
+        <div style={{ padding: 'var(--space-8) var(--space-4) var(--space-4)' }}>
             {loading && n === 0 ? (
-                <div className="dim font-md" style={{ textAlign: 'center', padding: 24 }}>{t('common.loading')}</div>
+                <div className="dim font-md" style={{ textAlign: 'center', padding: 'var(--space-24)' }}>{t('common.loading')}</div>
             ) : n === 0 ? (
-                <div className="dim font-md" style={{ textAlign: 'center', padding: 24 }}>{t('telemetry.no_data')}</div>
+                <div className="dim font-md" style={{ textAlign: 'center', padding: 'var(--space-24)' }}>{t('telemetry.no_data')}</div>
             ) : (
                 <svg viewBox={`0 0 ${W} ${H}`} width="100%" preserveAspectRatio="none"
                      style={{ display: 'block', overflow: 'visible' }}>
@@ -211,9 +211,9 @@ export function TelemetrySection({ attrs, send }) {
     return (
         <div className="card">
             <div className="card-header--sticky"
-                 style={{ display: 'flex', flexDirection: 'column', gap: 6, cursor: 'pointer' }}
+                 style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', cursor: 'pointer' }}
                  onClick={() => setOpen(o => !o)}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                     <button
                         className="btn btn-icon"
                         title={open ? t('common.collapse') : t('common.expand')}
@@ -223,13 +223,13 @@ export function TelemetrySection({ attrs, send }) {
                     <span className="font-lg dim">{t('telemetry.sensor_history')}</span>
                 </div>
                 {open && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-6)' }}
                          onClick={e => e.stopPropagation()}>
                         {RANGES.map(r => (
                             <button
                                 key={r.key}
                                 className="btn btn-secondary"
-                                style={{ fontSize: '0.6rem', padding: '2px 6px', opacity: rangeKey === r.key ? 1 : 0.55 }}
+                                style={{ fontSize: '0.6rem', padding: 'var(--space-2) var(--space-6)', opacity: rangeKey === r.key ? 1 : 0.55 }}
                                 onClick={() => setRangeKey(r.key)}
                             >
                                 {r.label}
@@ -246,11 +246,11 @@ export function TelemetrySection({ attrs, send }) {
                     <div key={a.target_cid}
                          style={{
                              marginTop:  16,
-                             paddingTop: 16,
+                             paddingTop: 'var(--space-16)',
                              borderTop:  '1px solid rgba(255,255,255,0.08)',
                          }}>
-                        <div className="font-md dim" style={{ marginBottom: 2 }}>{a.label}</div>
-                        <div className="font-sm dim" style={{ marginBottom: 2 }}>{svcLine}</div>
+                        <div className="font-md dim" style={{ marginBottom: 'var(--space-2)' }}>{a.label}</div>
+                        <div className="font-sm dim" style={{ marginBottom: 'var(--space-2)' }}>{svcLine}</div>
                         <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
                                         rangeKey={rangeKey} send={send} />
                     </div>

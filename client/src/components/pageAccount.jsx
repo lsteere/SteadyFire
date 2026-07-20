@@ -108,7 +108,7 @@ export default function AccountPage({ open, send, onClose }) {
                         <span>{t('account.privileges')}</span>
                         {user?.role
                             ? <span style={{
-                                  padding: '2px 10px', fontSize: '0.75rem', borderRadius: 4,
+                                  padding: 'var(--space-2) var(--space-10)', fontSize: '0.75rem', borderRadius: 4,
                                   border: '1px solid var(--border)', color: 'var(--text-muted)',
                               }}>{user.role}</span>
                             : <span className="dim">—</span>}
@@ -116,7 +116,7 @@ export default function AccountPage({ open, send, onClose }) {
 
                     <div className="drawer-divider" />
 
-                    <div className="font-sm dim" style={{ lineHeight: 1.7, padding: '4px 0' }}>
+                    <div className="font-sm dim" style={{ lineHeight: 1.7, padding: 'var(--space-4) 0' }}>
                         <div>{t('useredit.created',    { time: created })}</div>
                         <div>{t('useredit.last_active', { time: lastActive })}</div>
                         <div>{t('user.last_login',     { time: lastLogin })}</div>
@@ -136,7 +136,7 @@ export default function AccountPage({ open, send, onClose }) {
                             </button>
                         </div>
                     ) : (
-                        <form onSubmit={submitPassword} style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '4px 0' }}>
+                        <form onSubmit={submitPassword} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-10)', padding: 'var(--space-4) 0' }}>
                             <PasswordInput
                                 placeholder={t('account.current_password')}
                                 value={current}
@@ -160,7 +160,7 @@ export default function AccountPage({ open, send, onClose }) {
                                 disabled={saving}
                             />
                             {pwError && <div className="status-error">{pwError}</div>}
-                            <div style={{ display: 'flex', gap: 8 }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-8)' }}>
                                 <button type="submit" className="btn btn-primary" style={{ flex: 1 }}
                                     disabled={saving || !current || !next || !confirm}>
                                     {saving ? t('common.saving') : t('common.save')}
@@ -174,7 +174,7 @@ export default function AccountPage({ open, send, onClose }) {
                     )}
 
                     {pwDone && !pwOpen && (
-                        <div className="font-sm" style={{ color: 'var(--success, var(--accent))', padding: '2px 0' }}>
+                        <div className="font-sm" style={{ color: 'var(--success, var(--accent))', padding: 'var(--space-2) 0' }}>
                             {t('account.password_changed')}
                         </div>
                     )}

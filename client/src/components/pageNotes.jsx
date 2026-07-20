@@ -403,7 +403,7 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
                                 title={t('notes.mark_all_complete')}
                                 onClick={() => setConfirmAllOpen(true)}
                                 onPointerDown={e => e.stopPropagation()}
-                                style={{ alignSelf: 'flex-start', gap: 6, marginBottom: 4 }}
+                                style={{ alignSelf: 'flex-start', gap: 'var(--space-6)', marginBottom: 'var(--space-4)' }}
                             ><CircleCheckIcon /> {t('notes.mark_all_complete')}</button>
                         )}
                         {(card.items || []).map((item, i) => (
@@ -466,7 +466,7 @@ function HighPriorityCard({ entries, canFlag, onItem, onItemFlag, onItemStar, co
             {/* Standalone collapse chevron + silver count pill, matching the
                 to-do card header. No star icon. */}
             <div className="card-header--sticky"
-                 style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+                 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', cursor: 'pointer' }}
                  onClick={onToggleCollapsed}>
                 <CollapseChevron open={!collapsed} onToggle={onToggleCollapsed} />
                 <span className="count-badge">{entries.length}</span>

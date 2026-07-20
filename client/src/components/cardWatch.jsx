@@ -168,7 +168,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                 <div className="font-sm" style={{ color: 'var(--danger)' }}>{t(reasonKey)}</div>
             )}
             {viaGroup && (
-                <div className="font-sm dim" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <div className="font-sm dim" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                     <GroupIcon size={ICON_SIZE_SM} /> {t('watch.via', { group: viaGroup })}
                 </div>
             )}

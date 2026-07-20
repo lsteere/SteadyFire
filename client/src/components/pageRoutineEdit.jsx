@@ -1105,7 +1105,7 @@ export default function RoutineEditPage({
                             <label className="dim">{t('routineedit.mode')}</label>
                             <button className="sheet-trigger" onClick={() => setModeSheetOpen(true)}>
                                 {label
-                                    ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                    ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-6)' }}>
                                         {selectedMode && <ModeGlyph mode={selectedMode} />}{label}
                                       </span>
                                     : <span className="sheet-trigger-placeholder">{t('routineedit.select_mode')}</span>}
@@ -1180,7 +1180,7 @@ export default function RoutineEditPage({
 
         return (
             <div className="editor-form">
-                <h4 style={{ marginBottom: '6px' }}>{isNewAction ? t('routineedit.add_action') : t('routineedit.edit_action')}</h4>
+                <h4 style={{ marginBottom: 'var(--space-6)' }}>{isNewAction ? t('routineedit.add_action') : t('routineedit.edit_action')}</h4>
 
                 <div className="field">
                     <label className="dim">{t('routineedit.action_type')}</label>
@@ -1339,7 +1339,7 @@ export default function RoutineEditPage({
                                                             {editActions.length > 1 && !actionForm && <span className="btn btn-icon drag-handle" title={t('home.drag_reorder')} onPointerDown={e => onActionDragDown(e, index)} onPointerMove={onActionDragMove} onPointerUp={onActionDragUp} onPointerCancel={onActionDragCancel}><DragIcon /></span>}
                                                         </div>
                                                     </div>
-                                                    <div style={{ paddingLeft: '4px' }}>
+                                                    <div style={{ paddingLeft: 'var(--space-4)' }}>
                                                         {action.is_broken
                                                             ? <span className={styles.broken}>{t('routinelist.broken_missing', { refs: action.broken_cid || t('routinelist.unknown_ref') })}</span>
                                                             : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, alertList, modes, { labelFor: fromCid }, t)}</span>
@@ -1392,7 +1392,7 @@ export default function RoutineEditPage({
                                             <SwipeRow className="item-row" onDelete={() => toggleWatch(cid)}>
                                                 <div className="item-header">
                                                     <span className="font-md"
-                                                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: ep ? 'pointer' : 'default' }}
+                                                        style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-6)', cursor: ep ? 'pointer' : 'default' }}
                                                         onClick={ep ? () => onOpenService?.(ep) : undefined}>
                                                         {getWatchIcon(watch, groupIconByCid, serviceIconByEp)}{watch?.name ?? cid}
                                                     </span>

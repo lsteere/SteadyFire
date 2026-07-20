@@ -111,7 +111,7 @@ export default function CurvePicker({
         return (
             <>
                 <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={() => setSheetOpen(true)}>
-                    <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                    <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}>
                         {/* Title, then the selected curve name, then its values —
                             stacked so the name reads as the card's subtitle. */}
                         <span className="dim">{label}</span>
@@ -124,7 +124,7 @@ export default function CurvePicker({
                             </span>
                         )}
                     </span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                         {value && onEditCurve && (
                             <button className="btn btn-icon" title={t('curvepicker.edit')}
                                 onClick={e => { e.stopPropagation(); handleEdit(); }}><EditIcon /></button>
@@ -141,7 +141,7 @@ export default function CurvePicker({
     return (
         <div className="field">
             <label className="font-lg dim">{label}</label>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'stretch' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-6)', alignItems: 'stretch' }}>
                 <button className="sheet-trigger" style={{ flex: 1 }} onClick={() => setSheetOpen(true)}>
                     {value
                         ? <span>{nameOf(value)}</span>
@@ -156,7 +156,7 @@ export default function CurvePicker({
             {/* Read-only preview of the selected curve's rows, so the values are
                 visible without opening the editor. */}
             {selectedCurve?.rows?.length > 0 && (
-                <div className="font-sm dim" style={{ marginTop: 4 }}>
+                <div className="font-sm dim" style={{ marginTop: 'var(--space-4)' }}>
                     {selectedCurve.rows.map((r, i) => (
                         <div key={i}>{specLabel(r.from, settings, t)} → {r.value}%</div>
                     ))}

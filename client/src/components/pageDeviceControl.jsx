@@ -40,7 +40,7 @@ function resolveInputType(type) {
 function AttrInput({ inputType, value, onChange, min, max, step, options, disabled, placeholder }) {
     if (inputType === 'boolean') {
         return (
-            <label className="toggle-switch" style={{ marginTop: 2 }}>
+            <label className="toggle-switch" style={{ marginTop: 'var(--space-2)' }}>
                 <input
                     type="checkbox"
                     checked={value === 'true' || value === true}
@@ -538,7 +538,7 @@ export default function DeviceControlPage({ open, node_cid, endpoint_cid, connec
             />
 
             {offline && (
-                <div className="status-error" style={{ margin: '0 12px 0', padding: '10px 14px', borderRadius: '6px', flexShrink: 0 }}>
+                <div className="status-error" style={{ margin: '0 var(--space-12) 0', padding: '10px 14px', borderRadius: '6px', flexShrink: 0 }}>
                     Device is offline — controls disabled
                 </div>
             )}

@@ -91,7 +91,7 @@ export default function ProgramGrid({
                 <div className="name font-lg dim">
                     {t('program.label')}
                     <button className="btn btn-icon btn-icon--small" title={t('program.add_time')}
-                        onClick={addRow} style={{ marginLeft: 6 }}><AddIcon /></button>
+                        onClick={addRow} style={{ marginLeft: 'var(--space-6)' }}><AddIcon /></button>
                 </div>
             </div>
 
@@ -126,7 +126,7 @@ export default function ProgramGrid({
                                             <label className="dim">{t('program.on_days')}</label>
                                             <DayChips value={row.days}
                                                 onToggle={bit => patchRow(row._key, { days: row.days ^ bit })} />
-                                            <p className="font-sm dim" style={{ marginTop: 4 }}>{t('program.days_hint')}</p>
+                                            <p className="font-sm dim" style={{ marginTop: 'var(--space-4)' }}>{t('program.days_hint')}</p>
                                         </div>
 
                                         {/* This row's own Run (per-source override of the watch default) */}
