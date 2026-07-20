@@ -306,7 +306,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                 {/* ── Save ─────────────────────────────────────────────────── */}
                 {(dirty || restarting || error) && (
                 <div className="card">
-                    <div style={{ padding: '0.75rem 1rem' }}>
+                    <div style={{ padding: 'var(--space-12) var(--space-16)' }}>
                         <SectionError msg={error} />
                         {(dirty || restarting) && (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-12)' }}>

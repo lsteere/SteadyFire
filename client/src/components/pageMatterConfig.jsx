@@ -338,14 +338,14 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                     </div>
 
                     {enabledDirty && (
-                        <div style={{ padding: '0 1rem 0.75rem' }}>
+                        <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
                             <SaveRow dirty={enabledDirty} saving={matterSaving} onSave={saveEnabled} restarting={matterRestarting} />
                         </div>
                     )}
                 </div>
 
                 {!savedMatterEnabled && (
-                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', padding: '0.75rem 1rem', whiteSpace: 'normal' }}>
+                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', padding: 'var(--space-12) var(--space-16)', whiteSpace: 'normal' }}>
                         {t('matter.disabled_notice')}
                     </div>
                 )}
@@ -389,7 +389,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         </div>
                     )}
 
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
                         <SectionError msg={matterError} />
                         <SaveRow dirty={matterDirty} saving={matterSaving} onSave={saveMatter} restarting={matterRestarting} />
                     </div>
@@ -422,7 +422,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                             </span>
                         </div>
                     ) : (
-                        <div style={{ padding: '0 1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: 'var(--space-10)' }}>
+                        <div style={{ padding: '0 var(--space-16) var(--space-12)', display: 'flex', flexDirection: 'column', gap: 'var(--space-10)' }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
                                 <span className="dim font-sm">{t('matter.ssid_label')}</span>
                                 <input

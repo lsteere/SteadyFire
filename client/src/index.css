@@ -178,18 +178,19 @@
     /* ── Shape ── */
     --radius:           10px;
 
-    /* ── Spacing scale (value = px) ──
-       8 rungs: fine at the low end (a 2px gap is visible), coarser at the top.
-       Off-scale one-offs (3/5/14/18/20/22/32/…) snap to the nearest rung when a
-       consumer is migrated. `10` is kept deliberately — it's the card padding. */
-    --space-2:   2px;
-    --space-4:   4px;
-    --space-6:   6px;
-    --space-8:   8px;
-    --space-10: 10px;
-    --space-12: 12px;
-    --space-16: 16px;
-    --space-24: 24px;
+    /* ── Spacing scale (rem — so spacing scales with the user's font size) ──
+       8 rungs; px equivalents at the default 16px root shown for reference.
+       `10` (0.625rem) is kept deliberately — it's the card padding. Off-scale
+       one-offs (3/5/14/18/… px, 1.4/0.6/1.2/2rem) snap to the nearest rung when
+       a consumer is migrated. */
+    --space-2:  0.125rem;   /*  2px */
+    --space-4:  0.25rem;    /*  4px */
+    --space-6:  0.375rem;   /*  6px */
+    --space-8:  0.5rem;     /*  8px */
+    --space-10: 0.625rem;   /* 10px */
+    --space-12: 0.75rem;    /* 12px */
+    --space-16: 1rem;       /* 16px */
+    --space-24: 1.5rem;     /* 24px */
 
     /* ── Z-index ladder (low → high, named by role) ──
        Only globally-competing chrome gets a token; purely local stacking (a fill

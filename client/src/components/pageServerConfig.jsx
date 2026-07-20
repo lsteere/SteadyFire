@@ -956,7 +956,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </button>
                     </div>
 
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
                         <SectionError msg={dbError} />
                         <SaveRow dirty={dbDirty} saving={dbSaving} onSave={saveDb} restarting={dbRestarting} />
                     </div>
@@ -981,7 +981,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </div>
                     ))}
 
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
                         <SectionError msg={networkError} />
                         <SaveRow dirty={networkDirty} saving={networkSaving} onSave={saveNetwork} restarting={networkRestarting} />
                     </div>
@@ -1014,7 +1014,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     flexDirection: 'column', alignItems: 'flex-start', gap: 3, cursor: 'pointer',
                                     background:  isSelected ? 'rgba(var(--primary-rgb, 99,102,241),0.08)' : 'transparent',
                                     borderLeft:  isSelected ? '3px solid var(--primary-value, #6366f1)' : '3px solid transparent',
-                                    paddingLeft: '0.75rem',
+                                    paddingLeft: 'var(--space-12)',
                                 }}
                             >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', width: '100%' }}>
@@ -1041,7 +1041,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     })}
 
                     {btAdapters !== null && btAdapters.length > 0 && (
-                        <div style={{ padding: '0.5rem 1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: 'var(--space-8)' }}>
+                        <div style={{ padding: 'var(--space-8) var(--space-16) var(--space-12)', display: 'flex', flexDirection: 'column', gap: 'var(--space-8)' }}>
                             {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && (
                                 <button
                                     className="btn btn-primary"
@@ -1149,7 +1149,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </div>
 
                     <div className="drawer-divider" />
-                    <div className="drawer-item" style={{ paddingTop: '0.75rem', paddingBottom: '0.75rem', gap: 'var(--space-12)', flexWrap: 'wrap' }}>
+                    <div className="drawer-item" style={{ paddingTop: 'var(--space-12)', paddingBottom: 'var(--space-12)', gap: 'var(--space-12)', flexWrap: 'wrap' }}>
                         <button
                             className="btn btn-primary"
                             onClick={handleEmailTest}
@@ -1163,7 +1163,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         {emailTestStatus === 'error' && <InlineTestError msg={emailTestError} />}
                     </div>
 
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
                         <SectionError msg={emailError} />
                         <SaveRow dirty={emailDirty} saving={emailSaving} onSave={saveEmail} />
                     </div>
@@ -1202,13 +1202,13 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         />
                     </div>
 
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
                         <SectionError msg={ttsError} />
                         <SaveRow dirty={ttsDirty} saving={ttsSaving} onSave={saveTts} />
                     </div>
 
                     <div className="drawer-divider" />
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-8)', paddingTop: '0.75rem', paddingBottom: '0.75rem' }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-8)', paddingTop: 'var(--space-12)', paddingBottom: 'var(--space-12)' }}>
                         <span className="dim font-sm">
                             {(() => {
                                 const d = audioDevices.find(d => d.id === defaultDeviceId);
@@ -1297,7 +1297,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     })}
 
                     {audioTestError && (
-                        <div style={{ padding: '0 1rem 0.5rem', color: 'var(--danger)', fontSize: '0.85rem' }}>
+                        <div style={{ padding: '0 var(--space-16) var(--space-8)', color: 'var(--danger)', fontSize: '0.85rem' }}>
                             {audioTestError}
                         </div>
                     )}
@@ -1341,7 +1341,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </button>
                     </div>
 
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
                         <SectionError msg={audioError} />
                         <SaveRow dirty={audioDirty} saving={audioSaving} onSave={saveAudio} />
                     </div>
@@ -1422,7 +1422,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </div>
                     )}
 
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
                         <SectionError msg={locationError} />
                         <SaveRow dirty={locationDirty} saving={locationSaving} onSave={saveLocation} />
                     </div>
@@ -1470,7 +1470,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         />
                     </div>
 
-                    <div style={{ padding: '0 1rem 0.75rem' }}>
+                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
                         <SectionError msg={inviteError} />
                         <SaveRow dirty={inviteDirty} saving={inviteSaving} onSave={saveInvite} />
                     </div>
@@ -1524,7 +1524,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </div>
                     ))}
 
-                    <div style={{ padding: '0.75rem 1rem' }}>
+                    <div style={{ padding: 'var(--space-12) var(--space-16)' }}>
                         <SectionError msg={policyError} />
                         <SaveRow dirty={policyDirty} saving={policySaving} onSave={savePolicy} />
                     </div>
@@ -1541,7 +1541,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     {/* General */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_general')}</div>
+                    <div className="drawer-section-title font-sm dim" style={{ padding: 'var(--space-4) var(--space-16)' }}>{t('serverconfig.adv_general')}</div>
                     <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.token_expiry" descKey="serverconfig.help_token_expiry" />
                         <input type="number" min={1} value={advancedDraft.session_token_expiry_days}
@@ -1570,7 +1570,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     {/* Health monitor */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_health')}</div>
+                    <div className="drawer-section-title font-sm dim" style={{ padding: 'var(--space-4) var(--space-16)' }}>{t('serverconfig.adv_health')}</div>
                     <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.adv_health_poll" descKey="serverconfig.help_health_poll" />
                         <input type="number" min={1} value={advancedDraft.health_poll_seconds}
@@ -1589,7 +1589,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     {/* Telemetry */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_telemetry')}</div>
+                    <div className="drawer-section-title font-sm dim" style={{ padding: 'var(--space-4) var(--space-16)' }}>{t('serverconfig.adv_telemetry')}</div>
                     <label className="drawer-item drawer-item--spread">
                         <FieldInfo labelKey="serverconfig.adv_telemetry_enabled" descKey="serverconfig.help_telemetry_enabled" className="" />
                         <span className="toggle-switch">
@@ -1606,7 +1606,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     {/* Log maintenance */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_maintenance')}</div>
+                    <div className="drawer-section-title font-sm dim" style={{ padding: 'var(--space-4) var(--space-16)' }}>{t('serverconfig.adv_maintenance')}</div>
                     <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.adv_maintenance_interval" descKey="serverconfig.help_maintenance_interval" />
                         <input type="number" min={1} value={advancedDraft.maintenance_interval_hours}
@@ -1623,14 +1623,14 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     {/* Notifications */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_notifications')}</div>
+                    <div className="drawer-section-title font-sm dim" style={{ padding: 'var(--space-4) var(--space-16)' }}>{t('serverconfig.adv_notifications')}</div>
                     <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.adv_notif_suppress" descKey="serverconfig.help_notif_suppress" />
                         <input type="number" min={0} value={advancedDraft.notif_repeat_suppress_seconds}
                             onChange={e => setAdvancedDraft(p => ({ ...p, notif_repeat_suppress_seconds: e.target.value }))} />
                     </div>
 
-                    <div style={{ padding: '0.75rem 1rem' }}>
+                    <div style={{ padding: 'var(--space-12) var(--space-16)' }}>
                         <SectionError msg={advancedError} />
                         <SaveRow dirty={advancedDirty} saving={advancedSaving} onSave={saveAdvanced} />
                     </div>
