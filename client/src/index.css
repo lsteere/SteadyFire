@@ -178,6 +178,36 @@
     /* ── Shape ── */
     --radius:           10px;
 
+    /* ── Spacing scale (value = px) ──
+       8 rungs: fine at the low end (a 2px gap is visible), coarser at the top.
+       Off-scale one-offs (3/5/14/18/20/22/32/…) snap to the nearest rung when a
+       consumer is migrated. `10` is kept deliberately — it's the card padding. */
+    --space-2:   2px;
+    --space-4:   4px;
+    --space-6:   6px;
+    --space-8:   8px;
+    --space-10: 10px;
+    --space-12: 12px;
+    --space-16: 16px;
+    --space-24: 24px;
+
+    /* ── Z-index ladder (low → high, named by role) ──
+       Only globally-competing chrome gets a token; purely local stacking (a fill
+       inside a button, a badge on its own row) keeps its raw small value. The
+       .css files still hold literals — they're migrated to these in a later pass,
+       which is also where the old 300 three-way collision (menu/FAB/toast) is
+       resolved into the distinct rungs below. */
+    --z-sticky-card: 5;
+    --z-undobar:     6;
+    --z-header:      10;
+    --z-dropdown:    100;    /* .drawer-panel (hamburger, filter menus)   */
+    --z-page:        200;    /* .drawer-container--fullscreen (nav pages) */
+    --z-fab:         300;    /* quick-capture floating button             */
+    --z-card-menu:   400;    /* card kebab menu — sits above the FAB      */
+    --z-modal:       1000;
+    --z-sheet:       1100;   /* bottom sheet — can open from a modal      */
+    --z-toast:       1200;   /* transient notifications — above everything */
+
     /* --icon-size / --icon-size-sm are injected at boot by applyIconSizeVars()
        (utils/Icons.jsx) — the JS constants are the single source of truth, so
        they are intentionally NOT defined here. Reference them via var(); never
