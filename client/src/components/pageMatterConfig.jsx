@@ -30,12 +30,7 @@ import { useT }                from '../context/I18nContext.jsx';
 function RestartBadge() {
     const { t } = useT();
     return (
-        <span style={{
-            fontSize: '0.75rem', fontWeight: 600,
-            color: '#b45309', background: '#fef3c7',
-            border: '1px solid #fcd34d',
-            borderRadius: 4, padding: '1px 6px', marginLeft: 8,
-        }}>
+        <span className="badge-warning" style={{ marginLeft: 8 }}>
             {t('matter.restart_required')}
         </span>
     );
@@ -47,12 +42,7 @@ function RestartBadge() {
 function MiddlewareDriftBadge({ version }) {
     const { t } = useT();
     return (
-        <span style={{
-            fontSize: '0.75rem', fontWeight: 600,
-            color: '#b45309', background: '#fef3c7',
-            border: '1px solid #fcd34d',
-            borderRadius: 4, padding: '1px 6px',
-        }}>
+        <span className="badge-warning">
             {t('matter.middleware_drift', { version })}
         </span>
     );
@@ -83,7 +73,7 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
                 </button>
             )}
             {restarting && (
-                <span style={{ color: '#b45309', fontSize: '0.875rem' }}>
+                <span className="text-warning" style={{ fontSize: '0.875rem' }}>
                     {t('matter.restarting')}
                 </span>
             )}

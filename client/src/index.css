@@ -77,6 +77,12 @@
     --palette-amber-bg:     rgba(255, 183, 77, 0.13);
     --palette-amber-border: rgba(255, 183, 77, 0.60);
 
+    /* Amber — warning-sticker ramp (distinct hue: dark text on a pale fill).
+       Reads as an informational badge on both dark and light surfaces. */
+    --palette-amber-700:    rgba(180, 83, 9, 1);      /* #b45309 — text   */
+    --palette-amber-100:    rgba(254, 243, 199, 1);   /* #fef3c7 — fill   */
+    --palette-amber-300:    rgba(252, 211, 77, 1);    /* #fcd34d — border */
+
     /* Silver */
     --palette-silver:       rgba(204, 204, 204, 1);
 
@@ -135,6 +141,11 @@
     /* ── Danger ── */
     --danger:           var(--palette-red-dark);
     --danger-hover:     var(--palette-red-darker);
+
+    /* ── Warning (informational amber sticker) ── */
+    --warning-fg:       var(--palette-amber-700);
+    --warning-bg:       var(--palette-amber-100);
+    --warning-border:   var(--palette-amber-300);
 
     /* ── Protocol badges ── */
     --proto-default-bg: var(--palette-gray-600);
@@ -1647,6 +1658,24 @@ textarea:focus { border-color: var(--accent); }
     color: var(--palette-amber);
     flex-shrink: 0;
 }
+
+/* ── Warning sticker — small informational amber pill (e.g. "Restart required",
+   "Update available", drift/active notes). Self-contained: reads the same on
+   dark and light surfaces. Add any layout margin at the call site. ── */
+.badge-warning {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--warning-fg);
+    background: var(--warning-bg);
+    border: 1px solid var(--warning-border);
+    border-radius: 4px;
+    padding: 1px 6px;
+}
+
+/* Warning-coloured text (no pill), e.g. the transient "restarting…" note. */
+.text-warning { color: var(--warning-fg); }
 
 /* ── Member-count badge on a group-of-services card icon ── */
 /* Inline amber count pill shown after a name (todo cards, location cards). */
