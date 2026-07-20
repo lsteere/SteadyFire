@@ -20,7 +20,7 @@
 .formNote  {
     color: var(--text-muted);
     font-style: italic;
-    padding: 4px 0;
+    padding: var(--space-4) 0;
 }
 
 /* ── Textarea variant ── */
@@ -35,14 +35,14 @@
 .bitmapOptions {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 4px 0;
+    gap: var(--space-6);
+    padding: var(--space-4) 0;
 }
 
 .bitmapOption {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     cursor: pointer;
 }
 .bitmapOption input[type="checkbox"] {
@@ -55,8 +55,8 @@
 .nullableCheck {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-6);
     color: var(--text-muted);
-    margin-bottom: 4px;
+    margin-bottom: var(--space-4);
     cursor: pointer;
 }

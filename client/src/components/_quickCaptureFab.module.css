@@ -31,19 +31,19 @@
 .chooser {
     display: flex;
     flex-direction: column;
-    padding: 6px 8px 12px;
+    padding: var(--space-6) var(--space-8) var(--space-12);
 }
 
 .composer {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--space-10);
     padding: 14px 16px 18px;
 }
 
 .addRow {
     display: flex;
-    gap: 8px;
+    gap: var(--space-8);
     align-items: center;
 }
 
@@ -55,7 +55,7 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     color: var(--text);
-    padding: 6px 8px;
+    padding: var(--space-6) var(--space-8);
     font-family: inherit;
     font-size: 0.9rem;
     resize: vertical;
@@ -65,5 +65,5 @@
 .composerActions {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--space-8);
 }

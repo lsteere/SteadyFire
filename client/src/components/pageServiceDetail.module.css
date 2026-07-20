@@ -5,14 +5,14 @@
 .nameRow {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 12px 16px;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-16);
 }
 
 .nameMain {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: var(--space-16);
     flex: 1;
     min-width: 0;
 }
@@ -33,7 +33,7 @@
     background: var(--surface2);
     border: 1px solid var(--primary-value);
     border-radius: 4px;
-    padding: 4px 8px;
+    padding: var(--space-4) var(--space-8);
     color: var(--text);
     outline: none;
     width: 160px;
@@ -43,7 +43,7 @@
 .nameMeta {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     flex-shrink: 0;
 }
 
@@ -70,8 +70,8 @@
 .locationRow {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 10px 16px;
+    gap: var(--space-8);
+    padding: var(--space-10) var(--space-16);
     cursor: pointer;
 }
 
@@ -82,7 +82,7 @@
 .locationContent {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: var(--space-16);
     flex: 1;
     min-width: 0;
 }
@@ -116,7 +116,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: var(--space-4);
 }
 
 /* Non-primary services on a multi-service device — vertically stacked rows
@@ -129,8 +129,8 @@
 .secondaryRow {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 16px;
+    gap: var(--space-12);
+    padding: var(--space-10) var(--space-16);
 }
 
 .secondaryRow .label {
@@ -164,7 +164,7 @@
 .identifyBtn {
     background: none;
     border: none;
-    padding: 4px;
+    padding: var(--space-4);
     cursor: pointer;
     color: var(--text-muted);
     display: flex;
@@ -190,7 +190,7 @@
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    padding: 10px 16px 6px;
+    padding: var(--space-10) var(--space-16) var(--space-6);
     flex-shrink: 0;
 }
 
@@ -205,7 +205,7 @@
 .siblingRow {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-10);
     padding-left: 14px;
     border-bottom: 1px solid var(--border);
     background: var(--bg);
@@ -284,7 +284,7 @@
     font-size: 0.75rem;
     font-weight: 600;
     color: var(--text-muted);
-    padding: 6px 16px 4px;
+    padding: var(--space-6) var(--space-16) var(--space-4);
     background: var(--bg);
     border-bottom: 1px solid var(--border);
 }
@@ -292,8 +292,8 @@
 .eventRow {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
-    padding: 6px 16px;
+    gap: var(--space-8);
+    padding: var(--space-6) var(--space-16);
     border-bottom: 1px solid var(--border);
     font-size: 0.8rem;
 }
@@ -317,7 +317,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 2px;
+    gap: var(--space-2);
     min-width: 16px;
     color: var(--text);
 }
@@ -328,7 +328,7 @@
 }
 
 .emptyEvents {
-    padding: 24px;
+    padding: var(--space-24);
     text-align: center;
     color: var(--text-muted);
     font-size: 0.9rem;
@@ -337,7 +337,7 @@
 .loadMoreBtn {
     display: block;
     width: 100%;
-    padding: 10px;
+    padding: var(--space-10);
     text-align: center;
     background: var(--surface2);
     border: none;

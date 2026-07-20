@@ -5,7 +5,7 @@
 
 .chat {
     flex-shrink: 0;
-    margin: 8px 12px 4px;
+    margin: var(--space-8) var(--space-12) var(--space-4);
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--surface);
@@ -15,9 +15,9 @@
 .head {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-8);
     width: 100%;
-    padding: 8px 10px;
+    padding: var(--space-8) var(--space-10);
     background: var(--surface2);
     border: none;
     color: var(--text);
@@ -42,21 +42,21 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 8px 10px;
+    gap: var(--space-6);
+    padding: var(--space-8) var(--space-10);
 }
 
 .empty {
     color: var(--text-muted);
     font-size: 0.8rem;
-    padding: 4px 2px;
+    padding: var(--space-4) var(--space-2);
 }
 
 .loadingOlder {
     color: var(--text-muted);
     font-size: 0.75rem;
     text-align: center;
-    padding: 2px 0 4px;
+    padding: var(--space-2) 0 var(--space-4);
 }
 
 .msg {
@@ -98,7 +98,7 @@
 }
 
 .error {
-    padding: 4px 10px;
+    padding: var(--space-4) var(--space-10);
     font-size: 0.78rem;
     color: var(--danger, #d33);
 }
@@ -106,8 +106,8 @@
 .inputRow {
     display: flex;
     align-items: flex-end;
-    gap: 6px;
-    padding: 6px 8px;
+    gap: var(--space-6);
+    padding: var(--space-6) var(--space-8);
     border-top: 1px solid var(--border);
 }
 
@@ -118,7 +118,7 @@
     border: 1px solid var(--border);
     border-radius: 6px;
     color: var(--text);
-    padding: 6px 8px;
+    padding: var(--space-6) var(--space-8);
     outline: none;
     resize: none;
     font-family: inherit;
@@ -132,7 +132,7 @@
     flex-shrink: 0;
     background: none;
     border: none;
-    padding: 4px;
+    padding: var(--space-4);
     cursor: pointer;
     color: var(--accent);
 }

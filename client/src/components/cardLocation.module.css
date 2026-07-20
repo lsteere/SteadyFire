@@ -14,7 +14,7 @@
 .error {
     background: var(--offline-badge-bg);
     color: var(--offline);
-    padding: 8px 12px;
+    padding: var(--space-8) var(--space-12);
     border-radius: var(--radius);
 }
 
@@ -25,14 +25,14 @@
     overflow-x: auto;
     scrollbar-width: none;
     white-space: nowrap;
-    gap: 2px;
+    gap: var(--space-2);
     line-height: 1;
     background: var(--surface2);
     border-radius: var(--radius);
     flex-shrink: 0;
     max-height: 0;
     opacity: 0;
-    padding: 0 12px;
+    padding: 0 var(--space-12);
     margin-bottom: 0;
     transition: max-height var(--t), opacity var(--t), margin-bottom var(--t), padding var(--t);
 }
@@ -40,16 +40,16 @@
     max-height: 50px;
     opacity: 1;
     padding: 3px 12px;
-    margin-bottom: 2px;
+    margin-bottom: var(--space-2);
 }
 
-.crumbGroup { display: inline-flex; align-items: center; gap: 2px; }
-.crumbSep   { color: var(--text-muted); padding: 0 2px; }
+.crumbGroup { display: inline-flex; align-items: center; gap: var(--space-2); }
+.crumbSep   { color: var(--text-muted); padding: 0 var(--space-2); }
 
 .crumb {
     color: var(--text-muted);
     cursor: pointer;
-    padding: 2px 4px;
+    padding: var(--space-2) var(--space-4);
     border-radius: 4px;
 }
 .crumb:hover    { color: var(--text); background: var(--surface); }
@@ -68,8 +68,8 @@
 .row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 0 6px 16px;
+    gap: var(--space-8);
+    padding: var(--space-6) 0 var(--space-6) var(--space-16);
     border-bottom: 1px solid var(--border);
 }
 .row:last-child { border-bottom: none; }
@@ -78,7 +78,7 @@
 .nameDrillable:hover { color: var(--accent); }
 
 .drillArrow {
-    margin-left: 6px;
+    margin-left: var(--space-6);
     color: var(--text-muted);
     display: inline-block;
     font-size: 1.30rem;
@@ -108,8 +108,8 @@
 
 .rowAddActive {
     min-height: 36px;
-    padding-top: 8px;
-    padding-bottom: 8px;
+    padding-top: var(--space-8);
+    padding-bottom: var(--space-8);
 }
 
 /* ── Navigation slide animations ── */
