@@ -8,7 +8,7 @@
 
 .fab {
     position: fixed;
-    z-index: 300;
+    z-index: var(--z-fab);
     width: 45px;
     height: 45px;
     border-radius: 50%;

@@ -17,7 +17,7 @@
     transform: translateY(100%);
     transition: transform var(--t);
     pointer-events: none;
-    z-index: 300;
+    z-index: var(--z-toast);
 }
 
 .toast.show { transform: translateY(0); }

@@ -297,7 +297,7 @@ header {
     transition: background var(--t), border-color var(--t);
     position: sticky;
     top: 0;
-    z-index: 10;
+    z-index: var(--z-header);
 }
 
 /* Trailing menu button sits 24px from the preceding action icon (12px container
@@ -341,7 +341,7 @@ header h1 {
 .drawer-container--fullscreen {
     position: fixed;
     inset: 0;
-    z-index: 200;
+    z-index: var(--z-page);
     overflow-y: auto;
     background: var(--bg);
     overscroll-behavior: contain;
@@ -520,7 +520,7 @@ header h1 {
 .drawer-panel {
     position: absolute;
     top: calc(100% + 4px);
-    z-index: 100;
+    z-index: var(--z-dropdown);
     background: var(--surface2);
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -571,7 +571,7 @@ header h1 {
     background: rgba(0, 0, 0, 0.5);
     /* Above .modal-overlay (1000): sheets can be opened FROM a modal (e.g. the
        commissioning setup panel's location picker); the reverse never happens. */
-    z-index: 1100;
+    z-index: var(--z-sheet);
     display: flex;
     align-items: flex-end;
 }
@@ -973,7 +973,7 @@ header h1 {
     .card-header--sticky {
         position: sticky;
         top: var(--sticky-card-top, 48px);
-        z-index: 5;
+        z-index: var(--z-sticky-card);
         width: auto;
         background: var(--card-bg, var(--surface));
         margin: -10px -10px 0;
@@ -996,7 +996,7 @@ header h1 {
    Rendered by _cardMenu.jsx. ── */
 .card-menu-panel {
     position: fixed;
-    z-index: 300;
+    z-index: var(--z-card-menu);
     background: var(--surface2);
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -1607,7 +1607,7 @@ textarea:focus { border-color: var(--accent); }
     flex-shrink: 0;
     position: sticky;
     top: 0;
-    z-index: 10;
+    z-index: var(--z-header);
 }
 
 .page-header h2 { flex: 1; }
@@ -1757,7 +1757,7 @@ textarea:focus { border-color: var(--accent); }
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 1000;
+    z-index: var(--z-modal);
     padding: 20px;
 }
 
