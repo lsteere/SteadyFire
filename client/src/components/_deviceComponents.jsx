@@ -218,7 +218,7 @@ export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, 
     if (!protocol && !isThread && !showWifi && !showBattery) return null;
     return (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
-            {protocol && <ProtoBadge protocol={protocol} />}
+            {protocol && !isThread && <ProtoBadge protocol={protocol} />}
             <ThreadBadge isThread={isThread} repeaterRole={repeaterRole} />
             {showWifi && <WifiIcon rssi={wifiRssi} protocol={protocol} />}
             {showBattery && <BatteryIndicator percent={battery} />}
