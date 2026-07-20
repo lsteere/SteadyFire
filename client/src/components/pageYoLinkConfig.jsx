@@ -35,7 +35,7 @@ import { useT }                from '../context/I18nContext.jsx';
 function RestartBadge() {
     const { t } = useT();
     return (
-        <span className="badge-warning" style={{ marginLeft: 8 }}>
+        <span className="badge-warning" style={{ marginLeft: 'var(--space-8)' }}>
             {t('matter.restart_required')}
         </span>
     );
@@ -44,7 +44,7 @@ function RestartBadge() {
 function SectionError({ msg }) {
     if (!msg) return null;
     return (
-        <div style={{ color: 'var(--danger)', fontSize: '0.85rem', padding: '4px 0' }}>
+        <div style={{ color: 'var(--danger)', fontSize: '0.85rem', padding: 'var(--space-4) 0' }}>
             {msg}
         </div>
     );
@@ -227,7 +227,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                 <div className="card">
                     <div className="drawer-section-title">{t('yolink.credentials_section')}</div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('yolink.uac_id_label')}</span>
                         <input
                             type="text"
@@ -238,23 +238,23 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                         />
                     </div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('yolink.uac_secret_label')}</span>
                         {!secretChanging ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-10)', width: '100%' }}>
                                 <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem', flex: 1 }}>
                                     {secretIsSet ? t('yolink.set_masked') : t('yolink.not_set')}
                                 </span>
                                 <button
                                     className="btn btn-secondary"
-                                    style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
                                     onClick={() => { setSecretDraft(''); setSecretChanging(true); }}
                                 >
                                     {secretIsSet ? t('yolink.change') : t('yolink.set')}
                                 </button>
                             </div>
                         ) : (
-                            <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-8)', width: '100%' }}>
                                 <PasswordInput
                                     value={secretDraft}
                                     onChange={e => setSecretDraft(e.target.value)}
@@ -264,7 +264,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                 />
                                 <button
                                     className="btn btn-secondary"
-                                    style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
                                     onClick={() => { setSecretChanging(false); setSecretDraft(''); }}
                                 >
                                     {t('common.cancel')}
@@ -287,7 +287,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                         { key: 'token_url', label: t('yolink.token_url') },
                         { key: 'mqtt_url',  label: t('yolink.mqtt_url')  },
                     ].map(({ key, label }) => (
-                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                             <span className="dim font-sm">{label}</span>
                             <input
                                 type="text"
@@ -309,7 +309,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                     <div style={{ padding: '0.75rem 1rem' }}>
                         <SectionError msg={error} />
                         {(dirty || restarting) && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-12)' }}>
                                 {dirty && (
                                     <button
                                         className="btn btn-primary"
