@@ -40,7 +40,7 @@ const GEO_AVAILABLE =
 function RestartBadge() {
     const { t } = useT();
     return (
-        <span className="badge-warning" style={{ marginLeft: 8 }}>
+        <span className="badge-warning" style={{ marginLeft: 'var(--space-8)' }}>
             {t('matter.restart_required')}
         </span>
     );
@@ -58,7 +58,7 @@ function UpdateBadge({ version }) {
 function SectionError({ msg }) {
     if (!msg) return null;
     return (
-        <div style={{ color: 'var(--danger)', fontSize: '0.85rem', padding: '4px 0' }}>
+        <div style={{ color: 'var(--danger)', fontSize: '0.85rem', padding: 'var(--space-4) 0' }}>
             {msg}
         </div>
     );
@@ -83,7 +83,7 @@ function InlineTestError({ msg }) {
 function FieldInfo({ labelKey, descKey, className = 'dim font-sm' }) {
     const { t } = useT();
     return (
-        <span className={className} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'normal' }}>
+        <span className={className} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-6)', whiteSpace: 'normal' }}>
             {t(labelKey)}
             <HelpButton title={t(labelKey)}>
                 <HelpBody lead={t(descKey)} />
@@ -96,7 +96,7 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
     const { t } = useT();
     if (!dirty && !restarting) return null;
     return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-12)', marginTop: 'var(--space-4)' }}>
             {dirty && (
                 <button
                     className="btn btn-primary"
@@ -143,13 +143,13 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
 
     if (!changing) {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-10)' }}>
                 <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem', flex: 1 }}>
                     {isSet ? t('matter.set_masked') : t('matter.not_set')}
                 </span>
                 <button
                     className="btn btn-secondary"
-                    style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
                     onClick={() => { setDraft(''); setError(''); setChanging(true); }}
                 >
                     {isSet ? t('matter.change') : t('matter.set')}
@@ -159,8 +159,8 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
     }
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-8)' }}>
                 <PasswordInput
                     value={draft}
                     onChange={e => setDraft(e.target.value)}
@@ -170,7 +170,7 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
                 />
                 <button
                     className="btn btn-primary"
-                    style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
                     onClick={handleSave}
                     disabled={saving || !draft}
                 >
@@ -178,7 +178,7 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
                 </button>
                 <button
                     className="btn btn-secondary"
-                    style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
                     onClick={() => { setChanging(false); setDraft(''); setError(''); }}
                     disabled={saving}
                 >
@@ -843,8 +843,8 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 {sysInfo.appVersion && (
                     <div className="card">
                         <div className="drawer-section-title font-lg dim">{t('matter.system_section')}</div>
-                        <div className="drawer-item drawer-item--wrap" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
-                            <span className="font-md" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <div className="drawer-item drawer-item--wrap" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-4)' }}>
+                            <span className="font-md" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', flexWrap: 'wrap' }}>
                                 {t('matter.version_line', { app: sysInfo.appVersion, schema: sysInfo.schemaVersion })}
                                 {sysInfo.updateAvailable && <UpdateBadge version={sysInfo.latestVersion} />}
                             </span>
@@ -927,7 +927,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         { key: 'user',     label: t('serverconfig.user'),     type: 'text'   },
                         { key: 'database', label: t('serverconfig.database'), type: 'text'   },
                     ].map(({ key, label, type }) => (
-                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                             <span className="dim font-sm">{label}</span>
                             <input
                                 type={type}
@@ -940,7 +940,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </div>
                     ))}
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('serverconfig.db_password')}</span>
                         <PasswordField
                             isSet={envFlags.db_password_is_set}
@@ -971,7 +971,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         { key: 'port',    label: t('serverconfig.client_port') },
                         { key: 'pwaPort', label: t('serverconfig.pwa_port')    },
                     ].map(({ key, label }) => (
-                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                             <span className="dim font-sm">{label}</span>
                             <input
                                 type="number"
@@ -1017,7 +1017,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     paddingLeft: '0.75rem',
                                 }}
                             >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', width: '100%' }}>
                                     <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{adapter.name}</span>
                                     <span style={{
                                         fontSize: '0.75rem', fontWeight: 600,
@@ -1041,7 +1041,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     })}
 
                     {btAdapters !== null && btAdapters.length > 0 && (
-                        <div style={{ padding: '0.5rem 1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ padding: '0.5rem 1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: 'var(--space-8)' }}>
                             {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && (
                                 <button
                                     className="btn btn-primary"
@@ -1055,11 +1055,11 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             {btError && <SectionError msg={btError} />}
 
                             {btPermErr && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6,
-                                    background: 'var(--bg-subtle, #1a1a1a)', border: '1px solid var(--border)',
-                                    borderRadius: 6, padding: '10px 12px', fontSize: '0.85rem' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)',
+                                    background: 'var(--bg)', border: '1px solid var(--border)',
+                                    borderRadius: 6, padding: 'var(--space-10) var(--space-12)', fontSize: '0.85rem' }}>
                                     <span style={{ color: 'var(--danger)' }}>{t('serverconfig.bt_perm_denied')}</span>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                                         <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                                             {restartSudoCmd}
                                         </code>
@@ -1075,9 +1075,9 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             )}
 
                             {btSetupErr && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8,
-                                    background: 'var(--bg-subtle, #1a1a1a)', border: '1px solid var(--border)',
-                                    borderRadius: 6, padding: '10px 12px', fontSize: '0.85rem' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)',
+                                    background: 'var(--bg)', border: '1px solid var(--border)',
+                                    borderRadius: 6, padding: 'var(--space-10) var(--space-12)', fontSize: '0.85rem' }}>
                                     <span style={{ color: 'var(--danger)' }}>{t('serverconfig.bt_setup_required')}</span>
                                     {[
                                         `sudo sed -i '/^\\[Service\\]/a EnvironmentFile=-${btSetup?.envFile ?? ''}' ${btSetup?.service ?? ''}`,
@@ -1085,7 +1085,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                         'sudo systemctl daemon-reload',
                                         restartSudoCmd,
                                     ].map((cmd, i) => (
-                                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                                             <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                                                 {cmd}
                                             </code>
@@ -1113,7 +1113,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         { key: 'user', label: t('serverconfig.user'), type: 'text'   },
                         { key: 'from', label: t('serverconfig.from'), type: 'text'   },
                     ].map(({ key, label, type }) => (
-                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                             <span className="dim font-sm">{label}</span>
                             <input
                                 type={type}
@@ -1138,7 +1138,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </span>
                     </label>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('serverconfig.email_password')}</span>
                         <PasswordField
                             isSet={envFlags.email_password_is_set}
@@ -1149,7 +1149,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </div>
 
                     <div className="drawer-divider" />
-                    <div className="drawer-item" style={{ paddingTop: '0.75rem', paddingBottom: '0.75rem', gap: 12, flexWrap: 'wrap' }}>
+                    <div className="drawer-item" style={{ paddingTop: '0.75rem', paddingBottom: '0.75rem', gap: 'var(--space-12)', flexWrap: 'wrap' }}>
                         <button
                             className="btn btn-primary"
                             onClick={handleEmailTest}
@@ -1173,7 +1173,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 <CollapseCard title={t('serverconfig.voice_tts')} persistKey="serverconfig.tts">
 
                     <div className="drawer-item drawer-item--spread">
-                        <span style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 0 }}>
+                        <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', flex: 1, minWidth: 0 }}>
                             <span className="dim font-sm">{t('serverconfig.voice_model')}</span>
                             <span style={{
                                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
@@ -1184,7 +1184,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </span>
                         <button
                             className="btn btn-secondary"
-                            style={{ flexShrink: 0, padding: '4px 12px', fontSize: '0.85rem' }}
+                            style={{ flexShrink: 0, padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
                             onClick={handleOpenModelPicker}
                             disabled={piperModelsLoading}
                         >
@@ -1192,7 +1192,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </button>
                     </div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('serverconfig.sounds_dir')}</span>
                         <input
                             type="text"
@@ -1208,7 +1208,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </div>
 
                     <div className="drawer-divider" />
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8, paddingTop: '0.75rem', paddingBottom: '0.75rem' }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-8)', paddingTop: '0.75rem', paddingBottom: '0.75rem' }}>
                         <span className="dim font-sm">
                             {(() => {
                                 const d = audioDevices.find(d => d.id === defaultDeviceId);
@@ -1225,7 +1225,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             }}
                             style={{ width: '100%' }}
                         />
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-12)', flexWrap: 'wrap' }}>
                             <button
                                 className="btn btn-primary"
                                 onClick={handleTtsTest}
@@ -1253,7 +1253,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     {audioDevices.map((device, idx) => {
                         const is_default = defaultDeviceId === device.id;
                         return (
-                            <SwipeRow key={device.id ?? idx} className="drawer-item" style={{ gap: 8, alignItems: 'center' }}
+                            <SwipeRow key={device.id ?? idx} className="drawer-item" style={{ gap: 'var(--space-8)', alignItems: 'center' }}
                                 onDelete={() => {
                                     setAudioDevices(prev => prev.filter((_, i) => i !== idx));
                                     if (defaultDeviceId === device.id) setDefaultDeviceId(null);
@@ -1282,7 +1282,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>{device.alsa_device}</span>
                                 </span>
                                 {/* Test (remove is now swipe-left) */}
-                                <span style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                                <span style={{ display: 'flex', gap: 'var(--space-6)', flexShrink: 0 }}>
                                     <button
                                         className="btn"
                                         style={{ padding: '3px 10px', fontSize: '0.8rem' }}
@@ -1314,9 +1314,9 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     <div className="drawer-divider" />
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-8)' }}>
                         <span className="dim font-sm">{t('serverconfig.default_volume')}</span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%' }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-10)', width: '100%' }}>
                             <input
                                 type="range"
                                 min={0}
@@ -1354,9 +1354,9 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         {t('serverconfig.location_hint')}
                     </div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('serverconfig.find_by_place')}</span>
-                        <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                        <div style={{ display: 'flex', gap: 'var(--space-8)', width: '100%' }}>
                             <input
                                 type="text"
                                 style={{ flex: 1 }}
@@ -1376,7 +1376,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </div>
 
                     {cityResults != null && (
-                        <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
+                        <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 'var(--space-4)' }}>
                             {cityResults.length === 0 ? (
                                 <span className="dim font-sm">{t('serverconfig.no_places_found')}</span>
                             ) : cityResults.map((r, i) => (
@@ -1392,7 +1392,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </div>
                     )}
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('serverconfig.latitude')}</span>
                         <input
                             type="number"
@@ -1403,7 +1403,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         />
                     </div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('serverconfig.longitude')}</span>
                         <input
                             type="number"
@@ -1443,14 +1443,14 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         {t('serverconfig.invites_hint')}
                     </div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('serverconfig.public_url')}</span>
                         <span className="font-md" style={{ wordBreak: 'break-all' }}>
                             {publicUrl || t('serverconfig.public_url_unknown')}
                         </span>
                     </div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('serverconfig.invite_expiry')}</span>
                         <input
                             type="number"
@@ -1460,7 +1460,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         />
                     </div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('serverconfig.reset_expiry')}</span>
                         <input
                             type="number"
@@ -1487,13 +1487,13 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     {OFFLINE_TIERS.map(tier => (
                         <div key={tier.key}>
                             <div className="drawer-divider" />
-                            <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+                            <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 'var(--space-8)' }}>
                                 <span className="font-md" style={{ color: tier.color }}>{t(tier.labelKey)}</span>
                                 {['offline', 'recovered'].map(phase => (
-                                    <div key={phase} style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                                    <div key={phase} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-16)' }}>
                                         <span className="dim font-sm" style={{ width: 90 }}>{t(`serverconfig.phase_${phase}`)}</span>
                                         {['email', 'audio'].map(channel => (
-                                            <label key={channel} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                            <label key={channel} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
                                                 <input
                                                     type="checkbox"
                                                     checked={!!policyDraft[tier.key][phase][channel]}
@@ -1542,12 +1542,12 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     {/* General */}
                     <div className="drawer-divider" />
                     <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_general')}</div>
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.token_expiry" descKey="serverconfig.help_token_expiry" />
                         <input type="number" min={1} value={advancedDraft.session_token_expiry_days}
                             onChange={e => setAdvancedDraft(p => ({ ...p, session_token_expiry_days: e.target.value }))} />
                     </div>
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.override_default" descKey="serverconfig.help_override_default" />
                         <input type="number" min={0} value={advancedDraft.user_override_minutes}
                             onChange={e => setAdvancedDraft(p => ({ ...p, user_override_minutes: e.target.value }))} />
@@ -1562,7 +1562,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </label>
                     {advancedDraft.watch_parallel && (
                         <div className="drawer-item" style={{ fontSize: '0.85rem', whiteSpace: 'normal' }}>
-                            <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t('common.warning')}</span>
+                            <span style={{ color: 'var(--warning-fg)', fontWeight: 600 }}>{t('common.warning')}</span>
                             {' '}
                             <span className="dim">{t('serverconfig.watch_execution_warning')}</span>
                         </div>
@@ -1571,17 +1571,17 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     {/* Health monitor */}
                     <div className="drawer-divider" />
                     <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_health')}</div>
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.adv_health_poll" descKey="serverconfig.help_health_poll" />
                         <input type="number" min={1} value={advancedDraft.health_poll_seconds}
                             onChange={e => setAdvancedDraft(p => ({ ...p, health_poll_seconds: e.target.value }))} />
                     </div>
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.adv_health_threshold" descKey="serverconfig.help_health_threshold" />
                         <input type="number" min={1} value={advancedDraft.health_fail_threshold}
                             onChange={e => setAdvancedDraft(p => ({ ...p, health_fail_threshold: e.target.value }))} />
                     </div>
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.adv_health_gateway" descKey="serverconfig.help_health_gateway" />
                         <input type="text" placeholder={t('serverconfig.adv_health_gateway_ph')} value={advancedDraft.health_gateway}
                             onChange={e => setAdvancedDraft(p => ({ ...p, health_gateway: e.target.value }))} />
@@ -1598,7 +1598,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             <span className="toggle-slider" />
                         </span>
                     </label>
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.adv_telemetry_poll" descKey="serverconfig.help_telemetry_poll" />
                         <input type="number" min={1} value={advancedDraft.telemetry_poll_seconds}
                             onChange={e => setAdvancedDraft(p => ({ ...p, telemetry_poll_seconds: e.target.value }))} />
@@ -1607,7 +1607,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     {/* Log maintenance */}
                     <div className="drawer-divider" />
                     <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_maintenance')}</div>
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.adv_maintenance_interval" descKey="serverconfig.help_maintenance_interval" />
                         <input type="number" min={1} value={advancedDraft.maintenance_interval_hours}
                             onChange={e => setAdvancedDraft(p => ({ ...p, maintenance_interval_hours: e.target.value }))} />
@@ -1624,7 +1624,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     {/* Notifications */}
                     <div className="drawer-divider" />
                     <div className="drawer-section-title font-sm dim" style={{ padding: '0.25rem 1rem' }}>{t('serverconfig.adv_notifications')}</div>
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <FieldInfo labelKey="serverconfig.adv_notif_suppress" descKey="serverconfig.help_notif_suppress" />
                         <input type="number" min={0} value={advancedDraft.notif_repeat_suppress_seconds}
                             onChange={e => setAdvancedDraft(p => ({ ...p, notif_repeat_suppress_seconds: e.target.value }))} />
