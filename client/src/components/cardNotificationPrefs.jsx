@@ -125,7 +125,7 @@ export default function NotificationPrefsCard({ open, send }) {
                     <div style={{
                         display: 'grid',
                         gridTemplateColumns: `1fr repeat(${CHANNELS.length}, 100px)`,
-                        padding: '0.6rem 1rem',
+                        padding: 'var(--space-10) var(--space-16)',
                         gap: 'var(--space-8)',
                         alignItems: 'start',
                         // Dim event types the server can't notify on yet.

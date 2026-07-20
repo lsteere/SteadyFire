@@ -105,8 +105,8 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     >
                         <div className="name font-lg dim">
                             {!online && offlineWarns(device.offline_tier) && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
-                            {device.is_group && <GroupIcon style={{ verticalAlign: 'middle', marginRight: 5 }} />}
-                            {device.is_kit && <KitIcon style={{ verticalAlign: 'middle', marginRight: 5 }} />}
+                            {device.is_group && <GroupIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-4)' }} />}
+                            {device.is_kit && <KitIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-4)' }} />}
                             {deviceLabel(device)}
                         </div>
                         {locationName && <div className="dim font-md" style={{ textAlign: 'left' }}>{locationName}</div>}
@@ -297,7 +297,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         </div>
                         {online && primaryOnOff && (
                             <button
-                                style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '0px', display: 'flex', alignItems: 'center' }}
+                                style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
                                 title={isOn ? t('device.turn_off') : t('device.turn_on')}
                                 onClick={e => { e.stopPropagation(); send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: primaryOnOff.cluster_cid, command: 'Toggle' }).catch(() => {}); }}
                             >

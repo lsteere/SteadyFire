@@ -64,7 +64,7 @@
     line-height: 1.35;
     white-space: pre-wrap;
     word-break: break-word;
-    padding: 6px 9px;
+    padding: var(--space-6) var(--space-8);
     border-radius: 8px;
     max-width: 90%;
 }
@@ -84,7 +84,7 @@
 /* Tiny attribution under an AI reply — which service/model produced it. */
 .msgAgent {
     display: block;
-    margin-top: 3px;
+    margin-top: var(--space-2);
     font-size: 0.68rem;
     color: var(--text-muted);
 }

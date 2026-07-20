@@ -111,7 +111,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                 {/* Language picker — proves the full switch loop end to end.
                     Persists via changeLang → localStorage. */}
                 <div style={{
-                    marginTop: 20, display: 'flex', alignItems: 'center',
+                    marginTop: 'var(--space-16)', display: 'flex', alignItems: 'center',
                     justifyContent: 'center', gap: 'var(--space-8)',
                     color: 'var(--text-muted)', fontSize: '0.8rem',
                 }}>

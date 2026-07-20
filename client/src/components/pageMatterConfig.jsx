@@ -65,7 +65,7 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
             {dirty && (
                 <button
                     className="btn btn-primary"
-                    style={{ padding: '5px 18px', fontSize: '0.875rem' }}
+                    style={{ padding: 'var(--space-4) var(--space-16)', fontSize: '0.875rem' }}
                     onClick={onSave}
                     disabled={saving}
                 >
@@ -539,7 +539,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     </code>
                                     <button
                                         className="btn btn-secondary"
-                                        style={{ padding: '3px 10px', fontSize: '0.8rem', flexShrink: 0 }}
+                                        style={{ padding: 'var(--space-2) var(--space-10)', fontSize: '0.8rem', flexShrink: 0 }}
                                         onClick={() => navigator.clipboard.writeText(otbrSudoCmd)}
                                     >
                                         {t('common.copy')}

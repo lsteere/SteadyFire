@@ -6,14 +6,14 @@
     font-size: var(--fs-body);
     font-weight: 600;
     color: var(--text-bright);
-    padding: 10px 14px 6px;
+    padding: var(--space-10) var(--space-12) var(--space-6);
     border-bottom: 1px solid var(--border);
     margin-bottom: var(--space-4);
 }
 
 /* ── Cluster block ── */
 .cluster {
-    padding: 10px 14px 6px;
+    padding: var(--space-10) var(--space-12) var(--space-6);
     border-bottom: 1px solid var(--border);
 }
 .cluster:last-child {

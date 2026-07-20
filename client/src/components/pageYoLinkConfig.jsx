@@ -313,7 +313,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                 {dirty && (
                                     <button
                                         className="btn btn-primary"
-                                        style={{ padding: '5px 18px', fontSize: '0.875rem' }}
+                                        style={{ padding: 'var(--space-4) var(--space-16)', fontSize: '0.875rem' }}
                                         onClick={handleSave}
                                         disabled={saving}
                                     >

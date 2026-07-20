@@ -80,7 +80,7 @@ export function ServiceOptionIcon({ icon_name, fallback = <DeviceIcon />, badge 
                 <span style={{
                     position: 'absolute', right: -3, bottom: -3,
                     display: 'inline-flex', borderRadius: '50%',
-                    background: 'var(--surface)', padding: 1,
+                    background: 'var(--surface)', padding: 'var(--space-2)',
                 }}>{badge}</span>
             }
         </span>

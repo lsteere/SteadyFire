@@ -1012,7 +1012,7 @@ export default function ServiceDetailPage({
                                         </span>
                                     )}
                                     {levelAttr && (
-                                        <div style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 32 }}>
+                                        <div style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 'var(--space-32)' }}>
                                             <LevelSlider
                                                 levelAttr={levelAttr}
                                                 online={online && (onOffAttr ? onOffAttr.hot_value === 1 || onOffAttr.value === 1 : true)}
@@ -1102,7 +1102,7 @@ export default function ServiceDetailPage({
                                 </div>
                             </div>
                         ) : (
-                            <div style={{ padding: 'var(--space-8) var(--space-16) var(--space-12)', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                            <div style={{ padding: 'var(--space-8) var(--space-16) var(--space-12)', display: 'flex', flexDirection: 'column', gap: 'var(--space-10)' }}>
 
                                 <div className="font-md" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', flexWrap: 'wrap' }}>
                                     {t('detail.timer_turn')}

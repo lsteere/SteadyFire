@@ -25,7 +25,7 @@ export default function PasswordInput({ style, inputStyle, ...inputProps }) {
             <input
                 {...inputProps}
                 type={show ? 'text' : 'password'}
-                style={{ flex: 1, width: '100%', paddingRight: 40, ...inputStyle }}
+                style={{ flex: 1, width: '100%', paddingRight: 'var(--space-48)', ...inputStyle }}
             />
             <button
                 type="button"

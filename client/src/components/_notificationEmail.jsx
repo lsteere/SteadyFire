@@ -88,7 +88,7 @@ export default function NotificationEmail({ open, send }) {
                 {dirty && (
                     <button
                         className="btn btn-primary"
-                        style={{ padding: '4px 14px', fontSize: '0.85rem', flexShrink: 0 }}
+                        style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem', flexShrink: 0 }}
                         onClick={save}
                         disabled={saving || !draft.trim()}
                     >

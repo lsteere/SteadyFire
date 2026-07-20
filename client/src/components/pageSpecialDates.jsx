@@ -191,7 +191,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                             <label className="font-lg dim">{t('specialdates.region_holidays', { region: regionLabel })}</label>
                             <div style={{ marginTop: 'var(--space-6)' }}>
                                 {holidays.map(h => (
-                                    <div key={h.name} className="font-sm" style={{ padding: '1px 0' }}>
+                                    <div key={h.name} className="font-sm" style={{ padding: 'var(--space-2) 0' }}>
                                         {h.name} <span className="dim">— {new Date(h.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
                                     </div>
                                 ))}

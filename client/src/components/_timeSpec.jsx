@@ -103,7 +103,7 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
 
             <Sheet open={open} title={t('timespec.set_time')} onClose={() => setOpen(false)} keyboardAware>
                 {/* Kind selector */}
-                <div style={{ display: 'flex', gap: 'var(--space-6)', marginBottom: 14 }}>
+                <div style={{ display: 'flex', gap: 'var(--space-6)', marginBottom: 'var(--space-12)' }}>
                     {modes.map(m => (
                         <button key={m.v}
                             className={`btn ${activeMode === m.v ? 'btn-primary' : 'btn-secondary'}`}

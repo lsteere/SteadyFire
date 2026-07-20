@@ -16,7 +16,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-12);
-    padding: 0 14px;
+    padding: 0 var(--space-12);
     color: #fff;
     border-radius: inherit;
 }
@@ -31,7 +31,7 @@
     border: 1px solid rgba(255, 255, 255, 0.6);
     color: #fff;
     border-radius: 6px;
-    padding: 4px 14px;
+    padding: var(--space-4) var(--space-12);
     font-size: 0.85rem;
     cursor: pointer;
 }

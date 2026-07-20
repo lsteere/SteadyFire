@@ -255,7 +255,7 @@ export default function ServiceBehaviorsPage({
     function linkRow(key, label, onClick, { depth = 0, icon = null, prefix = null, suffix = null, counted = false } = {}) {
         return (
             <button key={key} className={`drawer-item${counted ? ' drawer-item--counted' : ''}`} onClick={onClick}
-                    style={{ paddingLeft: 14 + depth * 18 }}>
+                    style={{ paddingLeft: 'var(--space-12)' + depth * 18 }}>
                 {prefix && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{prefix}</span>}
                 {icon   && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{icon}</span>}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>

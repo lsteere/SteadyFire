@@ -408,7 +408,7 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                                     style={{
                                         position: 'absolute', top: 8, right: 8,
                                         background: 'rgba(0,0,0,0.5)', border: '1px solid #fff',
-                                        color: '#fff', borderRadius: 6, padding: '5px 10px',
+                                        color: '#fff', borderRadius: 6, padding: 'var(--space-4) var(--space-10)',
                                         fontSize: '0.75rem', cursor: 'pointer',
                                     }}
                                 >

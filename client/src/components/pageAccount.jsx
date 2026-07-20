@@ -130,7 +130,7 @@ export default function AccountPage({ open, send, onClose }) {
                     {!pwOpen ? (
                         <div className="drawer-item drawer-item--spread">
                             <span>{t('account.password')}</span>
-                            <button className="btn btn-secondary" style={{ padding: '4px 14px', fontSize: '0.85rem' }}
+                            <button className="btn btn-secondary" style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
                                 onClick={() => { setPwDone(false); setPwOpen(true); }}>
                                 {t('account.change_password')}
                             </button>
@@ -201,7 +201,7 @@ export default function AccountPage({ open, send, onClose }) {
 
                     <div className="drawer-item drawer-item--spread">
                         <span>{t('settings.sign_out')}</span>
-                        <button className="btn btn-secondary" style={{ padding: '4px 14px', fontSize: '0.85rem' }}
+                        <button className="btn btn-secondary" style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
                             onClick={() => onSignOut()}>
                             {t('settings.sign_out')}
                         </button>

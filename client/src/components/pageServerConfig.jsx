@@ -100,7 +100,7 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
             {dirty && (
                 <button
                     className="btn btn-primary"
-                    style={{ padding: '5px 18px', fontSize: '0.875rem' }}
+                    style={{ padding: 'var(--space-4) var(--space-16)', fontSize: '0.875rem' }}
                     onClick={onSave}
                     disabled={saving}
                 >
@@ -1011,7 +1011,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 className="drawer-item"
                                 onClick={() => { setBtAdapter(idx); setBtError(''); setBtSetupErr(false); setBtPermErr(false); }}
                                 style={{
-                                    flexDirection: 'column', alignItems: 'flex-start', gap: 3, cursor: 'pointer',
+                                    flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-2)', cursor: 'pointer',
                                     background:  isSelected ? 'rgba(var(--primary-rgb, 99,102,241),0.08)' : 'transparent',
                                     borderLeft:  isSelected ? '3px solid var(--primary-value, #6366f1)' : '3px solid transparent',
                                     paddingLeft: 'var(--space-12)',
@@ -1024,7 +1024,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                         color:      adapter.up ? 'var(--success, #16a34a)' : 'var(--text-muted)',
                                         background: adapter.up ? 'rgba(22,163,74,0.1)'     : 'transparent',
                                         border:     `1px solid ${adapter.up ? 'rgba(22,163,74,0.3)' : 'var(--border)'}`,
-                                        borderRadius: 4, padding: '1px 6px',
+                                        borderRadius: 4, padding: 'var(--space-2) var(--space-6)',
                                     }}>
                                         {adapter.up ? 'UP' : 'DOWN'}
                                     </span>
@@ -1045,7 +1045,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && (
                                 <button
                                     className="btn btn-primary"
-                                    style={{ alignSelf: 'flex-start', padding: '5px 18px', fontSize: '0.875rem' }}
+                                    style={{ alignSelf: 'flex-start', padding: 'var(--space-4) var(--space-16)', fontSize: '0.875rem' }}
                                     onClick={saveBtAdapter}
                                     disabled={btSaving}
                                 >
@@ -1065,7 +1065,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                         </code>
                                         <button
                                             className="btn btn-secondary"
-                                            style={{ padding: '3px 10px', fontSize: '0.8rem', flexShrink: 0 }}
+                                            style={{ padding: 'var(--space-2) var(--space-10)', fontSize: '0.8rem', flexShrink: 0 }}
                                             onClick={() => navigator.clipboard.writeText(restartSudoCmd)}
                                         >
                                             {t('common.copy')}
@@ -1091,7 +1091,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                             </code>
                                             <button
                                                 className="btn btn-secondary"
-                                                style={{ padding: '3px 10px', fontSize: '0.78rem', flexShrink: 0 }}
+                                                style={{ padding: 'var(--space-2) var(--space-10)', fontSize: '0.78rem', flexShrink: 0 }}
                                                 onClick={() => navigator.clipboard.writeText(cmd)}
                                             >
                                                 {t('common.copy')}
@@ -1270,7 +1270,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     }}
                                 />
                                 {/* Name input + alsa id */}
-                                <span style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, minWidth: 0 }}>
+                                <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', flex: 1, minWidth: 0 }}>
                                     <input
                                         type="text"
                                         value={device.user_name ?? device.name ?? ''}
@@ -1285,7 +1285,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 <span style={{ display: 'flex', gap: 'var(--space-6)', flexShrink: 0 }}>
                                     <button
                                         className="btn"
-                                        style={{ padding: '3px 10px', fontSize: '0.8rem' }}
+                                        style={{ padding: 'var(--space-2) var(--space-10)', fontSize: '0.8rem' }}
                                         onClick={() => handleAudioDeviceTest(device.alsa_device)}
                                         disabled={!!audioTestingId}
                                     >
@@ -1330,7 +1330,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </span>
                         <button
                             className="btn btn-secondary"
-                            style={{ padding: '3px 10px', fontSize: '0.8rem' }}
+                            style={{ padding: 'var(--space-2) var(--space-10)', fontSize: '0.8rem' }}
                             disabled={!!audioTestingId}
                             onClick={() => {
                                 const defaultDevice = audioDevices.find(d => d.id === defaultDeviceId);

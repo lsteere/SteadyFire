@@ -479,7 +479,7 @@ export default function CardLocation({
                     body={pendingDelete.nodes.length > 0
                         ? <>
                             <p style={{ marginBottom: 'var(--space-8)' }}>{t('location.delete_devices_warn')}</p>
-                            <ul style={{ paddingLeft: '1.2rem', marginBottom: 'var(--space-8)' }}>
+                            <ul style={{ paddingLeft: 'var(--space-16)', marginBottom: 'var(--space-8)' }}>
                                 {pendingDelete.nodes.map(n => <li key={n.node_cid}>{n.display_name}</li>)}
                             </ul>
                           </>

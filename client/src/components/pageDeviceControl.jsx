@@ -538,7 +538,7 @@ export default function DeviceControlPage({ open, node_cid, endpoint_cid, connec
             />
 
             {offline && (
-                <div className="status-error" style={{ margin: '0 var(--space-12) 0', padding: '10px 14px', borderRadius: '6px', flexShrink: 0 }}>
+                <div className="status-error" style={{ margin: '0 var(--space-12) 0', padding: 'var(--space-10) var(--space-12)', borderRadius: '6px', flexShrink: 0 }}>
                     Device is offline — controls disabled
                 </div>
             )}

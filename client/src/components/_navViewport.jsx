@@ -37,7 +37,7 @@ const keyOf = (d, i) => `${i}-${d.page}${d._editKey ? `-${d._editKey}` : ''}`;
 // App.jsx). Per-pane so only the incoming page shows the spinner — the covered
 // page stays visible behind it. Reuses the shell's .connection-spinner.
 const PageFallback = () => (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', padding: '2rem' }}>
+    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', padding: 'var(--space-32)' }}>
         <div className="connection-spinner" />
     </div>
 );

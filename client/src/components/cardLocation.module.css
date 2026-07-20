@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Larry Steere */
 
 /* ── Expandable editor drawer ── */
-.editorDrawer { margin-top: -6px; }
+.editorDrawer { margin-top: calc(-1 * var(--space-6)); }
 
 .editorContent {
     display: flex;
@@ -39,7 +39,7 @@
 .breadcrumb.visible {
     max-height: 50px;
     opacity: 1;
-    padding: 3px 12px;
+    padding: var(--space-2) var(--space-12);
     margin-bottom: var(--space-2);
 }
 
@@ -97,7 +97,7 @@
 .childrenDrawerOpen { max-height: 1000px; }
 
 /* ── Child / add rows ── */
-.rowChild { padding-left: 32px; }
+.rowChild { padding-left: var(--space-32); }
 
 .rowAdd {
     opacity: 0.75;
