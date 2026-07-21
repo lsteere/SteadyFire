@@ -31,25 +31,7 @@
     font-size: var(--fs-body);
 }
 
-/* ── Bitmap multi-select checkboxes ── */
-.bitmapOptions {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-sm);
-    padding: var(--space-xs) 0;
-}
-
-.bitmapOption {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    cursor: pointer;
-}
-.bitmapOption input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
-    cursor: pointer;
-}
+/* Bitmap multi-select checkboxes → global .bitmap-option(s) */
 
 /* ── Nullable "Use default" checkbox ── */
 .nullableCheck {

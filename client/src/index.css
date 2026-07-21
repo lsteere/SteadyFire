@@ -2026,4 +2026,61 @@ textarea:focus { border-color: var(--accent); }
 .bright   { color: var(--text-bright); }
 .dim      { color: var(--text-muted); }
 
+/* ============================================================
+   SHARED WIDGETS
+   Widgets that were duplicated verbatim across module.css files,
+   lifted here so every page reuses one definition. Apply the
+   global class alongside any component styles.<x> in JSX.
+   ============================================================ */
+
+/* ── Bitmap arg — checkbox group over named bits.
+   Reused by pageDeviceControl + pageRoutineEdit. ── */
+.bitmap-options {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    padding: var(--space-xs) 0;
+}
+.bitmap-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    cursor: pointer;
+}
+.bitmap-option input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+}
+
+/* ── Swipe-action backdrop — the coloured gutter revealed behind a card or
+   to-do row during a swipe gesture. Base + delete/archive modifiers.
+   Reused by _swipeRow + pageNotes (card and to-do rows). ── */
+.swipe-action-bg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    color: var(--text-on-accent);
+}
+.swipe-action-bg--delete {
+    justify-content: flex-end;
+    padding-right: var(--space-lg);
+    background: var(--danger);
+}
+.swipe-action-bg--archive {
+    justify-content: flex-start;
+    padding-left: var(--space-lg);
+    background: var(--accent);
+}
+
+/* ── Active tab — accent colour/underline/weight applied to the selected tab
+   button. The .tab base layout stays per-component (the tab widgets differ);
+   only this active modifier was identical everywhere. ── */
+.tab-active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    font-weight: var(--font-weight-semibold);
+}
+
 

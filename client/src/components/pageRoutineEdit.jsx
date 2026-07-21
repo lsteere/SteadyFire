@@ -922,12 +922,12 @@ export default function RoutineEditPage({
             if (arg.input_type === 'bitmap') return (
                 <div key={arg.argument_id} className="field">
                     <label className="dim">{label}</label>
-                    <div className={styles.bitmapOptions}>
+                    <div className="bitmap-options">
                         {arg.options.map(opt => {
                             const bits    = typeof val === 'number' ? val : 0;
                             const checked = !!(bits & opt.value);
                             return (
-                                <label key={opt.value} className={styles.bitmapOption}>
+                                <label key={opt.value} className="bitmap-option">
                                     <input type="checkbox" checked={checked} onChange={e => {
                                         const current = typeof argValues[arg.name] === 'number' ? argValues[arg.name] : 0;
                                         setArgValue(arg.name, e.target.checked ? (current | opt.value) : (current & ~opt.value));

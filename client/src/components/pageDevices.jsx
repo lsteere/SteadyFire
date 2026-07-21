@@ -199,15 +199,15 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         return (
             <div className={styles.tabBar}>
                 <button
-                    className={`${styles.tab} ${styles.tabLg} ${view === 'devices' ? styles.tabActive : ''}`}
+                    className={`${styles.tab} ${styles.tabLg} ${view === 'devices' ? 'tab-active' : ''}`}
                     onClick={() => setView('devices')}
                 >{t('devices.tab_devices')}</button>
                 <button
-                    className={`${styles.tab} ${styles.tabLg} ${view === 'groups' ? styles.tabActive : ''}`}
+                    className={`${styles.tab} ${styles.tabLg} ${view === 'groups' ? 'tab-active' : ''}`}
                     onClick={() => setView('groups')}
                 >{t('devices.tab_groups')}</button>
                 <button
-                    className={`${styles.tab} ${styles.tabLg} ${view === 'kits' ? styles.tabActive : ''}`}
+                    className={`${styles.tab} ${styles.tabLg} ${view === 'kits' ? 'tab-active' : ''}`}
                     onClick={() => setView('kits')}
                 >{t('devices.tab_kits')}</button>
             </div>

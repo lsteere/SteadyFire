@@ -117,8 +117,8 @@ function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, o
     return (
         <div className={styles.todoRowWrap} {...{ [`data-${dataAttr}`]: index }} style={dnd.getRowStyle(index)}>
             {swipe.pending && <UndoOverlay dir={swipe.pending} durationMs={swipe.undoMs} onCancel={swipe.cancel} />}
-            {swipe.swiping && swipe.dx < 0 && <div className={styles.todoDeleteBg}><DeleteIcon /></div>}
-            {swipe.swiping && swipe.dx > 0 && onArchive && <div className={styles.todoArchiveBg}><ArchiveIcon /></div>}
+            {swipe.swiping && swipe.dx < 0 && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
+            {swipe.swiping && swipe.dx > 0 && onArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
             <div
                 className={styles.todoRow}
                 style={swipe.style}
@@ -292,8 +292,8 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
             style={{ overflow: swipe.swiping || swipe.pending ? 'hidden' : 'visible', ...cardDnd.getRowStyle(index) }}
         >
             {swipe.pending && <UndoOverlay dir={swipe.pending} durationMs={swipe.undoMs} onCancel={swipe.cancel} />}
-            {swipe.swiping && swipe.dx < 0 && canDelete  && <div className={styles.cardDeleteBg}><DeleteIcon /></div>}
-            {swipe.swiping && swipe.dx > 0 && canArchive && <div className={styles.cardArchiveBg}><ArchiveIcon /></div>}
+            {swipe.swiping && swipe.dx < 0 && canDelete  && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
+            {swipe.swiping && swipe.dx > 0 && canArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
             <div className="card" {...swipeProps}>
             <div className={`card-header--sticky ${styles.noteHeader}`}>
                 {/* Standalone collapse chevron (ICON_SIZE) leads every header. To-do
@@ -938,11 +938,11 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
 
             <div className={styles.viewTabs}>
                 <button
-                    className={`${styles.tab}${view === 'current' ? ' ' + styles.tabActive : ''}`}
+                    className={`${styles.tab}${view === 'current' ? ' tab-active' : ''}`}
                     onClick={() => setView('current')}
                 >{t('notes.tab_current')}</button>
                 <button
-                    className={`${styles.tab}${view === 'archived' ? ' ' + styles.tabActive : ''}`}
+                    className={`${styles.tab}${view === 'archived' ? ' tab-active' : ''}`}
                     onClick={() => setView('archived')}
                 >{t('notes.tab_archived')}</button>
                 <div className={styles.tabActions}>

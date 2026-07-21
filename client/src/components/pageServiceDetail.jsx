@@ -1192,7 +1192,7 @@ export default function ServiceDetailPage({
                                     key={svc.endpoint_cid}
                                     role="tab"
                                     aria-selected={svc.endpoint_cid === activeEp}
-                                    className={`${styles.tab} ${svc.endpoint_cid === activeEp ? styles.tabActive : ''}`}
+                                    className={`${styles.tab} ${svc.endpoint_cid === activeEp ? 'tab-active' : ''}`}
                                     onClick={() => setActiveEp(svc.endpoint_cid)}
                                 >
                                     <span className={styles.tabName}>{serviceLabel(svc)}</span>

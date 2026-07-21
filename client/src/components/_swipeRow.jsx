@@ -83,7 +83,7 @@ export default function SwipeRow({
             )}
             {/* Right reveal — swipe-to-delete trash gutter (sliding left). */}
             {swipe.dx < 0 && (
-                <div className={styles.deleteBg}><DeleteIcon /></div>
+                <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>
             )}
             <div
                 className={className}

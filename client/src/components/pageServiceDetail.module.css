@@ -274,11 +274,7 @@
     color: var(--text);
 }
 
-.tabActive {
-    color: var(--accent);
-    border-bottom-color: var(--accent);
-    font-weight: var(--font-weight-semibold);
-}
+/* Active tab → global .tab-active */
 
 .dateHeader {
     font-size: var(--font-size-sm);

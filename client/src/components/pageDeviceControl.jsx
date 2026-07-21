@@ -71,9 +71,9 @@ function AttrInput({ inputType, value, onChange, min, max, step, options, disabl
         // No boxes checked == 0, the valid "no options" value.
         const bits = typeof value === 'number' ? value : (parseInt(value, 10) || 0);
         return (
-            <div className={styles.bitmapOptions}>
+            <div className="bitmap-options">
                 {(options ?? []).map(opt => (
-                    <label key={opt.value} className={styles.bitmapOption}>
+                    <label key={opt.value} className="bitmap-option">
                         <input
                             type="checkbox"
                             checked={!!(bits & opt.value)}

@@ -194,7 +194,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                                     return (
                                     <button
                                         key={svc.endpoint_cid}
-                                        className={`${styles.tab} ${svc.endpoint_cid === activeTab ? styles.tabActive : ''}`}
+                                        className={`${styles.tab} ${svc.endpoint_cid === activeTab ? 'tab-active' : ''}`}
                                         onClick={() => setActiveTab(svc.endpoint_cid)}
                                     >
                                         <span className={styles.tabName}>{serviceLabel(svc)}</span>
