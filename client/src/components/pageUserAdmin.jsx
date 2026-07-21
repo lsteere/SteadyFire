@@ -70,15 +70,15 @@ export default function UserAdminPage({ open, active = true, onClose, send, onOp
                 {/* Keep any existing list visible during a refetch (reveal-reload)
                     so the list and its scroll position persist. */}
                 {loading && users.length === 0 && (
-                    <div className="dim text-center py-24 px-0">{t('common.loading')}</div>
+                    <div className="dim text-center py-xl px-0">{t('common.loading')}</div>
                 )}
 
                 {loadErr && (
-                    <div className="text-center text-danger py-24 px-0">{loadErr}</div>
+                    <div className="text-center text-danger py-xl px-0">{loadErr}</div>
                 )}
 
                 {!loading && !loadErr && users.length === 0 && (
-                    <div className="dim text-center py-24 px-0">{t('useradmin.none')}</div>
+                    <div className="dim text-center py-xl px-0">{t('useradmin.none')}</div>
                 )}
 
                 {users.map(account => (

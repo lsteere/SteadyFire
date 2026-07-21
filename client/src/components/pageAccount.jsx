@@ -108,7 +108,7 @@ export default function AccountPage({ open, send, onClose }) {
                         <span>{t('account.privileges')}</span>
                         {user?.role
                             ? <span style={{
-                                  padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-sm)', borderRadius: 'var(--radius-sm)',
+                                  padding: 'var(--space-xs) var(--space-md)', fontSize: 'var(--font-size-sm)', borderRadius: 'var(--radius-sm)',
                                   border: '1px solid var(--border)', color: 'var(--text-muted)',
                               }}>{user.role}</span>
                             : <span className="dim">—</span>}
@@ -116,7 +116,7 @@ export default function AccountPage({ open, send, onClose }) {
 
                     <div className="drawer-divider" />
 
-                    <div className="font-sm dim" style={{ lineHeight: 1.7, padding: 'var(--space-4) 0' }}>
+                    <div className="font-sm dim" style={{ lineHeight: 1.7, padding: 'var(--space-xs) 0' }}>
                         <div>{t('useredit.created',    { time: created })}</div>
                         <div>{t('useredit.last_active', { time: lastActive })}</div>
                         <div>{t('user.last_login',     { time: lastLogin })}</div>
@@ -130,13 +130,13 @@ export default function AccountPage({ open, send, onClose }) {
                     {!pwOpen ? (
                         <div className="drawer-item drawer-item--spread">
                             <span>{t('account.password')}</span>
-                            <button className="btn btn-secondary font-md py-4 px-12"
+                            <button className="btn btn-secondary font-md py-xs px-md"
                                 onClick={() => { setPwDone(false); setPwOpen(true); }}>
                                 {t('account.change_password')}
                             </button>
                         </div>
                     ) : (
-                        <form onSubmit={submitPassword} className="col gap-10 py-4 px-0">
+                        <form onSubmit={submitPassword} className="col gap-md py-xs px-0">
                             <PasswordInput
                                 placeholder={t('account.current_password')}
                                 value={current}
@@ -160,7 +160,7 @@ export default function AccountPage({ open, send, onClose }) {
                                 disabled={saving}
                             />
                             {pwError && <div className="status-error">{pwError}</div>}
-                            <div style={{ display: 'flex', gap: 'var(--space-8)' }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
                                 <button type="submit" className="btn btn-primary flex-1"
                                     disabled={saving || !current || !next || !confirm}>
                                     {saving ? t('common.saving') : t('common.save')}
@@ -174,7 +174,7 @@ export default function AccountPage({ open, send, onClose }) {
                     )}
 
                     {pwDone && !pwOpen && (
-                        <div className="font-sm text-success py-2 px-0">
+                        <div className="font-sm text-success py-xs px-0">
                             {t('account.password_changed')}
                         </div>
                     )}
@@ -201,7 +201,7 @@ export default function AccountPage({ open, send, onClose }) {
 
                     <div className="drawer-item drawer-item--spread">
                         <span>{t('settings.sign_out')}</span>
-                        <button className="btn btn-secondary font-md py-4 px-12"
+                        <button className="btn btn-secondary font-md py-xs px-md"
                             onClick={() => onSignOut()}>
                             {t('settings.sign_out')}
                         </button>

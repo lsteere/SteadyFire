@@ -6,12 +6,12 @@
     background: var(--surface2);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    padding: var(--space-8) var(--space-12);
+    padding: var(--space-sm) var(--space-md);
     color: var(--text-muted);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-8);
+    gap: var(--space-sm);
 }
 
 .runMsgDismiss {

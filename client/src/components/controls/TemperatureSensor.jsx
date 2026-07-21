@@ -80,7 +80,7 @@ export default function TemperatureSensorControl({ service, online, iconHeight =
     const caption = attr && attr.value != null ? primaryAttrText(attr, settings) : '';
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-2)', padding: iconHeight >= 100 ? '12px 0 16px' : 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-xs)', padding: iconHeight >= 100 ? '12px 0 16px' : 0 }}>
             <svg viewBox={SVG_VIEWBOX} width={width} height={height} style={{ opacity: online ? 1 : 0.4 }}>
                 <defs>
                     <filter id="tsGlow" x="-0.16666667" y="-0.044077292" width="1.3333333" height="1.0881546">

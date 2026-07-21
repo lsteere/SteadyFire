@@ -243,7 +243,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
 
         return (
             <div className="editor-form">
-                <h4 className="mb-6">{isNewAction ? t('alertedit.add_action') : t('alertedit.edit_action')}</h4>
+                <h4 className="mb-sm">{isNewAction ? t('alertedit.add_action') : t('alertedit.edit_action')}</h4>
 
                 <div className="field">
                     <label className="dim">{t('alertedit.action_type')}</label>
@@ -256,7 +256,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                 </div>
 
                 {draft.action_type === 'app_notification' && (
-                    <p className="dim font-sm my-4 mx-2">
+                    <p className="dim font-sm my-xs mx-xs">
                         {t('alertedit.app_hint')}
                     </p>
                 )}
@@ -467,7 +467,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                                                 {(ACTION_TYPE_OPTIONS.find(o => o.value === action.action_type)?.label ?? action.action_type ?? 'unknown').toUpperCase()}
                                             </span>
                                         </div>
-                                        <div className="pl-4">
+                                        <div className="pl-xs">
                                             <span className="font-sm dim">{actionSummary(action, users, audioDevices, t)}</span>
                                         </div>
                                     </SwipeRow>

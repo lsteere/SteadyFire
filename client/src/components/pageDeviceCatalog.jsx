@@ -75,7 +75,7 @@ function ClusterSection({ protocol, cid, meta, attrState, toggleAttr, t }) {
                 const a = attrState[ak];
                 if (!a) return null;
                 return (
-                    <div key={ak} className="pl-8">
+                    <div key={ak} className="pl-sm">
                         <div className="drawer-item"><span className="font-sm dim">{r.name}</span></div>
                         {_ATTR_FLAGS.map(flag => (
                             <label key={flag} className="drawer-item drawer-item--spread">

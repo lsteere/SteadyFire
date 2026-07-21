@@ -43,7 +43,7 @@ function RoleChip({ label, active, disabled, onClick, title }) {
             onClick={() => !disabled && onClick()}
             title={title}
             style={{
-                padding:      'var(--space-4) var(--space-12)',
+                padding:      'var(--space-xs) var(--space-md)',
                 fontSize:     'var(--font-size-md)',
                 borderRadius: 'var(--radius-sm)',
                 border:       '1px solid var(--border)',
@@ -234,7 +234,7 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
                     <div className="separator-line">
                         <div className="field">
                             <label className="dim">{t('useredit.privileges')}</label>
-                            <div style={{ display: 'flex', gap: 'var(--space-8)', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-sm)', flexWrap: 'wrap' }}>
                                 {privileges.map(p => {
                                     // Single-select ladder tier. Self-lockout guard:
                                     // you can never change your own role (the server

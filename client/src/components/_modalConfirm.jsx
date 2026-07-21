@@ -46,7 +46,7 @@ export default function ModalConfirm({
         <div className="modal-overlay">
             <div className="modal">
                 {title && <h2 className="font-xl">{title}</h2>}
-                {body && <div className="font-md mb-16">{body}</div>}
+                {body && <div className="font-md mb-lg">{body}</div>}
                 <div className="modal-buttons">
                     <button className="btn btn-secondary font-md" onClick={onCancel} disabled={busy}>
                         {cancelLabel ?? t('common.cancel')}

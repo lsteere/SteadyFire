@@ -184,13 +184,13 @@ export default function ScheduleManagerPage({
                 title={t('schedules.new_title')}
                 options={[
                     { value: 'do', label: (
-                        <span className="col gap-2 text-left">
+                        <span className="col gap-xs text-left">
                             <span>{t('schedules.new_do')}</span>
                             <span className="font-sm dim">{t('schedules.new_do_desc')}</span>
                         </span>
                     ) },
                     { value: 'allow', label: (
-                        <span className="col gap-2 text-left">
+                        <span className="col gap-xs text-left">
                             <span>{t('schedules.new_allow')}</span>
                             <span className="font-sm dim">{t('schedules.new_allow_desc')}</span>
                         </span>
@@ -204,7 +204,7 @@ export default function ScheduleManagerPage({
                 open={deleteConfirmOpen}
                 title={deleteKind === 'program' ? t('watches.delete_title') : t('schedules.delete_title')}
                 body={(() => {
-                    const impactStyle = { marginTop: 'var(--space-12)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' };
+                    const impactStyle = { marginTop: 'var(--space-md)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' };
                     return (
                         <>
                             <p>{t('common.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('common.delete_q2')}</p>

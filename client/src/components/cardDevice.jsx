@@ -91,22 +91,22 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     if (isContainer) {
         // Every container's services get the same breathing room above/below —
         // a multi-service device reads exactly like a kit's member list.
-        const servicePad = { padding: 'var(--space-8) 0' };
+        const servicePad = { padding: 'var(--space-sm) 0' };
         return (
             <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
 
                 {/* Container header — the physical device / group identity.
                     Mirrors the settings (CollapseCard) header: dim title text and
                     breathing room below before the member list. */}
-                <div className="card-header--sticky" style={{ display: 'flex', flexDirection: 'row', gap: 'var(--space-8)', alignItems: 'flex-start', paddingBottom: 'var(--space-8)' }}>
+                <div className="card-header--sticky" style={{ display: 'flex', flexDirection: 'row', gap: 'var(--space-sm)', alignItems: 'flex-start', paddingBottom: 'var(--space-sm)' }}>
                     <div
                         style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', cursor: onControl ? 'pointer' : 'default' }}
                         onClick={onControl ? e => { e.stopPropagation(); onControl(); } : undefined}
                     >
                         <div className="name font-lg dim">
                             {!online && offlineWarns(device.offline_tier) && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
-                            {device.is_group && <GroupIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-4)' }} />}
-                            {device.is_kit && <KitIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-4)' }} />}
+                            {device.is_group && <GroupIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-xs)' }} />}
+                            {device.is_kit && <KitIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-xs)' }} />}
                             {deviceLabel(device)}
                         </div>
                         {locationName && <div className="dim font-md text-left">{locationName}</div>}
@@ -143,7 +143,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     parent-device chrome (per-member label / location / badges /
                     online). A multi-service DEVICE is native to its services, so
                     those stay embedded leaves (and carry per-service stars). */}
-                <div className="mt-4">
+                <div className="mt-xs">
                     {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => (
                         <div key={svc.endpoint_cid}>
                             {/* Divider sits OUTSIDE the padded wrapper so the per-service
@@ -243,7 +243,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         })}
                 </div>
 
-                <div className="card-left" style={{ flexDirection: 'row', gap: 'var(--space-8)', alignItems: 'stretch' }}>
+                <div className="card-left" style={{ flexDirection: 'row', gap: 'var(--space-sm)', alignItems: 'stretch' }}>
 
                     <div
                         style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', ...((onControl || onProperties) ? { cursor: 'pointer' } : {}) }}

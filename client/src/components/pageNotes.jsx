@@ -400,7 +400,7 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
                                 title={t('notes.mark_all_complete')}
                                 onClick={() => setConfirmAllOpen(true)}
                                 onPointerDown={e => e.stopPropagation()}
-                                style={{ alignSelf: 'flex-start', gap: 'var(--space-6)', marginBottom: 'var(--space-4)' }}
+                                style={{ alignSelf: 'flex-start', gap: 'var(--space-sm)', marginBottom: 'var(--space-xs)' }}
                             ><CircleCheckIcon /> {t('notes.mark_all_complete')}</button>
                         )}
                         {(card.items || []).map((item, i) => (

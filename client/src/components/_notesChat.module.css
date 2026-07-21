@@ -5,7 +5,7 @@
 
 .chat {
     flex-shrink: 0;
-    margin: var(--space-8) var(--space-12) var(--space-4);
+    margin: var(--space-sm) var(--space-md) var(--space-xs);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
@@ -15,9 +15,9 @@
 .head {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
+    gap: var(--space-sm);
     width: 100%;
-    padding: var(--space-8) var(--space-10);
+    padding: var(--space-sm) var(--space-md);
     background: var(--surface2);
     border: none;
     color: var(--text);
@@ -42,21 +42,21 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
-    padding: var(--space-8) var(--space-10);
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-md);
 }
 
 .empty {
     color: var(--text-muted);
     font-size: var(--font-size-md);
-    padding: var(--space-4) var(--space-2);
+    padding: var(--space-xs) var(--space-xs);
 }
 
 .loadingOlder {
     color: var(--text-muted);
     font-size: var(--font-size-sm);
     text-align: center;
-    padding: var(--space-2) 0 var(--space-4);
+    padding: var(--space-xs) 0 var(--space-xs);
 }
 
 .msg {
@@ -64,7 +64,7 @@
     line-height: 1.35;
     white-space: pre-wrap;
     word-break: break-word;
-    padding: var(--space-6) var(--space-8);
+    padding: var(--space-sm) var(--space-sm);
     border-radius: var(--radius);
     max-width: 90%;
 }
@@ -84,7 +84,7 @@
 /* Tiny attribution under an AI reply — which service/model produced it. */
 .msgAgent {
     display: block;
-    margin-top: var(--space-2);
+    margin-top: var(--space-xs);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
 }
@@ -98,7 +98,7 @@
 }
 
 .error {
-    padding: var(--space-4) var(--space-10);
+    padding: var(--space-xs) var(--space-md);
     font-size: var(--font-size-sm);
     color: var(--danger);
 }
@@ -106,8 +106,8 @@
 .inputRow {
     display: flex;
     align-items: flex-end;
-    gap: var(--space-6);
-    padding: var(--space-6) var(--space-8);
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-sm);
     border-top: 1px solid var(--border);
 }
 
@@ -118,7 +118,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     color: var(--text);
-    padding: var(--space-6) var(--space-8);
+    padding: var(--space-sm) var(--space-sm);
     outline: none;
     resize: none;
     font-family: inherit;
@@ -132,7 +132,7 @@
     flex-shrink: 0;
     background: none;
     border: none;
-    padding: var(--space-4);
+    padding: var(--space-xs);
     cursor: pointer;
     color: var(--accent);
 }

@@ -21,7 +21,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    padding-right: var(--space-16);
+    padding-right: var(--space-lg);
     background: var(--danger);
     color: var(--text-on-accent);
 }
@@ -34,7 +34,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    padding-left: var(--space-16);
+    padding-left: var(--space-lg);
     background: var(--accent);
     color: var(--text-on-accent);
 }
@@ -44,8 +44,8 @@
 .viewTabs {
     display: flex;
     align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-6) var(--space-12);
+    gap: var(--space-xs);
+    padding: var(--space-sm) var(--space-md);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
 }
@@ -58,7 +58,7 @@
 }
 
 .tab {
-    padding: var(--space-6) var(--space-12);
+    padding: var(--space-sm) var(--space-md);
     background: none;
     border: none;
     border-bottom: 2px solid transparent;
@@ -90,7 +90,7 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: var(--space-8);
+    gap: var(--space-sm);
 }
 
 /* Layout only — typography comes from the global .font-lg .dim classes applied
@@ -99,7 +99,7 @@
     flex: 1;
     display: flex;
     align-items: center;
-    gap: var(--space-8);
+    gap: var(--space-sm);
     cursor: pointer;
     user-select: none;
     word-break: break-word;
@@ -113,7 +113,7 @@
 
 /* Thin notice shown under the AI card while header filters are active. */
 .filterNotice {
-    padding: var(--space-4) var(--space-12);
+    padding: var(--space-xs) var(--space-md);
     font-size: var(--font-size-md);
     color: var(--text-muted);
     text-align: center;
@@ -127,7 +127,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     color: var(--text);
-    padding: var(--space-6) var(--space-8);
+    padding: var(--space-sm) var(--space-sm);
     outline: none;
     resize: none;
     overflow: hidden;
@@ -138,7 +138,7 @@
 .todoList {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-xs);
 }
 
 /* Wrapper clips the row so the red delete backdrop only shows as the row slides. */
@@ -154,7 +154,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    padding-right: var(--space-12);
+    padding-right: var(--space-md);
     background: var(--danger);
     color: var(--text-on-accent);
 }
@@ -166,7 +166,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    padding-left: var(--space-12);
+    padding-left: var(--space-md);
     background: var(--accent);
     color: var(--text-on-accent);
 }
@@ -175,8 +175,8 @@
 .archivedItem {
     display: flex;
     align-items: flex-start;
-    gap: var(--space-8);
-    padding: var(--space-6) 0;
+    gap: var(--space-sm);
+    padding: var(--space-sm) 0;
     border-bottom: 1px solid var(--border);
 }
 
@@ -194,8 +194,8 @@
     position: relative;
     display: flex;
     align-items: flex-start;
-    gap: var(--space-8);
-    padding: var(--space-6) var(--space-4);
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-xs);
     background: var(--surface2);
 }
 
@@ -232,8 +232,8 @@
     float: right;
     display: inline-flex;
     align-items: center;
-    gap: var(--space-10);
-    margin: 0 0 var(--space-4) var(--space-8);
+    gap: var(--space-md);
+    margin: 0 0 var(--space-xs) var(--space-sm);
 }
 
 /* Conflict note under a duplicated to-do item (same item edited two ways).
@@ -245,7 +245,7 @@
     line-height: 1.3;
     color: var(--palette-amber);
     background: var(--surface2);
-    padding: 0 var(--space-4) var(--space-4) var(--space-48);
+    padding: 0 var(--space-xs) var(--space-xs) var(--space-3xl);
 }
 
 .todoCheck {

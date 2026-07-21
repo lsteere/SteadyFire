@@ -255,11 +255,11 @@ export default function ServiceBehaviorsPage({
     function linkRow(key, label, onClick, { depth = 0, icon = null, prefix = null, suffix = null, counted = false } = {}) {
         return (
             <button key={key} className={`drawer-item${counted ? ' drawer-item--counted' : ''}`} onClick={onClick}
-                    style={{ paddingLeft: 'var(--space-12)' + depth * 18 }}>
+                    style={{ paddingLeft: 'var(--space-md)' + depth * 18 }}>
                 {prefix && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{prefix}</span>}
                 {icon   && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{icon}</span>}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
-                {suffix && <span className="dim shrink-0 ml-4">{suffix}</span>}
+                {suffix && <span className="dim shrink-0 ml-xs">{suffix}</span>}
             </button>
         );
     }
@@ -314,7 +314,7 @@ export default function ServiceBehaviorsPage({
                             block with no invokers is a routine run manually / by
                             another routine. */}
                         {controlBlocks.map(({ routine, invokers }) => (
-                            <div key={`blk-${routine.routine_cid}`} className="mb-6">
+                            <div key={`blk-${routine.routine_cid}`} className="mb-sm">
                                 {invokers.map((inv, i) => inv.kind === 'watch'
                                     ? linkRow(`inv-${routine.routine_cid}-w-${inv.record.watch_cid}-${i}`, inv.record.name,
                                         // A control invoker can be a schedule (program) OR a device-change
@@ -353,7 +353,7 @@ export default function ServiceBehaviorsPage({
                     >
                         {whenRows.length === 0 && emptyHint(t('behaviors.when_none'))}
                         {whenRows.map(({ watch, viaGroup, groupCid: gc, routines: rs, alerts: as }) => (
-                            <div key={watch.watch_cid} className="mb-6">
+                            <div key={watch.watch_cid} className="mb-sm">
                                 {linkRow(
                                     `w-${watch.watch_cid}`,
                                     viaGroup ? `${watch.name} ${t('behaviors.via_group', { name: viaGroup })}` : watch.name,
@@ -408,19 +408,19 @@ export default function ServiceBehaviorsPage({
                 title={t('behaviors.add_control')}
                 options={[
                     { value: 'device', label: (
-                        <span className="col gap-2 text-left">
+                        <span className="col gap-xs text-left">
                             <span>{t('behaviors.control_device')}</span>
                             <span className="font-sm dim">{t('behaviors.control_device_desc')}</span>
                         </span>
                     ) },
                     { value: 'schedule', label: (
-                        <span className="col gap-2 text-left">
+                        <span className="col gap-xs text-left">
                             <span>{t('behaviors.control_schedule')}</span>
                             <span className="font-sm dim">{t('behaviors.control_schedule_desc')}</span>
                         </span>
                     ) },
                     { value: 'routine', label: (
-                        <span className="col gap-2 text-left">
+                        <span className="col gap-xs text-left">
                             <span>{t('behaviors.control_routine')}</span>
                             <span className="font-sm dim">{t('behaviors.control_routine_desc')}</span>
                         </span>

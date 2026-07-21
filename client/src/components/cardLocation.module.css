@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Larry Steere */
 
 /* ── Expandable editor drawer ── */
-.editorDrawer { margin-top: calc(-1 * var(--space-6)); }
+.editorDrawer { margin-top: calc(-1 * var(--space-sm)); }
 
 .editorContent {
     display: flex;
@@ -14,7 +14,7 @@
 .error {
     background: var(--offline-badge-bg);
     color: var(--offline);
-    padding: var(--space-8) var(--space-12);
+    padding: var(--space-sm) var(--space-md);
     border-radius: var(--radius);
 }
 
@@ -25,31 +25,31 @@
     overflow-x: auto;
     scrollbar-width: none;
     white-space: nowrap;
-    gap: var(--space-2);
+    gap: var(--space-xs);
     line-height: 1;
     background: var(--surface2);
     border-radius: var(--radius);
     flex-shrink: 0;
     max-height: 0;
     opacity: 0;
-    padding: 0 var(--space-12);
+    padding: 0 var(--space-md);
     margin-bottom: 0;
     transition: max-height var(--t), opacity var(--t), margin-bottom var(--t), padding var(--t);
 }
 .breadcrumb.visible {
     max-height: 50px;
     opacity: 1;
-    padding: var(--space-2) var(--space-12);
-    margin-bottom: var(--space-2);
+    padding: var(--space-xs) var(--space-md);
+    margin-bottom: var(--space-xs);
 }
 
-.crumbGroup { display: inline-flex; align-items: center; gap: var(--space-2); }
-.crumbSep   { color: var(--text-muted); padding: 0 var(--space-2); }
+.crumbGroup { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.crumbSep   { color: var(--text-muted); padding: 0 var(--space-xs); }
 
 .crumb {
     color: var(--text-muted);
     cursor: pointer;
-    padding: var(--space-2) var(--space-4);
+    padding: var(--space-xs) var(--space-xs);
     border-radius: var(--radius-sm);
 }
 .crumb:hover    { color: var(--text); background: var(--surface); }
@@ -68,8 +68,8 @@
 .row {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
-    padding: var(--space-6) 0 var(--space-6) var(--space-16);
+    gap: var(--space-sm);
+    padding: var(--space-sm) 0 var(--space-sm) var(--space-lg);
     border-bottom: 1px solid var(--border);
 }
 .row:last-child { border-bottom: none; }
@@ -78,7 +78,7 @@
 .nameDrillable:hover { color: var(--accent); }
 
 .drillArrow {
-    margin-left: var(--space-6);
+    margin-left: var(--space-sm);
     color: var(--text-muted);
     display: inline-block;
     font-size: var(--font-size-xl);
@@ -97,7 +97,7 @@
 .childrenDrawerOpen { max-height: 1000px; }
 
 /* ── Child / add rows ── */
-.rowChild { padding-left: var(--space-32); }
+.rowChild { padding-left: var(--space-2xl); }
 
 .rowAdd {
     opacity: 0.75;
@@ -108,8 +108,8 @@
 
 .rowAddActive {
     min-height: 36px;
-    padding-top: var(--space-8);
-    padding-bottom: var(--space-8);
+    padding-top: var(--space-sm);
+    padding-bottom: var(--space-sm);
 }
 
 /* ── Navigation slide animations ── */

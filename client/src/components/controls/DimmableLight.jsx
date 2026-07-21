@@ -45,7 +45,7 @@ export default function DimmableLightControl({
         <div>
             {/* ── On/Off toggle ── */}
             {onOffCluster && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 'var(--space-12) 0 var(--space-8)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 'var(--space-md) 0 var(--space-sm)' }}>
                     <span className="font-lg" style={{ fontWeight: 500 }}>{isOn ? 'On' : 'Off'}</span>
                     <label className="toggle-switch">
                         <input
@@ -61,8 +61,8 @@ export default function DimmableLightControl({
 
             {/* ── Brightness slider ── */}
             {levelAttr && (
-                <div style={{ padding: 'var(--space-8) 0 var(--space-16)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-6)' }}>
+                <div style={{ padding: 'var(--space-sm) 0 var(--space-lg)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-sm)' }}>
                         <span className="font-sm dim">Brightness</span>
                         <span className="font-sm">{sliderVal}%</span>
                     </div>

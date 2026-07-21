@@ -70,7 +70,7 @@ export default function NotificationEmail({ open, send }) {
             flexDirection: 'column',
             gap:           8,
             paddingTop:    '0.75rem',
-            paddingBottom: 'var(--space-12)',
+            paddingBottom: 'var(--space-md)',
         }}>
             <span className="dim font-sm">{t('notifemail.label')}</span>
             {loadError && (
@@ -87,7 +87,7 @@ export default function NotificationEmail({ open, send }) {
                 />
                 {dirty && (
                     <button
-                        className="btn btn-primary font-md shrink-0 py-4 px-12"
+                        className="btn btn-primary font-md shrink-0 py-xs px-md"
                         onClick={save}
                         disabled={saving || !draft.trim()}
                     >

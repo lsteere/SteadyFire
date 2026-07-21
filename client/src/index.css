@@ -230,16 +230,13 @@
        to one of these rungs — no raw values. px equivalents at the default 16px
        root shown for reference. `10` is kept (card padding); `32`/`48` cover
        large paddings (empty states, inputs). */
-    --space-2:  0.125rem;   /*  2px */
-    --space-4:  0.25rem;    /*  4px */
-    --space-6:  0.375rem;   /*  6px */
-    --space-8:  0.5rem;     /*  8px */
-    --space-10: 0.625rem;   /* 10px */
-    --space-12: 0.75rem;    /* 12px */
-    --space-16: 1rem;       /* 16px */
-    --space-24: 1.5rem;     /* 24px */
-    --space-32: 2rem;       /* 32px */
-    --space-48: 3rem;       /* 48px */
+    --space-xs:  0.25rem;   /*  4px */
+    --space-sm:  0.5rem;    /*  8px */
+    --space-md:  0.75rem;   /* 12px */
+    --space-lg:  1rem;      /* 16px */
+    --space-xl:  1.5rem;    /* 24px */
+    --space-2xl: 2rem;      /* 32px */
+    --space-3xl: 3rem;      /* 48px */
 
     /* ── Typography — size scale (rem, so text scales with the user's font size) ──
        The canonical, ENFORCED font-size standard: every font-size snaps to one of
@@ -334,16 +331,16 @@
    style={{ display:'flex', ... }}. A container sets direction +
    default gap; modifiers tune gap/alignment; child helpers control
    grow/shrink. All spacing is drawn from the --space-* token scale.
-   Default gap is --space-8; override with a .gap-* modifier.
+   Default gap is --space-sm; override with a .gap-* modifier.
    Combine freely, e.g.  className="row gap-10 between".
    ============================================================ */
 
-/* Flex containers. Each resets --gap to the space-8 default (so a nested
+/* Flex containers. Each resets --gap to the space-sm default (so a nested
    container never inherits a parent's gap); a .gap-* modifier — declared
    after these — overrides --gap on the same element. */
-.row        { --gap: var(--space-8); display: flex;        align-items: center; gap: var(--gap); }
-.row-inline { --gap: var(--space-8); display: inline-flex; align-items: center; gap: var(--gap); }
-.col        { --gap: var(--space-8); display: flex; flex-direction: column;     gap: var(--gap); }
+.row        { --gap: var(--space-sm); display: flex;        align-items: center; gap: var(--gap); }
+.row-inline { --gap: var(--space-sm); display: inline-flex; align-items: center; gap: var(--gap); }
+.col        { --gap: var(--space-sm); display: flex; flex-direction: column;     gap: var(--gap); }
 
 /* Alignment / wrap modifiers — apply to any flex container above */
 .items-center  { align-items: center; }
@@ -354,14 +351,14 @@
 .center-x      { justify-content: center; }
 .wrap          { flex-wrap: wrap; }
 
-/* Gap scale — overrides the default --space-8 gap on any flex container */
-.gap-2  { --gap: var(--space-2);  }
-.gap-4  { --gap: var(--space-4);  }
-.gap-6  { --gap: var(--space-6);  }
-.gap-8  { --gap: var(--space-8);  }
-.gap-10 { --gap: var(--space-10); }
-.gap-12 { --gap: var(--space-12); }
-.gap-16 { --gap: var(--space-16); }
+/* Gap scale — overrides the default --space-sm gap on any flex container */
+.gap-xs  { --gap: var(--space-xs); }
+.gap-sm  { --gap: var(--space-sm); }
+.gap-md  { --gap: var(--space-md); }
+.gap-lg  { --gap: var(--space-lg); }
+.gap-xl  { --gap: var(--space-xl); }
+.gap-2xl { --gap: var(--space-2xl); }
+.gap-3xl { --gap: var(--space-3xl); }
 
 /* Flex-child helpers */
 .flex-1   { flex: 1; }
@@ -382,165 +379,126 @@
 /* ============================================================
    SPACING UTILITIES
    Margin/padding on the --space-* scale — use instead of inline
-   style={{ padding/margin: ... }}. Sizes: 0 2 4 6 8 10 12 16 24 32 48.
+   style={{ padding/margin: ... }}. Sizes: 0 xs sm md lg xl 2xl 3xl.
    padding:  .p-*  .px-* .py-*  .pt-* .pr-* .pb-* .pl-*
    margin:        .mx-* .my-*  .mt-* .mr-* .mb-* .ml-*  (+ .ml-auto .mr-auto .mx-auto)
    ============================================================ */
 .p-0       { padding: 0; }
-.p-2       { padding: var(--space-2); }
-.p-4       { padding: var(--space-4); }
-.p-6       { padding: var(--space-6); }
-.p-8       { padding: var(--space-8); }
-.p-10      { padding: var(--space-10); }
-.p-12      { padding: var(--space-12); }
-.p-16      { padding: var(--space-16); }
-.p-24      { padding: var(--space-24); }
-.p-32      { padding: var(--space-32); }
-.p-48      { padding: var(--space-48); }
+.p-xs      { padding: var(--space-xs); }
+.p-sm      { padding: var(--space-sm); }
+.p-md      { padding: var(--space-md); }
+.p-lg      { padding: var(--space-lg); }
+.p-xl      { padding: var(--space-xl); }
+.p-2xl     { padding: var(--space-2xl); }
+.p-3xl     { padding: var(--space-3xl); }
 
 .px-0      { padding-left: 0; padding-right: 0; }
-.px-2      { padding-left: var(--space-2); padding-right: var(--space-2); }
-.px-4      { padding-left: var(--space-4); padding-right: var(--space-4); }
-.px-6      { padding-left: var(--space-6); padding-right: var(--space-6); }
-.px-8      { padding-left: var(--space-8); padding-right: var(--space-8); }
-.px-10     { padding-left: var(--space-10); padding-right: var(--space-10); }
-.px-12     { padding-left: var(--space-12); padding-right: var(--space-12); }
-.px-16     { padding-left: var(--space-16); padding-right: var(--space-16); }
-.px-24     { padding-left: var(--space-24); padding-right: var(--space-24); }
-.px-32     { padding-left: var(--space-32); padding-right: var(--space-32); }
-.px-48     { padding-left: var(--space-48); padding-right: var(--space-48); }
+.px-xs     { padding-left: var(--space-xs); padding-right: var(--space-xs); }
+.px-sm     { padding-left: var(--space-sm); padding-right: var(--space-sm); }
+.px-md     { padding-left: var(--space-md); padding-right: var(--space-md); }
+.px-lg     { padding-left: var(--space-lg); padding-right: var(--space-lg); }
+.px-xl     { padding-left: var(--space-xl); padding-right: var(--space-xl); }
+.px-2xl    { padding-left: var(--space-2xl); padding-right: var(--space-2xl); }
+.px-3xl    { padding-left: var(--space-3xl); padding-right: var(--space-3xl); }
 
 .py-0      { padding-top: 0; padding-bottom: 0; }
-.py-2      { padding-top: var(--space-2); padding-bottom: var(--space-2); }
-.py-4      { padding-top: var(--space-4); padding-bottom: var(--space-4); }
-.py-6      { padding-top: var(--space-6); padding-bottom: var(--space-6); }
-.py-8      { padding-top: var(--space-8); padding-bottom: var(--space-8); }
-.py-10     { padding-top: var(--space-10); padding-bottom: var(--space-10); }
-.py-12     { padding-top: var(--space-12); padding-bottom: var(--space-12); }
-.py-16     { padding-top: var(--space-16); padding-bottom: var(--space-16); }
-.py-24     { padding-top: var(--space-24); padding-bottom: var(--space-24); }
-.py-32     { padding-top: var(--space-32); padding-bottom: var(--space-32); }
-.py-48     { padding-top: var(--space-48); padding-bottom: var(--space-48); }
+.py-xs     { padding-top: var(--space-xs); padding-bottom: var(--space-xs); }
+.py-sm     { padding-top: var(--space-sm); padding-bottom: var(--space-sm); }
+.py-md     { padding-top: var(--space-md); padding-bottom: var(--space-md); }
+.py-lg     { padding-top: var(--space-lg); padding-bottom: var(--space-lg); }
+.py-xl     { padding-top: var(--space-xl); padding-bottom: var(--space-xl); }
+.py-2xl    { padding-top: var(--space-2xl); padding-bottom: var(--space-2xl); }
+.py-3xl    { padding-top: var(--space-3xl); padding-bottom: var(--space-3xl); }
 
 .pt-0      { padding-top: 0; }
-.pt-2      { padding-top: var(--space-2); }
-.pt-4      { padding-top: var(--space-4); }
-.pt-6      { padding-top: var(--space-6); }
-.pt-8      { padding-top: var(--space-8); }
-.pt-10     { padding-top: var(--space-10); }
-.pt-12     { padding-top: var(--space-12); }
-.pt-16     { padding-top: var(--space-16); }
-.pt-24     { padding-top: var(--space-24); }
-.pt-32     { padding-top: var(--space-32); }
-.pt-48     { padding-top: var(--space-48); }
+.pt-xs     { padding-top: var(--space-xs); }
+.pt-sm     { padding-top: var(--space-sm); }
+.pt-md     { padding-top: var(--space-md); }
+.pt-lg     { padding-top: var(--space-lg); }
+.pt-xl     { padding-top: var(--space-xl); }
+.pt-2xl    { padding-top: var(--space-2xl); }
+.pt-3xl    { padding-top: var(--space-3xl); }
 
 .pr-0      { padding-right: 0; }
-.pr-2      { padding-right: var(--space-2); }
-.pr-4      { padding-right: var(--space-4); }
-.pr-6      { padding-right: var(--space-6); }
-.pr-8      { padding-right: var(--space-8); }
-.pr-10     { padding-right: var(--space-10); }
-.pr-12     { padding-right: var(--space-12); }
-.pr-16     { padding-right: var(--space-16); }
-.pr-24     { padding-right: var(--space-24); }
-.pr-32     { padding-right: var(--space-32); }
-.pr-48     { padding-right: var(--space-48); }
+.pr-xs     { padding-right: var(--space-xs); }
+.pr-sm     { padding-right: var(--space-sm); }
+.pr-md     { padding-right: var(--space-md); }
+.pr-lg     { padding-right: var(--space-lg); }
+.pr-xl     { padding-right: var(--space-xl); }
+.pr-2xl    { padding-right: var(--space-2xl); }
+.pr-3xl    { padding-right: var(--space-3xl); }
 
 .pb-0      { padding-bottom: 0; }
-.pb-2      { padding-bottom: var(--space-2); }
-.pb-4      { padding-bottom: var(--space-4); }
-.pb-6      { padding-bottom: var(--space-6); }
-.pb-8      { padding-bottom: var(--space-8); }
-.pb-10     { padding-bottom: var(--space-10); }
-.pb-12     { padding-bottom: var(--space-12); }
-.pb-16     { padding-bottom: var(--space-16); }
-.pb-24     { padding-bottom: var(--space-24); }
-.pb-32     { padding-bottom: var(--space-32); }
-.pb-48     { padding-bottom: var(--space-48); }
+.pb-xs     { padding-bottom: var(--space-xs); }
+.pb-sm     { padding-bottom: var(--space-sm); }
+.pb-md     { padding-bottom: var(--space-md); }
+.pb-lg     { padding-bottom: var(--space-lg); }
+.pb-xl     { padding-bottom: var(--space-xl); }
+.pb-2xl    { padding-bottom: var(--space-2xl); }
+.pb-3xl    { padding-bottom: var(--space-3xl); }
 
 .pl-0      { padding-left: 0; }
-.pl-2      { padding-left: var(--space-2); }
-.pl-4      { padding-left: var(--space-4); }
-.pl-6      { padding-left: var(--space-6); }
-.pl-8      { padding-left: var(--space-8); }
-.pl-10     { padding-left: var(--space-10); }
-.pl-12     { padding-left: var(--space-12); }
-.pl-16     { padding-left: var(--space-16); }
-.pl-24     { padding-left: var(--space-24); }
-.pl-32     { padding-left: var(--space-32); }
-.pl-48     { padding-left: var(--space-48); }
+.pl-xs     { padding-left: var(--space-xs); }
+.pl-sm     { padding-left: var(--space-sm); }
+.pl-md     { padding-left: var(--space-md); }
+.pl-lg     { padding-left: var(--space-lg); }
+.pl-xl     { padding-left: var(--space-xl); }
+.pl-2xl    { padding-left: var(--space-2xl); }
+.pl-3xl    { padding-left: var(--space-3xl); }
 
 .mx-0      { margin-left: 0; margin-right: 0; }
-.mx-2      { margin-left: var(--space-2); margin-right: var(--space-2); }
-.mx-4      { margin-left: var(--space-4); margin-right: var(--space-4); }
-.mx-6      { margin-left: var(--space-6); margin-right: var(--space-6); }
-.mx-8      { margin-left: var(--space-8); margin-right: var(--space-8); }
-.mx-10     { margin-left: var(--space-10); margin-right: var(--space-10); }
-.mx-12     { margin-left: var(--space-12); margin-right: var(--space-12); }
-.mx-16     { margin-left: var(--space-16); margin-right: var(--space-16); }
-.mx-24     { margin-left: var(--space-24); margin-right: var(--space-24); }
-.mx-32     { margin-left: var(--space-32); margin-right: var(--space-32); }
-.mx-48     { margin-left: var(--space-48); margin-right: var(--space-48); }
+.mx-xs     { margin-left: var(--space-xs); margin-right: var(--space-xs); }
+.mx-sm     { margin-left: var(--space-sm); margin-right: var(--space-sm); }
+.mx-md     { margin-left: var(--space-md); margin-right: var(--space-md); }
+.mx-lg     { margin-left: var(--space-lg); margin-right: var(--space-lg); }
+.mx-xl     { margin-left: var(--space-xl); margin-right: var(--space-xl); }
+.mx-2xl    { margin-left: var(--space-2xl); margin-right: var(--space-2xl); }
+.mx-3xl    { margin-left: var(--space-3xl); margin-right: var(--space-3xl); }
 
 .my-0      { margin-top: 0; margin-bottom: 0; }
-.my-2      { margin-top: var(--space-2); margin-bottom: var(--space-2); }
-.my-4      { margin-top: var(--space-4); margin-bottom: var(--space-4); }
-.my-6      { margin-top: var(--space-6); margin-bottom: var(--space-6); }
-.my-8      { margin-top: var(--space-8); margin-bottom: var(--space-8); }
-.my-10     { margin-top: var(--space-10); margin-bottom: var(--space-10); }
-.my-12     { margin-top: var(--space-12); margin-bottom: var(--space-12); }
-.my-16     { margin-top: var(--space-16); margin-bottom: var(--space-16); }
-.my-24     { margin-top: var(--space-24); margin-bottom: var(--space-24); }
-.my-32     { margin-top: var(--space-32); margin-bottom: var(--space-32); }
-.my-48     { margin-top: var(--space-48); margin-bottom: var(--space-48); }
+.my-xs     { margin-top: var(--space-xs); margin-bottom: var(--space-xs); }
+.my-sm     { margin-top: var(--space-sm); margin-bottom: var(--space-sm); }
+.my-md     { margin-top: var(--space-md); margin-bottom: var(--space-md); }
+.my-lg     { margin-top: var(--space-lg); margin-bottom: var(--space-lg); }
+.my-xl     { margin-top: var(--space-xl); margin-bottom: var(--space-xl); }
+.my-2xl    { margin-top: var(--space-2xl); margin-bottom: var(--space-2xl); }
+.my-3xl    { margin-top: var(--space-3xl); margin-bottom: var(--space-3xl); }
 
 .mt-0      { margin-top: 0; }
-.mt-2      { margin-top: var(--space-2); }
-.mt-4      { margin-top: var(--space-4); }
-.mt-6      { margin-top: var(--space-6); }
-.mt-8      { margin-top: var(--space-8); }
-.mt-10     { margin-top: var(--space-10); }
-.mt-12     { margin-top: var(--space-12); }
-.mt-16     { margin-top: var(--space-16); }
-.mt-24     { margin-top: var(--space-24); }
-.mt-32     { margin-top: var(--space-32); }
-.mt-48     { margin-top: var(--space-48); }
+.mt-xs     { margin-top: var(--space-xs); }
+.mt-sm     { margin-top: var(--space-sm); }
+.mt-md     { margin-top: var(--space-md); }
+.mt-lg     { margin-top: var(--space-lg); }
+.mt-xl     { margin-top: var(--space-xl); }
+.mt-2xl    { margin-top: var(--space-2xl); }
+.mt-3xl    { margin-top: var(--space-3xl); }
 
 .mr-0      { margin-right: 0; }
-.mr-2      { margin-right: var(--space-2); }
-.mr-4      { margin-right: var(--space-4); }
-.mr-6      { margin-right: var(--space-6); }
-.mr-8      { margin-right: var(--space-8); }
-.mr-10     { margin-right: var(--space-10); }
-.mr-12     { margin-right: var(--space-12); }
-.mr-16     { margin-right: var(--space-16); }
-.mr-24     { margin-right: var(--space-24); }
-.mr-32     { margin-right: var(--space-32); }
-.mr-48     { margin-right: var(--space-48); }
+.mr-xs     { margin-right: var(--space-xs); }
+.mr-sm     { margin-right: var(--space-sm); }
+.mr-md     { margin-right: var(--space-md); }
+.mr-lg     { margin-right: var(--space-lg); }
+.mr-xl     { margin-right: var(--space-xl); }
+.mr-2xl    { margin-right: var(--space-2xl); }
+.mr-3xl    { margin-right: var(--space-3xl); }
 
 .mb-0      { margin-bottom: 0; }
-.mb-2      { margin-bottom: var(--space-2); }
-.mb-4      { margin-bottom: var(--space-4); }
-.mb-6      { margin-bottom: var(--space-6); }
-.mb-8      { margin-bottom: var(--space-8); }
-.mb-10     { margin-bottom: var(--space-10); }
-.mb-12     { margin-bottom: var(--space-12); }
-.mb-16     { margin-bottom: var(--space-16); }
-.mb-24     { margin-bottom: var(--space-24); }
-.mb-32     { margin-bottom: var(--space-32); }
-.mb-48     { margin-bottom: var(--space-48); }
+.mb-xs     { margin-bottom: var(--space-xs); }
+.mb-sm     { margin-bottom: var(--space-sm); }
+.mb-md     { margin-bottom: var(--space-md); }
+.mb-lg     { margin-bottom: var(--space-lg); }
+.mb-xl     { margin-bottom: var(--space-xl); }
+.mb-2xl    { margin-bottom: var(--space-2xl); }
+.mb-3xl    { margin-bottom: var(--space-3xl); }
 
 .ml-0      { margin-left: 0; }
-.ml-2      { margin-left: var(--space-2); }
-.ml-4      { margin-left: var(--space-4); }
-.ml-6      { margin-left: var(--space-6); }
-.ml-8      { margin-left: var(--space-8); }
-.ml-10     { margin-left: var(--space-10); }
-.ml-12     { margin-left: var(--space-12); }
-.ml-16     { margin-left: var(--space-16); }
-.ml-24     { margin-left: var(--space-24); }
-.ml-32     { margin-left: var(--space-32); }
-.ml-48     { margin-left: var(--space-48); }
+.ml-xs     { margin-left: var(--space-xs); }
+.ml-sm     { margin-left: var(--space-sm); }
+.ml-md     { margin-left: var(--space-md); }
+.ml-lg     { margin-left: var(--space-lg); }
+.ml-xl     { margin-left: var(--space-xl); }
+.ml-2xl    { margin-left: var(--space-2xl); }
+.ml-3xl    { margin-left: var(--space-3xl); }
 
 .ml-auto   { margin-left: auto; }
 .mr-auto   { margin-right: auto; }
@@ -596,8 +554,8 @@ header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-12);
-    padding: var(--space-12) var(--space-16);
+    gap: var(--space-md);
+    padding: var(--space-md) var(--space-lg);
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     transition: background var(--t), border-color var(--t);
@@ -608,7 +566,7 @@ header {
 
 /* Trailing menu button sits 24px from the preceding action icon (12px container
    gap + 12px here). Defined once so every header — home and sub-page — matches. */
-.header-menu-btn { margin-left: var(--space-12); }
+.header-menu-btn { margin-left: var(--space-md); }
 
 
 header h1 {
@@ -680,30 +638,30 @@ header h1 {
 .drawer-body {
     display: flex;
     flex-direction: column;
-    gap: var(--space-8);
-    padding: var(--space-10) 0;
+    gap: var(--space-sm);
+    padding: var(--space-md) 0;
 }
 
 .drawer-body--wrap {
     flex-direction: row;
     flex-wrap: wrap;
-    padding: var(--space-8) var(--space-16) var(--space-10);
+    padding: var(--space-sm) var(--space-lg) var(--space-md);
 }
 
 .editor-section {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
+    gap: var(--space-sm);
     border-top: 1px solid var(--border);
-    padding-top: var(--space-8);
+    padding-top: var(--space-sm);
 }
 
 .separator-line {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
+    gap: var(--space-sm);
     border-top: 1px solid var(--border);
-    padding-top: var(--space-8);
+    padding-top: var(--space-sm);
 }
 
 /* First section in the editor has nothing above it — no leading divider. */
@@ -713,7 +671,7 @@ header h1 {
 }
 
 .drawer-section-title {
-    margin-bottom: var(--space-12);
+    margin-bottom: var(--space-md);
     color: var(--text);
 }
 
@@ -727,7 +685,7 @@ header h1 {
 .drawer-btn {
     min-width: 72px;
     height: 34px;
-    padding: 0 var(--space-12);
+    padding: 0 var(--space-md);
     background: var(--surface2);
     color: var(--text-muted);
     border: 1px solid var(--border);
@@ -753,7 +711,7 @@ header h1 {
 .drawer-toggle {
     display: flex;
     align-items: center;
-    gap: var(--space-6);
+    gap: var(--space-sm);
     background: transparent;
     color: var(--text);
     border: none;
@@ -771,7 +729,7 @@ header h1 {
     width: 100%;
     justify-content: center;
     color: var(--text-muted);
-    padding: var(--space-2) 0 0;
+    padding: var(--space-xs) 0 0;
     letter-spacing: 0.05em;
     line-height: 1;
 }
@@ -781,9 +739,9 @@ header h1 {
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: var(--space-8);
+    gap: var(--space-sm);
     width: 100%;
-    padding: var(--space-8) var(--space-12);
+    padding: var(--space-sm) var(--space-md);
     margin: 0;
     background: transparent;
     border: none;
@@ -809,7 +767,7 @@ header h1 {
 /* Stacked variant — a drawer row whose content is a left-aligned column
    (label over detail) instead of a single horizontal line, with a tighter
    uniform gap. */
-.drawer-item--stack        { flex-direction: column; align-items: flex-start; gap: var(--space-6); }
+.drawer-item--stack        { flex-direction: column; align-items: flex-start; gap: var(--space-sm); }
 
 /* Behaviors lens: rows that directly act on the subject read bright, while the
    supporting context rows (nested routines/alerts, invokers) are muted. Scoped
@@ -911,7 +869,7 @@ header h1 {
 }
 
 .bottom-sheet-title {
-    padding: var(--space-12) var(--space-16);
+    padding: var(--space-md) var(--space-lg);
     font-weight: var(--font-weight-semibold);
     color: var(--text-muted);
     border-bottom: 1px solid var(--border);
@@ -925,7 +883,7 @@ header h1 {
     display: flex;
     align-items: center;
     width: 100%;
-    padding: var(--space-12) var(--space-16);
+    padding: var(--space-md) var(--space-lg);
     background: transparent;
     border: none;
     border-bottom: 1px solid var(--table-divider);
@@ -947,7 +905,7 @@ header h1 {
 .bottom-sheet-header-actions {
     display: flex;
     align-items: center;
-    gap: var(--space-16);
+    gap: var(--space-lg);
 }
 .bottom-sheet-done {
     background: none;
@@ -984,16 +942,16 @@ header h1 {
 /* Formatted help prose shown in a bottom sheet (content mode). The sheet body
    owns the scroll; these rules own spacing and the term → explanation layout. */
 .help-body {
-    padding: var(--space-4) var(--space-16) var(--space-16);
+    padding: var(--space-xs) var(--space-lg) var(--space-lg);
 }
 .help-lead {
-    margin: var(--space-8) 0 var(--space-4);
+    margin: var(--space-sm) 0 var(--space-xs);
     color: var(--text-muted);
     font-size: var(--font-size-lg);
     line-height: 1.5;
 }
 .help-item {
-    padding: var(--space-12) 0;
+    padding: var(--space-md) 0;
     border-bottom: 1px solid var(--table-divider);
 }
 .help-item:last-child { border-bottom: none; }
@@ -1002,7 +960,7 @@ header h1 {
     color: var(--text);
 }
 .help-item-desc {
-    margin-top: var(--space-2);
+    margin-top: var(--space-xs);
     color: var(--text-muted);
     font-size: var(--font-size-lg);
     line-height: 1.5;
@@ -1014,14 +972,14 @@ header h1 {
 .editor-content {
     display: flex;
     flex-direction: column;
-    gap: var(--space-10);
-    padding: var(--space-10) 0 var(--space-4);
+    gap: var(--space-md);
+    padding: var(--space-md) 0 var(--space-xs);
 }
 
 /* Destructive "Delete …" action, pinned to the bottom of an editor's content. */
 .editor-delete-footer {
-    margin-top: var(--space-24);
-    padding-top: var(--space-16);
+    margin-top: var(--space-xl);
+    padding-top: var(--space-lg);
     border-top: 1px solid var(--border);
     display: flex;
     justify-content: center;
@@ -1030,7 +988,7 @@ header h1 {
 .editor-delete-footer .btn-danger {
     width: 100%;
     max-width: 320px;
-    padding: var(--space-10);
+    padding: var(--space-md);
 }
 
 .editor-section:first-child {
@@ -1041,7 +999,7 @@ header h1 {
 /* ── Buttons ── */
 
 .btn {
-    padding: var(--space-4) var(--space-10);
+    padding: var(--space-xs) var(--space-md);
     border-radius: var(--radius-md);
     border: none;
     cursor: pointer;
@@ -1178,10 +1136,10 @@ header h1 {
     background: var(--card-bg);
     border: 0px solid var(--border);
     border-radius: var(--radius);
-    padding: var(--space-10);
+    padding: var(--space-md);
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
+    gap: var(--space-sm);
     width: 100%;
     box-sizing: border-box;
     transition: border-color var(--t), box-shadow var(--t);
@@ -1254,7 +1212,7 @@ header h1 {
 .card-body {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-xs);
     flex: 1;
 }
 
@@ -1262,7 +1220,7 @@ header h1 {
     display: flex;
     justify-content: flex-end;
     align-items: center;
-    gap: var(--space-8);
+    gap: var(--space-sm);
     margin-top: auto;
 }
 
@@ -1286,8 +1244,8 @@ header h1 {
         z-index: var(--z-sticky-card);
         width: auto;
         background: var(--card-bg, var(--surface));
-        margin: calc(-1 * var(--space-10)) calc(-1 * var(--space-10)) 0;
-        padding: var(--space-10) var(--space-10) var(--space-8);
+        margin: calc(-1 * var(--space-md)) calc(-1 * var(--space-md)) 0;
+        padding: var(--space-md) var(--space-md) var(--space-sm);
         border-radius: var(--radius) var(--radius) 0 0;
     }
 }
@@ -1324,12 +1282,12 @@ header h1 {
    so a single px-based auto-fill threshold can't yield the same column count
    on both. Breakpoints make the count deterministic per viewport width. */
 .card-grid {
-    padding: var(--space-12);
-    column-gap: var(--space-10);
+    padding: var(--space-md);
+    column-gap: var(--space-md);
 }
 .card-grid > * {
     break-inside: avoid;
-    margin-bottom: var(--space-10);
+    margin-bottom: var(--space-md);
 }
 /* Full-width children span all columns. */
 .card-grid > .empty-state,
@@ -1344,17 +1302,17 @@ header h1 {
 .subsystem-icons {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-10) var(--space-16);
+    gap: var(--space-md) var(--space-lg);
 }
 
 /* Favorites lists are nested full-width blocks inside the card-grid flow;
    they masonry-pack their own cards with the same column breakpoints. */
 .fav-list {
-    column-gap: var(--space-10);
+    column-gap: var(--space-md);
 }
 .fav-list > * {
     break-inside: avoid;
-    margin-bottom: var(--space-10);
+    margin-bottom: var(--space-md);
 }
 
 /* Allow a card to shrink to its track so a narrow column clips/wraps its
@@ -1415,7 +1373,7 @@ header h1 {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: var(--space-2);
+    padding: var(--space-xs);
     line-height: 0;
     background: var(--repeater-color);
     --icon-color: var(--palette-ink);   /* dark glyph on the light-ish disc, like the status pip */
@@ -1426,7 +1384,7 @@ header h1 {
 /* ── Card left/right layout ── */
 .card-layout {
     display: flex;
-    gap: var(--space-8);
+    gap: var(--space-sm);
     flex: 1;
     width: 100%;
 }
@@ -1492,8 +1450,8 @@ header h1 {
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: var(--space-16);
-    padding-bottom: var(--space-4);
+    gap: var(--space-lg);
+    padding-bottom: var(--space-xs);
     position: relative;
 }
 
@@ -1501,7 +1459,7 @@ header h1 {
     grid-column: 1 / -1;
     color: var(--text-muted);
     letter-spacing: 0.05em;
-    padding: var(--space-8) 0 var(--space-4);
+    padding: var(--space-sm) 0 var(--space-xs);
     border-bottom: 1px solid var(--border);
 }
 
@@ -1515,9 +1473,9 @@ header h1 {
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: var(--space-10);
-    padding: var(--space-6) 0 var(--space-10);
-    margin-bottom: var(--space-2);
+    gap: var(--space-md);
+    padding: var(--space-sm) 0 var(--space-md);
+    margin-bottom: var(--space-xs);
     overflow: hidden;
 }
 
@@ -1529,7 +1487,7 @@ header h1 {
 
 .mode-bar-scroll {
     display: flex;
-    gap: var(--space-6);
+    gap: var(--space-sm);
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -1544,8 +1502,8 @@ header h1 {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-4) var(--space-8);
+    gap: var(--space-xs);
+    padding: var(--space-xs) var(--space-sm);
     border-radius: var(--radius-md);
     border: 1px solid var(--border);
     background: transparent;
@@ -1602,7 +1560,7 @@ header h1 {
 .icon-picker-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-8);
+    gap: var(--space-sm);
 }
 .icon-picker-swatch {
     width: 44px;
@@ -1634,7 +1592,7 @@ header h1 {
     border: none;
     color: var(--accent);
     cursor: pointer;
-    padding: var(--space-8) var(--space-12) var(--space-4);
+    padding: var(--space-sm) var(--space-md) var(--space-xs);
     display: block;
 }
 
@@ -1642,7 +1600,7 @@ header h1 {
     text-transform: uppercase;
     color: var(--text-muted);
     letter-spacing: 0.05em;
-    padding: var(--space-8) var(--space-12) var(--space-4);
+    padding: var(--space-sm) var(--space-md) var(--space-xs);
 }
 
 .filter-category:first-child {
@@ -1664,17 +1622,17 @@ header h1 {
     grid-column: 1 / -1;
     text-align: center;
     color: var(--text-muted);
-    padding: var(--space-12) 0;
+    padding: var(--space-md) 0;
 }
 
 .empty-state {
     grid-column: 1 / -1;
     text-align: center;
-    padding: var(--space-48) var(--space-16);
+    padding: var(--space-3xl) var(--space-lg);
     color: var(--text-muted);
 }
 
-.empty-state p { margin-top: var(--space-8); }
+.empty-state p { margin-top: var(--space-sm); }
 
 
 .wifi-bar {
@@ -1703,8 +1661,8 @@ header h1 {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-10);
-    padding: var(--space-12) var(--space-8);
+    gap: var(--space-md);
+    padding: var(--space-md) var(--space-sm);
     background: var(--surface2);
     color: var(--text-muted);
     font-size: var(--font-size-md);
@@ -1752,7 +1710,7 @@ header h1 {
 .item-info {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-xs);
     flex: 1;
     min-width: 0;
 }
@@ -1761,7 +1719,7 @@ header h1 {
 .row-actions {
     display: flex;
     align-items: center;
-    gap: var(--space-4);
+    gap: var(--space-xs);
     flex-shrink: 0;
 }
 
@@ -1769,8 +1727,8 @@ header h1 {
 .list-row {
     display: flex;
     align-items: center;
-    gap: var(--space-12);
-    padding: var(--space-12) 0;
+    gap: var(--space-md);
+    padding: var(--space-md) 0;
     border-bottom: 1px solid var(--table-divider);
     cursor: pointer;
     border-radius: var(--radius-sm);
@@ -1789,19 +1747,19 @@ header h1 {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--space-xs);
 }
 .section-header .drawer-section-title { margin-bottom: 0; }
 
 /* ── Form field (label + input stacked) ── */
-.field { display: flex; flex-direction: column; gap: var(--space-4); }
+.field { display: flex; flex-direction: column; gap: var(--space-xs); }
 
 /* ── List item rows (actions, sources, etc.) ── */
 .item-row {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-10) 0;
+    gap: var(--space-xs);
+    padding: var(--space-md) 0;
     border-bottom: 1px solid var(--table-divider);
     transition: transform 0.15s ease, opacity 0.15s ease;
 }
@@ -1809,20 +1767,20 @@ header h1 {
 .item-header {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
+    gap: var(--space-sm);
     justify-content: space-between;
 }
 
 /* ── Inline editor form card ── */
 .editor-form {
-    padding: var(--space-12);
+    padding: var(--space-md);
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    margin: var(--space-8) 0;
+    margin: var(--space-sm) 0;
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-xs);
 }
 
 /* ── Block text input / select / textarea ── */
@@ -1835,7 +1793,7 @@ textarea,
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     color: var(--text);
-    padding: var(--space-8) var(--space-10);
+    padding: var(--space-sm) var(--space-md);
     width: 100%;
     outline: none;
     transition: border-color var(--t);
@@ -1854,7 +1812,7 @@ textarea:focus { border-color: var(--accent); }
     color: var(--text);
     display: flex;
     align-items: center;
-    gap: var(--space-6);
+    gap: var(--space-sm);
 }
 
 
@@ -1866,7 +1824,7 @@ textarea:focus { border-color: var(--accent); }
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     text-align: left;
-    padding: var(--space-2) var(--space-6);
+    padding: var(--space-xs) var(--space-sm);
     outline: none;
     font-family: inherit;
     box-sizing: border-box;
@@ -1877,8 +1835,8 @@ textarea:focus { border-color: var(--accent); }
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     color: var(--text);
-    padding: var(--space-2) var(--space-6);
-    margin-top: var(--space-4);
+    padding: var(--space-xs) var(--space-sm);
+    margin-top: var(--space-xs);
     width: 100%;
     outline: none;
     font-family: inherit;
@@ -1890,7 +1848,7 @@ textarea:focus { border-color: var(--accent); }
     border: none;
     border-bottom: 1px solid var(--border);
     color: var(--text-muted);
-    padding: 0 0 var(--space-2);
+    padding: 0 0 var(--space-xs);
     width: 100%;
     outline: none;
 }
@@ -1898,9 +1856,9 @@ textarea:focus { border-color: var(--accent); }
 /* ── Form action row (Save / Cancel buttons) ── */
 .form-actions {
     display: flex;
-    gap: var(--space-16);
+    gap: var(--space-lg);
     justify-content: flex-end;
-    margin-top: var(--space-4);
+    margin-top: var(--space-xs);
 }
 
 /* ============================================================
@@ -1910,8 +1868,8 @@ textarea:focus { border-color: var(--accent); }
 .page-header {
     display: flex;
     align-items: center;
-    gap: var(--space-12);
-    padding: var(--space-12) var(--space-16);
+    gap: var(--space-md);
+    padding: var(--space-md) var(--space-lg);
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
@@ -1927,8 +1885,8 @@ textarea:focus { border-color: var(--accent); }
 .page-hero {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
-    padding: var(--space-12) var(--space-16) var(--space-4);
+    gap: var(--space-sm);
+    padding: var(--space-md) var(--space-lg) var(--space-xs);
 }
 
 .page-hero-name {
@@ -1942,7 +1900,7 @@ textarea:focus { border-color: var(--accent); }
 .status-loading,
 .status-error {
     text-align: center;
-    padding: var(--space-48) var(--space-16);
+    padding: var(--space-3xl) var(--space-lg);
     color: var(--text-muted);
 }
 
@@ -1952,15 +1910,15 @@ textarea:focus { border-color: var(--accent); }
     color: var(--accent);
     border: 1px solid var(--accent);
     border-radius: var(--radius-sm);
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-xs);
     vertical-align: middle;
-    margin-left: var(--space-4);
+    margin-left: var(--space-xs);
 }
 
 .detail-empty {
     color: var(--text-muted);
     font-style: italic;
-    padding: var(--space-6) 0;
+    padding: var(--space-sm) 0;
 }
 
 /* ── Card left/right layout ── */
@@ -1987,7 +1945,7 @@ textarea:focus { border-color: var(--accent); }
 
 .item-desc {
     color: var(--text-muted);
-    margin-top: var(--space-2);
+    margin-top: var(--space-xs);
 }
 
 .primary-value {
@@ -2011,7 +1969,7 @@ textarea:focus { border-color: var(--accent); }
     background: var(--warning-bg);
     border: 1px solid var(--warning-border);
     border-radius: var(--radius-sm);
-    padding: var(--space-2) var(--space-6);
+    padding: var(--space-xs) var(--space-sm);
 }
 
 /* Semantic text colours (no pill) — e.g. the transient "restarting…" note,
@@ -2029,7 +1987,7 @@ textarea:focus { border-color: var(--accent); }
     flex-shrink: 0;
     min-width: 18px;
     height: 18px;
-    padding: 0 var(--space-4);
+    padding: 0 var(--space-xs);
     box-sizing: border-box;
     border-radius: var(--radius-pill);
     background: var(--palette-silver);
@@ -2048,7 +2006,7 @@ textarea:focus { border-color: var(--accent); }
     right: 2px;
     min-width: 18px;
     height: 18px;
-    padding: 0 var(--space-4);
+    padding: 0 var(--space-xs);
     box-sizing: border-box;
     border-radius: var(--radius-pill);
     background: var(--accent);
@@ -2074,19 +2032,19 @@ textarea:focus { border-color: var(--accent); }
     align-items: center;
     justify-content: center;
     z-index: var(--z-modal);
-    padding: var(--space-16);
+    padding: var(--space-lg);
 }
 
 .modal {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: var(--space-24);
+    padding: var(--space-xl);
     width: 100%;
     max-width: 400px;
     display: flex;
     flex-direction: column;
-    gap: var(--space-16);
+    gap: var(--space-lg);
     /* A modal taller than the viewport (e.g. commissioning a many-service
        device) scrolls inside itself instead of clipping. */
     max-height: calc(100dvh - 40px);
@@ -2095,7 +2053,7 @@ textarea:focus { border-color: var(--accent); }
 
 .modal p  { color: var(--text-muted); line-height: 1.5; }
 
-.modal-buttons { display: flex; gap: var(--space-10); justify-content: flex-end; }
+.modal-buttons { display: flex; gap: var(--space-md); justify-content: flex-end; }
 
 .bright   { color: var(--text-bright); }
 .dim      { color: var(--text-muted); }

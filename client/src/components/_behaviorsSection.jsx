@@ -42,14 +42,14 @@ import { useT } from '../context/I18nContext.jsx';
 function CountPills({ watches, routines, t }) {
     if (!watches && !routines) return null;
     return (
-        <span className="row-inline gap-10 shrink-0">
+        <span className="row-inline gap-md shrink-0">
             {watches > 0 && (
-                <span className="row-inline gap-4" title={t('behaviors.count_watches')}>
+                <span className="row-inline gap-xs" title={t('behaviors.count_watches')}>
                     <WatchIcon size={ICON_SIZE} /><span className="dim">=</span><span className="count-badge">{watches}</span>
                 </span>
             )}
             {routines > 0 && (
-                <span className="row-inline gap-4" title={t('behaviors.count_routines')}>
+                <span className="row-inline gap-xs" title={t('behaviors.count_routines')}>
                     <ActionIcon size={ICON_SIZE} /><span className="dim">=</span><span className="count-badge">{routines}</span>
                 </span>
             )}

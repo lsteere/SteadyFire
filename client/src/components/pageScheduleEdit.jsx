@@ -101,7 +101,7 @@ function FrameList({ frames, onChange, settings }) {
     return (
         <>
             {frames.map((f, i) => (
-                <div key={i} className="item-row" style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 'var(--space-8)', marginTop: 'var(--space-6)' }}>
+                <div key={i} className="item-row" style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 'var(--space-sm)', marginTop: 'var(--space-sm)' }}>
                     <div className="grow">
                         <label className="font-sm dim">{t('watchedit.from')}</label>
                         <TimeSpecField allowNone settings={settings} value={f.start} onChange={s => set(i, { ...f, start: s })} />
@@ -118,7 +118,7 @@ function FrameList({ frames, onChange, settings }) {
                     )}
                 </div>
             ))}
-            <button className="btn btn-secondary mt-6"
+            <button className="btn btn-secondary mt-sm"
                 onClick={() => onChange([...frames, emptyFrame()])}>
                 {t('schededit.add_frame')}
             </button>
@@ -378,7 +378,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                         <div className="section-header">
                             <div className="name font-lg dim">
                                 {t('schededit.active_times')}
-                                <button className="btn btn-icon btn-icon--small ml-6" title={t('schededit.add_days')}
+                                <button className="btn btn-icon btn-icon--small ml-sm" title={t('schededit.add_days')}
  onClick={addGroup}><AddIcon /></button>
                             </div>
                         </div>
@@ -400,7 +400,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                         <div className="drawer-body">
                                             {isOpen && (
                                                 <div className="editor-form">
-                                                    <h4 className="mb-6">{t('schededit.days_times')}</h4>
+                                                    <h4 className="mb-sm">{t('schededit.days_times')}</h4>
                                                     <div className="field">
                                                         <label className="dim">{t('schededit.on_days')}</label>
                                                         <DayChips value={g.days} mutedMask={mutedFor(i)} onToggle={bit => toggleDay(i, bit)} />
@@ -434,7 +434,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                         <div className="section-header">
                             <div className="name font-lg dim">
                                 {t('schededit.special_dates_section')}
-                                <button className="btn btn-icon btn-icon--small ml-6" title={t('schededit.add_special')}
+                                <button className="btn btn-icon btn-icon--small ml-sm" title={t('schededit.add_special')}
  onClick={() => setHolidaySheet(true)}><AddIcon /></button>
                             </div>
                         </div>
@@ -458,7 +458,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                         <div className="drawer-body">
                                             {isOpen && (
                                                 <div className="editor-form">
-                                                    <h4 className="mb-6">{specialLabel(s.recurrence, t)}</h4>
+                                                    <h4 className="mb-sm">{specialLabel(s.recurrence, t)}</h4>
 
                                                     {s.recurrence.type === 'holiday' && (
                                                         <div className="field">
@@ -509,15 +509,15 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                     {/* ── Preview ── */}
                     <div className="separator-line">
                         <label className="font-lg dim">{t('schededit.preview')}</label>
-                        <div className="mt-6">
+                        <div className="mt-sm">
                             {previewRows.map(r => (
-                                <div key={r.label} style={{ display: 'flex', gap: 'var(--space-10)', padding: 'var(--space-2) 0' }}>
+                                <div key={r.label} style={{ display: 'flex', gap: 'var(--space-md)', padding: 'var(--space-xs) 0' }}>
                                     <span style={{ width: 28, fontWeight: 'var(--font-weight-semibold)' }}>{t(r.label)}</span>
                                     <span className={r.off ? 'font-sm dim' : 'font-sm'}>{r.text}</span>
                                 </div>
                             ))}
                             {specials.length > 0 && (
-                                <p className="font-sm dim mt-6">
+                                <p className="font-sm dim mt-sm">
                                     + {specials.map(s => specialLabel(s.recurrence, t)).join(', ')}
                                 </p>
                             )}

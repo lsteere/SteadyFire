@@ -408,7 +408,7 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                                     style={{
                                         position: 'absolute', top: 8, right: 8,
                                         background: 'var(--palette-overlay-light)', border: '1px solid var(--text-on-accent)',
-                                        color: 'var(--text-on-accent)', borderRadius: 'var(--radius-md)', padding: 'var(--space-4) var(--space-10)',
+                                        color: 'var(--text-on-accent)', borderRadius: 'var(--radius-md)', padding: 'var(--space-xs) var(--space-md)',
                                         fontSize: 'var(--font-size-sm)', cursor: 'pointer',
                                     }}
                                 >
@@ -494,7 +494,7 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                 {commissioned && newlyCommissionedDevice?.device_cid && (
                     <div className={styles.namingPanel}>
                         <h3 className="font-md">{t('commission.offline_heading')}</h3>
-                        <div style={{ display: 'flex', gap: 'var(--space-8)' }}>
+                        <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
                             {OFFLINE_TIERS.map(tr => (
                                 <button
                                     key={tr.key}
@@ -506,7 +506,7 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                                 </button>
                             ))}
                         </div>
-                        <div className="font-sm dim mt-6">
+                        <div className="font-sm dim mt-sm">
                             {t((OFFLINE_TIERS.find(x => x.key === tier) ?? OFFLINE_TIERS[1]).descKey)}
                         </div>
                     </div>

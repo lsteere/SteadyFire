@@ -100,7 +100,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
     function renderForm() {
         return (
             <div className="editor-form">
-                <h4 className="mb-6">{form.mode === 'add' ? t('specialdates.add_date') : t('specialdates.edit_date')}</h4>
+                <h4 className="mb-sm">{form.mode === 'add' ? t('specialdates.add_date') : t('specialdates.edit_date')}</h4>
                 <div className="field">
                     <label className="dim">{t('common.name')}</label>
                     <input className="name-edit" placeholder={t('specialdates.name_placeholder')}
@@ -116,7 +116,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                         <input className="name-edit" type="number" style={{ width: 90 }} placeholder={t('specialdates.year')}
                             value={form.year} onChange={e => setFormField({ year: e.target.value })} />
                     </div>
-                    <p className="font-sm dim mt-4">{t('specialdates.year_hint')}</p>
+                    <p className="font-sm dim mt-xs">{t('specialdates.year_hint')}</p>
                 </div>
                 {formError && <p className="status-error">{formError}</p>}
                 <div className="form-actions">
@@ -136,7 +136,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                     <div className="separator-line">
                         <div className="field">
                             <label className="font-lg dim">{t('specialdates.region')}</label>
-                            <p className="font-sm dim mt-2 mx-0 mb-6">
+                            <p className="font-sm dim mt-xs mx-0 mb-sm">
                                 {t('specialdates.region_hint')}
                             </p>
                             <button className="sheet-trigger" onClick={() => setRegionSheet(true)}>
@@ -151,7 +151,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                         <div className="section-header">
                             <div className="name font-lg dim">
                                 {t('specialdates.your_dates')}
-                                <button className="btn btn-icon btn-icon--small ml-6" title={t('specialdates.add_date_title')}
+                                <button className="btn btn-icon btn-icon--small ml-sm" title={t('specialdates.add_date_title')}
  onClick={openAdd}><AddIcon /></button>
                             </div>
                         </div>
@@ -189,9 +189,9 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                     {holidays.length > 0 && (
                         <div className="separator-line">
                             <label className="font-lg dim">{t('specialdates.region_holidays', { region: regionLabel })}</label>
-                            <div className="mt-6">
+                            <div className="mt-sm">
                                 {holidays.map(h => (
-                                    <div key={h.name} className="font-sm py-2 px-0">
+                                    <div key={h.name} className="font-sm py-xs px-0">
                                         {h.name} <span className="dim">— {new Date(h.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
                                     </div>
                                 ))}

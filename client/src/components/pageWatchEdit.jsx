@@ -1229,7 +1229,7 @@ export default function WatchEditPage({
 
         return (
             <div className="editor-form">
-                <h4 className="mb-6">{isNewSource ? t('watchedit.add_condition') : t('watchedit.edit_condition')}</h4>
+                <h4 className="mb-sm">{isNewSource ? t('watchedit.add_condition') : t('watchedit.edit_condition')}</h4>
 
                 {/* The device is always editable. Entering from a device page just
                     pre-fills the first condition (see openAddSourceForm); a watch
@@ -1487,15 +1487,15 @@ export default function WatchEditPage({
                             <div className="name font-lg dim">
                                 {editSources.length >= 2 && !sourceForm ? (
                                     <button onClick={() => setSourceLogicSheetOpen(true)}
-                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', display: 'flex', alignItems: 'center', gap: 'var(--space-xs)' }}>
                                         {t('watchedit.when')} <span className="fw-bold text-accent">{sourceLogic === 'or' ? t('watchedit.any') : t('watchedit.all')}</span> {t('watchedit.are_true')} <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
                                     </button>
                                 ) : (<>{t('watchedit.when')}</>)}
                                 {!sourceForm && (
-                                    <button className="btn btn-icon btn-icon--small ml-6" onClick={openAddSourceForm} title={t('watchedit.add_condition')}><AddIcon/></button>
+                                    <button className="btn btn-icon btn-icon--small ml-sm" onClick={openAddSourceForm} title={t('watchedit.add_condition')}><AddIcon/></button>
                                 )}
                                 {!sourceForm && canSaveAsGroup && (
-                                    <button className="btn btn-icon btn-icon--small ml-2" onClick={startSaveAsGroup} title={t('watchedit.save_as_group')}><GroupIcon/></button>
+                                    <button className="btn btn-icon btn-icon--small ml-xs" onClick={startSaveAsGroup} title={t('watchedit.save_as_group')}><GroupIcon/></button>
                                 )}
                             </div>
                         </div>
@@ -1525,7 +1525,7 @@ export default function WatchEditPage({
                                             onEnable={source.enabled === 0 ? () => setSourceEnabled(index, true)  : undefined}
                                             open={source.enabled === 0}>
                                             <div className="item-header">
-                                                <span className="font-md row-inline gap-6 flex-1 pointer"
+                                                <span className="font-md row-inline gap-sm flex-1 pointer"
                                                     onClick={() => {
                                                         if (isEditing) { cancelSourceForm(); }
                                                         else if (!sourceForm) { setClosingSourceIndex(null); openEditSourceForm(index); }
@@ -1541,7 +1541,7 @@ export default function WatchEditPage({
                                                 </div>
                                             </div>
                                             {srcBroken && (
-                                                <div className="pl-4">
+                                                <div className="pl-xs">
                                                     <span className="font-sm text-amber">{t('routinelist.broken_missing', { refs: source.target_cid })}</span>
                                                 </div>
                                             )}
@@ -1609,7 +1609,7 @@ export default function WatchEditPage({
                                 <div key={cid}>
                                     <SwipeRow className="item-row" onDelete={() => toggleMode(cid)}>
                                         <div className="item-header">
-                                            <span className="font-md row-inline gap-6">
+                                            <span className="font-md row-inline gap-sm">
                                                 <ModeGlyph mode={mode} />{mode?.name ?? cid}
                                             </span>
                                         </div>
@@ -1675,7 +1675,7 @@ export default function WatchEditPage({
                     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setPendingSourceDeleteIdx(null)}>
                         <div className="modal">
                             <h2 className="font-xl">{t('watchedit.delete_source_title')}</h2>
-                            <p className="mb-16">{t('watchedit.delete_source_body', { summary: sourceSummary(source) })}</p>
+                            <p className="mb-lg">{t('watchedit.delete_source_body', { summary: sourceSummary(source) })}</p>
                             <div className="modal-buttons">
                                 <button className="btn btn-secondary" onClick={() => setPendingSourceDeleteIdx(null)}>{t('common.cancel')}</button>
                                 <button className="btn btn-primary" onClick={() => deleteSource(pendingSourceDeleteIdx)}>{t('common.delete')}</button>

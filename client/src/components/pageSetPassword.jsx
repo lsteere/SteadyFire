@@ -50,20 +50,20 @@ export default function SetPasswordPage({ userId, inviteToken, send, onComplete 
     return (
         <div style={{
             display: 'flex', flexDirection: 'column', alignItems: 'center',
-            justifyContent: 'center', minHeight: '100dvh', padding: 'var(--space-24)',
+            justifyContent: 'center', minHeight: '100dvh', padding: 'var(--space-xl)',
             background: 'var(--bg)',
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 360 }}>
-                <div className="text-center mb-24">
+                <div className="text-center mb-xl">
                     <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
                         RapidFyer
                     </div>
-                    <div className="font-md dim mt-4">
+                    <div className="font-md dim mt-xs">
                         {t('setpw.tagline')}
                     </div>
                 </div>
 
-                <form onSubmit={handleSubmit} className="col gap-12">
+                <form onSubmit={handleSubmit} className="col gap-md">
                     <PasswordInput
                         placeholder={t('login.password_placeholder')}
                         value={password}
@@ -84,7 +84,7 @@ export default function SetPasswordPage({ userId, inviteToken, send, onComplete 
                     )}
                     <button
                         type="submit"
-                        className="btn btn-primary mt-4"
+                        className="btn btn-primary mt-xs"
                         disabled={loading || !password || !confirm}
                     >
                         {loading ? t('setpw.submitting') : t('setpw.submit')}

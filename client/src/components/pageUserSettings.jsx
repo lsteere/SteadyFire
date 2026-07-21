@@ -161,7 +161,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                     <div className="drawer-item drawer-item--spread" onClick={() => setDatePickerOpen(true)}>
                         <span>{t('settings.date_format')}</span>
-                        <span className="row gap-6">
+                        <span className="row gap-sm">
                             <span className="dim font-sm">{s.date_format || 'MDY'}</span>
                             <span className="dim">›</span>
                         </span>
@@ -175,7 +175,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
                             <span className="dim font-sm" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {s.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}
                             </span>
-                            <button className="btn font-md py-2 px-10" onClick={() => setTzPickerOpen(true)}>
+                            <button className="btn font-md py-xs px-md" onClick={() => setTzPickerOpen(true)}>
                                 {t('common.edit')}
                             </button>
                         </span>

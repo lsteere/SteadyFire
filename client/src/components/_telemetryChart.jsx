@@ -144,11 +144,11 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
         : '';
 
     return (
-        <div className="pt-8 px-4 pb-4">
+        <div className="pt-sm px-xs pb-xs">
             {loading && n === 0 ? (
-                <div className="dim font-md text-center p-24">{t('common.loading')}</div>
+                <div className="dim font-md text-center p-xl">{t('common.loading')}</div>
             ) : n === 0 ? (
-                <div className="dim font-md text-center p-24">{t('telemetry.no_data')}</div>
+                <div className="dim font-md text-center p-xl">{t('telemetry.no_data')}</div>
             ) : (
                 <svg viewBox={`0 0 ${W} ${H}`} width="100%" preserveAspectRatio="none"
                      style={{ display: 'block', overflow: 'visible' }}>
@@ -210,7 +210,7 @@ export function TelemetrySection({ attrs, send }) {
 
     return (
         <div className="card">
-            <div className="card-header--sticky col gap-6 pointer"
+            <div className="card-header--sticky col gap-sm pointer"
                  onClick={() => setOpen(o => !o)}>
                 <div className="row">
                     <button
@@ -222,13 +222,13 @@ export function TelemetrySection({ attrs, send }) {
                     <span className="font-lg dim">{t('telemetry.sensor_history')}</span>
                 </div>
                 {open && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-6)' }}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-sm)' }}
                          onClick={e => e.stopPropagation()}>
                         {RANGES.map(r => (
                             <button
                                 key={r.key}
                                 className="btn btn-secondary"
-                                style={{ fontSize: 'var(--font-size-xs)', padding: 'var(--space-2) var(--space-6)', opacity: rangeKey === r.key ? 1 : 0.55 }}
+                                style={{ fontSize: 'var(--font-size-xs)', padding: 'var(--space-xs) var(--space-sm)', opacity: rangeKey === r.key ? 1 : 0.55 }}
                                 onClick={() => setRangeKey(r.key)}
                             >
                                 {r.label}
@@ -244,12 +244,12 @@ export function TelemetrySection({ attrs, send }) {
                 return (
                     <div key={a.target_cid}
                          style={{
-                             marginTop:  'var(--space-16)',
-                             paddingTop: 'var(--space-16)',
+                             marginTop:  'var(--space-lg)',
+                             paddingTop: 'var(--space-lg)',
                              borderTop:  '1px solid var(--border)',
                          }}>
-                        <div className="font-md dim mb-2">{a.label}</div>
-                        <div className="font-sm dim mb-2">{svcLine}</div>
+                        <div className="font-md dim mb-xs">{a.label}</div>
+                        <div className="font-sm dim mb-xs">{svcLine}</div>
                         <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
                                         rangeKey={rangeKey} send={send} />
                     </div>

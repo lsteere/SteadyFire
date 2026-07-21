@@ -185,7 +185,7 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
                         onDelete={() => setPendingRemove(g)}
                     >
                         <span
-                            style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', cursor: onOpenGroup ? 'pointer' : undefined }}
+                            style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', cursor: onOpenGroup ? 'pointer' : undefined }}
                             onClick={onOpenGroup ? () => onOpenGroup(g) : undefined}
                         >
                             <GroupIcon />
@@ -215,7 +215,7 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
                 </div>
             )}
 
-            {error && <p className="status-error my-4 mx-12">{error}</p>}
+            {error && <p className="status-error my-xs mx-md">{error}</p>}
 
             {!naming && (<>
                 <div className="drawer-divider" />

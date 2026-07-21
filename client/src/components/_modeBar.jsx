@@ -112,7 +112,7 @@ export default function ModeBar({
     return (
         <>
         {editMode && (
-            <div className="font-sm dim" style={{ gridColumn: '1 / -1', columnSpan: 'all', padding: 'var(--space-2) 0 0' }}>
+            <div className="font-sm dim" style={{ gridColumn: '1 / -1', columnSpan: 'all', padding: 'var(--space-xs) 0 0' }}>
                 long-press to sort
             </div>
         )}
@@ -155,7 +155,7 @@ export default function ModeBar({
 
             {/* Trailing controls — fixed (never shrink or scroll away). In edit
                 mode the Add button stacks directly above Done. */}
-            <div className="col gap-6 shrink-0">
+            <div className="col gap-sm shrink-0">
                 {editMode && (
                     <button
                         className="btn btn-icon"
@@ -185,7 +185,7 @@ export default function ModeBar({
                     <>
                         <p>{t('modebar.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('modebar.delete_q2')}</p>
                         {deleteImpacts.watches?.length > 0 && (
-                            <div className="font-md dim mt-12">
+                            <div className="font-md dim mt-md">
                                 <p><strong>{t('modebar.watches_suppressed')}</strong></p>
                                 <ul>{deleteImpacts.watches.map(tr => <li key={tr.watch_cid}>{tr.name}</li>)}</ul>
                             </div>

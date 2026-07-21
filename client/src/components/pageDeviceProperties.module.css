@@ -6,7 +6,7 @@
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    gap: var(--space-8);
+    gap: var(--space-sm);
     border-bottom: 1px solid var(--table-divider);
 }
 .row:last-child { border-bottom: none; }
@@ -28,7 +28,7 @@
     border: none;
     border-bottom: 1px solid var(--border);
     color: var(--text);
-    padding: 0 var(--space-4);
+    padding: 0 var(--space-xs);
     line-height: 1.2;
     height: 1.4em;
     outline: none;
@@ -43,7 +43,7 @@
     color: var(--accent);
     display: flex;
     align-items: baseline;
-    gap: var(--space-6);
+    gap: var(--space-sm);
     flex-wrap: wrap;
 }
 
@@ -51,15 +51,15 @@
 .cluster {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
+    gap: var(--space-sm);
     border-top: 1px solid var(--border);
-    padding-top: var(--space-6);
+    padding-top: var(--space-sm);
 }
 
 
 /* ── Muted metadata spans ── */
 .id  { color: var(--text-muted); }
-.raw { color: var(--text-muted); margin-left: var(--space-4); }
+.raw { color: var(--text-muted); margin-left: var(--space-xs); }
 
 /* ── Feature map list (attribute 65532) ── */
 .attrBlock {
@@ -73,14 +73,14 @@
 .featureList {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
-    padding: var(--space-4) 0 var(--space-6) var(--space-8);
+    gap: var(--space-sm);
+    padding: var(--space-xs) 0 var(--space-sm) var(--space-sm);
 }
 
 .featureGroup {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-xs);
 }
 
 .featureGroupLabel {
@@ -88,13 +88,13 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--text-muted);
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-xs);
 }
 
 .featureRow {
     display: flex;
     align-items: center;
-    gap: var(--space-6);
+    gap: var(--space-sm);
     font-size: var(--font-size-md);
     color: var(--text);
 }

@@ -195,7 +195,7 @@ export default function BottomSheet({ open, title, options = [], value, values, 
                     </span>
                 </div>
                 {showSearch && (
-                    <div className="pt-6 px-12 pb-4">
+                    <div className="pt-sm px-md pb-xs">
                         <input
                             className="row-name-input"
                             style={{ width: '100%', boxSizing: 'border-box' }}
@@ -226,7 +226,7 @@ export default function BottomSheet({ open, title, options = [], value, values, 
                                     <span className="bottom-sheet-check">{isActive ? '✓' : ''}</span>
                                 )}
                                 {opt.icon && (
-                                    <span className="bottom-sheet-icon" style={{ display: 'inline-flex', alignItems: 'center', marginRight: 'var(--space-8)' }}>
+                                    <span className="bottom-sheet-icon" style={{ display: 'inline-flex', alignItems: 'center', marginRight: 'var(--space-sm)' }}>
                                         {opt.icon}
                                     </span>
                                 )}

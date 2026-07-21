@@ -9,8 +9,8 @@
     background: var(--surface2);
     border-top: 1px solid var(--border);
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    padding: var(--space-16) var(--space-16);
-    padding-bottom: calc(var(--space-16) + env(safe-area-inset-bottom, 0px));
+    padding: var(--space-lg) var(--space-lg);
+    padding-bottom: calc(var(--space-lg) + env(safe-area-inset-bottom, 0px));
     text-align: center;
     box-sizing: border-box;
     overflow-wrap: break-word;

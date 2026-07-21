@@ -63,20 +63,20 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
     return (
         <div style={{
             display: 'flex', flexDirection: 'column', alignItems: 'center',
-            justifyContent: 'center', minHeight: '100dvh', padding: 'var(--space-24)',
+            justifyContent: 'center', minHeight: '100dvh', padding: 'var(--space-xl)',
             background: 'var(--bg)',
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 360 }}>
-                <div className="text-center mb-24">
+                <div className="text-center mb-xl">
                     <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
                         RapidFyer
                     </div>
-                    <div className="font-md dim mt-4">
+                    <div className="font-md dim mt-xs">
                         {t('app.tagline')}
                     </div>
                 </div>
 
-                <form onSubmit={handleSubmit} className="col gap-12">
+                <form onSubmit={handleSubmit} className="col gap-md">
                     <input
                         type="email"
                         placeholder={t('login.email_placeholder')}
@@ -100,7 +100,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                     )}
                     <button
                         type="submit"
-                        className="btn btn-primary mt-4"
+                        className="btn btn-primary mt-xs"
                         disabled={loading || !email.trim() || (!bootstrap && !password)}
                     >
                         {loading ? t('login.submitting') : t('login.submit')}
@@ -109,7 +109,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
 
                 {/* Language picker — proves the full switch loop end to end.
                     Persists via changeLang → localStorage. */}
-                <div className="font-md row center-x dim mt-16">
+                <div className="font-md row center-x dim mt-lg">
                     <label htmlFor="login-lang">{t('lang.label')}</label>
                     <select
                         id="login-lang"

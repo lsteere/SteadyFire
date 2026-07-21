@@ -17,7 +17,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    padding-right: var(--space-16);
+    padding-right: var(--space-lg);
     background: var(--danger);
     color: var(--text-on-accent);
 }

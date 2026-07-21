@@ -76,7 +76,7 @@ function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
                 <span>{t('home.notifications')}</span>
                 <span className="font-md dim">({notifications.length})</span>
                 <button
-                    className="btn btn-secondary font-sm ml-auto py-2 px-8"
+                    className="btn btn-secondary font-sm ml-auto py-xs px-sm"
                     onClick={onAckAll}
                 >
                     {t('home.ack_all')}
@@ -97,16 +97,16 @@ function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
                         >
                             <span className="font-md">
                                 {n.event_type === 'system' && (
-                                    <span className="font-xs text-amber mr-6">{t('home.system_tag')}</span>
+                                    <span className="font-xs text-amber mr-sm">{t('home.system_tag')}</span>
                                 )}
                                 {n.title}
-                                {canOpen && <span className="font-xs dim ml-6" aria-hidden="true">›</span>}
+                                {canOpen && <span className="font-xs dim ml-sm" aria-hidden="true">›</span>}
                             </span>
                             {n.message && <span className="font-sm dim">{n.message}</span>}
                             {n.sent_at && <span className="font-xs dim">{formatDateTime(n.sent_at, settings)}</span>}
                         </div>
                         <button
-                            className="btn btn-secondary font-sm py-2 px-10"
+                            className="btn btn-secondary font-sm py-xs px-md"
                             onClick={() => onAck(n.log_id)}
                         >
                             {t('home.ack')}

@@ -35,7 +35,7 @@ import { useT } from '../context/I18nContext.jsx';
 export function ImpactList({ heading, items, keyOf, nameOf }) {
     if (!items || items.length === 0) return null;
     return (
-        <div className="font-md dim mt-12">
+        <div className="font-md dim mt-md">
             <p><strong>{heading}</strong></p>
             <ul>{items.map((it, i) => <li key={keyOf ? keyOf(it) : i}>{nameOf ? nameOf(it) : it.name}</li>)}</ul>
         </div>

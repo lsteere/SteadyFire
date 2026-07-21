@@ -5,7 +5,7 @@
 
 .tab {
     flex: 1;
-    padding: var(--space-10);
+    padding: var(--space-md);
     text-align: center;
     cursor: pointer;
     color: var(--text-muted);
@@ -15,7 +15,7 @@
 
 .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
 
-.tabPanel        { display: none; flex-direction: column; gap: var(--space-12); }
+.tabPanel        { display: none; flex-direction: column; gap: var(--space-md); }
 .tabPanel.active { display: flex; }
 
 .videoContainer {
@@ -43,8 +43,8 @@
 .statusMsg.error   { color: var(--offline); }
 .statusMsg.success { color: var(--online); }
 
-.namingPanel { display: flex; flex-direction: column; gap: var(--space-10); }
-.nameRow     { display: flex; flex-direction: column; gap: var(--space-4); }
+.namingPanel { display: flex; flex-direction: column; gap: var(--space-md); }
+.nameRow     { display: flex; flex-direction: column; gap: var(--space-xs); }
 .nameRowLabel { color: var(--text-muted); font-size: 0.85em; }
 .nameRow input { width: 100%; }
 
@@ -56,5 +56,5 @@
     background: var(--palette-amber-bg);
     border: 1px solid var(--palette-amber-border);
     border-radius: var(--radius-md);
-    padding: var(--space-4) var(--space-8);
+    padding: var(--space-xs) var(--space-sm);
 }

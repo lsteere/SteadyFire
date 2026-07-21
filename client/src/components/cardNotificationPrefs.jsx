@@ -102,8 +102,8 @@ export default function NotificationPrefsCard({ open, send }) {
             <div style={{
                 display: 'grid',
                 gridTemplateColumns: `1fr repeat(${CHANNELS.length}, 100px)`,
-                padding: 'var(--space-8) var(--space-16) var(--space-4)',
-                gap: 'var(--space-8)',
+                padding: 'var(--space-sm) var(--space-lg) var(--space-xs)',
+                gap: 'var(--space-sm)',
             }}>
                 <span />
                 {CHANNELS.map(ch => (
@@ -122,14 +122,14 @@ export default function NotificationPrefsCard({ open, send }) {
                     <div style={{
                         display: 'grid',
                         gridTemplateColumns: `1fr repeat(${CHANNELS.length}, 100px)`,
-                        padding: 'var(--space-10) var(--space-16)',
-                        gap: 'var(--space-8)',
+                        padding: 'var(--space-md) var(--space-lg)',
+                        gap: 'var(--space-sm)',
                         alignItems: 'start',
                         // Dim event types the server can't notify on yet.
                         opacity: evt.live ? 1 : 0.5,
                     }}>
                         {/* Row label + description */}
-                        <div className="col gap-2 min-w-0 pt-4">
+                        <div className="col gap-xs min-w-0 pt-xs">
                             <span className="font-md">
                                 {t(evt.labelKey)}
                                 {!evt.live && <span className="font-sm dim"> · {t('notifprefs.coming_soon')}</span>}
@@ -145,7 +145,7 @@ export default function NotificationPrefsCard({ open, send }) {
                             const ok   = !!ticked[key];
 
                             return (
-                                <div key={ch.key} className="col items-center gap-6">
+                                <div key={ch.key} className="col items-center gap-sm">
                                     {/* Active toggle — disabled for not-yet-live event types */}
                                     <label style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
                                         <span className="toggle-switch">
@@ -171,7 +171,7 @@ export default function NotificationPrefsCard({ open, send }) {
             ))}
 
             <div className="drawer-divider" />
-            <div className="font-md dim py-8 px-16">
+            <div className="font-md dim py-sm px-lg">
                 Off = this kind of notification is suppressed on this channel.
                 Emergency alerts are never suppressed.
             </div>

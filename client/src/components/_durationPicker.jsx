@@ -92,17 +92,17 @@ export default function DurationPicker({ value, onChange, maxHours = 23 }) {
 
     return (
         <div className="row items-end">
-            <div className="col items-center gap-2">
+            <div className="col items-center gap-xs">
                 <Field value={hrs}  max={maxHours} onCommit={h => emit(h, mins, secs)} />
                 <span className="font-sm dim">hours</span>
             </div>
-            <span className="fw-semibold pb-24">:</span>
-            <div className="col items-center gap-2">
+            <span className="fw-semibold pb-xl">:</span>
+            <div className="col items-center gap-xs">
                 <Field value={mins} max={59} onCommit={m => emit(hrs, m, secs)} />
                 <span className="font-sm dim">min</span>
             </div>
-            <span className="fw-semibold pb-24">:</span>
-            <div className="col items-center gap-2">
+            <span className="fw-semibold pb-xl">:</span>
+            <div className="col items-center gap-xs">
                 <Field value={secs} max={59} onCommit={s => emit(hrs, mins, s)} />
                 <span className="font-sm dim">sec</span>
             </div>

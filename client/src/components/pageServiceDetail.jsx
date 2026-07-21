@@ -234,7 +234,7 @@ function LevelSlider({ levelAttr, online, send }) {
     // range input, so there's no −90° rotation hack and full styling control.
     const PILL_W = 35, PILL_H = 100;
     return (
-        <div className="col items-center gap-6">
+        <div className="col items-center gap-sm">
             <div
                 ref={pillRef}
                 role="slider"
@@ -997,7 +997,7 @@ export default function ServiceDetailPage({
                                     />
 
                                     {badgeAttrs.length > 0 && (
-                                        <div style={{ display: 'flex', gap: 'var(--space-6)' }}>
+                                        <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
                                             {badgeAttrs.map(b => (
                                                 <span key={`${b.cluster_cid}.${b.attribute_id}`} className="count-badge">
                                                     {primaryAttrText(b, settings)}
@@ -1012,7 +1012,7 @@ export default function ServiceDetailPage({
                                         </span>
                                     )}
                                     {levelAttr && (
-                                        <div style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 'var(--space-32)' }}>
+                                        <div style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 'var(--space-2xl)' }}>
                                             <LevelSlider
                                                 levelAttr={levelAttr}
                                                 online={online && (onOffAttr ? onOffAttr.hot_value === 1 || onOffAttr.value === 1 : true)}
@@ -1029,7 +1029,7 @@ export default function ServiceDetailPage({
 
                 {/* Action row: Offline status (centered) | Timer · Power.
                     The favorite now lives in the page header, left of the menu. */}
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-8) var(--space-12)', flexShrink: 0 }}>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-sm) var(--space-md)', flexShrink: 0 }}>
                     {!online && (
                         <span
                             className="font-md"
@@ -1041,13 +1041,13 @@ export default function ServiceDetailPage({
                             )}
                         </span>
                     )}
-                    <div className="row gap-4">
+                    <div className="row gap-xs">
                         {/* Timer — opens the timer sheet; accent + countdown when one is set. */}
                         {!isGroup && targetClusterCid && canRun(user, COMMANDS.TIMER_SET) && (
                             <button
                                 className={styles.iconBtn}
                                 title={t('detail.timer')}
-                                style={{ color: adhocTimer ? 'var(--accent)' : undefined, background: 'transparent', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)' }}
+                                style={{ color: adhocTimer ? 'var(--accent)' : undefined, background: 'transparent', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' }}
                                 onClick={() => { setTimerError(null); setTimerPanelOpen(true); }}
                             >
                                 <TimerIcon />
@@ -1092,7 +1092,7 @@ export default function ServiceDetailPage({
                                     <div className="font-md row dim">
                                         <span>{t('detail.countdown')}: {formatCountdown(adhocTimer.fire_at, t)}</span>
                                         <button
-                                            className="btn btn-secondary font-sm py-2 px-8"
+                                            className="btn btn-secondary font-sm py-xs px-sm"
                                             onClick={() => handleCancelTimer(adhocTimer.timer_cid)}
                                         >
                                             {t('common.cancel')}
@@ -1101,14 +1101,14 @@ export default function ServiceDetailPage({
                                 </div>
                             </div>
                         ) : (
-                            <div className="col gap-10 pt-8 px-16 pb-12">
+                            <div className="col gap-md pt-sm px-lg pb-md">
 
-                                <div className="font-md row wrap gap-6">
+                                <div className="font-md row wrap gap-sm">
                                     {t('detail.timer_turn')}
                                     <button
                                         type="button"
                                         onClick={() => setTimerActionSheetOpen(true)}
-                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)' }}
+                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' }}
                                     >
                                         {timerAction === 'on' ? t('detail.timer_on') : t('detail.timer_off')}
                                         <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
@@ -1157,7 +1157,7 @@ export default function ServiceDetailPage({
                 )}
 
                 {/* Bars stack — Watches, Events */}
-                <div className="col gap-12 p-12">
+                <div className="col gap-md p-md">
 
                 {/* Active Timers — same card as the home page, filtered to this
                     device: adhoc/override timers, hold-watch countdowns, and
@@ -1369,7 +1369,7 @@ export default function ServiceDetailPage({
                                             onClick={() => setIndicatorSheetSvc(svc)}
                                         >
                                             <span className="dim shrink-0">{t('detail.hold_indicator')}</span>
-                                            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
                                                 <span className="font-md" style={{ whiteSpace: 'normal', textAlign: 'right', wordBreak: 'break-word', minWidth: 0 }}>{indicatorLabel(svc)}</span>
                                                 <span style={{ flexShrink: 0, display: 'inline-flex' }}><ForwardIcon /></span>
                                             </span>

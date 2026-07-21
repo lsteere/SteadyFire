@@ -30,7 +30,7 @@ import { useT }                from '../context/I18nContext.jsx';
 function RestartBadge() {
     const { t } = useT();
     return (
-        <span className="badge-warning ml-8">
+        <span className="badge-warning ml-sm">
             {t('matter.restart_required')}
         </span>
     );
@@ -51,7 +51,7 @@ function MiddlewareDriftBadge({ version }) {
 function SectionError({ msg }) {
     if (!msg) return null;
     return (
-        <div className="font-md text-danger py-4 px-0">
+        <div className="font-md text-danger py-xs px-0">
             {msg}
         </div>
     );
@@ -61,10 +61,10 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
     const { t } = useT();
     if (!dirty && !restarting) return null;
     return (
-        <div className="row gap-12 mt-4">
+        <div className="row gap-md mt-xs">
             {dirty && (
                 <button
-                    className="btn btn-primary font-md py-4 px-16"
+                    className="btn btn-primary font-md py-xs px-lg"
                     onClick={onSave}
                     disabled={saving}
                 >
@@ -337,14 +337,14 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                     </div>
 
                     {enabledDirty && (
-                        <div className="pt-0 px-16 pb-12">
+                        <div className="pt-0 px-lg pb-md">
                             <SaveRow dirty={enabledDirty} saving={matterSaving} onSave={saveEnabled} restarting={matterRestarting} />
                         </div>
                     )}
                 </div>
 
                 {!savedMatterEnabled && (
-                    <div className="card font-md ws-normal dim py-12 px-16">
+                    <div className="card font-md ws-normal dim py-md px-lg">
                         {t('matter.disabled_notice')}
                     </div>
                 )}
@@ -388,7 +388,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         </div>
                     )}
 
-                    <div className="pt-0 px-16 pb-12">
+                    <div className="pt-0 px-lg pb-md">
                         <SectionError msg={matterError} />
                         <SaveRow dirty={matterDirty} saving={matterSaving} onSave={saveMatter} restarting={matterRestarting} />
                     </div>
@@ -401,15 +401,15 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                     {!wifiEditing ? (
                         <div className="drawer-item drawer-item--stack">
                             <span className="dim font-sm">{t('matter.credentials')}</span>
-                            <div className="row gap-10">
-                                <span className="font-md col gap-2 flex-1 dim">
+                            <div className="row gap-md">
+                                <span className="font-md col gap-xs flex-1 dim">
                                     {envFlags.wifi_credentials_set ? (<>
                                         {envFlags.wifi_ssid && <span>SSID: <strong>{envFlags.wifi_ssid}</strong></span>}
                                         <span>PWD: ●●●●●●●●</span>
                                     </>) : t('matter.not_set')}
                                 </span>
                                 <button
-                                    className="btn btn-secondary font-md py-4 px-12"
+                                    className="btn btn-secondary font-md py-xs px-md"
                                     onClick={() => { setWifiDraft({ ssid: '', password: '' }); setWifiError(''); setWifiEditing(true); }}
                                 >
                                     {envFlags.wifi_credentials_set ? t('matter.change') : t('matter.set')}
@@ -420,8 +420,8 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                             </span>
                         </div>
                     ) : (
-                        <div className="col gap-10 pt-0 px-16 pb-12">
-                            <div className="col gap-6">
+                        <div className="col gap-md pt-0 px-lg pb-md">
+                            <div className="col gap-sm">
                                 <span className="dim font-sm">{t('matter.ssid_label')}</span>
                                 <input
                                     type="text"
@@ -430,7 +430,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     autoFocus
                                 />
                             </div>
-                            <div className="col gap-6">
+                            <div className="col gap-sm">
                                 <span className="dim font-sm">{t('login.password_placeholder')}</span>
                                 <PasswordInput
                                     value={wifiDraft.password}
@@ -438,16 +438,16 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     onKeyDown={e => { if (e.key === 'Enter' && wifiDraft.ssid && wifiDraft.password) saveWifi(); }}
                                 />
                             </div>
-                            <div style={{ display: 'flex', gap: 'var(--space-8)' }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
                                 <button
-                                    className="btn btn-primary font-md py-4 px-12"
+                                    className="btn btn-primary font-md py-xs px-md"
                                     onClick={saveWifi}
                                     disabled={wifiSaving || !wifiDraft.ssid.trim() || !wifiDraft.password.trim()}
                                 >
                                     {wifiSaving ? '…' : t('common.save')}
                                 </button>
                                 <button
-                                    className="btn btn-secondary font-md py-4 px-12"
+                                    className="btn btn-secondary font-md py-xs px-md"
                                     onClick={() => { setWifiEditing(false); setWifiDraft({ ssid: '', password: '' }); setWifiError(''); }}
                                     disabled={wifiSaving}
                                 >
@@ -467,14 +467,14 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         <span className="dim font-sm">{t('matter.dataset_label')}</span>
 
                         {!threadEditing ? (
-                            <div className="col gap-6 w-full">
+                            <div className="col gap-sm w-full">
                                 <span className="font-md dim">
                                     {envFlags.thread_credentials_set ? t('matter.set_masked') : t('matter.not_set')}
                                 </span>
                                 <div className="col items-start">
                                     <button
                                         className="btn btn-primary"
-                                        style={{ alignSelf: 'flex-start', padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                                        style={{ alignSelf: 'flex-start', padding: 'var(--space-xs) var(--space-md)', fontSize: 'var(--font-size-md)' }}
                                         onClick={fetchThreadDataset}
                                         disabled={threadFetching}
                                     >
@@ -482,7 +482,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     </button>
                                     <button
                                         className="btn btn-secondary"
-                                        style={{ alignSelf: 'flex-start', padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                                        style={{ alignSelf: 'flex-start', padding: 'var(--space-xs) var(--space-md)', fontSize: 'var(--font-size-md)' }}
                                         onClick={() => { setThreadDraft(''); setThreadError(''); setThreadPermErr(false); setThreadEditing(true); }}
                                     >
                                         {envFlags.thread_credentials_set ? t('matter.change_manually') : t('matter.enter_manually')}
@@ -490,7 +490,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                 </div>
                             </div>
                         ) : (
-                            <div className="col gap-6 w-full">
+                            <div className="col gap-sm w-full">
                                 <input
                                     type="text"
                                     placeholder={t('matter.dataset_placeholder')}
@@ -499,16 +499,16 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     autoFocus
                                     style={{ fontFamily: 'monospace', fontSize: 'var(--font-size-md)' }}
                                 />
-                                <div style={{ display: 'flex', gap: 'var(--space-8)' }}>
+                                <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
                                     <button
-                                        className="btn btn-primary font-md py-4 px-12"
+                                        className="btn btn-primary font-md py-xs px-md"
                                         onClick={saveThread}
                                         disabled={threadSaving || !threadDraft.trim()}
                                     >
                                         {threadSaving ? '…' : t('common.save')}
                                     </button>
                                     <button
-                                        className="btn btn-secondary font-md py-4 px-12"
+                                        className="btn btn-secondary font-md py-xs px-md"
                                         onClick={() => { setThreadEditing(false); setThreadDraft(''); setThreadError(''); setThreadPermErr(false); }}
                                         disabled={threadSaving}
                                     >
@@ -520,9 +520,9 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         )}
 
                         {threadPermErr && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', width: '100%',
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)', width: '100%',
                                 background: 'var(--bg)', border: '1px solid var(--border)',
-                                borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: 'var(--font-size-md)' }}>
+                                borderRadius: 'var(--radius-md)', padding: 'var(--space-md) var(--space-md)', fontSize: 'var(--font-size-md)' }}>
                                 <span className="text-danger">
                                     {t('matter.perm_denied')}
                                 </span>
@@ -532,7 +532,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                         {otbrSudoCmd}
                                     </code>
                                     <button
-                                        className="btn btn-secondary font-md shrink-0 py-2 px-10"
+                                        className="btn btn-secondary font-md shrink-0 py-xs px-md"
                                         onClick={() => navigator.clipboard.writeText(otbrSudoCmd)}
                                     >
                                         {t('common.copy')}

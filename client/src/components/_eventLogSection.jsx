@@ -174,7 +174,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                     <span className="font-lg dim">{t('detail.events')}</span>
                     {loaded && (
                         <button
-                            className="btn btn-secondary font-sm ml-auto py-2 px-8"
+                            className="btn btn-secondary font-sm ml-auto py-xs px-sm"
                             onClick={e => { e.stopPropagation(); loadEvents(); }}
                             disabled={loading}
                         >
@@ -185,7 +185,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
 
                 {/* Event list — directly on the card when expanded. */}
                 {loaded && (
-                    <div className="mt-8">
+                    <div className="mt-sm">
                         {/* One tab per service; the list filters to the selected one. */}
                         {tabs.length > 1 && (
                             <div className={styles.tabBar}>

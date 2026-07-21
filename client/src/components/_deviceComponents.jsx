@@ -80,7 +80,7 @@ export function ServiceOptionIcon({ icon_name, fallback = <DeviceIcon />, badge 
                 <span style={{
                     position: 'absolute', right: -3, bottom: -3,
                     display: 'inline-flex', borderRadius: 'var(--radius-round)',
-                    background: 'var(--surface)', padding: 'var(--space-2)',
+                    background: 'var(--surface)', padding: 'var(--space-xs)',
                 }}>{badge}</span>
             }
         </span>
@@ -180,7 +180,7 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
             style={{
                 ...(toggleable ? { cursor: 'pointer' } : {}),
                 ...(custom && !showText ? { height: iconHeight + 16 } : {}),
-                ...(caption ? { flexDirection: 'column', height: 'auto', gap: 'var(--space-2)' } : {}),
+                ...(caption ? { flexDirection: 'column', height: 'auto', gap: 'var(--space-xs)' } : {}),
             }}
         >
             {showText
@@ -217,7 +217,7 @@ export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, 
     const showBattery = online && battery != null;
     if (!protocol && !isThread && !showWifi && !showBattery) return null;
     return (
-        <span className="row-inline gap-4 shrink-0">
+        <span className="row-inline gap-xs shrink-0">
             {protocol && !isThread && <ProtoBadge protocol={protocol} />}
             <ThreadBadge isThread={isThread} repeaterRole={repeaterRole} />
             {showWifi && <WifiIcon rssi={wifiRssi} protocol={protocol} />}

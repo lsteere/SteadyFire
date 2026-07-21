@@ -46,11 +46,11 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
     return (
         <div style={{
             display: 'flex', flexDirection: 'column', alignItems: 'center',
-            justifyContent: 'center', minHeight: '100dvh', padding: 'var(--space-24)',
+            justifyContent: 'center', minHeight: '100dvh', padding: 'var(--space-xl)',
             background: 'var(--bg)',
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 480 }}>
-                <div className="text-center mb-16">
+                <div className="text-center mb-lg">
                     <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
                         {t('disclaimer.title')}
                     </div>
@@ -61,21 +61,21 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                 </p>
 
                 <div style={{
-                    maxHeight: '40vh', overflowY: 'auto', margin: 'var(--space-12) 0',
-                    padding: 'var(--space-4) var(--space-12)', border: '1px solid var(--border)',
+                    maxHeight: '40vh', overflowY: 'auto', margin: 'var(--space-md) 0',
+                    padding: 'var(--space-xs) var(--space-md)', border: '1px solid var(--border)',
                     borderRadius: 'var(--radius)', background: 'var(--surface)',
                 }}>
                     {SECTIONS.map(section => (
-                        <div key={section} className="my-12 mx-0">
+                        <div key={section} className="my-md mx-0">
                             <div className="font-md bright fw-semibold">
                                 {t(`disclaimer.${section}_title`)}
                             </div>
-                            <div className="font-md dim mt-2">
+                            <div className="font-md dim mt-xs">
                                 {t(`disclaimer.${section}_body`)}
                             </div>
                         </div>
                     ))}
-                    <div style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', marginTop: 'var(--space-16)', fontStyle: 'italic' }}>
+                    <div style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', marginTop: 'var(--space-lg)', fontStyle: 'italic' }}>
                         {t('disclaimer.full_text_note')}
                     </div>
                 </div>
@@ -86,18 +86,18 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                         checked={checked}
                         onChange={e => setChecked(e.target.checked)}
                         disabled={loading}
-                        className="mt-2"
+                        className="mt-xs"
                     />
                     {t('disclaimer.checkbox_label')}
                 </label>
 
                 {error && (
-                    <div className="font-md text-danger mt-8">{error}</div>
+                    <div className="font-md text-danger mt-sm">{error}</div>
                 )}
 
                 <button
                     type="button"
-                    className="btn btn-primary w-full mt-16"
+                    className="btn btn-primary w-full mt-lg"
                     disabled={!checked || loading}
                     onClick={handleAccept}
                 >
@@ -105,7 +105,7 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                 </button>
                 <button
                     type="button"
-                    className="btn btn-secondary w-full mt-8"
+                    className="btn btn-secondary w-full mt-sm"
                     disabled={loading}
                     onClick={onDecline}
                 >

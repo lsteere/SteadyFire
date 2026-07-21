@@ -35,7 +35,7 @@ import { useT }                from '../context/I18nContext.jsx';
 function RestartBadge() {
     const { t } = useT();
     return (
-        <span className="badge-warning ml-8">
+        <span className="badge-warning ml-sm">
             {t('matter.restart_required')}
         </span>
     );
@@ -44,7 +44,7 @@ function RestartBadge() {
 function SectionError({ msg }) {
     if (!msg) return null;
     return (
-        <div className="font-md text-danger py-4 px-0">
+        <div className="font-md text-danger py-xs px-0">
             {msg}
         </div>
     );
@@ -241,19 +241,19 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                     <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('yolink.uac_secret_label')}</span>
                         {!secretChanging ? (
-                            <div className="row gap-10 w-full">
+                            <div className="row gap-md w-full">
                                 <span className="font-md flex-1 dim">
                                     {secretIsSet ? t('yolink.set_masked') : t('yolink.not_set')}
                                 </span>
                                 <button
-                                    className="btn btn-secondary font-md py-4 px-12"
+                                    className="btn btn-secondary font-md py-xs px-md"
                                     onClick={() => { setSecretDraft(''); setSecretChanging(true); }}
                                 >
                                     {secretIsSet ? t('yolink.change') : t('yolink.set')}
                                 </button>
                             </div>
                         ) : (
-                            <div style={{ display: 'flex', gap: 'var(--space-8)', width: '100%' }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-sm)', width: '100%' }}>
                                 <PasswordInput
                                     value={secretDraft}
                                     onChange={e => setSecretDraft(e.target.value)}
@@ -262,7 +262,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                     className="flex-1"
                                 />
                                 <button
-                                    className="btn btn-secondary font-md py-4 px-12"
+                                    className="btn btn-secondary font-md py-xs px-md"
                                     onClick={() => { setSecretChanging(false); setSecretDraft(''); }}
                                 >
                                     {t('common.cancel')}
@@ -304,13 +304,13 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                 {/* ── Save ─────────────────────────────────────────────────── */}
                 {(dirty || restarting || error) && (
                 <div className="card">
-                    <div className="py-12 px-16">
+                    <div className="py-md px-lg">
                         <SectionError msg={error} />
                         {(dirty || restarting) && (
-                            <div className="row gap-12">
+                            <div className="row gap-md">
                                 {dirty && (
                                     <button
-                                        className="btn btn-primary font-md py-4 px-16"
+                                        className="btn btn-primary font-md py-xs px-lg"
                                         onClick={handleSave}
                                         disabled={saving}
                                     >

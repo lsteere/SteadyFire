@@ -160,7 +160,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                             cancel a watch hold. */}
                         {canRun(user, item.command) && (
                             <button
-                                className="btn btn-secondary font-sm shrink-0 py-2 px-10"
+                                className="btn btn-secondary font-sm shrink-0 py-xs px-md"
                                 onClick={e => { e.stopPropagation(); item.onCancel(); }}
                             >
                                 {t(item.cancelLabel || 'common.cancel')}
