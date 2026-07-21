@@ -241,6 +241,26 @@
     --space-32: 2rem;       /* 32px */
     --space-48: 3rem;       /* 48px */
 
+    /* ── Typography — size scale (rem, so text scales with the user's font size) ──
+       The canonical, ENFORCED font-size standard: every font-size snaps to one of
+       these rungs — no raw values. The .font-* classes (below) build on these; use
+       a bare var() when the element already carries its own weight/colour (buttons,
+       coloured text) or inside a .module.css file where the utility class can't
+       reach. px equivalents at the default 16px root shown for reference. */
+    --font-size-xs:  0.65rem;   /* 10.4px */
+    --font-size-sm:  0.75rem;   /* 12px   */
+    --font-size-md:  0.85rem;   /* 13.6px */
+    --font-size-lg:  1.00rem;   /* 16px   */
+    --font-size-xl:  1.20rem;   /* 19.2px */
+    --font-size-2xl: 1.50rem;   /* 24px — page titles */
+
+    /* ── Typography — weight scale (standard CSS weights) ──
+       Every font-weight resolves to one of these four rungs — no raw values. */
+    --font-weight-normal:   400;
+    --font-weight-medium:   500;
+    --font-weight-semibold: 600;
+    --font-weight-bold:     700;
+
     /* ── Z-index ladder (low → high, named by role) ──
        Only globally-competing chrome gets a token; purely local stacking (a fill
        inside a button, a badge on its own row) keeps its raw small value. The
@@ -280,15 +300,19 @@
 /* ============================================================
    FONT CLASSES
    Canonical typography — use these instead of ad-hoc font rules.
+   Each bundles a size + weight + colour, all drawn from the token
+   scales above (--font-size-*, --font-weight-*, --text). When you
+   only need the size (element already has its own weight/colour, or
+   you're in a .module.css file), reference the var directly instead.
    Modifiers: .bright (high contrast), .dim (muted)
    Override color inline when needed: style={{ color: '...' }}
    ============================================================ */
 
-.font-xs  { font-size: 0.65rem; font-weight: 700; color: var(--text); }
-.font-sm  { font-size: 0.75rem; font-weight: 600; color: var(--text); }
-.font-md  { font-size: 0.85rem; font-weight: 500; color: var(--text); }
-.font-lg  { font-size: 1.00rem; font-weight: 600; color: var(--text); }
-.font-xl  { font-size: 1.20rem; font-weight: 600; color: var(--text); }
+.font-xs  { font-size: var(--font-size-xs); font-weight: var(--font-weight-bold);     color: var(--text); }
+.font-sm  { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--text); }
+.font-md  { font-size: var(--font-size-md); font-weight: var(--font-weight-medium);   color: var(--text); }
+.font-lg  { font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); color: var(--text); }
+.font-xl  { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); color: var(--text); }
 
 /* ============================================================
    ICONS — glyph colour system (single source of truth)
