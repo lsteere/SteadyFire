@@ -81,7 +81,7 @@
     margin-left: var(--space-6);
     color: var(--text-muted);
     display: inline-block;
-    font-size: 1.30rem;
+    font-size: var(--font-size-xl);
     align-items: center;
     justify-content: center;
     transition: transform var(--t);

@@ -34,7 +34,7 @@
 
 .rowLabel {
     flex: 1;
-    font-size: 14px;
+    font-size: var(--font-size-md);
     font-weight: var(--font-weight-medium);
     color: var(--text);
 }

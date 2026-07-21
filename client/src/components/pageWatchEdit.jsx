@@ -1403,7 +1403,7 @@ export default function WatchEditPage({
 
                 <div className="form-actions">
                     {sourceForm?.mode === 'edit' && editSources[sourceForm.index]?.target_type === 'group' && (
-                        <button className="btn" style={{ marginRight: 'auto', color: 'var(--accent)', fontSize: '0.875rem' }}
+                        <button className="btn" style={{ marginRight: 'auto', color: 'var(--accent)', fontSize: 'var(--font-size-md)' }}
                             onClick={() => detachSource(sourceForm.index)}>{t('watchedit.detach_group')}</button>
                     )}
                     <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelSourceForm}><CancelIcon /></button>

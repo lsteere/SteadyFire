@@ -27,7 +27,7 @@
 
 .headTitle {
     flex: 1;                     /* fill the row like the other card titles */
-    font-size: 0.85rem;
+    font-size: var(--font-size-md);
     min-width: 0;                /* allow shrink so the chevron/badge stay put */
     overflow: hidden;
     text-overflow: ellipsis;
@@ -48,19 +48,19 @@
 
 .empty {
     color: var(--text-muted);
-    font-size: 0.8rem;
+    font-size: var(--font-size-md);
     padding: var(--space-4) var(--space-2);
 }
 
 .loadingOlder {
     color: var(--text-muted);
-    font-size: 0.75rem;
+    font-size: var(--font-size-sm);
     text-align: center;
     padding: var(--space-2) 0 var(--space-4);
 }
 
 .msg {
-    font-size: 0.82rem;
+    font-size: var(--font-size-md);
     line-height: 1.35;
     white-space: pre-wrap;
     word-break: break-word;
@@ -85,7 +85,7 @@
 .msgAgent {
     display: block;
     margin-top: var(--space-2);
-    font-size: 0.68rem;
+    font-size: var(--font-size-xs);
     color: var(--text-muted);
 }
 
@@ -94,12 +94,12 @@
     max-width: 100%;
     background: color-mix(in srgb, var(--palette-amber) 16%, transparent);
     color: var(--text);
-    font-size: 0.78rem;
+    font-size: var(--font-size-sm);
 }
 
 .error {
     padding: var(--space-4) var(--space-10);
-    font-size: 0.78rem;
+    font-size: var(--font-size-sm);
     color: var(--danger);
 }
 
@@ -122,7 +122,7 @@
     outline: none;
     resize: none;
     font-family: inherit;
-    font-size: 0.85rem;
+    font-size: var(--font-size-md);
     line-height: 1.35;
 }
 

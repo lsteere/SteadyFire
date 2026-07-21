@@ -1078,7 +1078,7 @@ export default function ServiceDetailPage({
                         {adhocTimer ? (
                             <div className="drawer-item drawer-item--spread">
                                 <div>
-                                    <div style={{ fontSize: '0.9rem' }}>
+                                    <div style={{ fontSize: 'var(--font-size-md)' }}>
                                         {t('detail.timer_turns_at', {
                                             action: adhocTimer.action,
                                             time: new Date(adhocTimer.fire_at).toLocaleTimeString(undefined, {
@@ -1089,11 +1089,11 @@ export default function ServiceDetailPage({
                                             }),
                                         })}
                                     </div>
-                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                                    <div style={{ fontSize: 'var(--font-size-md)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
                                         <span>{t('detail.countdown')}: {formatCountdown(adhocTimer.fire_at, t)}</span>
                                         <button
                                             className="btn btn-secondary"
-                                            style={{ fontSize: '0.75rem', padding: 'var(--space-2) var(--space-8)' }}
+                                            style={{ fontSize: 'var(--font-size-sm)', padding: 'var(--space-2) var(--space-8)' }}
                                             onClick={() => handleCancelTimer(adhocTimer.timer_cid)}
                                         >
                                             {t('common.cancel')}

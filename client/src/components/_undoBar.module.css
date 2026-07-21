@@ -22,7 +22,7 @@
 }
 
 .undoLabel {
-    font-size: 0.85rem;
+    font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
 }
 
@@ -32,7 +32,7 @@
     color: var(--text-on-accent);
     border-radius: var(--radius-md);
     padding: var(--space-4) var(--space-12);
-    font-size: 0.85rem;
+    font-size: var(--font-size-md);
     cursor: pointer;
 }
 

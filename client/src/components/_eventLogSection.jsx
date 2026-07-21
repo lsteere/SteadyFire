@@ -176,7 +176,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                     {loaded && (
                         <button
                             className="btn btn-secondary"
-                            style={{ marginLeft: 'auto', fontSize: '0.75rem', padding: 'var(--space-2) var(--space-8)' }}
+                            style={{ marginLeft: 'auto', fontSize: 'var(--font-size-sm)', padding: 'var(--space-2) var(--space-8)' }}
                             onClick={e => { e.stopPropagation(); loadEvents(); }}
                             disabled={loading}
                         >

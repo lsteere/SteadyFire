@@ -156,7 +156,7 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
                 open={deleteConfirmOpen}
                 title={t('routines.delete_title')}
                 body={(() => {
-                    const impactStyle = { marginTop: 'var(--space-12)', fontSize: '0.875rem', color: 'var(--text-muted)' };
+                    const impactStyle = { marginTop: 'var(--space-12)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' };
                     return (
                         <>
                             <p>{t('common.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('common.delete_q2')}</p>

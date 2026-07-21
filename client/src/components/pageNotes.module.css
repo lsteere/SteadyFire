@@ -63,7 +63,7 @@
     border: none;
     border-bottom: 2px solid transparent;
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: var(--font-size-md);
     color: var(--text-muted);
 }
 
@@ -75,12 +75,12 @@
 
 /* Archived view: a read-only history card with an un-archive action. */
 .archivedMeta {
-    font-size: 0.72rem;
+    font-size: var(--font-size-sm);
     color: var(--text-muted);
 }
 
 .archivedPreview {
-    font-size: 0.9rem;
+    font-size: var(--font-size-md);
     color: var(--text);
     white-space: pre-wrap;
     word-break: break-word;
@@ -114,7 +114,7 @@
 /* Thin notice shown under the AI card while header filters are active. */
 .filterNotice {
     padding: var(--space-4) var(--space-12);
-    font-size: 0.8rem;
+    font-size: var(--font-size-md);
     color: var(--text-muted);
     text-align: center;
 }
@@ -132,7 +132,7 @@
     resize: none;
     overflow: hidden;
     font-family: inherit;
-    font-size: 0.9rem;
+    font-size: var(--font-size-md);
 }
 
 .todoList {
@@ -186,7 +186,7 @@
 }
 
 .archivedItemText {
-    font-size: 0.9rem;
+    font-size: var(--font-size-md);
     word-break: break-word;
 }
 
@@ -221,7 +221,7 @@
     top: 0;
     left: 0;
     color: var(--text-muted);
-    font-size: 0.9rem;
+    font-size: var(--font-size-md);
     line-height: 20px;
     pointer-events: none;
 }
@@ -241,7 +241,7 @@
    which otherwise paints over this non-positioned sibling. */
 .itemConflict {
     position: relative;
-    font-size: 0.72rem;
+    font-size: var(--font-size-sm);
     line-height: 1.3;
     color: var(--palette-amber);
     background: var(--surface2);
@@ -271,7 +271,7 @@
     outline: none;
     color: var(--text);
     font-family: inherit;
-    font-size: 0.9rem;
+    font-size: var(--font-size-md);
     line-height: 20px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;

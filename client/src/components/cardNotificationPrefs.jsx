@@ -93,7 +93,7 @@ export default function NotificationPrefsCard({ open, send }) {
     return (
         <CollapseCard title={t('notifprefs.title')} persistKey="settings-prefs">
             {loadError && (
-                <div className="drawer-item" style={{ color: 'var(--danger)', fontSize: '0.875rem' }}>
+                <div className="drawer-item" style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>
                     {loadError}
                 </div>
             )}
@@ -108,7 +108,7 @@ export default function NotificationPrefsCard({ open, send }) {
                 <span />
                 {CHANNELS.map(ch => (
                     <span key={ch.key} style={{
-                        textAlign: 'center', fontSize: '0.8rem',
+                        textAlign: 'center', fontSize: 'var(--font-size-md)',
                         fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-muted)',
                     }}>
                         {t(ch.labelKey)}
@@ -133,7 +133,7 @@ export default function NotificationPrefsCard({ open, send }) {
                     }}>
                         {/* Row label + description */}
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', paddingTop: 'var(--space-4)', minWidth: 0 }}>
-                            <span style={{ fontSize: '0.9rem' }}>
+                            <span style={{ fontSize: 'var(--font-size-md)' }}>
                                 {t(evt.labelKey)}
                                 {!evt.live && <span className="font-sm dim"> · {t('notifprefs.coming_soon')}</span>}
                             </span>
@@ -167,7 +167,7 @@ export default function NotificationPrefsCard({ open, send }) {
 
                                     {/* Brief success tick */}
                                     {ok && (
-                                        <span style={{ fontSize: '0.75rem', color: 'var(--primary-value)' }}>✓</span>
+                                        <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--primary-value)' }}>✓</span>
                                     )}
                                 </div>
                             );
@@ -177,7 +177,7 @@ export default function NotificationPrefsCard({ open, send }) {
             ))}
 
             <div className="drawer-divider" />
-            <div style={{ padding: 'var(--space-8) var(--space-16)', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+            <div style={{ padding: 'var(--space-8) var(--space-16)', color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>
                 Off = this kind of notification is suppressed on this channel.
                 Emergency alerts are never suppressed.
             </div>

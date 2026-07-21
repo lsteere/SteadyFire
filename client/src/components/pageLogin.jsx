@@ -68,10 +68,10 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 360 }}>
                 <div style={{ textAlign: 'center', marginBottom: 'var(--space-24)' }}>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
+                    <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
                         RapidFyer
                     </div>
-                    <div style={{ color: 'var(--text-muted)', marginTop: 'var(--space-4)', fontSize: '0.9rem' }}>
+                    <div style={{ color: 'var(--text-muted)', marginTop: 'var(--space-4)', fontSize: 'var(--font-size-md)' }}>
                         {t('app.tagline')}
                     </div>
                 </div>
@@ -96,7 +96,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                         />
                     )}
                     {error && (
-                        <div style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{error}</div>
+                        <div style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>{error}</div>
                     )}
                     <button
                         type="submit"
@@ -113,7 +113,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                 <div style={{
                     marginTop: 'var(--space-16)', display: 'flex', alignItems: 'center',
                     justifyContent: 'center', gap: 'var(--space-8)',
-                    color: 'var(--text-muted)', fontSize: '0.8rem',
+                    color: 'var(--text-muted)', fontSize: 'var(--font-size-md)',
                 }}>
                     <label htmlFor="login-lang">{t('lang.label')}</label>
                     <select

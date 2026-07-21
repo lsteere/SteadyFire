@@ -118,7 +118,7 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
                     <div className="field">
                         <label className="font-sm dim">{t('timespec.time_of_day')}</label>
                         <input type="time"
-                            style={{ fontSize: '1.4rem', padding: 'var(--space-8) var(--space-10)', width: '100%' }}
+                            style={{ fontSize: 'var(--font-size-2xl)', padding: 'var(--space-8) var(--space-10)', width: '100%' }}
                             value={value?.time ?? ''}
                             onChange={e => onChange({ type: 'fixed', time: e.target.value })} />
                     </div>

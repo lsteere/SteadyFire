@@ -34,7 +34,7 @@ export default function FilterButton({ count = 0, flashing = false, onClick, cla
             {count > 0 && (
                 // Explicit size — base classes differ (.btn-icon is 1.4rem),
                 // the count always matches the Devices toolbar text.
-                <span style={{ fontSize: '0.85rem', fontWeight: 'var(--font-weight-medium)', marginLeft: 'var(--space-4)' }}>({count})</span>
+                <span style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--font-weight-medium)', marginLeft: 'var(--space-4)' }}>({count})</span>
             )}
         </button>
     );

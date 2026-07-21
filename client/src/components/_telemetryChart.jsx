@@ -229,7 +229,7 @@ export function TelemetrySection({ attrs, send }) {
                             <button
                                 key={r.key}
                                 className="btn btn-secondary"
-                                style={{ fontSize: '0.6rem', padding: 'var(--space-2) var(--space-6)', opacity: rangeKey === r.key ? 1 : 0.55 }}
+                                style={{ fontSize: 'var(--font-size-xs)', padding: 'var(--space-2) var(--space-6)', opacity: rangeKey === r.key ? 1 : 0.55 }}
                                 onClick={() => setRangeKey(r.key)}
                             >
                                 {r.label}

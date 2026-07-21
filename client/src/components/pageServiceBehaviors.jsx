@@ -264,10 +264,10 @@ export default function ServiceBehaviorsPage({
         );
     }
     const emptyHint = (msg) => (
-        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{msg}</div>
+        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>{msg}</div>
     );
     const actionRow = (label, onClick) => (
-        <button className="drawer-item" style={{ color: 'var(--accent)', fontSize: '0.875rem' }} onClick={onClick}>
+        <button className="drawer-item" style={{ color: 'var(--accent)', fontSize: 'var(--font-size-md)' }} onClick={onClick}>
             {label}
         </button>
     );

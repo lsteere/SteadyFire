@@ -409,7 +409,7 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                                         position: 'absolute', top: 8, right: 8,
                                         background: 'var(--palette-overlay-light)', border: '1px solid var(--text-on-accent)',
                                         color: 'var(--text-on-accent)', borderRadius: 'var(--radius-md)', padding: 'var(--space-4) var(--space-10)',
-                                        fontSize: '0.75rem', cursor: 'pointer',
+                                        fontSize: 'var(--font-size-sm)', cursor: 'pointer',
                                     }}
                                 >
                                     {t('commission.switch_camera')}

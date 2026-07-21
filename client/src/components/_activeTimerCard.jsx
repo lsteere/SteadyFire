@@ -161,7 +161,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                         {canRun(user, item.command) && (
                             <button
                                 className="btn btn-secondary"
-                                style={{ fontSize: '0.75rem', padding: 'var(--space-2) var(--space-10)', flexShrink: 0 }}
+                                style={{ fontSize: 'var(--font-size-sm)', padding: 'var(--space-2) var(--space-10)', flexShrink: 0 }}
                                 onClick={e => { e.stopPropagation(); item.onCancel(); }}
                             >
                                 {t(item.cancelLabel || 'common.cancel')}

@@ -108,7 +108,7 @@ export default function AccountPage({ open, send, onClose }) {
                         <span>{t('account.privileges')}</span>
                         {user?.role
                             ? <span style={{
-                                  padding: 'var(--space-2) var(--space-10)', fontSize: '0.75rem', borderRadius: 'var(--radius-sm)',
+                                  padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-sm)', borderRadius: 'var(--radius-sm)',
                                   border: '1px solid var(--border)', color: 'var(--text-muted)',
                               }}>{user.role}</span>
                             : <span className="dim">—</span>}
@@ -130,7 +130,7 @@ export default function AccountPage({ open, send, onClose }) {
                     {!pwOpen ? (
                         <div className="drawer-item drawer-item--spread">
                             <span>{t('account.password')}</span>
-                            <button className="btn btn-secondary" style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
+                            <button className="btn btn-secondary" style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
                                 onClick={() => { setPwDone(false); setPwOpen(true); }}>
                                 {t('account.change_password')}
                             </button>
@@ -201,7 +201,7 @@ export default function AccountPage({ open, send, onClose }) {
 
                     <div className="drawer-item drawer-item--spread">
                         <span>{t('settings.sign_out')}</span>
-                        <button className="btn btn-secondary" style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
+                        <button className="btn btn-secondary" style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
                             onClick={() => onSignOut()}>
                             {t('settings.sign_out')}
                         </button>

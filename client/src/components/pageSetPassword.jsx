@@ -55,10 +55,10 @@ export default function SetPasswordPage({ userId, inviteToken, send, onComplete 
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 360 }}>
                 <div style={{ textAlign: 'center', marginBottom: 'var(--space-24)' }}>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
+                    <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
                         RapidFyer
                     </div>
-                    <div style={{ color: 'var(--text-muted)', marginTop: 'var(--space-4)', fontSize: '0.9rem' }}>
+                    <div style={{ color: 'var(--text-muted)', marginTop: 'var(--space-4)', fontSize: 'var(--font-size-md)' }}>
                         {t('setpw.tagline')}
                     </div>
                 </div>
@@ -80,7 +80,7 @@ export default function SetPasswordPage({ userId, inviteToken, send, onComplete 
                         disabled={loading}
                     />
                     {error && (
-                        <div style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{error}</div>
+                        <div style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>{error}</div>
                     )}
                     <button
                         type="submit"

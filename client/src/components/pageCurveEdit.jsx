@@ -125,7 +125,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                     </div>
 
                     <div className="separator-line">
-                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
                             {t('curveedit.hint')}
                         </div>
                         <CurveEditor

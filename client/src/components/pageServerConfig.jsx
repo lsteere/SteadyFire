@@ -58,7 +58,7 @@ function UpdateBadge({ version }) {
 function SectionError({ msg }) {
     if (!msg) return null;
     return (
-        <div style={{ color: 'var(--danger)', fontSize: '0.85rem', padding: 'var(--space-4) 0' }}>
+        <div style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)', padding: 'var(--space-4) 0' }}>
             {msg}
         </div>
     );
@@ -70,7 +70,7 @@ function SectionError({ msg }) {
 function InlineTestError({ msg }) {
     if (!msg) return null;
     return (
-        <span style={{ color: 'var(--danger)', fontSize: '0.875rem', minWidth: 0, overflowWrap: 'anywhere' }}>
+        <span style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)', minWidth: 0, overflowWrap: 'anywhere' }}>
             {msg}
         </span>
     );
@@ -100,7 +100,7 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
             {dirty && (
                 <button
                     className="btn btn-primary"
-                    style={{ padding: 'var(--space-4) var(--space-16)', fontSize: '0.875rem' }}
+                    style={{ padding: 'var(--space-4) var(--space-16)', fontSize: 'var(--font-size-md)' }}
                     onClick={onSave}
                     disabled={saving}
                 >
@@ -108,7 +108,7 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
                 </button>
             )}
             {restarting && (
-                <span className="text-warning" style={{ fontSize: '0.875rem' }}>
+                <span className="text-warning" style={{ fontSize: 'var(--font-size-md)' }}>
                     {t('matter.restarting')}
                 </span>
             )}
@@ -144,12 +144,12 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
     if (!changing) {
         return (
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-10)' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem', flex: 1 }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', flex: 1 }}>
                     {isSet ? t('matter.set_masked') : t('matter.not_set')}
                 </span>
                 <button
                     className="btn btn-secondary"
-                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
+                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
                     onClick={() => { setDraft(''); setError(''); setChanging(true); }}
                 >
                     {isSet ? t('matter.change') : t('matter.set')}
@@ -170,7 +170,7 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
                 />
                 <button
                     className="btn btn-primary"
-                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
+                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
                     onClick={handleSave}
                     disabled={saving || !draft}
                 >
@@ -178,7 +178,7 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
                 </button>
                 <button
                     className="btn btn-secondary"
-                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
+                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
                     onClick={() => { setChanging(false); setDraft(''); setError(''); }}
                     disabled={saving}
                 >
@@ -825,13 +825,13 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
             <main className="card-grid">
 
                 {loading && (
-                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>
                         {t('common.loading')}
                     </div>
                 )}
 
                 {loadError && (
-                    <div className="card" style={{ color: 'var(--danger)', fontSize: '0.875rem' }}>
+                    <div className="card" style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>
                         {loadError}
                     </div>
                 )}
@@ -849,12 +849,12 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 {sysInfo.updateAvailable && <UpdateBadge version={sysInfo.latestVersion} />}
                             </span>
                             {sysInfo.updateAvailable && (
-                                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                <span style={{ fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' }}>
                                     {t('matter.app_update_hint')}
                                 </span>
                             )}
                             {/* AGPL s13: remote users must be offered the source. */}
-                            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            <span style={{ fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' }}>
                                 {t('matter.license_line')}{' '}
                                 <a
                                     href={`https://github.com/${sysInfo.sourceRepo}`}
@@ -879,7 +879,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 style={{ cursor: 'pointer' }}
                             >
                                 <span>{t('serverconfig.security_policy')}</span>
-                                <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
+                                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-lg)' }}>›</span>
                             </div>
                         </Gate>
                         <Gate run={COMMANDS.CATALOG_GET}>
@@ -889,7 +889,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 style={{ cursor: 'pointer' }}
                             >
                                 <span>{t('serverconfig.device_catalog')}</span>
-                                <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
+                                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-lg)' }}>›</span>
                             </div>
                         </Gate>
                     </CollapseCard>
@@ -903,7 +903,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         style={{ cursor: 'pointer' }}
                     >
                         <span>Matter</span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-lg)' }}>›</span>
                     </div>
                     <div
                         className="drawer-item drawer-item--spread"
@@ -911,7 +911,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         style={{ cursor: 'pointer' }}
                     >
                         <span>YoLink</span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>›</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-lg)' }}>›</span>
                     </div>
                 </CollapseCard>
 
@@ -992,15 +992,15 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     title={<>Bluetooth {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && <RestartBadge />}</>}
                     persistKey="serverconfig.bluetooth"
                 >
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
                         {t('serverconfig.bt_hint')}
                     </div>
 
                     {btAdapters === null && (
-                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{t('serverconfig.bt_loading_adapters')}</div>
+                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>{t('serverconfig.bt_loading_adapters')}</div>
                     )}
                     {btAdapters !== null && btAdapters.length === 0 && (
-                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{t('serverconfig.bt_no_adapters')}</div>
+                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>{t('serverconfig.bt_no_adapters')}</div>
                     )}
                     {btAdapters !== null && btAdapters.map((adapter, idx) => {
                         const isActive   = idx === (configRef?.bluetooth_adapter ?? 0);
@@ -1018,9 +1018,9 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 }}
                             >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', width: '100%' }}>
-                                    <span style={{ fontWeight: 'var(--font-weight-semibold)', fontSize: '0.9rem' }}>{adapter.name}</span>
+                                    <span style={{ fontWeight: 'var(--font-weight-semibold)', fontSize: 'var(--font-size-md)' }}>{adapter.name}</span>
                                     <span style={{
-                                        fontSize: '0.75rem', fontWeight: 'var(--font-weight-semibold)',
+                                        fontSize: 'var(--font-size-sm)', fontWeight: 'var(--font-weight-semibold)',
                                         color:      adapter.up ? 'var(--success)'    : 'var(--text-muted)',
                                         background: adapter.up ? 'var(--success-bg)' : 'transparent',
                                         border:     `1px solid ${adapter.up ? 'var(--success-border)' : 'var(--border)'}`,
@@ -1028,12 +1028,12 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     }}>
                                         {adapter.up ? 'UP' : 'DOWN'}
                                     </span>
-                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>{adapter.bus}</span>
+                                    <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>{adapter.bus}</span>
                                     {isActive && (
                                         <span className="badge-warning" style={{ marginLeft: 'auto' }}>{t('serverconfig.bt_active')}</span>
                                     )}
                                 </div>
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', fontFamily: 'monospace' }}>
+                                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', fontFamily: 'monospace' }}>
                                     {adapter.address}
                                 </span>
                             </div>
@@ -1045,7 +1045,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && (
                                 <button
                                     className="btn btn-primary"
-                                    style={{ alignSelf: 'flex-start', padding: 'var(--space-4) var(--space-16)', fontSize: '0.875rem' }}
+                                    style={{ alignSelf: 'flex-start', padding: 'var(--space-4) var(--space-16)', fontSize: 'var(--font-size-md)' }}
                                     onClick={saveBtAdapter}
                                     disabled={btSaving}
                                 >
@@ -1057,15 +1057,15 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             {btPermErr && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)',
                                     background: 'var(--bg)', border: '1px solid var(--border)',
-                                    borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: '0.85rem' }}>
+                                    borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: 'var(--font-size-md)' }}>
                                     <span style={{ color: 'var(--danger)' }}>{t('serverconfig.bt_perm_denied')}</span>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
-                                        <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                                        <code style={{ flex: 1, fontFamily: 'monospace', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                                             {restartSudoCmd}
                                         </code>
                                         <button
                                             className="btn btn-secondary"
-                                            style={{ padding: 'var(--space-2) var(--space-10)', fontSize: '0.8rem', flexShrink: 0 }}
+                                            style={{ padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-md)', flexShrink: 0 }}
                                             onClick={() => navigator.clipboard.writeText(restartSudoCmd)}
                                         >
                                             {t('common.copy')}
@@ -1077,7 +1077,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             {btSetupErr && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)',
                                     background: 'var(--bg)', border: '1px solid var(--border)',
-                                    borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: '0.85rem' }}>
+                                    borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: 'var(--font-size-md)' }}>
                                     <span style={{ color: 'var(--danger)' }}>{t('serverconfig.bt_setup_required')}</span>
                                     {[
                                         `sudo sed -i '/^\\[Service\\]/a EnvironmentFile=-${btSetup?.envFile ?? ''}' ${btSetup?.service ?? ''}`,
@@ -1086,12 +1086,12 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                         restartSudoCmd,
                                     ].map((cmd, i) => (
                                         <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
-                                            <code style={{ flex: 1, fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                                            <code style={{ flex: 1, fontFamily: 'monospace', fontSize: 'var(--font-size-sm)', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                                                 {cmd}
                                             </code>
                                             <button
                                                 className="btn btn-secondary"
-                                                style={{ padding: 'var(--space-2) var(--space-10)', fontSize: '0.78rem', flexShrink: 0 }}
+                                                style={{ padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-sm)', flexShrink: 0 }}
                                                 onClick={() => navigator.clipboard.writeText(cmd)}
                                             >
                                                 {t('common.copy')}
@@ -1177,14 +1177,14 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             <span className="dim font-sm">{t('serverconfig.voice_model')}</span>
                             <span style={{
                                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                                fontSize: '0.95rem',
+                                fontSize: 'var(--font-size-lg)',
                             }}>
                                 {selectedModel?.name ?? t('serverconfig.none_selected')}
                             </span>
                         </span>
                         <button
                             className="btn btn-secondary"
-                            style={{ flexShrink: 0, padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
+                            style={{ flexShrink: 0, padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
                             onClick={handleOpenModelPicker}
                             disabled={piperModelsLoading}
                         >
@@ -1245,7 +1245,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 <CollapseCard title={t('serverconfig.audio_devices')} persistKey="serverconfig.audio">
 
                     {audioDevices.length === 0 && (
-                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                        <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>
                             {t('serverconfig.no_devices')}
                         </div>
                     )}
@@ -1279,13 +1279,13 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                         ))}
                                         style={{ width: '100%' }}
                                     />
-                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>{device.alsa_device}</span>
+                                    <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-sm)' }}>{device.alsa_device}</span>
                                 </span>
                                 {/* Test (remove is now swipe-left) */}
                                 <span style={{ display: 'flex', gap: 'var(--space-6)', flexShrink: 0 }}>
                                     <button
                                         className="btn"
-                                        style={{ padding: 'var(--space-2) var(--space-10)', fontSize: '0.8rem' }}
+                                        style={{ padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-md)' }}
                                         onClick={() => handleAudioDeviceTest(device.alsa_device)}
                                         disabled={!!audioTestingId}
                                     >
@@ -1297,7 +1297,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     })}
 
                     {audioTestError && (
-                        <div style={{ padding: '0 var(--space-16) var(--space-8)', color: 'var(--danger)', fontSize: '0.85rem' }}>
+                        <div style={{ padding: '0 var(--space-16) var(--space-8)', color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>
                             {audioTestError}
                         </div>
                     )}
@@ -1326,11 +1326,11 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 onChange={e => setVolume(Number(e.target.value))}
                                 style={{ flex: 1 }}
                             />
-                            <span style={{ minWidth: 28, textAlign: 'right', fontSize: '0.9rem' }}>{volume}</span>
+                            <span style={{ minWidth: 28, textAlign: 'right', fontSize: 'var(--font-size-md)' }}>{volume}</span>
                         </span>
                         <button
                             className="btn btn-secondary"
-                            style={{ padding: 'var(--space-2) var(--space-10)', fontSize: '0.8rem' }}
+                            style={{ padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-md)' }}
                             disabled={!!audioTestingId}
                             onClick={() => {
                                 const defaultDevice = audioDevices.find(d => d.id === defaultDeviceId);
@@ -1350,7 +1350,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 {/* ── Home Location ────────────────────────────────────────── */}
                 <CollapseCard title={t('serverconfig.home_location')} persistKey="serverconfig.location">
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
                         {t('serverconfig.location_hint')}
                     </div>
 
@@ -1439,7 +1439,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 {/* ── Invites & Links ──────────────────────────────────────── */}
                 <CollapseCard title={t('serverconfig.invites')} persistKey="serverconfig.invites">
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
                         {t('serverconfig.invites_hint')}
                     </div>
 
@@ -1480,7 +1480,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 {policyDraft && (
                 <CollapseCard title={t('serverconfig.offline_alerts')} persistKey="serverconfig.offline">
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
                         {t('serverconfig.offline_hint')}
                     </div>
 
@@ -1535,7 +1535,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 {advancedDraft && (
                 <CollapseCard title={t('serverconfig.advanced')} persistKey="serverconfig.advanced">
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
                         {t('serverconfig.advanced_hint')}
                     </div>
 
@@ -1561,7 +1561,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </span>
                     </label>
                     {advancedDraft.watch_parallel && (
-                        <div className="drawer-item" style={{ fontSize: '0.85rem', whiteSpace: 'normal' }}>
+                        <div className="drawer-item" style={{ fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
                             <span style={{ color: 'var(--warning-fg)', fontWeight: 'var(--font-weight-semibold)' }}>{t('common.warning')}</span>
                             {' '}
                             <span className="dim">{t('serverconfig.watch_execution_warning')}</span>

@@ -528,7 +528,7 @@ header h1 {
     padding: 0;
     cursor: pointer;
     white-space: nowrap;
-    font-size: 0.85rem;
+    font-size: var(--font-size-md);
     font-weight: var(--font-weight-medium);
 }
 
@@ -560,7 +560,7 @@ header h1 {
     cursor: pointer;
     white-space: nowrap;
     user-select: none;
-    font-size: 0.85rem;
+    font-size: var(--font-size-md);
     font-weight: var(--font-weight-medium);
     line-height: 1.4;
     box-sizing: border-box;
@@ -680,7 +680,7 @@ header h1 {
     color: var(--text-muted);
     border-bottom: 1px solid var(--border);
     text-align: center;
-    font-size: 0.85rem;
+    font-size: var(--font-size-md);
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
@@ -697,7 +697,7 @@ header h1 {
     text-align: left;
     cursor: pointer;
     font-family: inherit;
-    font-size: 1rem;
+    font-size: var(--font-size-lg);
 }
 .bottom-sheet-item:last-child { border-bottom: none; }
 .bottom-sheet-item:hover      { background: var(--surface2); }
@@ -717,7 +717,7 @@ header h1 {
     background: none;
     border: none;
     color: var(--accent);
-    font-size: 1rem;
+    font-size: var(--font-size-lg);
     font-weight: var(--font-weight-semibold);
     cursor: pointer;
     padding: 0;
@@ -726,7 +726,7 @@ header h1 {
     background: none;
     border: none;
     color: var(--text-muted);
-    font-size: 1rem;
+    font-size: var(--font-size-lg);
     font-weight: var(--font-weight-semibold);
     cursor: pointer;
     padding: 0;
@@ -753,7 +753,7 @@ header h1 {
 .help-lead {
     margin: var(--space-8) 0 var(--space-4);
     color: var(--text-muted);
-    font-size: 0.95rem;
+    font-size: var(--font-size-lg);
     line-height: 1.5;
 }
 .help-item {
@@ -768,7 +768,7 @@ header h1 {
 .help-item-desc {
     margin-top: var(--space-2);
     color: var(--text-muted);
-    font-size: 0.95rem;
+    font-size: var(--font-size-lg);
     line-height: 1.5;
 }
 /* The ⓘ trigger — a muted icon button that sits in a card header. */
@@ -1316,7 +1316,7 @@ header h1 {
     color: var(--text-muted);
     cursor: pointer;
     font-family: inherit;
-    font-size: 0.70rem;
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
     white-space: nowrap;
     position: relative;
@@ -1454,7 +1454,7 @@ header h1 {
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    font-size: 1.4rem;
+    font-size: var(--font-size-2xl);
     font-weight: var(--font-weight-semibold);
     color: var(--text-muted);
     text-align: center;
@@ -1471,7 +1471,7 @@ header h1 {
     padding: var(--space-12) var(--space-8);
     background: var(--surface2);
     color: var(--text-muted);
-    font-size: 0.9rem;
+    font-size: var(--font-size-md);
     text-align: center;
     border-bottom: 1px solid var(--border);
 }
@@ -1769,7 +1769,7 @@ textarea:focus { border-color: var(--accent); }
 .badge-warning {
     display: inline-flex;
     align-items: center;
-    font-size: 0.75rem;
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
     color: var(--warning-fg);
     background: var(--warning-bg);
@@ -1792,7 +1792,7 @@ textarea:focus { border-color: var(--accent); }
     border-radius: var(--radius-pill);
     background: var(--palette-silver);
     color: var(--palette-gray-700);
-    font-size: 0.7rem;
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
     line-height: 1;
     display: flex;
@@ -1811,7 +1811,7 @@ textarea:focus { border-color: var(--accent); }
     border-radius: var(--radius-pill);
     background: var(--accent);
     color: var(--text-on-accent);
-    font-size: 0.7rem;
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
     line-height: 1;
     display: flex;

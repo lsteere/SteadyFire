@@ -57,7 +57,7 @@
     color: var(--text);
     padding: var(--space-6) var(--space-8);
     font-family: inherit;
-    font-size: 0.9rem;
+    font-size: var(--font-size-md);
     resize: vertical;
     outline: none;
 }

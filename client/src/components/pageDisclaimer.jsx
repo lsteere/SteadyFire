@@ -51,12 +51,12 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 480 }}>
                 <div style={{ textAlign: 'center', marginBottom: 'var(--space-16)' }}>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
+                    <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
                         {t('disclaimer.title')}
                     </div>
                 </div>
 
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 0 }}>
+                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', marginTop: 0 }}>
                     {t('disclaimer.intro')}
                 </p>
 
@@ -67,22 +67,22 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                 }}>
                     {SECTIONS.map(section => (
                         <div key={section} style={{ margin: 'var(--space-12) 0' }}>
-                            <div style={{ fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-bright)', fontSize: '0.9rem' }}>
+                            <div style={{ fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-bright)', fontSize: 'var(--font-size-md)' }}>
                                 {t(`disclaimer.${section}_title`)}
                             </div>
-                            <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: 'var(--space-2)' }}>
+                            <div style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', marginTop: 'var(--space-2)' }}>
                                 {t(`disclaimer.${section}_body`)}
                             </div>
                         </div>
                     ))}
-                    <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: 'var(--space-16)', fontStyle: 'italic' }}>
+                    <div style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', marginTop: 'var(--space-16)', fontStyle: 'italic' }}>
                         {t('disclaimer.full_text_note')}
                     </div>
                 </div>
 
                 <label style={{
                     display: 'flex', alignItems: 'flex-start', gap: 'var(--space-8)',
-                    fontSize: '0.85rem', color: 'var(--text-bright)', cursor: 'pointer',
+                    fontSize: 'var(--font-size-md)', color: 'var(--text-bright)', cursor: 'pointer',
                 }}>
                     <input
                         type="checkbox"
@@ -95,7 +95,7 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                 </label>
 
                 {error && (
-                    <div style={{ color: 'var(--danger)', fontSize: '0.85rem', marginTop: 'var(--space-8)' }}>{error}</div>
+                    <div style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)', marginTop: 'var(--space-8)' }}>{error}</div>
                 )}
 
                 <button

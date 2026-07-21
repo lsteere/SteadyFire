@@ -352,7 +352,7 @@ export default function CardLocation({
                             <span
                                 className={`${styles.crumb}${pathIds.length === 0 ? ` ${styles.crumbActive}` : ''}`}
                                 onClick={() => navigateTo(-1)}
-                                style={{ fontSize: '1.25rem', lineHeight: 1, display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle', transform: 'translateY(-1px)' }}
+                                style={{ fontSize: 'var(--font-size-xl)', lineHeight: 1, display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle', transform: 'translateY(-1px)' }}
                             >
                                 <BeginningIcon/>
                             </span>

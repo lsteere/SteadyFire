@@ -44,7 +44,7 @@ function RoleChip({ label, active, disabled, onClick, title }) {
             title={title}
             style={{
                 padding:      '4px 12px',
-                fontSize:     '0.8rem',
+                fontSize:     'var(--font-size-md)',
                 borderRadius: 'var(--radius-sm)',
                 border:       '1px solid var(--border)',
                 cursor:       disabled ? 'default' : 'pointer',

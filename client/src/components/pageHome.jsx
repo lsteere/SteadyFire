@@ -77,7 +77,7 @@ function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
                 <span className="font-md dim">({notifications.length})</span>
                 <button
                     className="btn btn-secondary"
-                    style={{ marginLeft: 'auto', fontSize: '0.75rem', padding: 'var(--space-2) var(--space-8)' }}
+                    style={{ marginLeft: 'auto', fontSize: 'var(--font-size-sm)', padding: 'var(--space-2) var(--space-8)' }}
                     onClick={onAckAll}
                 >
                     {t('home.ack_all')}
@@ -108,7 +108,7 @@ function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
                         </div>
                         <button
                             className="btn btn-secondary"
-                            style={{ fontSize: '0.75rem', padding: 'var(--space-2) var(--space-10)' }}
+                            style={{ fontSize: 'var(--font-size-sm)', padding: 'var(--space-2) var(--space-10)' }}
                             onClick={() => onAck(n.log_id)}
                         >
                             {t('home.ack')}

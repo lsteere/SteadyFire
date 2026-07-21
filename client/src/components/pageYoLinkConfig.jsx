@@ -44,7 +44,7 @@ function RestartBadge() {
 function SectionError({ msg }) {
     if (!msg) return null;
     return (
-        <div style={{ color: 'var(--danger)', fontSize: '0.85rem', padding: 'var(--space-4) 0' }}>
+        <div style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)', padding: 'var(--space-4) 0' }}>
             {msg}
         </div>
     );
@@ -186,13 +186,13 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
             <main className="card-grid">
 
                 {loading && (
-                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>
                         {t('common.loading')}
                     </div>
                 )}
 
                 {loadError && (
-                    <div className="card" style={{ color: 'var(--danger)', fontSize: '0.875rem' }}>
+                    <div className="card" style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>
                         {loadError}
                     </div>
                 )}
@@ -218,7 +218,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                         </span>
                     </label>
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'normal' }}>
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
                         {t('yolink.enable_hint')}
                     </div>
                 </div>
@@ -234,7 +234,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                             value={draft.uac_id}
                             placeholder={t('yolink.uac_id_placeholder')}
                             onChange={e => set('uac_id', e.target.value)}
-                            style={{ width: '100%', fontFamily: 'monospace', fontSize: '0.85rem' }}
+                            style={{ width: '100%', fontFamily: 'monospace', fontSize: 'var(--font-size-md)' }}
                         />
                     </div>
 
@@ -242,12 +242,12 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                         <span className="dim font-sm">{t('yolink.uac_secret_label')}</span>
                         {!secretChanging ? (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-10)', width: '100%' }}>
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem', flex: 1 }}>
+                                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', flex: 1 }}>
                                     {secretIsSet ? t('yolink.set_masked') : t('yolink.not_set')}
                                 </span>
                                 <button
                                     className="btn btn-secondary"
-                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
+                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
                                     onClick={() => { setSecretDraft(''); setSecretChanging(true); }}
                                 >
                                     {secretIsSet ? t('yolink.change') : t('yolink.set')}
@@ -264,7 +264,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                 />
                                 <button
                                     className="btn btn-secondary"
-                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: '0.85rem' }}
+                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
                                     onClick={() => { setSecretChanging(false); setSecretDraft(''); }}
                                 >
                                     {t('common.cancel')}
@@ -273,7 +273,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                         )}
                     </div>
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'normal' }}>
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
                         {t('yolink.credentials_hint')}
                     </div>
                 </div>
@@ -293,12 +293,12 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                 type="text"
                                 value={draft[key]}
                                 onChange={e => set(key, e.target.value)}
-                                style={{ width: '100%', fontFamily: 'monospace', fontSize: '0.8rem' }}
+                                style={{ width: '100%', fontFamily: 'monospace', fontSize: 'var(--font-size-md)' }}
                             />
                         </div>
                     ))}
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: '0.8rem', whiteSpace: 'normal' }}>
+                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
                         {t('yolink.endpoints_hint')}
                     </div>
                 </div>
@@ -313,7 +313,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                 {dirty && (
                                     <button
                                         className="btn btn-primary"
-                                        style={{ padding: 'var(--space-4) var(--space-16)', fontSize: '0.875rem' }}
+                                        style={{ padding: 'var(--space-4) var(--space-16)', fontSize: 'var(--font-size-md)' }}
                                         onClick={handleSave}
                                         disabled={saving}
                                     >
@@ -321,7 +321,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                     </button>
                                 )}
                                 {restarting && (
-                                    <span className="text-warning" style={{ fontSize: '0.875rem' }}>
+                                    <span className="text-warning" style={{ fontSize: 'var(--font-size-md)' }}>
                                         {t('matter.restarting')}
                                     </span>
                                 )}
