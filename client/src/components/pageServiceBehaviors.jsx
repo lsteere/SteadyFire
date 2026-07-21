@@ -259,7 +259,7 @@ export default function ServiceBehaviorsPage({
                 {prefix && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{prefix}</span>}
                 {icon   && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{icon}</span>}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
-                {suffix && <span className="dim" style={{ flexShrink: 0, marginLeft: 'var(--space-4)' }}>{suffix}</span>}
+                {suffix && <span className="dim shrink-0 ml-4">{suffix}</span>}
             </button>
         );
     }
@@ -267,7 +267,7 @@ export default function ServiceBehaviorsPage({
         <div className="drawer-item font-md dim">{msg}</div>
     );
     const actionRow = (label, onClick) => (
-        <button className="drawer-item" style={{ color: 'var(--accent)', fontSize: 'var(--font-size-md)' }} onClick={onClick}>
+        <button className="drawer-item font-md text-accent" onClick={onClick}>
             {label}
         </button>
     );
@@ -301,8 +301,7 @@ export default function ServiceBehaviorsPage({
                         defaultExpanded={true}
                         persistKey="svc-control"
                         headerRight={(
-                            <button className="btn btn-icon btn-icon--small" title={t('behaviors.add_control')}
-                                    style={{ marginLeft: 'auto' }}
+                            <button className="btn btn-icon btn-icon--small ml-auto" title={t('behaviors.add_control')}
                                     onClick={e => { e.stopPropagation(); setControlAddOpen(true); }}>
                                 <AddIcon />
                             </button>
@@ -315,7 +314,7 @@ export default function ServiceBehaviorsPage({
                             block with no invokers is a routine run manually / by
                             another routine. */}
                         {controlBlocks.map(({ routine, invokers }) => (
-                            <div key={`blk-${routine.routine_cid}`} style={{ marginBottom: 'var(--space-6)' }}>
+                            <div key={`blk-${routine.routine_cid}`} className="mb-6">
                                 {invokers.map((inv, i) => inv.kind === 'watch'
                                     ? linkRow(`inv-${routine.routine_cid}-w-${inv.record.watch_cid}-${i}`, inv.record.name,
                                         // A control invoker can be a schedule (program) OR a device-change
@@ -346,8 +345,7 @@ export default function ServiceBehaviorsPage({
                         defaultExpanded={true}
                         persistKey="svc-when"
                         headerRight={(
-                            <button className="btn btn-icon btn-icon--small" title={t('behaviors.add_watch')}
-                                    style={{ marginLeft: 'auto' }}
+                            <button className="btn btn-icon btn-icon--small ml-auto" title={t('behaviors.add_watch')}
                                     onClick={e => { e.stopPropagation(); onOpenWatchEdit({ watch: null, presetSource, intent: 'condition' }); }}>
                                 <AddIcon />
                             </button>
@@ -355,7 +353,7 @@ export default function ServiceBehaviorsPage({
                     >
                         {whenRows.length === 0 && emptyHint(t('behaviors.when_none'))}
                         {whenRows.map(({ watch, viaGroup, groupCid: gc, routines: rs, alerts: as }) => (
-                            <div key={watch.watch_cid} style={{ marginBottom: 'var(--space-6)' }}>
+                            <div key={watch.watch_cid} className="mb-6">
                                 {linkRow(
                                     `w-${watch.watch_cid}`,
                                     viaGroup ? `${watch.name} ${t('behaviors.via_group', { name: viaGroup })}` : watch.name,
@@ -410,19 +408,19 @@ export default function ServiceBehaviorsPage({
                 title={t('behaviors.add_control')}
                 options={[
                     { value: 'device', label: (
-                        <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', textAlign: 'left' }}>
+                        <span className="col gap-2 text-left">
                             <span>{t('behaviors.control_device')}</span>
                             <span className="font-sm dim">{t('behaviors.control_device_desc')}</span>
                         </span>
                     ) },
                     { value: 'schedule', label: (
-                        <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', textAlign: 'left' }}>
+                        <span className="col gap-2 text-left">
                             <span>{t('behaviors.control_schedule')}</span>
                             <span className="font-sm dim">{t('behaviors.control_schedule_desc')}</span>
                         </span>
                     ) },
                     { value: 'routine', label: (
-                        <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', textAlign: 'left' }}>
+                        <span className="col gap-2 text-left">
                             <span>{t('behaviors.control_routine')}</span>
                             <span className="font-sm dim">{t('behaviors.control_routine_desc')}</span>
                         </span>

@@ -506,7 +506,7 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                                 </button>
                             ))}
                         </div>
-                        <div className="font-sm dim" style={{ marginTop: 'var(--space-6)' }}>
+                        <div className="font-sm dim mt-6">
                             {t((OFFLINE_TIERS.find(x => x.key === tier) ?? OFFLINE_TIERS[1]).descKey)}
                         </div>
                     </div>

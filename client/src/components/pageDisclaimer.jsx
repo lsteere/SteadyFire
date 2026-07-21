@@ -50,13 +50,13 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
             background: 'var(--bg)',
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 480 }}>
-                <div style={{ textAlign: 'center', marginBottom: 'var(--space-16)' }}>
+                <div className="text-center mb-16">
                     <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
                         {t('disclaimer.title')}
                     </div>
                 </div>
 
-                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', marginTop: 0 }}>
+                <p className="font-md dim mt-0">
                     {t('disclaimer.intro')}
                 </p>
 
@@ -66,11 +66,11 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                     borderRadius: 'var(--radius)', background: 'var(--surface)',
                 }}>
                     {SECTIONS.map(section => (
-                        <div key={section} style={{ margin: 'var(--space-12) 0' }}>
-                            <div style={{ fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-bright)', fontSize: 'var(--font-size-md)' }}>
+                        <div key={section} className="my-12 mx-0">
+                            <div className="font-md bright fw-semibold">
                                 {t(`disclaimer.${section}_title`)}
                             </div>
-                            <div style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', marginTop: 'var(--space-2)' }}>
+                            <div className="font-md dim mt-2">
                                 {t(`disclaimer.${section}_body`)}
                             </div>
                         </div>
@@ -86,30 +86,28 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                         checked={checked}
                         onChange={e => setChecked(e.target.checked)}
                         disabled={loading}
-                        style={{ marginTop: 'var(--space-2)' }}
+                        className="mt-2"
                     />
                     {t('disclaimer.checkbox_label')}
                 </label>
 
                 {error && (
-                    <div style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)', marginTop: 'var(--space-8)' }}>{error}</div>
+                    <div className="font-md text-danger mt-8">{error}</div>
                 )}
 
                 <button
                     type="button"
-                    className="btn btn-primary"
+                    className="btn btn-primary w-full mt-16"
                     disabled={!checked || loading}
                     onClick={handleAccept}
-                    style={{ marginTop: 'var(--space-16)', width: '100%' }}
                 >
                     {loading ? t('disclaimer.accepting') : t('disclaimer.accept')}
                 </button>
                 <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="btn btn-secondary w-full mt-8"
                     disabled={loading}
                     onClick={onDecline}
-                    style={{ marginTop: 'var(--space-8)', width: '100%' }}
                 >
                     {t('disclaimer.decline')}
                 </button>

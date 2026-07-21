@@ -102,7 +102,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
                 </div>
             )}
             {reasonKey && (
-                <div className="font-sm" style={{ color: 'var(--danger)' }}>{t(reasonKey)}</div>
+                <div className="font-sm text-danger">{t(reasonKey)}</div>
             )}
             {auto.description && (
                 <div className="item-desc">

@@ -35,7 +35,7 @@ import { useT }                from '../context/I18nContext.jsx';
 function RestartBadge() {
     const { t } = useT();
     return (
-        <span className="badge-warning" style={{ marginLeft: 'var(--space-8)' }}>
+        <span className="badge-warning ml-8">
             {t('matter.restart_required')}
         </span>
     );
@@ -44,7 +44,7 @@ function RestartBadge() {
 function SectionError({ msg }) {
     if (!msg) return null;
     return (
-        <div style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)', padding: 'var(--space-4) 0' }}>
+        <div className="font-md text-danger py-4 px-0">
             {msg}
         </div>
     );
@@ -192,7 +192,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                 )}
 
                 {loadError && (
-                    <div className="card" style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>
+                    <div className="card font-md text-danger">
                         {loadError}
                     </div>
                 )}
@@ -246,8 +246,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                     {secretIsSet ? t('yolink.set_masked') : t('yolink.not_set')}
                                 </span>
                                 <button
-                                    className="btn btn-secondary"
-                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                                    className="btn btn-secondary font-md py-4 px-12"
                                     onClick={() => { setSecretDraft(''); setSecretChanging(true); }}
                                 >
                                     {secretIsSet ? t('yolink.change') : t('yolink.set')}
@@ -263,8 +262,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                     className="flex-1"
                                 />
                                 <button
-                                    className="btn btn-secondary"
-                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                                    className="btn btn-secondary font-md py-4 px-12"
                                     onClick={() => { setSecretChanging(false); setSecretDraft(''); }}
                                 >
                                     {t('common.cancel')}
@@ -306,14 +304,13 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                 {/* ── Save ─────────────────────────────────────────────────── */}
                 {(dirty || restarting || error) && (
                 <div className="card">
-                    <div style={{ padding: 'var(--space-12) var(--space-16)' }}>
+                    <div className="py-12 px-16">
                         <SectionError msg={error} />
                         {(dirty || restarting) && (
                             <div className="row gap-12">
                                 {dirty && (
                                     <button
-                                        className="btn btn-primary"
-                                        style={{ padding: 'var(--space-4) var(--space-16)', fontSize: 'var(--font-size-md)' }}
+                                        className="btn btn-primary font-md py-4 px-16"
                                         onClick={handleSave}
                                         disabled={saving}
                                     >

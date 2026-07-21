@@ -315,6 +315,20 @@
 .font-xl  { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); color: var(--text); }
 
 /* ============================================================
+   TEXT UTILITIES — weight / alignment (single properties; declared
+   after .font-* so they override the weight a font class bundles).
+   Semantic text colours live with .text-warning further below.
+   ============================================================ */
+.fw-normal   { font-weight: var(--font-weight-normal); }
+.fw-medium   { font-weight: var(--font-weight-medium); }
+.fw-semibold { font-weight: var(--font-weight-semibold); }
+.fw-bold     { font-weight: var(--font-weight-bold); }
+
+.text-left   { text-align: left; }
+.text-center { text-align: center; }
+.text-right  { text-align: right; }
+
+/* ============================================================
    LAYOUT UTILITIES
    Composable flex primitives — use these instead of inline
    style={{ display:'flex', ... }}. A container sets direction +
@@ -364,6 +378,173 @@
     background: none; border: none; padding: 0;
     font: inherit; color: inherit; text-align: left; cursor: pointer;
 }
+
+/* ============================================================
+   SPACING UTILITIES
+   Margin/padding on the --space-* scale — use instead of inline
+   style={{ padding/margin: ... }}. Sizes: 0 2 4 6 8 10 12 16 24 32 48.
+   padding:  .p-*  .px-* .py-*  .pt-* .pr-* .pb-* .pl-*
+   margin:        .mx-* .my-*  .mt-* .mr-* .mb-* .ml-*  (+ .ml-auto .mr-auto .mx-auto)
+   ============================================================ */
+.p-0       { padding: 0; }
+.p-2       { padding: var(--space-2); }
+.p-4       { padding: var(--space-4); }
+.p-6       { padding: var(--space-6); }
+.p-8       { padding: var(--space-8); }
+.p-10      { padding: var(--space-10); }
+.p-12      { padding: var(--space-12); }
+.p-16      { padding: var(--space-16); }
+.p-24      { padding: var(--space-24); }
+.p-32      { padding: var(--space-32); }
+.p-48      { padding: var(--space-48); }
+
+.px-0      { padding-left: 0; padding-right: 0; }
+.px-2      { padding-left: var(--space-2); padding-right: var(--space-2); }
+.px-4      { padding-left: var(--space-4); padding-right: var(--space-4); }
+.px-6      { padding-left: var(--space-6); padding-right: var(--space-6); }
+.px-8      { padding-left: var(--space-8); padding-right: var(--space-8); }
+.px-10     { padding-left: var(--space-10); padding-right: var(--space-10); }
+.px-12     { padding-left: var(--space-12); padding-right: var(--space-12); }
+.px-16     { padding-left: var(--space-16); padding-right: var(--space-16); }
+.px-24     { padding-left: var(--space-24); padding-right: var(--space-24); }
+.px-32     { padding-left: var(--space-32); padding-right: var(--space-32); }
+.px-48     { padding-left: var(--space-48); padding-right: var(--space-48); }
+
+.py-0      { padding-top: 0; padding-bottom: 0; }
+.py-2      { padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.py-4      { padding-top: var(--space-4); padding-bottom: var(--space-4); }
+.py-6      { padding-top: var(--space-6); padding-bottom: var(--space-6); }
+.py-8      { padding-top: var(--space-8); padding-bottom: var(--space-8); }
+.py-10     { padding-top: var(--space-10); padding-bottom: var(--space-10); }
+.py-12     { padding-top: var(--space-12); padding-bottom: var(--space-12); }
+.py-16     { padding-top: var(--space-16); padding-bottom: var(--space-16); }
+.py-24     { padding-top: var(--space-24); padding-bottom: var(--space-24); }
+.py-32     { padding-top: var(--space-32); padding-bottom: var(--space-32); }
+.py-48     { padding-top: var(--space-48); padding-bottom: var(--space-48); }
+
+.pt-0      { padding-top: 0; }
+.pt-2      { padding-top: var(--space-2); }
+.pt-4      { padding-top: var(--space-4); }
+.pt-6      { padding-top: var(--space-6); }
+.pt-8      { padding-top: var(--space-8); }
+.pt-10     { padding-top: var(--space-10); }
+.pt-12     { padding-top: var(--space-12); }
+.pt-16     { padding-top: var(--space-16); }
+.pt-24     { padding-top: var(--space-24); }
+.pt-32     { padding-top: var(--space-32); }
+.pt-48     { padding-top: var(--space-48); }
+
+.pr-0      { padding-right: 0; }
+.pr-2      { padding-right: var(--space-2); }
+.pr-4      { padding-right: var(--space-4); }
+.pr-6      { padding-right: var(--space-6); }
+.pr-8      { padding-right: var(--space-8); }
+.pr-10     { padding-right: var(--space-10); }
+.pr-12     { padding-right: var(--space-12); }
+.pr-16     { padding-right: var(--space-16); }
+.pr-24     { padding-right: var(--space-24); }
+.pr-32     { padding-right: var(--space-32); }
+.pr-48     { padding-right: var(--space-48); }
+
+.pb-0      { padding-bottom: 0; }
+.pb-2      { padding-bottom: var(--space-2); }
+.pb-4      { padding-bottom: var(--space-4); }
+.pb-6      { padding-bottom: var(--space-6); }
+.pb-8      { padding-bottom: var(--space-8); }
+.pb-10     { padding-bottom: var(--space-10); }
+.pb-12     { padding-bottom: var(--space-12); }
+.pb-16     { padding-bottom: var(--space-16); }
+.pb-24     { padding-bottom: var(--space-24); }
+.pb-32     { padding-bottom: var(--space-32); }
+.pb-48     { padding-bottom: var(--space-48); }
+
+.pl-0      { padding-left: 0; }
+.pl-2      { padding-left: var(--space-2); }
+.pl-4      { padding-left: var(--space-4); }
+.pl-6      { padding-left: var(--space-6); }
+.pl-8      { padding-left: var(--space-8); }
+.pl-10     { padding-left: var(--space-10); }
+.pl-12     { padding-left: var(--space-12); }
+.pl-16     { padding-left: var(--space-16); }
+.pl-24     { padding-left: var(--space-24); }
+.pl-32     { padding-left: var(--space-32); }
+.pl-48     { padding-left: var(--space-48); }
+
+.mx-0      { margin-left: 0; margin-right: 0; }
+.mx-2      { margin-left: var(--space-2); margin-right: var(--space-2); }
+.mx-4      { margin-left: var(--space-4); margin-right: var(--space-4); }
+.mx-6      { margin-left: var(--space-6); margin-right: var(--space-6); }
+.mx-8      { margin-left: var(--space-8); margin-right: var(--space-8); }
+.mx-10     { margin-left: var(--space-10); margin-right: var(--space-10); }
+.mx-12     { margin-left: var(--space-12); margin-right: var(--space-12); }
+.mx-16     { margin-left: var(--space-16); margin-right: var(--space-16); }
+.mx-24     { margin-left: var(--space-24); margin-right: var(--space-24); }
+.mx-32     { margin-left: var(--space-32); margin-right: var(--space-32); }
+.mx-48     { margin-left: var(--space-48); margin-right: var(--space-48); }
+
+.my-0      { margin-top: 0; margin-bottom: 0; }
+.my-2      { margin-top: var(--space-2); margin-bottom: var(--space-2); }
+.my-4      { margin-top: var(--space-4); margin-bottom: var(--space-4); }
+.my-6      { margin-top: var(--space-6); margin-bottom: var(--space-6); }
+.my-8      { margin-top: var(--space-8); margin-bottom: var(--space-8); }
+.my-10     { margin-top: var(--space-10); margin-bottom: var(--space-10); }
+.my-12     { margin-top: var(--space-12); margin-bottom: var(--space-12); }
+.my-16     { margin-top: var(--space-16); margin-bottom: var(--space-16); }
+.my-24     { margin-top: var(--space-24); margin-bottom: var(--space-24); }
+.my-32     { margin-top: var(--space-32); margin-bottom: var(--space-32); }
+.my-48     { margin-top: var(--space-48); margin-bottom: var(--space-48); }
+
+.mt-0      { margin-top: 0; }
+.mt-2      { margin-top: var(--space-2); }
+.mt-4      { margin-top: var(--space-4); }
+.mt-6      { margin-top: var(--space-6); }
+.mt-8      { margin-top: var(--space-8); }
+.mt-10     { margin-top: var(--space-10); }
+.mt-12     { margin-top: var(--space-12); }
+.mt-16     { margin-top: var(--space-16); }
+.mt-24     { margin-top: var(--space-24); }
+.mt-32     { margin-top: var(--space-32); }
+.mt-48     { margin-top: var(--space-48); }
+
+.mr-0      { margin-right: 0; }
+.mr-2      { margin-right: var(--space-2); }
+.mr-4      { margin-right: var(--space-4); }
+.mr-6      { margin-right: var(--space-6); }
+.mr-8      { margin-right: var(--space-8); }
+.mr-10     { margin-right: var(--space-10); }
+.mr-12     { margin-right: var(--space-12); }
+.mr-16     { margin-right: var(--space-16); }
+.mr-24     { margin-right: var(--space-24); }
+.mr-32     { margin-right: var(--space-32); }
+.mr-48     { margin-right: var(--space-48); }
+
+.mb-0      { margin-bottom: 0; }
+.mb-2      { margin-bottom: var(--space-2); }
+.mb-4      { margin-bottom: var(--space-4); }
+.mb-6      { margin-bottom: var(--space-6); }
+.mb-8      { margin-bottom: var(--space-8); }
+.mb-10     { margin-bottom: var(--space-10); }
+.mb-12     { margin-bottom: var(--space-12); }
+.mb-16     { margin-bottom: var(--space-16); }
+.mb-24     { margin-bottom: var(--space-24); }
+.mb-32     { margin-bottom: var(--space-32); }
+.mb-48     { margin-bottom: var(--space-48); }
+
+.ml-0      { margin-left: 0; }
+.ml-2      { margin-left: var(--space-2); }
+.ml-4      { margin-left: var(--space-4); }
+.ml-6      { margin-left: var(--space-6); }
+.ml-8      { margin-left: var(--space-8); }
+.ml-10     { margin-left: var(--space-10); }
+.ml-12     { margin-left: var(--space-12); }
+.ml-16     { margin-left: var(--space-16); }
+.ml-24     { margin-left: var(--space-24); }
+.ml-32     { margin-left: var(--space-32); }
+.ml-48     { margin-left: var(--space-48); }
+
+.ml-auto   { margin-left: auto; }
+.mr-auto   { margin-right: auto; }
+.mx-auto   { margin-left: auto; margin-right: auto; }
 
 /* ============================================================
    ICONS — glyph colour system (single source of truth)
@@ -1833,8 +2014,14 @@ textarea:focus { border-color: var(--accent); }
     padding: var(--space-2) var(--space-6);
 }
 
-/* Warning-coloured text (no pill), e.g. the transient "restarting…" note. */
+/* Semantic text colours (no pill) — e.g. the transient "restarting…" note,
+   inline error/accent hints. Declared late so they override the colour a
+   .font-* bundle sets. (.dim / .bright cover muted / bright text.) */
 .text-warning { color: var(--warning-fg); }
+.text-danger  { color: var(--danger); }
+.text-accent  { color: var(--accent); }
+.text-success { color: var(--success); }
+.text-amber   { color: var(--palette-amber); }
 
 /* ── Member-count badge on a group-of-services card icon ── */
 /* Inline amber count pill shown after a name (todo cards, location cards). */

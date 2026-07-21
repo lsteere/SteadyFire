@@ -127,7 +127,7 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
                 {(kind === 'sunrise' || kind === 'sunset') && (
                     <div className="field">
                         <label className="font-sm dim">{t('timespec.offset_from', { kind: t('timespec.' + kind) })}</label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', marginTop: 'var(--space-4)' }}>
+                        <div className="row mt-4">
                             <button className="btn btn-secondary" style={{ width: 44, padding: 'var(--space-8) 0' }}
                                 onClick={() => bumpOff(-5)}>−</button>
                             <input className="name-edit" type="number" step="5" style={{ width: 90, textAlign: 'center' }}
@@ -137,14 +137,14 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
                                 onClick={() => bumpOff(5)}>+</button>
                             <span className="font-sm dim">{t('timespec.min')}</span>
                         </div>
-                        <p className="font-sm dim" style={{ marginTop: 'var(--space-6)' }}>
+                        <p className="font-sm dim mt-6">
                             {off === 0 ? t('timespec.exactly_at', { kind: t('timespec.' + kind) })
                                 : t('timespec.offset_desc', { n: Math.abs(off), dir: off > 0 ? t('timespec.after') : t('timespec.before'), kind: t('timespec.' + kind) })}
                         </p>
                     </div>
                 )}
 
-                <button className="btn btn-primary font-md" style={{ marginTop: 'var(--space-16)', width: '100%' }}
+                <button className="btn btn-primary font-md w-full mt-16"
                     onClick={() => setOpen(false)}>
                     {t('common.done')}
                 </button>

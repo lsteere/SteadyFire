@@ -76,8 +76,7 @@ function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
                 <span>{t('home.notifications')}</span>
                 <span className="font-md dim">({notifications.length})</span>
                 <button
-                    className="btn btn-secondary"
-                    style={{ marginLeft: 'auto', fontSize: 'var(--font-size-sm)', padding: 'var(--space-2) var(--space-8)' }}
+                    className="btn btn-secondary font-sm ml-auto py-2 px-8"
                     onClick={onAckAll}
                 >
                     {t('home.ack_all')}
@@ -98,17 +97,16 @@ function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
                         >
                             <span className="font-md">
                                 {n.event_type === 'system' && (
-                                    <span className="font-xs" style={{ color: 'var(--palette-amber)', marginRight: 'var(--space-6)' }}>{t('home.system_tag')}</span>
+                                    <span className="font-xs text-amber mr-6">{t('home.system_tag')}</span>
                                 )}
                                 {n.title}
-                                {canOpen && <span className="font-xs dim" style={{ marginLeft: 'var(--space-6)' }} aria-hidden="true">›</span>}
+                                {canOpen && <span className="font-xs dim ml-6" aria-hidden="true">›</span>}
                             </span>
                             {n.message && <span className="font-sm dim">{n.message}</span>}
                             {n.sent_at && <span className="font-xs dim">{formatDateTime(n.sent_at, settings)}</span>}
                         </div>
                         <button
-                            className="btn btn-secondary"
-                            style={{ fontSize: 'var(--font-size-sm)', padding: 'var(--space-2) var(--space-10)' }}
+                            className="btn btn-secondary font-sm py-2 px-10"
                             onClick={() => onAck(n.log_id)}
                         >
                             {t('home.ack')}
@@ -538,8 +536,7 @@ export default function HomePage({
                         return (
                             <div key={device.device_cid} className="card" data-status={tier.cardStatus}>
                                 <div
-                                    className="drawer-item drawer-item--spread"
-                                    style={{ cursor: 'pointer', padding: 0 }}
+                                    className="drawer-item drawer-item--spread pointer p-0"
                                     onClick={() => onControl(device.node_cid)}
                                 >
                                     <div style={{ display: 'flex', flexDirection: 'column' }}>

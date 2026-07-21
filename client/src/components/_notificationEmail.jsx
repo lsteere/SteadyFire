@@ -74,7 +74,7 @@ export default function NotificationEmail({ open, send }) {
         }}>
             <span className="dim font-sm">{t('notifemail.label')}</span>
             {loadError && (
-                <span style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>{loadError}</span>
+                <span className="font-md text-danger">{loadError}</span>
             )}
             <span className="row w-full">
                 <input
@@ -87,8 +87,7 @@ export default function NotificationEmail({ open, send }) {
                 />
                 {dirty && (
                     <button
-                        className="btn btn-primary"
-                        style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)', flexShrink: 0 }}
+                        className="btn btn-primary font-md shrink-0 py-4 px-12"
                         onClick={save}
                         disabled={saving || !draft.trim()}
                     >

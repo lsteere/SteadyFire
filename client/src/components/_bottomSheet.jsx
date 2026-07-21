@@ -195,7 +195,7 @@ export default function BottomSheet({ open, title, options = [], value, values, 
                     </span>
                 </div>
                 {showSearch && (
-                    <div style={{ padding: 'var(--space-6) var(--space-12) var(--space-4)' }}>
+                    <div className="pt-6 px-12 pb-4">
                         <input
                             className="row-name-input"
                             style={{ width: '100%', boxSizing: 'border-box' }}

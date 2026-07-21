@@ -1180,7 +1180,7 @@ export default function RoutineEditPage({
 
         return (
             <div className="editor-form">
-                <h4 style={{ marginBottom: 'var(--space-6)' }}>{isNewAction ? t('routineedit.add_action') : t('routineedit.edit_action')}</h4>
+                <h4 className="mb-6">{isNewAction ? t('routineedit.add_action') : t('routineedit.edit_action')}</h4>
 
                 <div className="field">
                     <label className="dim">{t('routineedit.action_type')}</label>
@@ -1339,7 +1339,7 @@ export default function RoutineEditPage({
                                                             {editActions.length > 1 && !actionForm && <span className="btn btn-icon drag-handle" title={t('home.drag_reorder')} onPointerDown={e => onActionDragDown(e, index)} onPointerMove={onActionDragMove} onPointerUp={onActionDragUp} onPointerCancel={onActionDragCancel}><DragIcon /></span>}
                                                         </div>
                                                     </div>
-                                                    <div style={{ paddingLeft: 'var(--space-4)' }}>
+                                                    <div className="pl-4">
                                                         {action.is_broken
                                                             ? <span className={styles.broken}>{t('routinelist.broken_missing', { refs: action.broken_cid || t('routinelist.unknown_ref') })}</span>
                                                             : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, alertList, modes, { labelFor: fromCid }, t)}</span>

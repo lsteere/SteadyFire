@@ -144,11 +144,11 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
         : '';
 
     return (
-        <div style={{ padding: 'var(--space-8) var(--space-4) var(--space-4)' }}>
+        <div className="pt-8 px-4 pb-4">
             {loading && n === 0 ? (
-                <div className="dim font-md" style={{ textAlign: 'center', padding: 'var(--space-24)' }}>{t('common.loading')}</div>
+                <div className="dim font-md text-center p-24">{t('common.loading')}</div>
             ) : n === 0 ? (
-                <div className="dim font-md" style={{ textAlign: 'center', padding: 'var(--space-24)' }}>{t('telemetry.no_data')}</div>
+                <div className="dim font-md text-center p-24">{t('telemetry.no_data')}</div>
             ) : (
                 <svg viewBox={`0 0 ${W} ${H}`} width="100%" preserveAspectRatio="none"
                      style={{ display: 'block', overflow: 'visible' }}>
@@ -248,8 +248,8 @@ export function TelemetrySection({ attrs, send }) {
                              paddingTop: 'var(--space-16)',
                              borderTop:  '1px solid var(--border)',
                          }}>
-                        <div className="font-md dim" style={{ marginBottom: 'var(--space-2)' }}>{a.label}</div>
-                        <div className="font-sm dim" style={{ marginBottom: 'var(--space-2)' }}>{svcLine}</div>
+                        <div className="font-md dim mb-2">{a.label}</div>
+                        <div className="font-sm dim mb-2">{svcLine}</div>
                         <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
                                         rangeKey={rangeKey} send={send} />
                     </div>

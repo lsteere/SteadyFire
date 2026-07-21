@@ -1229,7 +1229,7 @@ export default function WatchEditPage({
 
         return (
             <div className="editor-form">
-                <h4 style={{ marginBottom: 'var(--space-6)' }}>{isNewSource ? t('watchedit.add_condition') : t('watchedit.edit_condition')}</h4>
+                <h4 className="mb-6">{isNewSource ? t('watchedit.add_condition') : t('watchedit.edit_condition')}</h4>
 
                 {/* The device is always editable. Entering from a device page just
                     pre-fills the first condition (see openAddSourceForm); a watch
@@ -1403,7 +1403,7 @@ export default function WatchEditPage({
 
                 <div className="form-actions">
                     {sourceForm?.mode === 'edit' && editSources[sourceForm.index]?.target_type === 'group' && (
-                        <button className="btn" style={{ marginRight: 'auto', color: 'var(--accent)', fontSize: 'var(--font-size-md)' }}
+                        <button className="btn font-md text-accent mr-auto"
                             onClick={() => detachSource(sourceForm.index)}>{t('watchedit.detach_group')}</button>
                     )}
                     <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelSourceForm}><CancelIcon /></button>
@@ -1488,14 +1488,14 @@ export default function WatchEditPage({
                                 {editSources.length >= 2 && !sourceForm ? (
                                     <button onClick={() => setSourceLogicSheetOpen(true)}
                                         style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                                        {t('watchedit.when')} <span style={{ color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)' }}>{sourceLogic === 'or' ? t('watchedit.any') : t('watchedit.all')}</span> {t('watchedit.are_true')} <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
+                                        {t('watchedit.when')} <span className="fw-bold text-accent">{sourceLogic === 'or' ? t('watchedit.any') : t('watchedit.all')}</span> {t('watchedit.are_true')} <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
                                     </button>
                                 ) : (<>{t('watchedit.when')}</>)}
                                 {!sourceForm && (
-                                    <button className="btn btn-icon btn-icon--small" onClick={openAddSourceForm} title={t('watchedit.add_condition')} style={{ marginLeft: 'var(--space-6)' }}><AddIcon/></button>
+                                    <button className="btn btn-icon btn-icon--small ml-6" onClick={openAddSourceForm} title={t('watchedit.add_condition')}><AddIcon/></button>
                                 )}
                                 {!sourceForm && canSaveAsGroup && (
-                                    <button className="btn btn-icon btn-icon--small" onClick={startSaveAsGroup} title={t('watchedit.save_as_group')} style={{ marginLeft: 'var(--space-2)' }}><GroupIcon/></button>
+                                    <button className="btn btn-icon btn-icon--small ml-2" onClick={startSaveAsGroup} title={t('watchedit.save_as_group')}><GroupIcon/></button>
                                 )}
                             </div>
                         </div>
@@ -1541,8 +1541,8 @@ export default function WatchEditPage({
                                                 </div>
                                             </div>
                                             {srcBroken && (
-                                                <div style={{ paddingLeft: 'var(--space-4)' }}>
-                                                    <span className="font-sm" style={{ color: 'var(--palette-amber)' }}>{t('routinelist.broken_missing', { refs: source.target_cid })}</span>
+                                                <div className="pl-4">
+                                                    <span className="font-sm text-amber">{t('routinelist.broken_missing', { refs: source.target_cid })}</span>
                                                 </div>
                                             )}
                                         </SwipeRow>
@@ -1675,7 +1675,7 @@ export default function WatchEditPage({
                     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setPendingSourceDeleteIdx(null)}>
                         <div className="modal">
                             <h2 className="font-xl">{t('watchedit.delete_source_title')}</h2>
-                            <p style={{ marginBottom: 'var(--space-16)' }}>{t('watchedit.delete_source_body', { summary: sourceSummary(source) })}</p>
+                            <p className="mb-16">{t('watchedit.delete_source_body', { summary: sourceSummary(source) })}</p>
                             <div className="modal-buttons">
                                 <button className="btn btn-secondary" onClick={() => setPendingSourceDeleteIdx(null)}>{t('common.cancel')}</button>
                                 <button className="btn btn-primary" onClick={() => deleteSource(pendingSourceDeleteIdx)}>{t('common.delete')}</button>
@@ -1716,8 +1716,8 @@ export default function WatchEditPage({
                 onClose={commitModeSheet} onCancel={() => setModeSheetOpen(false)} />
             <BottomSheet open={sourceLogicSheetOpen} title={t('watchedit.logic_sheet_title')}
                 options={[
-                    { value: 'or',  label: <span>{t('watchedit.when')} <span style={{ color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)' }}>{t('watchedit.any')}</span> {t('watchedit.are_true')}</span> },
-                    { value: 'and', label: <span>{t('watchedit.when')} <span style={{ color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)' }}>{t('watchedit.all')}</span> {t('watchedit.are_true')}</span> },
+                    { value: 'or',  label: <span>{t('watchedit.when')} <span className="fw-bold text-accent">{t('watchedit.any')}</span> {t('watchedit.are_true')}</span> },
+                    { value: 'and', label: <span>{t('watchedit.when')} <span className="fw-bold text-accent">{t('watchedit.all')}</span> {t('watchedit.are_true')}</span> },
                 ]}
                 value={sourceLogic} onSelect={v => { setSourceLogic(v); setSourceLogicSheetOpen(false); }} onClose={() => setSourceLogicSheetOpen(false)} />
 
@@ -1752,14 +1752,14 @@ export default function WatchEditPage({
                         body={(
                             <div>
                                 {reuse ? (
-                                    <p style={{ marginTop: 0 }}>{t('watchedit.group_matches_existing', { name: reuse.name })}</p>
+                                    <p className="mt-0">{t('watchedit.group_matches_existing', { name: reuse.name })}</p>
                                 ) : (
                                     <>
-                                        <p style={{ marginTop: 0 }}>{t('watchedit.save_group_body', { count: saveGroupPick?.sources?.length ?? 0 })}</p>
+                                        <p className="mt-0">{t('watchedit.save_group_body', { count: saveGroupPick?.sources?.length ?? 0 })}</p>
                                         <NameInput value={saveGroupName} onChange={setSaveGroupName} placeholder={t('watchedit.group_name_placeholder')} autoFocus onCommit={doSaveAsGroup} />
                                     </>
                                 )}
-                                {saveGroupError && <p className="status-error" style={{ marginBottom: 0 }}>{saveGroupError}</p>}
+                                {saveGroupError && <p className="status-error mb-0">{saveGroupError}</p>}
                             </div>
                         )}
                         onConfirm={doSaveAsGroup}

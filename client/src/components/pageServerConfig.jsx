@@ -40,7 +40,7 @@ const GEO_AVAILABLE =
 function RestartBadge() {
     const { t } = useT();
     return (
-        <span className="badge-warning" style={{ marginLeft: 'var(--space-8)' }}>
+        <span className="badge-warning ml-8">
             {t('matter.restart_required')}
         </span>
     );
@@ -58,7 +58,7 @@ function UpdateBadge({ version }) {
 function SectionError({ msg }) {
     if (!msg) return null;
     return (
-        <div style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)', padding: 'var(--space-4) 0' }}>
+        <div className="font-md text-danger py-4 px-0">
             {msg}
         </div>
     );
@@ -96,11 +96,10 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
     const { t } = useT();
     if (!dirty && !restarting) return null;
     return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-12)', marginTop: 'var(--space-4)' }}>
+        <div className="row gap-12 mt-4">
             {dirty && (
                 <button
-                    className="btn btn-primary"
-                    style={{ padding: 'var(--space-4) var(--space-16)', fontSize: 'var(--font-size-md)' }}
+                    className="btn btn-primary font-md py-4 px-16"
                     onClick={onSave}
                     disabled={saving}
                 >
@@ -148,8 +147,7 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
                     {isSet ? t('matter.set_masked') : t('matter.not_set')}
                 </span>
                 <button
-                    className="btn btn-secondary"
-                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                    className="btn btn-secondary font-md py-4 px-12"
                     onClick={() => { setDraft(''); setError(''); setChanging(true); }}
                 >
                     {isSet ? t('matter.change') : t('matter.set')}
@@ -169,16 +167,14 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
                     className="flex-1"
                 />
                 <button
-                    className="btn btn-primary"
-                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                    className="btn btn-primary font-md py-4 px-12"
                     onClick={handleSave}
                     disabled={saving || !draft}
                 >
                     {saving ? '…' : t('common.save')}
                 </button>
                 <button
-                    className="btn btn-secondary"
-                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                    className="btn btn-secondary font-md py-4 px-12"
                     onClick={() => { setChanging(false); setDraft(''); setError(''); }}
                     disabled={saving}
                 >
@@ -831,7 +827,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                 )}
 
                 {loadError && (
-                    <div className="card" style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>
+                    <div className="card font-md text-danger">
                         {loadError}
                     </div>
                 )}
@@ -860,7 +856,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     href={`https://github.com/${sysInfo.sourceRepo}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    style={{ color: 'var(--accent)' }}
+                                    className="text-accent"
                                 >
                                     {t('matter.source_link')}
                                 </a>
@@ -952,7 +948,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </button>
                     </div>
 
-                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
+                    <div className="pt-0 px-16 pb-12">
                         <SectionError msg={dbError} />
                         <SaveRow dirty={dbDirty} saving={dbSaving} onSave={saveDb} restarting={dbRestarting} />
                     </div>
@@ -977,7 +973,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </div>
                     ))}
 
-                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
+                    <div className="pt-0 px-16 pb-12">
                         <SectionError msg={networkError} />
                         <SaveRow dirty={networkDirty} saving={networkSaving} onSave={saveNetwork} restarting={networkRestarting} />
                     </div>
@@ -1009,7 +1005,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 style={{ cursor: 'pointer', background:  isSelected ? 'var(--accent-bg)' : 'transparent', borderLeft:  isSelected ? '3px solid var(--accent)' : '3px solid transparent', paddingLeft: 'var(--space-12)' }}
                             >
                                 <div className="row w-full">
-                                    <span style={{ fontWeight: 'var(--font-weight-semibold)', fontSize: 'var(--font-size-md)' }}>{adapter.name}</span>
+                                    <span className="font-md fw-semibold">{adapter.name}</span>
                                     <span style={{
                                         fontSize: 'var(--font-size-sm)', fontWeight: 'var(--font-weight-semibold)',
                                         color:      adapter.up ? 'var(--success)'    : 'var(--text-muted)',
@@ -1021,7 +1017,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     </span>
                                     <span className="font-md dim">{adapter.bus}</span>
                                     {isActive && (
-                                        <span className="badge-warning" style={{ marginLeft: 'auto' }}>{t('serverconfig.bt_active')}</span>
+                                        <span className="badge-warning ml-auto">{t('serverconfig.bt_active')}</span>
                                     )}
                                 </div>
                                 <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', fontFamily: 'monospace' }}>
@@ -1032,7 +1028,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     })}
 
                     {btAdapters !== null && btAdapters.length > 0 && (
-                        <div style={{ padding: 'var(--space-8) var(--space-16) var(--space-12)', display: 'flex', flexDirection: 'column', gap: 'var(--space-8)' }}>
+                        <div className="col pt-8 px-16 pb-12">
                             {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && (
                                 <button
                                     className="btn btn-primary"
@@ -1049,14 +1045,13 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)',
                                     background: 'var(--bg)', border: '1px solid var(--border)',
                                     borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: 'var(--font-size-md)' }}>
-                                    <span style={{ color: 'var(--danger)' }}>{t('serverconfig.bt_perm_denied')}</span>
+                                    <span className="text-danger">{t('serverconfig.bt_perm_denied')}</span>
                                     <div className="row">
                                         <code style={{ flex: 1, fontFamily: 'monospace', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                                             {restartSudoCmd}
                                         </code>
                                         <button
-                                            className="btn btn-secondary"
-                                            style={{ padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-md)', flexShrink: 0 }}
+                                            className="btn btn-secondary font-md shrink-0 py-2 px-10"
                                             onClick={() => navigator.clipboard.writeText(restartSudoCmd)}
                                         >
                                             {t('common.copy')}
@@ -1069,7 +1064,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)',
                                     background: 'var(--bg)', border: '1px solid var(--border)',
                                     borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: 'var(--font-size-md)' }}>
-                                    <span style={{ color: 'var(--danger)' }}>{t('serverconfig.bt_setup_required')}</span>
+                                    <span className="text-danger">{t('serverconfig.bt_setup_required')}</span>
                                     {[
                                         `sudo sed -i '/^\\[Service\\]/a EnvironmentFile=-${btSetup?.envFile ?? ''}' ${btSetup?.service ?? ''}`,
                                         `sudo sed -i 's/ --bluetooth-adapter [0-9]*//' ${btSetup?.service ?? ''}`,
@@ -1081,8 +1076,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                                 {cmd}
                                             </code>
                                             <button
-                                                className="btn btn-secondary"
-                                                style={{ padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-sm)', flexShrink: 0 }}
+                                                className="btn btn-secondary font-sm shrink-0 py-2 px-10"
                                                 onClick={() => navigator.clipboard.writeText(cmd)}
                                             >
                                                 {t('common.copy')}
@@ -1154,7 +1148,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         {emailTestStatus === 'error' && <InlineTestError msg={emailTestError} />}
                     </div>
 
-                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
+                    <div className="pt-0 px-16 pb-12">
                         <SectionError msg={emailError} />
                         <SaveRow dirty={emailDirty} saving={emailSaving} onSave={saveEmail} />
                     </div>
@@ -1174,8 +1168,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             </span>
                         </span>
                         <button
-                            className="btn btn-secondary"
-                            style={{ flexShrink: 0, padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                            className="btn btn-secondary font-md shrink-0 py-4 px-12"
                             onClick={handleOpenModelPicker}
                             disabled={piperModelsLoading}
                         >
@@ -1193,13 +1186,13 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         />
                     </div>
 
-                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
+                    <div className="pt-0 px-16 pb-12">
                         <SectionError msg={ttsError} />
                         <SaveRow dirty={ttsDirty} saving={ttsSaving} onSave={saveTts} />
                     </div>
 
                     <div className="drawer-divider" />
-                    <div className="drawer-item drawer-item--stack" style={{ paddingTop: 'var(--space-12)', paddingBottom: 'var(--space-12)' }}>
+                    <div className="drawer-item drawer-item--stack pt-12 pb-12">
                         <span className="dim font-sm">
                             {(() => {
                                 const d = audioDevices.find(d => d.id === defaultDeviceId);
@@ -1275,8 +1268,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 {/* Test (remove is now swipe-left) */}
                                 <span style={{ display: 'flex', gap: 'var(--space-6)', flexShrink: 0 }}>
                                     <button
-                                        className="btn"
-                                        style={{ padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-md)' }}
+                                        className="btn font-md py-2 px-10"
                                         onClick={() => handleAudioDeviceTest(device.alsa_device)}
                                         disabled={!!audioTestingId}
                                     >
@@ -1288,7 +1280,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     })}
 
                     {audioTestError && (
-                        <div style={{ padding: '0 var(--space-16) var(--space-8)', color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>
+                        <div className="font-md text-danger pt-0 px-16 pb-8">
                             {audioTestError}
                         </div>
                     )}
@@ -1320,8 +1312,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                             <span style={{ minWidth: 28, textAlign: 'right', fontSize: 'var(--font-size-md)' }}>{volume}</span>
                         </span>
                         <button
-                            className="btn btn-secondary"
-                            style={{ padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-md)' }}
+                            className="btn btn-secondary font-md py-2 px-10"
                             disabled={!!audioTestingId}
                             onClick={() => {
                                 const defaultDevice = audioDevices.find(d => d.id === defaultDeviceId);
@@ -1332,7 +1323,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </button>
                     </div>
 
-                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
+                    <div className="pt-0 px-16 pb-12">
                         <SectionError msg={audioError} />
                         <SaveRow dirty={audioDirty} saving={audioSaving} onSave={saveAudio} />
                     </div>
@@ -1413,7 +1404,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </div>
                     )}
 
-                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
+                    <div className="pt-0 px-16 pb-12">
                         <SectionError msg={locationError} />
                         <SaveRow dirty={locationDirty} saving={locationSaving} onSave={saveLocation} />
                     </div>
@@ -1461,7 +1452,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         />
                     </div>
 
-                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
+                    <div className="pt-0 px-16 pb-12">
                         <SectionError msg={inviteError} />
                         <SaveRow dirty={inviteDirty} saving={inviteSaving} onSave={saveInvite} />
                     </div>
@@ -1496,7 +1487,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     </div>
                                 ))}
                                 {tier.key === 'critical' && (
-                                    <label className="drawer-item drawer-item--spread" style={{ padding: 0 }}>
+                                    <label className="drawer-item drawer-item--spread p-0">
                                         <span className="font-sm">{t('serverconfig.override_quiet')}</span>
                                         <span className="toggle-switch">
                                             <input
@@ -1515,7 +1506,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                         </div>
                     ))}
 
-                    <div style={{ padding: 'var(--space-12) var(--space-16)' }}>
+                    <div className="py-12 px-16">
                         <SectionError msg={policyError} />
                         <SaveRow dirty={policyDirty} saving={policySaving} onSave={savePolicy} />
                     </div>
@@ -1532,7 +1523,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     {/* General */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim" style={{ padding: 'var(--space-4) var(--space-16)' }}>{t('serverconfig.adv_general')}</div>
+                    <div className="drawer-section-title font-sm dim py-4 px-16">{t('serverconfig.adv_general')}</div>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.token_expiry" descKey="serverconfig.help_token_expiry" />
                         <input type="number" min={1} value={advancedDraft.session_token_expiry_days}
@@ -1553,7 +1544,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </label>
                     {advancedDraft.watch_parallel && (
                         <div className="drawer-item font-md ws-normal">
-                            <span style={{ color: 'var(--warning-fg)', fontWeight: 'var(--font-weight-semibold)' }}>{t('common.warning')}</span>
+                            <span className="fw-semibold text-warning">{t('common.warning')}</span>
                             {' '}
                             <span className="dim">{t('serverconfig.watch_execution_warning')}</span>
                         </div>
@@ -1561,7 +1552,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     {/* Health monitor */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim" style={{ padding: 'var(--space-4) var(--space-16)' }}>{t('serverconfig.adv_health')}</div>
+                    <div className="drawer-section-title font-sm dim py-4 px-16">{t('serverconfig.adv_health')}</div>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.adv_health_poll" descKey="serverconfig.help_health_poll" />
                         <input type="number" min={1} value={advancedDraft.health_poll_seconds}
@@ -1580,7 +1571,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     {/* Telemetry */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim" style={{ padding: 'var(--space-4) var(--space-16)' }}>{t('serverconfig.adv_telemetry')}</div>
+                    <div className="drawer-section-title font-sm dim py-4 px-16">{t('serverconfig.adv_telemetry')}</div>
                     <label className="drawer-item drawer-item--spread">
                         <FieldInfo labelKey="serverconfig.adv_telemetry_enabled" descKey="serverconfig.help_telemetry_enabled" className="" />
                         <span className="toggle-switch">
@@ -1597,7 +1588,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     {/* Log maintenance */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim" style={{ padding: 'var(--space-4) var(--space-16)' }}>{t('serverconfig.adv_maintenance')}</div>
+                    <div className="drawer-section-title font-sm dim py-4 px-16">{t('serverconfig.adv_maintenance')}</div>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.adv_maintenance_interval" descKey="serverconfig.help_maintenance_interval" />
                         <input type="number" min={1} value={advancedDraft.maintenance_interval_hours}
@@ -1614,14 +1605,14 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
                     {/* Notifications */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim" style={{ padding: 'var(--space-4) var(--space-16)' }}>{t('serverconfig.adv_notifications')}</div>
+                    <div className="drawer-section-title font-sm dim py-4 px-16">{t('serverconfig.adv_notifications')}</div>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.adv_notif_suppress" descKey="serverconfig.help_notif_suppress" />
                         <input type="number" min={0} value={advancedDraft.notif_repeat_suppress_seconds}
                             onChange={e => setAdvancedDraft(p => ({ ...p, notif_repeat_suppress_seconds: e.target.value }))} />
                     </div>
 
-                    <div style={{ padding: 'var(--space-12) var(--space-16)' }}>
+                    <div className="py-12 px-16">
                         <SectionError msg={advancedError} />
                         <SaveRow dirty={advancedDirty} saving={advancedSaving} onSave={saveAdvanced} />
                     </div>

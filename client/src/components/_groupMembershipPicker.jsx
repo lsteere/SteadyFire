@@ -215,12 +215,12 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
                 </div>
             )}
 
-            {error && <p className="status-error" style={{ margin: 'var(--space-4) var(--space-12)' }}>{error}</p>}
+            {error && <p className="status-error my-4 mx-12">{error}</p>}
 
             {!naming && (<>
                 <div className="drawer-divider" />
                 <div className="drawer-item drawer-item--spread" onClick={openSheet}>
-                    <span className="font-md" style={{ color: 'var(--accent)' }}>{t('groups.manage')}</span>
+                    <span className="font-md text-accent">{t('groups.manage')}</span>
                 </div>
             </>)}
 

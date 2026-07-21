@@ -165,7 +165,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                 </div>
             )}
             {reasonKey && (
-                <div className="font-sm" style={{ color: 'var(--danger)' }}>{t(reasonKey)}</div>
+                <div className="font-sm text-danger">{t(reasonKey)}</div>
             )}
             {viaGroup && (
                 <div className="font-sm dim row gap-4">
@@ -173,10 +173,10 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                 </div>
             )}
             {soonestFireMs && (
-                <div className="font-sm" style={{ color: 'var(--accent)' }}>{formatHoldCountdown(soonestFireMs, t)}</div>
+                <div className="font-sm text-accent">{formatHoldCountdown(soonestFireMs, t)}</div>
             )}
             {nextFire && (
-                <div className="font-sm" style={{ color: 'var(--accent)' }}>{t('watch.next', { time: nextFire })}</div>
+                <div className="font-sm text-accent">{t('watch.next', { time: nextFire })}</div>
             )}
             {watch.description && (
                 <div className="item-desc"><span className="font-sm dim">{watch.description}</span></div>

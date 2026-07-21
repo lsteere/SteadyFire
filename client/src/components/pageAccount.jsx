@@ -130,13 +130,13 @@ export default function AccountPage({ open, send, onClose }) {
                     {!pwOpen ? (
                         <div className="drawer-item drawer-item--spread">
                             <span>{t('account.password')}</span>
-                            <button className="btn btn-secondary" style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                            <button className="btn btn-secondary font-md py-4 px-12"
                                 onClick={() => { setPwDone(false); setPwOpen(true); }}>
                                 {t('account.change_password')}
                             </button>
                         </div>
                     ) : (
-                        <form onSubmit={submitPassword} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-10)', padding: 'var(--space-4) 0' }}>
+                        <form onSubmit={submitPassword} className="col gap-10 py-4 px-0">
                             <PasswordInput
                                 placeholder={t('account.current_password')}
                                 value={current}
@@ -174,7 +174,7 @@ export default function AccountPage({ open, send, onClose }) {
                     )}
 
                     {pwDone && !pwOpen && (
-                        <div className="font-sm" style={{ color: 'var(--success)', padding: 'var(--space-2) 0' }}>
+                        <div className="font-sm text-success py-2 px-0">
                             {t('account.password_changed')}
                         </div>
                     )}
@@ -201,7 +201,7 @@ export default function AccountPage({ open, send, onClose }) {
 
                     <div className="drawer-item drawer-item--spread">
                         <span>{t('settings.sign_out')}</span>
-                        <button className="btn btn-secondary" style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                        <button className="btn btn-secondary font-md py-4 px-12"
                             onClick={() => onSignOut()}>
                             {t('settings.sign_out')}
                         </button>

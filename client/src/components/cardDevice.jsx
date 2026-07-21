@@ -109,7 +109,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                             {device.is_kit && <KitIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-4)' }} />}
                             {deviceLabel(device)}
                         </div>
-                        {locationName && <div className="dim font-md" style={{ textAlign: 'left' }}>{locationName}</div>}
+                        {locationName && <div className="dim font-md text-left">{locationName}</div>}
                         {!online && (
                             <span className="primary-value font-md">
                                 Offline{device.offline_since && <span> · {formatElapsedSince(device.offline_since)}</span>}
@@ -143,7 +143,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     parent-device chrome (per-member label / location / badges /
                     online). A multi-service DEVICE is native to its services, so
                     those stay embedded leaves (and carry per-service stars). */}
-                <div style={{ marginTop: 'var(--space-4)' }}>
+                <div className="mt-4">
                     {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => (
                         <div key={svc.endpoint_cid}>
                             {/* Divider sits OUTSIDE the padded wrapper so the per-service
@@ -258,11 +258,11 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         </div>
 
                         {locationName && (
-                            <div className="dim font-md" style={{ textAlign: 'left' }}>{locationName}</div>
+                            <div className="dim font-md text-left">{locationName}</div>
                         )}
 
                         {(bridgeStatus || !online) && (
-                            <div className="device-values-group" style={{ marginTop: 0 }}>
+                            <div className="device-values-group mt-0">
                                 {!online
                                     ? <span className="primary-value font-lg">
                                           Offline

@@ -90,10 +90,10 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                         {name}
                     </div>
 
-                    {sa?.locationName && <div className="dim font-md" style={{ textAlign: 'left' }}>{sa.locationName}</div>}
+                    {sa?.locationName && <div className="dim font-md text-left">{sa.locationName}</div>}
 
                     {sa && !online ? (
-                        <div className="device-values-group" style={{ marginTop: 0 }}>
+                        <div className="device-values-group mt-0">
                             {/* Benign offline is normal — style it like the muted
                                 timestamp line. Only warning/critical tiers stand out. */}
                             <span className={offlineWarns(sa.tier) ? 'primary-value font-lg' : 'dim font-md'}>
@@ -101,7 +101,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                             </span>
                         </div>
                     ) : (levelPct || lastChanged) && (
-                        <div className="device-values-group" style={{ marginTop: 0 }}>
+                        <div className="device-values-group mt-0">
                             <span className={`${isOn ? 'primary-value' : 'dim'} font-md`}>
                                 {levelPct && <span>{levelPct}</span>}
                                 {lastChanged && <span className="dim">{levelPct ? ' | ' : ''}{lastChanged}</span>}

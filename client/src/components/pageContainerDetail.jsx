@@ -490,10 +490,10 @@ export default function ContainerDetailPage({
                                 <AddIcon />
                             </button>
                         </div>
-                        {services.length === 0 && <p className="detail-empty" style={{ padding: 'var(--space-8) 0' }}>—</p>}
+                        {services.length === 0 && <p className="detail-empty py-8 px-0">—</p>}
                         {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => {
                             const card = (
-                                <div style={{ padding: 'var(--space-8) 0' }}>
+                                <div className="py-8 px-0">
                                 <ServiceCard
                                     svc={svc}
                                     primaryAttr={primaryAttr}

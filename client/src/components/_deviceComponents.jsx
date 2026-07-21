@@ -187,7 +187,7 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
                 ? (valueText
                     ? <span className={`${isHotValue(primaryAttr) ? 'primary-value' : 'dim'} font-md`}
                             style={{ textAlign: 'center', wordBreak: 'break-word' }}>{valueText}</span>
-                    : <span className="font-sm dim" style={{ textAlign: 'right' }}>{formatPascalCase(svc.endpoint_type_name)}</span>)
+                    : <span className="font-sm dim text-right">{formatPascalCase(svc.endpoint_type_name)}</span>)
                 : <img
                     src={src}
                     className="endpoint-icon"

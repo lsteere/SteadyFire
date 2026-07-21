@@ -184,13 +184,13 @@ export default function ScheduleManagerPage({
                 title={t('schedules.new_title')}
                 options={[
                     { value: 'do', label: (
-                        <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', textAlign: 'left' }}>
+                        <span className="col gap-2 text-left">
                             <span>{t('schedules.new_do')}</span>
                             <span className="font-sm dim">{t('schedules.new_do_desc')}</span>
                         </span>
                     ) },
                     { value: 'allow', label: (
-                        <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', textAlign: 'left' }}>
+                        <span className="col gap-2 text-left">
                             <span>{t('schedules.new_allow')}</span>
                             <span className="font-sm dim">{t('schedules.new_allow_desc')}</span>
                         </span>

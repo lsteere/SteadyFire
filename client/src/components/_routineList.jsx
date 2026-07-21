@@ -248,8 +248,8 @@ export default function RoutineList({
                             </div>
                         </div>
                         {missing && (
-                            <div style={{ paddingLeft: 'var(--space-4)' }}>
-                                <span className="font-sm" style={{ color: 'var(--palette-amber)' }}>{t('routinelist.broken_missing', { refs: missing })}</span>
+                            <div className="pl-4">
+                                <span className="font-sm text-amber">{t('routinelist.broken_missing', { refs: missing })}</span>
                             </div>
                         )}
                     </SwipeRow>

@@ -156,7 +156,7 @@ export default function CurvePicker({
             {/* Read-only preview of the selected curve's rows, so the values are
                 visible without opening the editor. */}
             {selectedCurve?.rows?.length > 0 && (
-                <div className="font-sm dim" style={{ marginTop: 'var(--space-4)' }}>
+                <div className="font-sm dim mt-4">
                     {selectedCurve.rows.map((r, i) => (
                         <div key={i}>{specLabel(r.from, settings, t)} → {r.value}%</div>
                     ))}

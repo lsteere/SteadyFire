@@ -93,7 +93,7 @@ export default function NotificationPrefsCard({ open, send }) {
     return (
         <CollapseCard title={t('notifprefs.title')} persistKey="settings-prefs">
             {loadError && (
-                <div className="drawer-item" style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>
+                <div className="drawer-item font-md text-danger">
                     {loadError}
                 </div>
             )}
@@ -107,10 +107,7 @@ export default function NotificationPrefsCard({ open, send }) {
             }}>
                 <span />
                 {CHANNELS.map(ch => (
-                    <span key={ch.key} style={{
-                        textAlign: 'center', fontSize: 'var(--font-size-md)',
-                        fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-muted)',
-                    }}>
+                    <span key={ch.key} className="font-md dim fw-semibold text-center">
                         {t(ch.labelKey)}
                     </span>
                 ))}
@@ -132,7 +129,7 @@ export default function NotificationPrefsCard({ open, send }) {
                         opacity: evt.live ? 1 : 0.5,
                     }}>
                         {/* Row label + description */}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', paddingTop: 'var(--space-4)', minWidth: 0 }}>
+                        <div className="col gap-2 min-w-0 pt-4">
                             <span className="font-md">
                                 {t(evt.labelKey)}
                                 {!evt.live && <span className="font-sm dim"> · {t('notifprefs.coming_soon')}</span>}
@@ -174,7 +171,7 @@ export default function NotificationPrefsCard({ open, send }) {
             ))}
 
             <div className="drawer-divider" />
-            <div style={{ padding: 'var(--space-8) var(--space-16)', color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>
+            <div className="font-md dim py-8 px-16">
                 Off = this kind of notification is suppressed on this channel.
                 Emergency alerts are never suppressed.
             </div>

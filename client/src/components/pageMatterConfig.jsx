@@ -30,7 +30,7 @@ import { useT }                from '../context/I18nContext.jsx';
 function RestartBadge() {
     const { t } = useT();
     return (
-        <span className="badge-warning" style={{ marginLeft: 'var(--space-8)' }}>
+        <span className="badge-warning ml-8">
             {t('matter.restart_required')}
         </span>
     );
@@ -51,7 +51,7 @@ function MiddlewareDriftBadge({ version }) {
 function SectionError({ msg }) {
     if (!msg) return null;
     return (
-        <div style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)', padding: 'var(--space-4) 0' }}>
+        <div className="font-md text-danger py-4 px-0">
             {msg}
         </div>
     );
@@ -61,11 +61,10 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
     const { t } = useT();
     if (!dirty && !restarting) return null;
     return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-12)', marginTop: 'var(--space-4)' }}>
+        <div className="row gap-12 mt-4">
             {dirty && (
                 <button
-                    className="btn btn-primary"
-                    style={{ padding: 'var(--space-4) var(--space-16)', fontSize: 'var(--font-size-md)' }}
+                    className="btn btn-primary font-md py-4 px-16"
                     onClick={onSave}
                     disabled={saving}
                 >
@@ -307,7 +306,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                 )}
 
                 {loadError && (
-                    <div className="card" style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>
+                    <div className="card font-md text-danger">
                         {loadError}
                     </div>
                 )}
@@ -338,14 +337,14 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                     </div>
 
                     {enabledDirty && (
-                        <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
+                        <div className="pt-0 px-16 pb-12">
                             <SaveRow dirty={enabledDirty} saving={matterSaving} onSave={saveEnabled} restarting={matterRestarting} />
                         </div>
                     )}
                 </div>
 
                 {!savedMatterEnabled && (
-                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', padding: 'var(--space-12) var(--space-16)', whiteSpace: 'normal' }}>
+                    <div className="card font-md ws-normal dim py-12 px-16">
                         {t('matter.disabled_notice')}
                     </div>
                 )}
@@ -389,7 +388,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         </div>
                     )}
 
-                    <div style={{ padding: '0 var(--space-16) var(--space-12)' }}>
+                    <div className="pt-0 px-16 pb-12">
                         <SectionError msg={matterError} />
                         <SaveRow dirty={matterDirty} saving={matterSaving} onSave={saveMatter} restarting={matterRestarting} />
                     </div>
@@ -410,8 +409,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     </>) : t('matter.not_set')}
                                 </span>
                                 <button
-                                    className="btn btn-secondary"
-                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                                    className="btn btn-secondary font-md py-4 px-12"
                                     onClick={() => { setWifiDraft({ ssid: '', password: '' }); setWifiError(''); setWifiEditing(true); }}
                                 >
                                     {envFlags.wifi_credentials_set ? t('matter.change') : t('matter.set')}
@@ -422,7 +420,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                             </span>
                         </div>
                     ) : (
-                        <div style={{ padding: '0 var(--space-16) var(--space-12)', display: 'flex', flexDirection: 'column', gap: 'var(--space-10)' }}>
+                        <div className="col gap-10 pt-0 px-16 pb-12">
                             <div className="col gap-6">
                                 <span className="dim font-sm">{t('matter.ssid_label')}</span>
                                 <input
@@ -442,16 +440,14 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                             </div>
                             <div style={{ display: 'flex', gap: 'var(--space-8)' }}>
                                 <button
-                                    className="btn btn-primary"
-                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                                    className="btn btn-primary font-md py-4 px-12"
                                     onClick={saveWifi}
                                     disabled={wifiSaving || !wifiDraft.ssid.trim() || !wifiDraft.password.trim()}
                                 >
                                     {wifiSaving ? '…' : t('common.save')}
                                 </button>
                                 <button
-                                    className="btn btn-secondary"
-                                    style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                                    className="btn btn-secondary font-md py-4 px-12"
                                     onClick={() => { setWifiEditing(false); setWifiDraft({ ssid: '', password: '' }); setWifiError(''); }}
                                     disabled={wifiSaving}
                                 >
@@ -505,16 +501,14 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                 />
                                 <div style={{ display: 'flex', gap: 'var(--space-8)' }}>
                                     <button
-                                        className="btn btn-primary"
-                                        style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                                        className="btn btn-primary font-md py-4 px-12"
                                         onClick={saveThread}
                                         disabled={threadSaving || !threadDraft.trim()}
                                     >
                                         {threadSaving ? '…' : t('common.save')}
                                     </button>
                                     <button
-                                        className="btn btn-secondary"
-                                        style={{ padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
+                                        className="btn btn-secondary font-md py-4 px-12"
                                         onClick={() => { setThreadEditing(false); setThreadDraft(''); setThreadError(''); setThreadPermErr(false); }}
                                         disabled={threadSaving}
                                     >
@@ -529,7 +523,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', width: '100%',
                                 background: 'var(--bg)', border: '1px solid var(--border)',
                                 borderRadius: 'var(--radius-md)', padding: 'var(--space-10) var(--space-12)', fontSize: 'var(--font-size-md)' }}>
-                                <span style={{ color: 'var(--danger)' }}>
+                                <span className="text-danger">
                                     {t('matter.perm_denied')}
                                 </span>
                                 <div className="row">
@@ -538,8 +532,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                         {otbrSudoCmd}
                                     </code>
                                     <button
-                                        className="btn btn-secondary"
-                                        style={{ padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-md)', flexShrink: 0 }}
+                                        className="btn btn-secondary font-md shrink-0 py-2 px-10"
                                         onClick={() => navigator.clipboard.writeText(otbrSudoCmd)}
                                     >
                                         {t('common.copy')}

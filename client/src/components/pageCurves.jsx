@@ -103,7 +103,7 @@ export default function CurvesPage({ open, active = true, send, onClose, onOpenC
                     <>
                         <p>{t('common.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('common.delete_q2')}</p>
                         {deleteImpacts.services?.length > 0 && (
-                            <div style={{ marginTop: 'var(--space-12)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' }}>
+                            <div className="font-md dim mt-12">
                                 <p><strong>{t('curves.used_by')}</strong></p>
                                 <p>{t('curves.used_by_count', { count: deleteImpacts.services.length })}</p>
                             </div>

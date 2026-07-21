@@ -67,11 +67,11 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
             background: 'var(--bg)',
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 360 }}>
-                <div style={{ textAlign: 'center', marginBottom: 'var(--space-24)' }}>
+                <div className="text-center mb-24">
                     <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
                         RapidFyer
                     </div>
-                    <div style={{ color: 'var(--text-muted)', marginTop: 'var(--space-4)', fontSize: 'var(--font-size-md)' }}>
+                    <div className="font-md dim mt-4">
                         {t('app.tagline')}
                     </div>
                 </div>
@@ -96,13 +96,12 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                         />
                     )}
                     {error && (
-                        <div style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>{error}</div>
+                        <div className="font-md text-danger">{error}</div>
                     )}
                     <button
                         type="submit"
-                        className="btn btn-primary"
+                        className="btn btn-primary mt-4"
                         disabled={loading || !email.trim() || (!bootstrap && !password)}
-                        style={{ marginTop: 'var(--space-4)' }}
                     >
                         {loading ? t('login.submitting') : t('login.submit')}
                     </button>
@@ -110,11 +109,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
 
                 {/* Language picker — proves the full switch loop end to end.
                     Persists via changeLang → localStorage. */}
-                <div style={{
-                    marginTop: 'var(--space-16)', display: 'flex', alignItems: 'center',
-                    justifyContent: 'center', gap: 'var(--space-8)',
-                    color: 'var(--text-muted)', fontSize: 'var(--font-size-md)',
-                }}>
+                <div className="font-md row center-x dim mt-16">
                     <label htmlFor="login-lang">{t('lang.label')}</label>
                     <select
                         id="login-lang"

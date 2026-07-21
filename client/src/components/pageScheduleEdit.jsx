@@ -118,7 +118,7 @@ function FrameList({ frames, onChange, settings }) {
                     )}
                 </div>
             ))}
-            <button className="btn btn-secondary" style={{ marginTop: 'var(--space-6)' }}
+            <button className="btn btn-secondary mt-6"
                 onClick={() => onChange([...frames, emptyFrame()])}>
                 {t('schededit.add_frame')}
             </button>
@@ -378,8 +378,8 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                         <div className="section-header">
                             <div className="name font-lg dim">
                                 {t('schededit.active_times')}
-                                <button className="btn btn-icon btn-icon--small" title={t('schededit.add_days')}
-                                    style={{ marginLeft: 'var(--space-6)' }} onClick={addGroup}><AddIcon /></button>
+                                <button className="btn btn-icon btn-icon--small ml-6" title={t('schededit.add_days')}
+ onClick={addGroup}><AddIcon /></button>
                             </div>
                         </div>
 
@@ -400,7 +400,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                         <div className="drawer-body">
                                             {isOpen && (
                                                 <div className="editor-form">
-                                                    <h4 style={{ marginBottom: 'var(--space-6)' }}>{t('schededit.days_times')}</h4>
+                                                    <h4 className="mb-6">{t('schededit.days_times')}</h4>
                                                     <div className="field">
                                                         <label className="dim">{t('schededit.on_days')}</label>
                                                         <DayChips value={g.days} mutedMask={mutedFor(i)} onToggle={bit => toggleDay(i, bit)} />
@@ -434,8 +434,8 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                         <div className="section-header">
                             <div className="name font-lg dim">
                                 {t('schededit.special_dates_section')}
-                                <button className="btn btn-icon btn-icon--small" title={t('schededit.add_special')}
-                                    style={{ marginLeft: 'var(--space-6)' }} onClick={() => setHolidaySheet(true)}><AddIcon /></button>
+                                <button className="btn btn-icon btn-icon--small ml-6" title={t('schededit.add_special')}
+ onClick={() => setHolidaySheet(true)}><AddIcon /></button>
                             </div>
                         </div>
 
@@ -458,7 +458,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                         <div className="drawer-body">
                                             {isOpen && (
                                                 <div className="editor-form">
-                                                    <h4 style={{ marginBottom: 'var(--space-6)' }}>{specialLabel(s.recurrence, t)}</h4>
+                                                    <h4 className="mb-6">{specialLabel(s.recurrence, t)}</h4>
 
                                                     {s.recurrence.type === 'holiday' && (
                                                         <div className="field">
@@ -509,7 +509,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                     {/* ── Preview ── */}
                     <div className="separator-line">
                         <label className="font-lg dim">{t('schededit.preview')}</label>
-                        <div style={{ marginTop: 'var(--space-6)' }}>
+                        <div className="mt-6">
                             {previewRows.map(r => (
                                 <div key={r.label} style={{ display: 'flex', gap: 'var(--space-10)', padding: 'var(--space-2) 0' }}>
                                     <span style={{ width: 28, fontWeight: 'var(--font-weight-semibold)' }}>{t(r.label)}</span>
@@ -517,7 +517,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                 </div>
                             ))}
                             {specials.length > 0 && (
-                                <p className="font-sm dim" style={{ marginTop: 'var(--space-6)' }}>
+                                <p className="font-sm dim mt-6">
                                     + {specials.map(s => specialLabel(s.recurrence, t)).join(', ')}
                                 </p>
                             )}

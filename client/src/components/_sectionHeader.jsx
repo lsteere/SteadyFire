@@ -16,7 +16,7 @@
 
 export default function SectionHeader({ title, children }) {
     return (
-        <div className="drawer-section-title" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', marginBottom: 0 }}>
+        <div className="drawer-section-title row mb-0">
             <span className="font-lg dim">{title}</span>
             {children}
         </div>

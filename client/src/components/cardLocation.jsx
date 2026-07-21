@@ -36,7 +36,7 @@ function LocName({ name, count = 0, showArrow, arrowOpen = false, onTap, onRenam
     return (
         <span className={className} style={{ display: 'inline-flex', alignItems: 'center', ...style }} title={t('location.long_press_rename')} {...longPress}>
             {name}
-            {count > 0 && <span className="count-badge" style={{ marginLeft: 'var(--space-6)' }}>{count}</span>}
+            {count > 0 && <span className="count-badge ml-6">{count}</span>}
             {showArrow && (
                 <span className={`${styles.drillArrow}${arrowOpen ? ` ${styles.arrowOpen}` : ''}`}><ChevyRightIcon /></span>
             )}
@@ -478,8 +478,8 @@ export default function CardLocation({
                     title={t('location.delete_title')}
                     body={pendingDelete.nodes.length > 0
                         ? <>
-                            <p style={{ marginBottom: 'var(--space-8)' }}>{t('location.delete_devices_warn')}</p>
-                            <ul style={{ paddingLeft: 'var(--space-16)', marginBottom: 'var(--space-8)' }}>
+                            <p className="mb-8">{t('location.delete_devices_warn')}</p>
+                            <ul className="pl-16 mb-8">
                                 {pendingDelete.nodes.map(n => <li key={n.node_cid}>{n.display_name}</li>)}
                             </ul>
                           </>

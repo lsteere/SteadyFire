@@ -40,7 +40,7 @@ function resolveInputType(type) {
 function AttrInput({ inputType, value, onChange, min, max, step, options, disabled, placeholder }) {
     if (inputType === 'boolean') {
         return (
-            <label className="toggle-switch" style={{ marginTop: 'var(--space-2)' }}>
+            <label className="toggle-switch mt-2">
                 <input
                     type="checkbox"
                     checked={value === 'true' || value === true}

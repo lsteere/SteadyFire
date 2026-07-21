@@ -98,7 +98,7 @@ export default function CurveEditor({
                 <div className="name font-lg dim">
                     {title}
                     {!form && (
-                        <button className="btn btn-icon btn-icon--small" onClick={openAdd} title={t('curve.add_time')} style={{ marginLeft: 'var(--space-6)' }}>
+                        <button className="btn btn-icon btn-icon--small ml-6" onClick={openAdd} title={t('curve.add_time')}>
                             <AddIcon />
                         </button>
                     )}
@@ -130,7 +130,7 @@ export default function CurveEditor({
                 <div className="drawer--inline open"><div className="drawer-body">{renderForm()}</div></div>
             )}
 
-            {sortedRows.length > 1 && <p className="font-sm dim" style={{ marginTop: 'var(--space-6)' }}>{t('curve.wrap_hint')}</p>}
+            {sortedRows.length > 1 && <p className="font-sm dim mt-6">{t('curve.wrap_hint')}</p>}
         </div>
     );
 }

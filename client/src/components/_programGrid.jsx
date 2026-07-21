@@ -90,8 +90,8 @@ export default function ProgramGrid({
             <div className="section-header">
                 <div className="name font-lg dim">
                     {t('program.label')}
-                    <button className="btn btn-icon btn-icon--small" title={t('program.add_time')}
-                        onClick={addRow} style={{ marginLeft: 'var(--space-6)' }}><AddIcon /></button>
+                    <button className="btn btn-icon btn-icon--small ml-6" title={t('program.add_time')}
+                        onClick={addRow}><AddIcon /></button>
                 </div>
             </div>
 
@@ -105,7 +105,7 @@ export default function ProgramGrid({
                             <div className="item-header">
                                 <span className="font-md flex-1 pointer"
                                     onClick={() => setExpandedKey(open ? null : row._key)}>
-                                    <span style={{ color: 'var(--accent)', fontWeight: 'var(--font-weight-semibold)' }}>{timeSummary(row)}</span>
+                                    <span className="fw-semibold text-accent">{timeSummary(row)}</span>
                                     {' → '}{runSummary(row)}
                                     {daysSummary(row.days) && <span className="font-sm dim"> · {daysSummary(row.days)}</span>}
                                 </span>
@@ -126,7 +126,7 @@ export default function ProgramGrid({
                                             <label className="dim">{t('program.on_days')}</label>
                                             <DayChips value={row.days}
                                                 onToggle={bit => patchRow(row._key, { days: row.days ^ bit })} />
-                                            <p className="font-sm dim" style={{ marginTop: 'var(--space-4)' }}>{t('program.days_hint')}</p>
+                                            <p className="font-sm dim mt-4">{t('program.days_hint')}</p>
                                         </div>
 
                                         {/* This row's own Run (per-source override of the watch default) */}

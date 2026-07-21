@@ -185,7 +185,7 @@ export default function ModeBar({
                     <>
                         <p>{t('modebar.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('modebar.delete_q2')}</p>
                         {deleteImpacts.watches?.length > 0 && (
-                            <div style={{ marginTop: 'var(--space-12)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' }}>
+                            <div className="font-md dim mt-12">
                                 <p><strong>{t('modebar.watches_suppressed')}</strong></p>
                                 <ul>{deleteImpacts.watches.map(tr => <li key={tr.watch_cid}>{tr.name}</li>)}</ul>
                             </div>

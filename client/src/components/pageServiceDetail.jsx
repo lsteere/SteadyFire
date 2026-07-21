@@ -914,7 +914,7 @@ export default function ServiceDetailPage({
                     <div className={styles.locationContent}>
                         <span className="font-lg dim">{locPath || t('detail.not_assigned')}</span>
                     </div>
-                    {identifying && <span className="font-sm" style={{ color: 'var(--accent)' }}>{identifySecs}s</span>}
+                    {identifying && <span className="font-sm text-accent">{identifySecs}s</span>}
                 </div>
 
                 {/* "How important is this service?" (offline tier) now lives as the
@@ -1092,8 +1092,7 @@ export default function ServiceDetailPage({
                                     <div className="font-md row dim">
                                         <span>{t('detail.countdown')}: {formatCountdown(adhocTimer.fire_at, t)}</span>
                                         <button
-                                            className="btn btn-secondary"
-                                            style={{ fontSize: 'var(--font-size-sm)', padding: 'var(--space-2) var(--space-8)' }}
+                                            className="btn btn-secondary font-sm py-2 px-8"
                                             onClick={() => handleCancelTimer(adhocTimer.timer_cid)}
                                         >
                                             {t('common.cancel')}
@@ -1102,7 +1101,7 @@ export default function ServiceDetailPage({
                                 </div>
                             </div>
                         ) : (
-                            <div style={{ padding: 'var(--space-8) var(--space-16) var(--space-12)', display: 'flex', flexDirection: 'column', gap: 'var(--space-10)' }}>
+                            <div className="col gap-10 pt-8 px-16 pb-12">
 
                                 <div className="font-md row wrap gap-6">
                                     {t('detail.timer_turn')}
@@ -1158,7 +1157,7 @@ export default function ServiceDetailPage({
                 )}
 
                 {/* Bars stack — Watches, Events */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-12)', padding: 'var(--space-12)' }}>
+                <div className="col gap-12 p-12">
 
                 {/* Active Timers — same card as the home page, filtered to this
                     device: adhoc/override timers, hold-watch countdowns, and
@@ -1297,7 +1296,7 @@ export default function ServiceDetailPage({
                             expanded={deviceSettingsOpen}
                             onToggle={() => setDeviceSettingsOpen(o => !o)}
                             headerRight={
-                                <span style={{ marginLeft: 'auto' }}>
+                                <span className="ml-auto">
                                     <HelpButton title={t('help.settings.title')}>
                                         <HelpBody lead={t('help.settings.lead')}>
                                             <HelpItem term={t('detail.when_offline')}       desc={t('help.settings.offline')} />

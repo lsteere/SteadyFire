@@ -317,8 +317,7 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
                 )}
                 {editing ? (
                     <input
-                        className="row-name-input"
-                        style={{ flex: 1, marginTop: 0 }}
+                        className="row-name-input flex-1 mt-0"
                         autoFocus
                         value={titleDraft}
                         onChange={e => setTitleDraft(e.target.value)}

@@ -241,7 +241,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                         ? <NameInput value={r.role_name} onChange={v => renameRole(r.role_name, v)} placeholder={t('securitypolicy.role_name')} />
                                         : <span className="name font-lg">{r.role_name}</span>}
                                     {!rolesInUse.has(r.role_name) && (
-                                        <button className="btn btn-secondary" style={{ fontSize: 'var(--font-size-sm)', padding: 'var(--space-2) var(--space-10)', flexShrink: 0 }}
+                                        <button className="btn btn-secondary font-sm shrink-0 py-2 px-10"
                                             onClick={() => setDeleteRoleName(r.role_name)}>
                                             {t('common.delete')}
                                         </button>
@@ -299,7 +299,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                         <div style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'break-word' }}>
                                             <div className="name">{command}</div>
                                             {!knownSet.has(command) && (
-                                                <div className="font-sm" style={{ color: 'var(--warning-fg)' }}>
+                                                <div className="font-sm text-warning">
                                                     ⚠ {t('securitypolicy.no_handler')}
                                                 </div>
                                             )}

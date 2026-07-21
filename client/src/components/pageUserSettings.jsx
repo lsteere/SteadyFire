@@ -175,7 +175,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
                             <span className="dim font-sm" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {s.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}
                             </span>
-                            <button className="btn" style={{ padding: 'var(--space-2) var(--space-10)', fontSize: 'var(--font-size-md)' }} onClick={() => setTzPickerOpen(true)}>
+                            <button className="btn font-md py-2 px-10" onClick={() => setTzPickerOpen(true)}>
                                 {t('common.edit')}
                             </button>
                         </span>
