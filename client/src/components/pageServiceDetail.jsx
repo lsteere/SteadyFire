@@ -1078,7 +1078,7 @@ export default function ServiceDetailPage({
                         {adhocTimer ? (
                             <div className="drawer-item drawer-item--spread">
                                 <div>
-                                    <div style={{ fontSize: 'var(--font-size-md)' }}>
+                                    <div className="font-md">
                                         {t('detail.timer_turns_at', {
                                             action: adhocTimer.action,
                                             time: new Date(adhocTimer.fire_at).toLocaleTimeString(undefined, {
@@ -1089,7 +1089,7 @@ export default function ServiceDetailPage({
                                             }),
                                         })}
                                     </div>
-                                    <div style={{ fontSize: 'var(--font-size-md)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                                    <div className="font-md row dim">
                                         <span>{t('detail.countdown')}: {formatCountdown(adhocTimer.fire_at, t)}</span>
                                         <button
                                             className="btn btn-secondary"

@@ -325,7 +325,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                     {commonCids.length > 0 && (
                         <CollapseCard title={t('devicecatalog.common_clusters')}
                             persistKey={`devcat.${activeProtocol}.common`}>
-                            <div className="drawer-item"><span className="dim font-sm" style={{ whiteSpace: 'normal' }}>
+                            <div className="drawer-item"><span className="dim font-sm ws-normal">
                                 {t('devicecatalog.common_clusters_hint')}
                             </span></div>
                             {commonCids.map(cid => (
@@ -392,8 +392,8 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                             const attrOpts = meta.attrsByCluster[`${ty.protocol}/${et.primary_cluster_id}`] ?? [];
                                             if (!attrOpts.length) return null;
                                             return ['primary_attribute_id', 'identity_attribute_id'].map(col => (
-                                                <label key={col} className="drawer-item"
-                                                    style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-4)' }}>
+                                                <label key={col} className="drawer-item drawer-item--stack"
+>
                                                     <span className="dim">{t(`devicecatalog.${col}`)}</span>
                                                     <select value={et[col] ?? 0}
                                                         style={{ alignSelf: 'stretch' }}
@@ -411,9 +411,9 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                         {/* ── Attributes, grouped by cluster (common ones excluded) ── */}
                                         {hasAttrRows && <>
                                             <div className="drawer-divider" />
-                                            <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-2)' }}>
+                                            <div className="drawer-item drawer-item--stack">
                                                 <span className="name font-md">{t('devicecatalog.attributes')}</span>
-                                                <span className="dim font-sm" style={{ whiteSpace: 'normal' }}>{t('devicecatalog.telemetry_hint')}</span>
+                                                <span className="dim font-sm ws-normal">{t('devicecatalog.telemetry_hint')}</span>
                                             </div>
                                             {clusters.map(cid => (
                                                 <ClusterSection key={cid} protocol={ty.protocol} cid={cid}
@@ -424,7 +424,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                         {/* Point at the pinned card when some (or all) of this
                                             type's attributes live under a common cluster. */}
                                         {hasCommon && (
-                                            <div className="drawer-item"><span className="dim font-sm" style={{ whiteSpace: 'normal' }}>
+                                            <div className="drawer-item"><span className="dim font-sm ws-normal">
                                                 {t('devicecatalog.see_common_clusters')}
                                             </span></div>
                                         )}

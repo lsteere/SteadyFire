@@ -73,7 +73,7 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
                 </button>
             )}
             {restarting && (
-                <span className="text-warning" style={{ fontSize: 'var(--font-size-md)' }}>
+                <span className="text-warning font-md">
                     {t('matter.restarting')}
                 </span>
             )}
@@ -301,7 +301,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
             <main className="card-grid">
 
                 {loading && (
-                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>
+                    <div className="card font-md dim">
                         {t('common.loading')}
                     </div>
                 )}
@@ -333,7 +333,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         </span>
                     </label>
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
+                    <div className="drawer-item font-md ws-normal dim">
                         {t('matter.enable_hint')}
                     </div>
 
@@ -358,23 +358,23 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         {t('matter.server_section')} {matterDirty && <RestartBadge />}
                     </div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
+                    <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('matter.server_url')}</span>
                         <input
                             type="text"
                             value={matterDraft.matterServerUrl ?? ''}
                             onChange={e => setMatterDraft(prev => ({ ...prev, matterServerUrl: e.target.value }))}
                         />
-                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
+                        <span className="font-md ws-normal dim">
                             {t('matter.server_url_hint')}
                         </span>
                     </div>
 
                     {(matterVersions.server || matterVersions.lib) && (
-                        <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-4)' }}>
+                        <div className="drawer-item drawer-item--stack">
                             <span className="dim font-sm">{t('matter.versions')}</span>
                             {matterVersions.server && (
-                                <span style={{ fontSize: 'var(--font-size-md)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-8)', flexWrap: 'wrap' }}>
+                                <span className="font-md row wrap dim">
                                     <span>matterjs-server &nbsp;<strong>{matterVersions.server}</strong></span>
                                     {matterVersions.updateAvailable && matterVersions.recommended && (
                                         <MiddlewareDriftBadge version={matterVersions.recommended} />
@@ -382,7 +382,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                 </span>
                             )}
                             {matterVersions.lib && (
-                                <span style={{ fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' }}>
+                                <span className="font-md dim">
                                     matter.js &nbsp;<strong>{matterVersions.lib}</strong>
                                 </span>
                             )}
@@ -400,10 +400,10 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                     <div className="drawer-section-title">{t('matter.wifi_section')}</div>
 
                     {!wifiEditing ? (
-                        <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
+                        <div className="drawer-item drawer-item--stack">
                             <span className="dim font-sm">{t('matter.credentials')}</span>
                             <div className="row gap-10">
-                                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                                <span className="font-md col gap-2 flex-1 dim">
                                     {envFlags.wifi_credentials_set ? (<>
                                         {envFlags.wifi_ssid && <span>SSID: <strong>{envFlags.wifi_ssid}</strong></span>}
                                         <span>PWD: ●●●●●●●●</span>
@@ -417,7 +417,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     {envFlags.wifi_credentials_set ? t('matter.change') : t('matter.set')}
                                 </button>
                             </div>
-                            <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
+                            <span className="font-md ws-normal dim">
                                 {t('matter.wifi_hint')}
                             </span>
                         </div>
@@ -467,12 +467,12 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                 <div className="card">
                     <div className="drawer-section-title">{t('matter.thread_section')}</div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-8)' }}>
+                    <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('matter.dataset_label')}</span>
 
                         {!threadEditing ? (
                             <div className="col gap-6 w-full">
-                                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>
+                                <span className="font-md dim">
                                     {envFlags.thread_credentials_set ? t('matter.set_masked') : t('matter.not_set')}
                                 </span>
                                 <div className="col items-start">
@@ -548,7 +548,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                             </div>
                         )}
 
-                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
+                        <span className="font-md ws-normal dim">
                             {t('matter.thread_hint')}
                         </span>
                     </div>

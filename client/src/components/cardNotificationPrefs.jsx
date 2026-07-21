@@ -133,7 +133,7 @@ export default function NotificationPrefsCard({ open, send }) {
                     }}>
                         {/* Row label + description */}
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', paddingTop: 'var(--space-4)', minWidth: 0 }}>
-                            <span style={{ fontSize: 'var(--font-size-md)' }}>
+                            <span className="font-md">
                                 {t(evt.labelKey)}
                                 {!evt.live && <span className="font-sm dim"> · {t('notifprefs.coming_soon')}</span>}
                             </span>

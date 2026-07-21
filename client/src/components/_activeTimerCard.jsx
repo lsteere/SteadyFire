@@ -151,7 +151,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                     >
                         <div className="min-w-0">
                             <div className="name font-lg">{item.title}</div>
-                            <div className="font-sm dim" style={{ whiteSpace: 'normal' }}>{item.subtitle}</div>
+                            <div className="font-sm dim ws-normal">{item.subtitle}</div>
                         </div>
                         {/* Cancel/release is policy-gated per row — the three row
                             kinds route to different commands (timer.cancel /

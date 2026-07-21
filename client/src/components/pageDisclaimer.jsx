@@ -80,10 +80,7 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                     </div>
                 </div>
 
-                <label style={{
-                    display: 'flex', alignItems: 'flex-start', gap: 'var(--space-8)',
-                    fontSize: 'var(--font-size-md)', color: 'var(--text-bright)', cursor: 'pointer',
-                }}>
+                <label className="font-md row items-start pointer bright">
                     <input
                         type="checkbox"
                         checked={checked}

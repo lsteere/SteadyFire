@@ -186,7 +186,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
             <main className="card-grid">
 
                 {loading && (
-                    <div className="card" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>
+                    <div className="card font-md dim">
                         {t('common.loading')}
                     </div>
                 )}
@@ -218,7 +218,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                         </span>
                     </label>
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
+                    <div className="drawer-item font-md ws-normal dim">
                         {t('yolink.enable_hint')}
                     </div>
                 </div>
@@ -227,7 +227,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                 <div className="card">
                     <div className="drawer-section-title">{t('yolink.credentials_section')}</div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
+                    <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('yolink.uac_id_label')}</span>
                         <input
                             type="text"
@@ -238,11 +238,11 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                         />
                     </div>
 
-                    <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
+                    <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('yolink.uac_secret_label')}</span>
                         {!secretChanging ? (
                             <div className="row gap-10 w-full">
-                                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', flex: 1 }}>
+                                <span className="font-md flex-1 dim">
                                     {secretIsSet ? t('yolink.set_masked') : t('yolink.not_set')}
                                 </span>
                                 <button
@@ -273,7 +273,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                         )}
                     </div>
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
+                    <div className="drawer-item font-md ws-normal dim">
                         {t('yolink.credentials_hint')}
                     </div>
                 </div>
@@ -287,7 +287,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                         { key: 'token_url', label: t('yolink.token_url') },
                         { key: 'mqtt_url',  label: t('yolink.mqtt_url')  },
                     ].map(({ key, label }) => (
-                        <div key={key} className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
+                        <div key={key} className="drawer-item drawer-item--stack">
                             <span className="dim font-sm">{label}</span>
                             <input
                                 type="text"
@@ -298,7 +298,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                         </div>
                     ))}
 
-                    <div className="drawer-item" style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', whiteSpace: 'normal' }}>
+                    <div className="drawer-item font-md ws-normal dim">
                         {t('yolink.endpoints_hint')}
                     </div>
                 </div>
@@ -321,7 +321,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                     </button>
                                 )}
                                 {restarting && (
-                                    <span className="text-warning" style={{ fontSize: 'var(--font-size-md)' }}>
+                                    <span className="text-warning font-md">
                                         {t('matter.restarting')}
                                     </span>
                                 )}

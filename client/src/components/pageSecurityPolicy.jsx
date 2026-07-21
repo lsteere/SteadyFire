@@ -266,7 +266,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                         <span className="toggle-slider" />
                                     </span>
                                 </label>
-                                <div className="drawer-item" style={{ cursor: 'pointer', flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-4)' }}
+                                <div className="drawer-item drawer-item--stack"
                                     onClick={() => setGrantsSheetRole(r.role_name)}>
                                     <span className="dim">{t('securitypolicy.grants')}</span>
                                     {/* .drawer-item is nowrap by default — this list is
