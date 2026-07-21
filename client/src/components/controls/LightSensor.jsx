@@ -53,7 +53,7 @@ export default function LightSensorControl({ service, online, iconHeight = 95 })
                             transform:     'translate(-50%, -50%)',
                             color:         OVERLAY.color,
                             fontSize:      getFontSize(),
-                            fontWeight:    'var(--font-weight-semibold)',
+                            fontWeight:    600,
                             pointerEvents: 'none',
                         }}
                     >

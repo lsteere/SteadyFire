@@ -46,7 +46,7 @@ export default function DimmableLightControl({
             {/* ── On/Off toggle ── */}
             {onOffCluster && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 'var(--space-12) 0 var(--space-8)' }}>
-                    <span className="font-lg" style={{ fontWeight: 'var(--font-weight-medium)' }}>{isOn ? 'On' : 'Off'}</span>
+                    <span className="font-lg" style={{ fontWeight: 500 }}>{isOn ? 'On' : 'Off'}</span>
                     <label className="toggle-switch">
                         <input
                             type="checkbox"
