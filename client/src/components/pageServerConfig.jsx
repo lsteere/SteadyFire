@@ -1012,8 +1012,8 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 onClick={() => { setBtAdapter(idx); setBtError(''); setBtSetupErr(false); setBtPermErr(false); }}
                                 style={{
                                     flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-2)', cursor: 'pointer',
-                                    background:  isSelected ? 'rgba(var(--primary-rgb, 99,102,241),0.08)' : 'transparent',
-                                    borderLeft:  isSelected ? '3px solid var(--primary-value, #6366f1)' : '3px solid transparent',
+                                    background:  isSelected ? 'var(--accent-bg)' : 'transparent',
+                                    borderLeft:  isSelected ? '3px solid var(--accent)' : '3px solid transparent',
                                     paddingLeft: 'var(--space-12)',
                                 }}
                             >
@@ -1021,9 +1021,9 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{adapter.name}</span>
                                     <span style={{
                                         fontSize: '0.75rem', fontWeight: 600,
-                                        color:      adapter.up ? 'var(--success, #16a34a)' : 'var(--text-muted)',
-                                        background: adapter.up ? 'rgba(22,163,74,0.1)'     : 'transparent',
-                                        border:     `1px solid ${adapter.up ? 'rgba(22,163,74,0.3)' : 'var(--border)'}`,
+                                        color:      adapter.up ? 'var(--success)'    : 'var(--text-muted)',
+                                        background: adapter.up ? 'var(--success-bg)' : 'transparent',
+                                        border:     `1px solid ${adapter.up ? 'var(--success-border)' : 'var(--border)'}`,
                                         borderRadius: 'var(--radius-sm)', padding: 'var(--space-2) var(--space-6)',
                                     }}>
                                         {adapter.up ? 'UP' : 'DOWN'}

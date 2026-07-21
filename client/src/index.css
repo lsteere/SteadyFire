@@ -22,6 +22,9 @@
 :root {
     /* Neutrals */
     --palette-white:        rgba(255, 255, 255, 1);
+    --palette-white-a20:    rgba(255, 255, 255, 0.2);   /* translucent white — decorations on a colour fill */
+    --palette-white-a60:    rgba(255, 255, 255, 0.6);
+    --palette-white-a85:    rgba(255, 255, 255, 0.85);
     --palette-black:        rgba(0, 0, 0, 1);
     --palette-gray-50:      rgba(248, 249, 250, 1);
     --palette-gray-100:     rgba(240, 240, 240, 1);
@@ -40,6 +43,8 @@
 
     /* Green */
     --palette-green-bright: rgba(76, 175, 80, 1);
+    --palette-green-a10:    rgba(76, 175, 80, 0.1);   /* success tint — fill   */
+    --palette-green-a30:    rgba(76, 175, 80, 0.3);   /* success tint — border */
     --palette-green-mid:    rgba(34, 68, 34, 1);
     --palette-green-dim:    rgba(27, 58, 27, 1);
     --palette-green-light:  rgba(232, 245, 233, 1);
@@ -58,10 +63,12 @@
 
     /* Blue */
     --palette-blue-bright:  rgba(0, 140, 255, 1);
+    --palette-blue-a08:     rgba(0, 140, 255, 0.08);  /* accent tint — selected-row fill */
     --palette-blue-mid:     rgba(25, 118, 210, 1);
     --palette-blue-dim:     rgba(42, 58, 74, 1);
     --palette-blue-light:   rgba(227, 242, 253, 1);
     --palette-blue-light2:  rgba(187, 222, 251, 1);
+    --palette-chart-blue:   rgba( 91, 155, 213, 1);   /* #5b9bd5 — telemetry series */
 
     /* Teal — Matter protocol color */
     --palette-teal:         rgba(0, 200, 190, 1);
@@ -76,6 +83,7 @@
     --palette-amber-dark:   rgba(255, 143, 0, 1);
     --palette-amber-bg:     rgba(255, 183, 77, 0.13);
     --palette-amber-border: rgba(255, 183, 77, 0.60);
+    --palette-amber-wash:   rgba(255, 183, 77, 0.07);  /* faint tint — broken routine/watch rows */
 
     /* Amber — warning-sticker ramp (distinct hue: dark text on a pale fill).
        Reads as an informational badge on both dark and light surfaces. */
@@ -83,13 +91,24 @@
     --palette-amber-100:    rgba(254, 243, 199, 1);   /* #fef3c7 — fill   */
     --palette-amber-300:    rgba(252, 211, 77, 1);    /* #fcd34d — border */
 
+    /* Status pips — color-impaired-safe, theme-independent (sage=up, red=down,
+       amber=degraded, slate=n/a); shared by the subsystem strip + Thread badge. */
+    --palette-sage:         rgba(156, 175, 136, 1);   /* #9caf88 */
+    --palette-red-vivid:    rgba(229,  72,  77, 1);   /* #e5484d */
+    --palette-amber-vivid:  rgba(245, 165,  36, 1);   /* #f5a524 */
+    --palette-slate:        rgba( 90,  97, 105, 1);   /* #5a6169 */
+    --palette-ink:          rgba( 16,  19,  22, 1);   /* #101316 — dark glyph on a light pip */
+    --palette-ink-light:    rgba(207, 211, 214, 1);   /* #cfd3d6 — glyph on the slate pip */
+
     /* Silver */
     --palette-silver:       rgba(204, 204, 204, 1);
 
     /* Overlays */
-    --palette-overlay:      rgba(0, 0, 0, 0.70);
-    --palette-shadow:       rgba(0, 0, 0, 0.40);
-    --palette-shadow-light: rgba(0, 0, 0, 0.12);
+    --palette-overlay:       rgba(0, 0, 0, 0.70);
+    --palette-overlay-light: rgba(0, 0, 0, 0.50);   /* lighter dim — bottom sheet over content */
+    --palette-shadow:        rgba(0, 0, 0, 0.40);
+    --palette-shadow-mid:    rgba(0, 0, 0, 0.25);   /* floating-panel elevation */
+    --palette-shadow-light:  rgba(0, 0, 0, 0.12);
 }
 
 /* ============================================================
@@ -111,6 +130,10 @@
     --text-bright:      var(--palette-white);
     --text-muted:       var(--palette-gray-400);
     --text-on-accent:   var(--palette-white);
+    /* White decorations drawn ON a saturated colour fill (pairs with --text-on-accent) */
+    --on-accent-fill:   var(--palette-white-a20);
+    --on-accent-border: var(--palette-white-a60);
+    --on-accent-strong: var(--palette-white-a85);
 
     /* ── Status — online ── */
     --online:           var(--palette-green-bright);
@@ -121,6 +144,14 @@
     --offline:          var(--palette-red-bright);
     --offline-badge-bg: var(--palette-red-dim);
     --card-offline:     var(--palette-red-mid);
+
+    /* ── Status pips (subsystem strip; color-impaired-safe locked scheme) ── */
+    --status-up:        var(--palette-sage);
+    --status-down:      var(--palette-red-vivid);
+    --status-degraded:  var(--palette-amber-vivid);
+    --status-off:       var(--palette-slate);
+    --status-ink-dark:  var(--palette-ink);        /* glyph on a light pip (up/degraded) */
+    --status-ink-mut:   var(--palette-ink-light);  /* glyph on the slate (n/a) pip        */
 
     /* ── Card tint — benign offline (muted grey, not an alarm) ── */
     --card-benign-bg:          var(--palette-gray-800);
@@ -137,10 +168,16 @@
     /* ── Accent (primary action color) ── */
     --accent:           var(--palette-blue-bright);
     --accent-hover:     var(--palette-blue-mid);
+    --accent-bg:        var(--palette-blue-a08);   /* translucent accent — selected/active row */
 
     /* ── Danger ── */
     --danger:           var(--palette-red-dark);
     --danger-hover:     var(--palette-red-darker);
+
+    /* ── Success (positive confirmation / UP state) ── */
+    --success:          var(--palette-green-bright);
+    --success-bg:       var(--palette-green-a10);
+    --success-border:   var(--palette-green-a30);
 
     /* ── Warning (informational amber sticker) ── */
     --warning-fg:       var(--palette-amber-700);
@@ -170,10 +207,11 @@
     /* ── Misc ── */
     --video-bg:         var(--palette-black);
     --modal-overlay:    var(--palette-overlay);
+    --sheet-overlay:    var(--palette-overlay-light);
     --fab-shadow:       var(--palette-shadow);
+    --panel-shadow:     0 4px 16px var(--palette-shadow-mid);
     --svg-icon-filter:  invert(1);
     --card-shadow:      0 2px 5px rgba(0,0,0,0.4), inset 0 2px 0 rgba(255,255,255,0.05);
-    --test-shadow:      0px 2px 5px 0px rgba(0,0,0,0.4), inset 0 2px 0 rgba(255,255,255,0.05);
 
     /* ── Shape — corner radii (px; a visual constant, NOT font-scaled) ──
        Every border-radius resolves to one of these. `--radius` (10px) is the
@@ -538,7 +576,7 @@ header h1 {
     border-radius: var(--radius);
     min-width: 100%;
     width: max-content;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+    box-shadow: var(--panel-shadow);
     max-height: 0;
     overflow: hidden;
     opacity: 0;
@@ -580,7 +618,7 @@ header h1 {
 .bottom-sheet-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--sheet-overlay);
     /* Above .modal-overlay (1000): sheets can be opened FROM a modal (e.g. the
        commissioning setup panel's location picker); the reverse never happens. */
     z-index: var(--z-sheet);
@@ -862,7 +900,7 @@ header h1 {
     transition: transform var(--t);
 }
 
-.toggle-switch input:checked + .toggle-slider         { background: rgba(229, 57, 53, 1); }
+.toggle-switch input:checked + .toggle-slider         { background: var(--palette-amber); }
 .toggle-switch input:checked + .toggle-slider::before { transform: translateX(16px); }
 
 .resize-40 {
@@ -1013,7 +1051,7 @@ header h1 {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     min-width: 180px;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+    box-shadow: var(--panel-shadow);
     overflow: hidden;
 }
 
@@ -1099,17 +1137,17 @@ header h1 {
 /* ── Thread-repeater badge: Thread logo + "repeat" pip ── */
 /* A Thread node that takes part in mesh routing carries a small repeat pip in
    the corner: a filled disc in the role colour with a dark glyph, matching the
-   subsystem status pip. Role colour = amber (#f5a524) for an active Router/
-   Leader, sage (#9caf88) for a standby REED (router-capable). Both hues match
-   the subsystem status strip; the distinct glyph shape + the tooltip carry the
+   subsystem status pip. Role colour = --palette-amber-vivid for an active Router/
+   Leader, --palette-sage for a standby REED (router-capable). Both hues are the
+   shared status-pip tokens; the distinct glyph shape + the tooltip carry the
    meaning, so it never depends on hue alone. The 2px --card-bg ring makes the
    disc read as a cutout over the logo. */
 .thread-badge--repeater {
     position: relative;
     display: inline-flex;
 }
-.thread-badge--repeater-active  { --repeater-color: #f5a524; }  /* Router/Leader — routing now */
-.thread-badge--repeater-standby { --repeater-color: #9caf88; }  /* REED — router-capable, on standby */
+.thread-badge--repeater-active  { --repeater-color: var(--palette-amber-vivid); }  /* Router/Leader — routing now */
+.thread-badge--repeater-standby { --repeater-color: var(--palette-sage); }  /* REED — router-capable, on standby */
 .thread-repeater-pip {
     position: absolute;
     right: -8px;
@@ -1120,7 +1158,7 @@ header h1 {
     padding: var(--space-2);
     line-height: 0;
     background: var(--repeater-color);
-    --icon-color: #101316;   /* dark glyph on the light-ish disc, like the status pip */
+    --icon-color: var(--palette-ink);   /* dark glyph on the light-ish disc, like the status pip */
     border: 2px solid var(--card-bg, var(--surface));
     border-radius: var(--radius-round);
 }
@@ -1683,8 +1721,8 @@ textarea:focus { border-color: var(--accent); }
     border-color: var(--accent);
 }
 .status-indicator.broken {
-    background: var(--warning, #f59e0b);
-    border-color: var(--warning, #f59e0b);
+    background: var(--warning-fg);
+    border-color: var(--warning-fg);
 }
 
 .item-desc {
@@ -1748,7 +1786,7 @@ textarea:focus { border-color: var(--accent); }
     box-sizing: border-box;
     border-radius: var(--radius-pill);
     background: var(--accent);
-    color: #fff;
+    color: var(--text-on-accent);
     font-size: 0.7rem;
     font-weight: 600;
     line-height: 1;

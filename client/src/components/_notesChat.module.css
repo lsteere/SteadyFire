@@ -72,7 +72,7 @@
 .msg_user {
     align-self: flex-end;
     background: var(--accent);
-    color: #fff;
+    color: var(--text-on-accent);
 }
 
 .msg_ai {
@@ -100,7 +100,7 @@
 .error {
     padding: var(--space-4) var(--space-10);
     font-size: 0.78rem;
-    color: var(--danger, #d33);
+    color: var(--danger);
 }
 
 .inputRow {

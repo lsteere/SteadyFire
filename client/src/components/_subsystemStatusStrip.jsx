@@ -44,16 +44,17 @@ import {
 
 const POLL_MS = 12000;
 
-// Fixed, theme-independent palette + redundant glyph per state. Colors are the
+// Fixed, theme-independent palette + redundant glyph per state, from the shared
+// --status-* tokens in index.css (same hues as the Thread badge). Colors are the
 // owner's locked scheme: Sage green=Up, Red=Down, Amber=Degraded, Dark gray=Not
 // configured. The ✓/✕ glyphs carry Up/Down redundantly so the green pip never
 // depends on hue (owner is red/green color impaired). `ink` is the glyph color
 // drawn on the colored pip.
 const STATES = {
-    up:             { color: '#9caf88', ink: '#101316', glyph: '✓' },
-    down:           { color: '#e5484d', ink: '#ffffff', glyph: '✕' },
-    degraded:       { color: '#f5a524', ink: '#101316', glyph: '!' },
-    not_configured: { color: '#5a6169', ink: '#cfd3d6', glyph: '–' },
+    up:             { color: 'var(--status-up)',       ink: 'var(--status-ink-dark)', glyph: '✓' },
+    down:           { color: 'var(--status-down)',     ink: 'var(--text-on-accent)',  glyph: '✕' },
+    degraded:       { color: 'var(--status-degraded)', ink: 'var(--status-ink-dark)', glyph: '!' },
+    not_configured: { color: 'var(--status-off)',      ink: 'var(--status-ink-mut)',  glyph: '–' },
 };
 
 // Subsystem icons render at the large token — all glyphs now, sized by the

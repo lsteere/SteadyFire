@@ -1517,7 +1517,7 @@ export default function WatchEditPage({
 
                             return (
                                 <div key={source._key ?? index}>
-                                    <div data-source-row={index} style={{ ...getSourceRowStyle(index), ...(srcBroken ? { background: 'rgba(255, 183, 77, 0.07)', borderRadius: 'var(--radius-sm)' } : {}) }}>
+                                    <div data-source-row={index} style={{ ...getSourceRowStyle(index), ...(srcBroken ? { background: 'var(--palette-amber-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
                                         <SwipeRow className="item-row"
                                             disabled={!!sourceForm}
                                             onDelete={() => setPendingSourceDeleteIdx(index)}

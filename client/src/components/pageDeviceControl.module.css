@@ -105,7 +105,7 @@
 
 /* ── Inline run error ── */
 .rowError {
-    color: var(--palette-red, #d32f2f);
+    color: var(--danger);
     font-size: var(--fs-sm);
     margin-top: var(--space-4);
 }
@@ -155,7 +155,7 @@
 
 .input:focus {
     outline: none;
-    border-color: var(--primary, #1976d2);
+    border-color: var(--accent);
 }
 
 .input:disabled {

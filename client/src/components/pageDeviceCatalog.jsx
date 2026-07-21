@@ -65,7 +65,7 @@ function ClusterSection({ protocol, cid, meta, attrState, toggleAttr, t }) {
                 </span>
                 {count != null && (
                     <span className={`font-sm${count > 1 ? '' : ' dim'}`}
-                        style={count > 1 ? { color: 'var(--warning, #d99a2b)' } : undefined}>
+                        style={count > 1 ? { color: 'var(--warning-fg)' } : undefined}>
                         {count > 1 ? '⚠ ' : ''}{t('devicecatalog.shared_types', { count })}
                     </span>
                 )}

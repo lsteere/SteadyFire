@@ -17,7 +17,7 @@
     justify-content: space-between;
     gap: var(--space-12);
     padding: 0 var(--space-12);
-    color: #fff;
+    color: var(--text-on-accent);
     border-radius: inherit;
 }
 
@@ -27,9 +27,9 @@
 }
 
 .undoCancel {
-    background: rgba(255, 255, 255, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.6);
-    color: #fff;
+    background: var(--on-accent-fill);
+    border: 1px solid var(--on-accent-border);
+    color: var(--text-on-accent);
     border-radius: var(--radius-md);
     padding: var(--space-4) var(--space-12);
     font-size: 0.85rem;
@@ -44,7 +44,7 @@
     bottom: 0;
     height: 6px;
     width: 100%;
-    background: rgba(255, 255, 255, 0.85);
+    background: var(--on-accent-strong);
     transform-origin: left center;
     animation: undoCountdown linear forwards;
 }

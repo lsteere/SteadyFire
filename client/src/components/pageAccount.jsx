@@ -174,7 +174,7 @@ export default function AccountPage({ open, send, onClose }) {
                     )}
 
                     {pwDone && !pwOpen && (
-                        <div className="font-sm" style={{ color: 'var(--success, var(--accent))', padding: 'var(--space-2) 0' }}>
+                        <div className="font-sm" style={{ color: 'var(--success)', padding: 'var(--space-2) 0' }}>
                             {t('account.password_changed')}
                         </div>
                     )}

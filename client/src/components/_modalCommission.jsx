@@ -407,8 +407,8 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                                     onClick={switchCamera}
                                     style={{
                                         position: 'absolute', top: 8, right: 8,
-                                        background: 'rgba(0,0,0,0.5)', border: '1px solid #fff',
-                                        color: '#fff', borderRadius: 'var(--radius-md)', padding: 'var(--space-4) var(--space-10)',
+                                        background: 'var(--palette-overlay-light)', border: '1px solid var(--text-on-accent)',
+                                        color: 'var(--text-on-accent)', borderRadius: 'var(--radius-md)', padding: 'var(--space-4) var(--space-10)',
                                         fontSize: '0.75rem', cursor: 'pointer',
                                     }}
                                 >

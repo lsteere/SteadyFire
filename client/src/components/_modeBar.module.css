@@ -24,7 +24,7 @@
     border: none;
     border-radius: var(--radius-round);
     background: var(--danger);
-    color: #fff;
+    color: var(--text-on-accent);
     font-size: 13px;
     line-height: 1;
     display: flex;

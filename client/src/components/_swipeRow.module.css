@@ -19,7 +19,7 @@
     justify-content: flex-end;
     padding-right: var(--space-16);
     background: var(--danger);
-    color: #fff;
+    color: var(--text-on-accent);
 }
 
 /* Left-side reveal for slide-to-disable — anchored to the left edge with a
@@ -35,5 +35,5 @@
     align-items: center;
     justify-content: center;
     background: var(--text-muted);
-    color: #fff;
+    color: var(--text-on-accent);
 }

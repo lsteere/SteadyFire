@@ -299,7 +299,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                         <div style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'break-word' }}>
                                             <div className="name">{command}</div>
                                             {!knownSet.has(command) && (
-                                                <div className="font-sm" style={{ color: 'var(--warning, #d99a2b)' }}>
+                                                <div className="font-sm" style={{ color: 'var(--warning-fg)' }}>
                                                     ⚠ {t('securitypolicy.no_handler')}
                                                 </div>
                                             )}

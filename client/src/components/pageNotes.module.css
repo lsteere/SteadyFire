@@ -23,7 +23,7 @@
     justify-content: flex-end;
     padding-right: var(--space-16);
     background: var(--danger);
-    color: #fff;
+    color: var(--text-on-accent);
 }
 
 /* Slide-right archive backdrop — mirror of the delete backdrop, revealed on the
@@ -36,7 +36,7 @@
     justify-content: flex-start;
     padding-left: var(--space-16);
     background: var(--accent);
-    color: #fff;
+    color: var(--text-on-accent);
 }
 
 
@@ -156,7 +156,7 @@
     justify-content: flex-end;
     padding-right: var(--space-12);
     background: var(--danger);
-    color: #fff;
+    color: var(--text-on-accent);
 }
 
 /* Slide-right archive backdrop for a to-do item (mirror of the delete one). */
@@ -168,7 +168,7 @@
     justify-content: flex-start;
     padding-left: var(--space-12);
     background: var(--accent);
-    color: #fff;
+    color: var(--text-on-accent);
 }
 
 /* Archived to-do item rows in the Archived view. */
