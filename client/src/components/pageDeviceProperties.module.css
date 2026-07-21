@@ -47,14 +47,7 @@
     flex-wrap: wrap;
 }
 
-/* ── Cluster separator ── */
-.cluster {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-sm);
-    border-top: 1px solid var(--border);
-    padding-top: var(--space-sm);
-}
+/* Cluster separator → global .editor-section */
 
 
 /* ── Muted metadata spans ── */

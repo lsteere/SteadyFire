@@ -147,7 +147,7 @@ function ClusterSection({ cluster, settings }) {
     const attrs = (cluster.attributes || [])
         .filter(attr => !(protocol === 'Matter' && attr.attribute_id === 65531));
     return (
-        <div className={styles.cluster}>
+        <div className="editor-section">
             <h4 className={`${styles.endpointTitle}`}>
                 {formatPascalCase(cluster.system_name) || t('deviceprops.cluster_n', { id: cluster.cluster_id })}
                 <span className={`${styles.id}`}>

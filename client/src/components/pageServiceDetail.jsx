@@ -911,7 +911,7 @@ export default function ServiceDetailPage({
                     ) : (
                         <LocationIcon className="btn btn-icon" />
                     )}
-                    <div className={styles.locationContent}>
+                    <div className="row grow gap-lg">
                         <span className="font-lg dim">{locPath || t('detail.not_assigned')}</span>
                     </div>
                     {identifying && <span className="font-sm text-accent">{identifySecs}s</span>}

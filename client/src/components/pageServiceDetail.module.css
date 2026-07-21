@@ -9,13 +9,6 @@
     padding: var(--space-md) var(--space-lg);
 }
 
-.nameMain {
-    display: flex;
-    align-items: center;
-    gap: var(--space-lg);
-    flex: 1;
-    min-width: 0;
-}
 
 
 .nameText {
@@ -79,13 +72,7 @@
     background: var(--surface2);
 }
 
-.locationContent {
-    display: flex;
-    align-items: center;
-    gap: var(--space-lg);
-    flex: 1;
-    min-width: 0;
-}
+/* Name/location content row → utilities: className="row grow gap-lg" */
 
 
 /*.locationText {
