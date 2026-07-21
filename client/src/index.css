@@ -529,7 +529,7 @@ header h1 {
     cursor: pointer;
     white-space: nowrap;
     font-size: 0.85rem;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
 }
 
 .drawer-toggle:hover  { color: var(--text-muted); }
@@ -561,7 +561,7 @@ header h1 {
     white-space: nowrap;
     user-select: none;
     font-size: 0.85rem;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
     line-height: 1.4;
     box-sizing: border-box;
 }
@@ -676,7 +676,7 @@ header h1 {
 
 .bottom-sheet-title {
     padding: var(--space-12) var(--space-16);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     color: var(--text-muted);
     border-bottom: 1px solid var(--border);
     text-align: center;
@@ -701,7 +701,7 @@ header h1 {
 }
 .bottom-sheet-item:last-child { border-bottom: none; }
 .bottom-sheet-item:hover      { background: var(--surface2); }
-.bottom-sheet-item.active     { color: var(--accent); font-weight: 600; }
+.bottom-sheet-item.active     { color: var(--accent); font-weight: var(--font-weight-semibold); }
 
 .bottom-sheet-title--multi {
     display: flex;
@@ -718,7 +718,7 @@ header h1 {
     border: none;
     color: var(--accent);
     font-size: 1rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     cursor: pointer;
     padding: 0;
 }
@@ -727,14 +727,14 @@ header h1 {
     border: none;
     color: var(--text-muted);
     font-size: 1rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     cursor: pointer;
     padding: 0;
 }
 /* Action row (e.g. Clear Filters) — tappable, accent, no checkmark */
 .bottom-sheet-item--action {
     color: var(--accent);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
 }
 /* Hoisted action row (e.g. "＋ New …") — separated from the list below it */
 .bottom-sheet-item--top { border-bottom: 1px solid var(--border); }
@@ -762,7 +762,7 @@ header h1 {
 }
 .help-item:last-child { border-bottom: none; }
 .help-item-term {
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     color: var(--text);
 }
 .help-item-desc {
@@ -1317,7 +1317,7 @@ header h1 {
     cursor: pointer;
     font-family: inherit;
     font-size: 0.70rem;
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
     white-space: nowrap;
     position: relative;
     overflow: hidden;
@@ -1455,7 +1455,7 @@ header h1 {
     left: 50%;
     transform: translate(-50%, -50%);
     font-size: 1.4rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     color: var(--text-muted);
     text-align: center;
 }
@@ -1770,7 +1770,7 @@ textarea:focus { border-color: var(--accent); }
     display: inline-flex;
     align-items: center;
     font-size: 0.75rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     color: var(--warning-fg);
     background: var(--warning-bg);
     border: 1px solid var(--warning-border);
@@ -1793,7 +1793,7 @@ textarea:focus { border-color: var(--accent); }
     background: var(--palette-silver);
     color: var(--palette-gray-700);
     font-size: 0.7rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     line-height: 1;
     display: flex;
     align-items: center;
@@ -1812,7 +1812,7 @@ textarea:focus { border-color: var(--accent); }
     background: var(--accent);
     color: var(--text-on-accent);
     font-size: 0.7rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     line-height: 1;
     display: flex;
     align-items: center;

@@ -4,7 +4,7 @@
 /* ── Service header (endpoint type name) ── */
 .serviceHeader {
     font-size: var(--fs-body);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     color: var(--text-bright);
     padding: var(--space-10) var(--space-12) var(--space-6);
     border-bottom: 1px solid var(--border);

@@ -1109,7 +1109,7 @@ export default function ServiceDetailPage({
                                     <button
                                         type="button"
                                         onClick={() => setTimerActionSheetOpen(true)}
-                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--accent)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)' }}
+                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)' }}
                                     >
                                         {timerAction === 'on' ? t('detail.timer_on') : t('detail.timer_off')}
                                         <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>

@@ -156,7 +156,7 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                                     // Ring matches the page background so the pip
                                     // reads as a cutout over the icon on any theme.
                                     border: '2px solid var(--bg)',
-                                    fontSize: '0.66rem', fontWeight: 700, lineHeight: 1,
+                                    fontSize: '0.66rem', fontWeight: 'var(--font-weight-bold)', lineHeight: 1,
                                 }}
                             >
                                 {s.glyph}

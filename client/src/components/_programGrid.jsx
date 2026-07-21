@@ -105,7 +105,7 @@ export default function ProgramGrid({
                             <div className="item-header">
                                 <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
                                     onClick={() => setExpandedKey(open ? null : row._key)}>
-                                    <span style={{ color: 'var(--accent)', fontWeight: 600 }}>{timeSummary(row)}</span>
+                                    <span style={{ color: 'var(--accent)', fontWeight: 'var(--font-weight-semibold)' }}>{timeSummary(row)}</span>
                                     {' → '}{runSummary(row)}
                                     {daysSummary(row.days) && <span className="font-sm dim"> · {daysSummary(row.days)}</span>}
                                 </span>

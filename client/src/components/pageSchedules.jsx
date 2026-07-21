@@ -166,14 +166,14 @@ export default function ScheduleManagerPage({
                 {/* ── Do — proactive timed actions ── */}
                 <div className="grid-section-header font-lg">
                     {t('schedules.do_header')}
-                    <span className="font-sm dim" style={{ display: 'block', fontWeight: 'normal' }}>{t('schedules.do_hint')}</span>
+                    <span className="font-sm dim" style={{ display: 'block', fontWeight: 'var(--font-weight-normal)' }}>{t('schedules.do_hint')}</span>
                 </div>
                 {renderPrograms()}
 
                 {/* ── Allow — reusable time windows ── */}
                 <div className="grid-section-header font-lg">
                     {t('schedules.allow_header')}
-                    <span className="font-sm dim" style={{ display: 'block', fontWeight: 'normal' }}>{t('schedules.allow_hint')}</span>
+                    <span className="font-sm dim" style={{ display: 'block', fontWeight: 'var(--font-weight-normal)' }}>{t('schedules.allow_hint')}</span>
                 </div>
                 {renderWindows()}
             </main>

@@ -1018,9 +1018,9 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                 }}
                             >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', width: '100%' }}>
-                                    <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{adapter.name}</span>
+                                    <span style={{ fontWeight: 'var(--font-weight-semibold)', fontSize: '0.9rem' }}>{adapter.name}</span>
                                     <span style={{
-                                        fontSize: '0.75rem', fontWeight: 600,
+                                        fontSize: '0.75rem', fontWeight: 'var(--font-weight-semibold)',
                                         color:      adapter.up ? 'var(--success)'    : 'var(--text-muted)',
                                         background: adapter.up ? 'var(--success-bg)' : 'transparent',
                                         border:     `1px solid ${adapter.up ? 'var(--success-border)' : 'var(--border)'}`,
@@ -1562,7 +1562,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                     </label>
                     {advancedDraft.watch_parallel && (
                         <div className="drawer-item" style={{ fontSize: '0.85rem', whiteSpace: 'normal' }}>
-                            <span style={{ color: 'var(--warning-fg)', fontWeight: 600 }}>{t('common.warning')}</span>
+                            <span style={{ color: 'var(--warning-fg)', fontWeight: 'var(--font-weight-semibold)' }}>{t('common.warning')}</span>
                             {' '}
                             <span className="dim">{t('serverconfig.watch_execution_warning')}</span>
                         </div>

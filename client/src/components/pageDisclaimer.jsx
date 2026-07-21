@@ -51,7 +51,7 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 480 }}>
                 <div style={{ textAlign: 'center', marginBottom: 'var(--space-16)' }}>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-bright)' }}>
+                    <div style={{ fontSize: '1.5rem', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
                         {t('disclaimer.title')}
                     </div>
                 </div>
@@ -67,7 +67,7 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                 }}>
                     {SECTIONS.map(section => (
                         <div key={section} style={{ margin: 'var(--space-12) 0' }}>
-                            <div style={{ fontWeight: 600, color: 'var(--text-bright)', fontSize: '0.9rem' }}>
+                            <div style={{ fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-bright)', fontSize: '0.9rem' }}>
                                 {t(`disclaimer.${section}_title`)}
                             </div>
                             <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: 'var(--space-2)' }}>

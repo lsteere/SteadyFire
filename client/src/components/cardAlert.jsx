@@ -32,7 +32,7 @@ function PriorityBadge({ priority }) {
     const { t } = useT();
     const s = PRIORITY_STYLE[priority] || PRIORITY_STYLE.normal;
     return (
-        <span style={{ ...s, fontSize: '0.72rem', fontWeight: 600, padding: 'var(--space-2) var(--space-8)', borderRadius: 'var(--radius)' }}>
+        <span style={{ ...s, fontSize: '0.72rem', fontWeight: 'var(--font-weight-semibold)', padding: 'var(--space-2) var(--space-8)', borderRadius: 'var(--radius)' }}>
             {t('priority.' + priority)}
         </span>
     );
@@ -88,7 +88,7 @@ export default function CardAlert({ alert, send, onOpenEdit, onDelete, onUpdate,
                 {!!alert.is_system && <LockIcon size={ICON_SIZE_SM} />}
                 {!!alert.is_emergency && <PriorityBadge priority="emergency" />}
                 {!!alert.is_system && (
-                    <span style={{ fontSize: '0.72rem', fontWeight: 600, padding: 'var(--space-2) var(--space-8)', borderRadius: 'var(--radius)', background: 'var(--surface2)', color: 'var(--text-muted)' }}>{t('cardalert.system')}</span>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 'var(--font-weight-semibold)', padding: 'var(--space-2) var(--space-8)', borderRadius: 'var(--radius)', background: 'var(--surface2)', color: 'var(--text-muted)' }}>{t('cardalert.system')}</span>
                 )}
             </>}
             onOpen={() => { if (alert.alert_id) onOpenEdit(alert); }}

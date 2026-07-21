@@ -20,7 +20,7 @@
 
 .nameText {
     font-size: 1.1rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -29,7 +29,7 @@
 
 .nameInput {
     font-size: 1.00rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     background: var(--surface2);
     border: 1px solid var(--primary-value);
     border-radius: var(--radius-sm);
@@ -186,7 +186,7 @@
 /* Event Log */
 .eventLogTitle {
     font-size: 0.75rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -214,7 +214,7 @@
 .siblingLabel {
     flex-shrink: 0;
     font-size: 0.8rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     color: var(--text);
 }
 
@@ -254,7 +254,7 @@
 /* Devices-page tabs match the .font-lg section-header type (1rem / 600). */
 .tabLg {
     font-size: 1.00rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
 }
 
 .tabName {
@@ -265,7 +265,7 @@
    inherited active colour/weight). */
 .tabLoc {
     font-size: 0.7rem;
-    font-weight: 400;
+    font-weight: var(--font-weight-normal);
     color: var(--text-muted);
     line-height: 1.2;
 }
@@ -277,12 +277,12 @@
 .tabActive {
     color: var(--accent);
     border-bottom-color: var(--accent);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
 }
 
 .dateHeader {
     font-size: 0.75rem;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     color: var(--text-muted);
     padding: var(--space-6) var(--space-16) var(--space-4);
     background: var(--bg);
@@ -324,7 +324,7 @@
 
 .eventValue {
     color: var(--primary-value);
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
 }
 
 .emptyEvents {

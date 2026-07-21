@@ -109,7 +109,7 @@ export default function NotificationPrefsCard({ open, send }) {
                 {CHANNELS.map(ch => (
                     <span key={ch.key} style={{
                         textAlign: 'center', fontSize: '0.8rem',
-                        fontWeight: 600, color: 'var(--text-muted)',
+                        fontWeight: 'var(--font-weight-semibold)', color: 'var(--text-muted)',
                     }}>
                         {t(ch.labelKey)}
                     </span>

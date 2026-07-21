@@ -512,7 +512,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                         <div style={{ marginTop: 'var(--space-6)' }}>
                             {previewRows.map(r => (
                                 <div key={r.label} style={{ display: 'flex', gap: 'var(--space-10)', padding: 'var(--space-2) 0' }}>
-                                    <span style={{ width: 28, fontWeight: 600 }}>{t(r.label)}</span>
+                                    <span style={{ width: 28, fontWeight: 'var(--font-weight-semibold)' }}>{t(r.label)}</span>
                                     <span className={r.off ? 'font-sm dim' : 'font-sm'}>{r.text}</span>
                                 </div>
                             ))}

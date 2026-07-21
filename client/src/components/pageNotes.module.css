@@ -70,7 +70,7 @@
 .tabActive {
     color: var(--accent);
     border-bottom-color: var(--accent);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
 }
 
 /* Archived view: a read-only history card with an un-archive action. */

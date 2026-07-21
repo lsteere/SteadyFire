@@ -51,7 +51,7 @@ function RoleChip({ label, active, disabled, onClick, title }) {
                 opacity:      disabled ? 0.5 : 1,
                 background:   active ? 'var(--accent)' : 'var(--surface)',
                 color:        active ? 'var(--text-on-accent)' : 'var(--text-muted)',
-                fontWeight:   active ? 600 : 400,
+                fontWeight:   active ? 'var(--font-weight-semibold)' : 'var(--font-weight-normal)',
                 transition:   'background 0.15s, color 0.15s',
             }}
         >

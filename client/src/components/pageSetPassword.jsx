@@ -55,7 +55,7 @@ export default function SetPasswordPage({ userId, inviteToken, send, onComplete 
         }}>
             <div className="card" style={{ width: '100%', maxWidth: 360 }}>
                 <div style={{ textAlign: 'center', marginBottom: 'var(--space-24)' }}>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-bright)' }}>
+                    <div style={{ fontSize: '1.5rem', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
                         RapidFyer
                     </div>
                     <div style={{ color: 'var(--text-muted)', marginTop: 'var(--space-4)', fontSize: '0.9rem' }}>

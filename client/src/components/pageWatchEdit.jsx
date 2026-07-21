@@ -1488,7 +1488,7 @@ export default function WatchEditPage({
                                 {editSources.length >= 2 && !sourceForm ? (
                                     <button onClick={() => setSourceLogicSheetOpen(true)}
                                         style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                                        {t('watchedit.when')} <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{sourceLogic === 'or' ? t('watchedit.any') : t('watchedit.all')}</span> {t('watchedit.are_true')} <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
+                                        {t('watchedit.when')} <span style={{ color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)' }}>{sourceLogic === 'or' ? t('watchedit.any') : t('watchedit.all')}</span> {t('watchedit.are_true')} <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
                                     </button>
                                 ) : (<>{t('watchedit.when')}</>)}
                                 {!sourceForm && (
@@ -1716,8 +1716,8 @@ export default function WatchEditPage({
                 onClose={commitModeSheet} onCancel={() => setModeSheetOpen(false)} />
             <BottomSheet open={sourceLogicSheetOpen} title={t('watchedit.logic_sheet_title')}
                 options={[
-                    { value: 'or',  label: <span>{t('watchedit.when')} <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{t('watchedit.any')}</span> {t('watchedit.are_true')}</span> },
-                    { value: 'and', label: <span>{t('watchedit.when')} <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{t('watchedit.all')}</span> {t('watchedit.are_true')}</span> },
+                    { value: 'or',  label: <span>{t('watchedit.when')} <span style={{ color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)' }}>{t('watchedit.any')}</span> {t('watchedit.are_true')}</span> },
+                    { value: 'and', label: <span>{t('watchedit.when')} <span style={{ color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)' }}>{t('watchedit.all')}</span> {t('watchedit.are_true')}</span> },
                 ]}
                 value={sourceLogic} onSelect={v => { setSourceLogic(v); setSourceLogicSheetOpen(false); }} onClose={() => setSourceLogicSheetOpen(false)} />
 
