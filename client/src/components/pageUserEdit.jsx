@@ -43,7 +43,7 @@ function RoleChip({ label, active, disabled, onClick, title }) {
             onClick={() => !disabled && onClick()}
             title={title}
             style={{
-                padding:      '4px 12px',
+                padding:      'var(--space-4) var(--space-12)',
                 fontSize:     'var(--font-size-md)',
                 borderRadius: 'var(--radius-sm)',
                 border:       '1px solid var(--border)',
