@@ -494,7 +494,7 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                 {commissioned && newlyCommissionedDevice?.device_cid && (
                     <div className={styles.namingPanel}>
                         <h3 className="font-md">{t('commission.offline_heading')}</h3>
-                        <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
+                        <div className="row">
                             {OFFLINE_TIERS.map(tr => (
                                 <button
                                     key={tr.key}

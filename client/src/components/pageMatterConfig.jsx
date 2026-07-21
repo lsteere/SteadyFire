@@ -438,7 +438,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     onKeyDown={e => { if (e.key === 'Enter' && wifiDraft.ssid && wifiDraft.password) saveWifi(); }}
                                 />
                             </div>
-                            <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
+                            <div className="row">
                                 <button
                                     className="btn btn-primary font-md py-xs px-md"
                                     onClick={saveWifi}
@@ -497,9 +497,10 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     value={threadDraft}
                                     onChange={e => setThreadDraft(e.target.value)}
                                     autoFocus
-                                    style={{ fontFamily: 'monospace', fontSize: 'var(--font-size-md)' }}
+                                    className="mono"
+                                    style={{ fontSize: 'var(--font-size-md)' }}
                                 />
-                                <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
+                                <div className="row">
                                     <button
                                         className="btn btn-primary font-md py-xs px-md"
                                         onClick={saveThread}
@@ -527,8 +528,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     {t('matter.perm_denied')}
                                 </span>
                                 <div className="row">
-                                    <code style={{ flex: 1, fontFamily: 'monospace', fontSize: 'var(--font-size-md)',
-                                        color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                                    <code className="mono flex-1 dim" style={{ fontSize: 'var(--font-size-md)', wordBreak: 'break-all' }}>
                                         {otbrSudoCmd}
                                     </code>
                                     <button

@@ -158,7 +158,7 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
 
     return (
         <div className="col gap-sm">
-            <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
+            <div className="row">
                 <PasswordInput
                     value={draft}
                     onChange={e => setDraft(e.target.value)}
@@ -1020,7 +1020,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                         <span className="badge-warning ml-auto">{t('serverconfig.bt_active')}</span>
                                     )}
                                 </div>
-                                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', fontFamily: 'monospace' }}>
+                                <span className="dim mono" style={{ fontSize: 'var(--font-size-md)' }}>
                                     {adapter.address}
                                 </span>
                             </div>
@@ -1047,7 +1047,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                     borderRadius: 'var(--radius-md)', padding: 'var(--space-md) var(--space-md)', fontSize: 'var(--font-size-md)' }}>
                                     <span className="text-danger">{t('serverconfig.bt_perm_denied')}</span>
                                     <div className="row">
-                                        <code style={{ flex: 1, fontFamily: 'monospace', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                                        <code className="mono flex-1 dim" style={{ fontSize: 'var(--font-size-md)', wordBreak: 'break-all' }}>
                                             {restartSudoCmd}
                                         </code>
                                         <button
@@ -1072,7 +1072,7 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
                                         restartSudoCmd,
                                     ].map((cmd, i) => (
                                         <div key={i} className="row">
-                                            <code style={{ flex: 1, fontFamily: 'monospace', fontSize: 'var(--font-size-sm)', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                                            <code className="mono flex-1 dim" style={{ fontSize: 'var(--font-size-sm)', wordBreak: 'break-all' }}>
                                                 {cmd}
                                             </code>
                                             <button

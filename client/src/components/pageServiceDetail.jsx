@@ -997,7 +997,7 @@ export default function ServiceDetailPage({
                                     />
 
                                     {badgeAttrs.length > 0 && (
-                                        <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
+                                        <div className="row">
                                             {badgeAttrs.map(b => (
                                                 <span key={`${b.cluster_cid}.${b.attribute_id}`} className="count-badge">
                                                     {primaryAttrText(b, settings)}

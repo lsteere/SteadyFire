@@ -160,7 +160,7 @@ export default function AccountPage({ open, send, onClose }) {
                                 disabled={saving}
                             />
                             {pwError && <div className="status-error">{pwError}</div>}
-                            <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
+                            <div className="row">
                                 <button type="submit" className="btn btn-primary flex-1"
                                     disabled={saving || !current || !next || !confirm}>
                                     {saving ? t('common.saving') : t('common.save')}

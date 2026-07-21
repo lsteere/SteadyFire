@@ -158,7 +158,6 @@ function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, o
                                 onClick={onMove}
                                 onPointerDown={e => e.stopPropagation()}
                                 title={t('notes.move')}
-                                style={{ color: 'var(--text-muted)' }}
                             >
                                 <MoveIcon />
                             </button>
@@ -177,7 +176,6 @@ function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, o
                             <span
                                 className={`${styles.todoCheck} drag-handle`}
                                 title={t('home.drag_reorder')}
-                                style={{ color: 'var(--text-muted)' }}
                                 onPointerDown={e => { e.stopPropagation(); dnd.onPointerDown(e, index); }}
                                 onPointerMove={dnd.onPointerMove}
                                 onPointerUp={dnd.onPointerUp}
@@ -310,7 +308,6 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
                     <span
                         className={styles.syncBadge}
                         title={t('notes.pending')}
-                        style={{ color: 'var(--text-muted)' }}
                     >
                         <UnsyncedIcon />
                     </span>

@@ -234,7 +234,8 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                             value={draft.uac_id}
                             placeholder={t('yolink.uac_id_placeholder')}
                             onChange={e => set('uac_id', e.target.value)}
-                            style={{ width: '100%', fontFamily: 'monospace', fontSize: 'var(--font-size-md)' }}
+                            className="mono w-full"
+                            style={{ fontSize: 'var(--font-size-md)' }}
                         />
                     </div>
 
@@ -291,7 +292,8 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                 type="text"
                                 value={draft[key]}
                                 onChange={e => set(key, e.target.value)}
-                                style={{ width: '100%', fontFamily: 'monospace', fontSize: 'var(--font-size-md)' }}
+                                className="mono w-full"
+                                style={{ fontSize: 'var(--font-size-md)' }}
                             />
                         </div>
                     ))}

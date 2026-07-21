@@ -109,6 +109,8 @@
     display: inline-flex;
     align-items: center;
     flex-shrink: 0;
+    /* Neutral icon color (not amber) so a pending-sync badge reads as passive. */
+    color: var(--text-muted);
 }
 
 /* Thin notice shown under the AI card while header filters are active. */

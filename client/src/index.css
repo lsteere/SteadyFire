@@ -325,6 +325,9 @@
 .text-center { text-align: center; }
 .text-right  { text-align: right; }
 
+/* Monospace font family (single axis — size/weight/colour picked separately). */
+.mono        { font-family: monospace; }
+
 /* ============================================================
    LAYOUT UTILITIES
    Composable flex primitives — use these instead of inline
