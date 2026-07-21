@@ -39,12 +39,6 @@
     color: var(--text);
 }
 
-.preview {
-    display: flex;
-    gap: var(--space-sm);
-    align-items: center;
-}
-
 .previewImg {
     width: 32px;
     height: 32px;

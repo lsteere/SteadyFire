@@ -77,12 +77,6 @@
     padding: var(--space-xs) 0 var(--space-sm) var(--space-sm);
 }
 
-.featureGroup {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-xs);
-}
-
 .featureGroupLabel {
     font-size: var(--font-size-sm);
     text-transform: uppercase;

@@ -390,7 +390,7 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
                         onChange={e => onBody(e.target.value)}
                     />
                 ) : (
-                    <div className={styles.todoList}>
+                    <div className="field">
                         {todoItems.length > 0 && (
                             <button
                                 className="btn btn-secondary"
@@ -467,7 +467,7 @@ function HighPriorityCard({ entries, canFlag, onItem, onItemFlag, onItemStar, co
             </div>
             {!collapsed && (
                 <div className="card-body">
-                    <div className={styles.todoList}>
+                    <div className="field">
                         {entries.map(({ card, item }, i) => (
                             <TodoItem
                                 key={item.item_id}
@@ -547,7 +547,7 @@ function ArchivedCard({ card, onUnarchive }) {
                 </button>
             </div>
             <div className="card-body">
-                <div className={styles.archivedItemMain}>
+                <div className="grow">
                     <ArchivedMeta at={card.archived_at} by={card.archived_by_name} />
                     {preview && <div className={styles.archivedPreview}>{preview}</div>}
                 </div>
@@ -573,7 +573,7 @@ function ArchivedItemCard({ item, onUnarchive }) {
                 </button>
             </div>
             <div className="card-body">
-                <div className={styles.archivedItemMain}>
+                <div className="grow">
                     <ArchivedMeta at={item.archived_at} by={item.archived_by_name} />
                     <div className={styles.archivedItemText}>{item.text}</div>
                 </div>

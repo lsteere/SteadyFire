@@ -41,12 +41,6 @@
     padding: var(--space-md) var(--space-lg) var(--space-lg);
 }
 
-.addRow {
-    display: flex;
-    gap: var(--space-sm);
-    align-items: center;
-}
-
 .noteBody {
     width: 100%;
     box-sizing: border-box;

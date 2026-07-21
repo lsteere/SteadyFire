@@ -57,7 +57,7 @@ export default function ServiceImagePicker({
                             onClick={() => handleSelect(img.name)}
                         >
                             <div className={styles.rowLabel}>{img.name}</div>
-                            <div className={styles.preview}>
+                            <div className="row">
                                 <img
                                     src={img.coldUrl}
                                     alt={`${img.name} (cold)`}

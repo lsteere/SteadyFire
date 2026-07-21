@@ -198,7 +198,7 @@ function CommandRow({ command, clusterCid, offline, onCommand }) {
                         return (
                             <div key={arg.argument_id} className={styles.argRow}>
                                 <label className={`${styles.argLabel} font-sm dim`}>{arg.name}{arg.is_optional ? ' (optional)' : ''}</label>
-                                <div className={styles.argInputWrap}>
+                                <div className="item-info">
                                     <AttrInput
                                         inputType={arg.input_type === 'enum' ? 'enum' : arg.input_type}
                                         value={argValues[arg.name] ?? ''}
@@ -278,7 +278,7 @@ function WritableAttrRow({ attr, dirtyValue, offline, onAttrChange, onAttrSave, 
                     </span>
                 )}
             </div>
-            <div className={styles.attrInputRow}>
+            <div className="row">
                 <AttrInput
                     inputType={inputType}
                     value={inputVal}

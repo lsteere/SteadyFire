@@ -137,11 +137,6 @@
     font-size: var(--font-size-md);
 }
 
-.todoList {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-xs);
-}
 
 /* Wrapper clips the row so the red delete backdrop only shows as the row slides. */
 .todoRowWrap {
@@ -182,10 +177,6 @@
     border-bottom: 1px solid var(--border);
 }
 
-.archivedItemMain {
-    flex: 1;
-    min-width: 0;
-}
 
 .archivedItemText {
     font-size: var(--font-size-md);

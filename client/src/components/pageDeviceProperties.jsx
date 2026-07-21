@@ -77,7 +77,7 @@ function AttributeRow({ attr, cluster_cid, commands, settings }) {
             {isStruct && (
                 <div className={styles.featureList}>
                     {structItems.map((item, i) => (
-                        <div key={i} className={styles.featureGroup}>
+                        <div key={i} className="field">
                             {structItems.length > 1 && (
                                 <span className={styles.featureGroupLabel}>[{i}]</span>
                             )}
@@ -98,7 +98,7 @@ function AttributeRow({ attr, cluster_cid, commands, settings }) {
             )}
             {isCommandList && (
                 <div className={styles.featureList}>
-                    <div className={styles.featureGroup}>
+                    <div className="field">
                         {attr.value.length === 0
                             ? <span className={styles.id}>(none)</span>
                             : attr.value.map(id => (
@@ -114,7 +114,7 @@ function AttributeRow({ attr, cluster_cid, commands, settings }) {
             {hasFeatures && (
                 <div className={styles.featureList}>
                     {activeFeatures.length > 0 && (
-                        <div className={styles.featureGroup}>
+                        <div className="field">
                             <span className={styles.featureGroupLabel}>{t('deviceprops.available')}</span>
                             {activeFeatures.map(f => (
                                 <div key={f.code} className={styles.featureRow}>
@@ -125,7 +125,7 @@ function AttributeRow({ attr, cluster_cid, commands, settings }) {
                         </div>
                     )}
                     {inactiveFeatures.length > 0 && (
-                        <div className={styles.featureGroup}>
+                        <div className="field">
                             <span className={styles.featureGroupLabel}>{t('deviceprops.not_available')}</span>
                             {inactiveFeatures.map(f => (
                                 <div key={f.code} className={`${styles.featureRow} ${styles.featureInactive}`}>

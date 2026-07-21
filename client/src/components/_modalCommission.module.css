@@ -44,7 +44,6 @@
 .statusMsg.success { color: var(--online); }
 
 .namingPanel { display: flex; flex-direction: column; gap: var(--space-md); }
-.nameRow     { display: flex; flex-direction: column; gap: var(--space-xs); }
 .nameRowLabel { color: var(--text-muted); font-size: 0.85em; }
 .nameRow input { width: 100%; }
 

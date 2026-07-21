@@ -651,14 +651,7 @@ header h1 {
     padding: var(--space-sm) var(--space-lg) var(--space-md);
 }
 
-.editor-section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-sm);
-    border-top: 1px solid var(--border);
-    padding-top: var(--space-sm);
-}
-
+.editor-section,
 .separator-line {
     display: flex;
     flex-direction: column;
@@ -668,7 +661,8 @@ header h1 {
 }
 
 /* First section in the editor has nothing above it — no leading divider. */
-.editor-content > .separator-line:first-child {
+.editor-content > .separator-line:first-child,
+.editor-section:first-child {
     border-top: none;
     padding-top: 0;
 }
@@ -898,7 +892,9 @@ header h1 {
 }
 .bottom-sheet-item:last-child { border-bottom: none; }
 .bottom-sheet-item:hover      { background: var(--surface2); }
-.bottom-sheet-item.active     { color: var(--accent); font-weight: var(--font-weight-semibold); }
+/* Selected item, and action rows (Clear Filters, "＋ New …"): accent + bold */
+.bottom-sheet-item.active,
+.bottom-sheet-item--action    { color: var(--accent); font-weight: var(--font-weight-semibold); }
 
 .bottom-sheet-title--multi {
     display: flex;
@@ -910,29 +906,17 @@ header h1 {
     align-items: center;
     gap: var(--space-lg);
 }
-.bottom-sheet-done {
-    background: none;
-    border: none;
-    color: var(--accent);
-    font-size: var(--font-size-lg);
-    font-weight: var(--font-weight-semibold);
-    cursor: pointer;
-    padding: 0;
-}
+.bottom-sheet-done,
 .bottom-sheet-cancel {
     background: none;
     border: none;
-    color: var(--text-muted);
     font-size: var(--font-size-lg);
     font-weight: var(--font-weight-semibold);
     cursor: pointer;
     padding: 0;
 }
-/* Action row (e.g. Clear Filters) — tappable, accent, no checkmark */
-.bottom-sheet-item--action {
-    color: var(--accent);
-    font-weight: var(--font-weight-semibold);
-}
+.bottom-sheet-done   { color: var(--accent); }
+.bottom-sheet-cancel { color: var(--text-muted); }
 /* Hoisted action row (e.g. "＋ New …") — separated from the list below it */
 .bottom-sheet-item--top { border-bottom: 1px solid var(--border); }
 .bottom-sheet-check {
@@ -992,11 +976,6 @@ header h1 {
     width: 100%;
     max-width: 320px;
     padding: var(--space-md);
-}
-
-.editor-section:first-child {
-    border-top: none;
-    padding-top: 0;
 }
 
 /* ── Buttons ── */
@@ -1288,10 +1267,6 @@ header h1 {
     padding: var(--space-md);
     column-gap: var(--space-md);
 }
-.card-grid > * {
-    break-inside: avoid;
-    margin-bottom: var(--space-md);
-}
 /* Full-width children span all columns. */
 .card-grid > .empty-state,
 .card-grid > .grid-toolbar,
@@ -1313,15 +1288,16 @@ header h1 {
 .fav-list {
     column-gap: var(--space-md);
 }
+
+/* Masonry children (both grids): avoid splitting across columns, space them
+   out, and allow shrink-to-track so a narrow column clips instead of
+   pushing the page off the right edge. */
+.card-grid > *,
 .fav-list > * {
     break-inside: avoid;
     margin-bottom: var(--space-md);
+    min-width: 0;
 }
-
-/* Allow a card to shrink to its track so a narrow column clips/wraps its
-   content instead of pushing the page off the right edge. */
-.card-grid > *,
-.fav-list > * { min-width: 0; }
 
 @media (min-width: 560px) {
     .card-grid,
@@ -1820,31 +1796,20 @@ textarea:focus { border-color: var(--accent); }
 
 
 /* ── Inline name editor ── */
-.name-edit {
-    width: 100%;
-    background: var(--surface2);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    text-align: left;
-    padding: var(--space-xs) var(--space-sm);
-    outline: none;
-    font-family: inherit;
-    box-sizing: border-box;
-}
-
+.name-edit,
 .row-name-input {
+    width: 100%;
     background: var(--surface2);
+    color: var(--text);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    color: var(--text);
     padding: var(--space-xs) var(--space-sm);
-    margin-top: var(--space-xs);
-    width: 100%;
     outline: none;
     font-family: inherit;
     box-sizing: border-box;
 }
+.name-edit      { text-align: left; }
+.row-name-input { margin-top: var(--space-xs); }
 
 .row-desc-input {
     background: transparent;

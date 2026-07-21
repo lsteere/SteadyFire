@@ -456,14 +456,14 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                 {commissioned && newServices.length > 0 && (
                     <div className={styles.namingPanel}>
                         <h3 className="font-md">{t('commission.name_services')}</h3>
-                        <label className={styles.nameRow}>
+                        <label className={`field ${styles.nameRow}`}>
                             <span className={styles.nameRowLabel}>{t('detail.location')}</span>
                             <button type="button" className="btn btn-secondary" onClick={() => setLocSheetOpen(true)}>
                                 {locationId != null ? locationPathFull(locationId, locations) : t('detail.no_location')}
                             </button>
                         </label>
                         {newServices.map(s => (
-                            <label key={s.endpoint_cid} className={styles.nameRow}>
+                            <label key={s.endpoint_cid} className={`field ${styles.nameRow}`}>
                                 <span className={styles.nameRowLabel}>{s.type_name}</span>
                                 <input
                                     type="text"

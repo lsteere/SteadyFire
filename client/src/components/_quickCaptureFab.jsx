@@ -221,7 +221,7 @@ export default function QuickCaptureFab({ send, connected }) {
                     </div>
                 ) : (
                     <div className={styles.composer}>
-                        <div className={styles.addRow}>
+                        <div className="row">
                             <input
                                 className="row-name-input flex-1"
                                 autoFocus
