@@ -110,8 +110,8 @@ export default function CurvePicker({
     if (asRow) {
         return (
             <>
-                <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={() => setSheetOpen(true)}>
-                    <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}>
+                <div className="drawer-item drawer-item--spread" onClick={() => setSheetOpen(true)}>
+                    <span className="col gap-2 min-w-0">
                         {/* Title, then the selected curve name, then its values —
                             stacked so the name reads as the card's subtitle. */}
                         <span className="dim">{label}</span>
@@ -124,7 +124,7 @@ export default function CurvePicker({
                             </span>
                         )}
                     </span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                    <span className="row">
                         {value && onEditCurve && (
                             <button className="btn btn-icon" title={t('curvepicker.edit')}
                                 onClick={e => { e.stopPropagation(); handleEdit(); }}><EditIcon /></button>
@@ -141,8 +141,8 @@ export default function CurvePicker({
     return (
         <div className="field">
             <label className="font-lg dim">{label}</label>
-            <div style={{ display: 'flex', gap: 'var(--space-6)', alignItems: 'stretch' }}>
-                <button className="sheet-trigger" style={{ flex: 1 }} onClick={() => setSheetOpen(true)}>
+            <div className="row items-stretch gap-6">
+                <button className="sheet-trigger flex-1" onClick={() => setSheetOpen(true)}>
                     {value
                         ? <span>{nameOf(value)}</span>
                         : <span className="sheet-trigger-placeholder">{placeholder}</span>}

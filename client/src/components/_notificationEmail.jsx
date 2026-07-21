@@ -76,14 +76,14 @@ export default function NotificationEmail({ open, send }) {
             {loadError && (
                 <span style={{ color: 'var(--danger)', fontSize: 'var(--font-size-md)' }}>{loadError}</span>
             )}
-            <span style={{ display: 'flex', gap: 'var(--space-8)', width: '100%', alignItems: 'center' }}>
+            <span className="row w-full">
                 <input
                     type="email"
                     value={draft}
                     placeholder={t('login.email_placeholder')}
                     onChange={e => setDraft(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter' && dirty && draft.trim()) save(); }}
-                    style={{ flex: 1, minWidth: 0 }}
+                    className="grow"
                 />
                 {dirty && (
                     <button

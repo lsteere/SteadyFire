@@ -94,7 +94,7 @@ export function ServiceOptionIcon({ icon_name, fallback = <DeviceIcon />, badge 
 // placeholder branch for the empty state.
 export function ServiceOptionLabel({ icon_name, label, isGroup = false }) {
     return (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+        <span className="row-inline">
             <ServiceOptionIcon
                 icon_name={icon_name}
                 fallback={isGroup ? <GroupIcon /> : <DeviceIcon />}
@@ -217,7 +217,7 @@ export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, 
     const showBattery = online && battery != null;
     if (!protocol && !isThread && !showWifi && !showBattery) return null;
     return (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
+        <span className="row-inline gap-4 shrink-0">
             {protocol && !isThread && <ProtoBadge protocol={protocol} />}
             <ThreadBadge isThread={isThread} repeaterRole={repeaterRole} />
             {showWifi && <WifiIcon rssi={wifiRssi} protocol={protocol} />}

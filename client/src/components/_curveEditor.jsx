@@ -113,7 +113,7 @@ export default function CurveEditor({
                     <div key={i}>
                         <SwipeRow className="item-row" disabled={!!form} onDelete={() => remove(i)}>
                             <div className="item-header">
-                                <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
+                                <span className="font-md flex-1 pointer"
                                     onClick={() => (editing ? cancel() : (!form && openEdit(i)))}>
                                     {rowSummary(r)}
                                 </span>

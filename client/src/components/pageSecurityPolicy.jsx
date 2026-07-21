@@ -247,7 +247,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                         </button>
                                     )}
                                 </div>
-                                <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }}
+                                <div className="drawer-item drawer-item--spread"
                                     onClick={() => setExtendsSheetRole(r.role_name)}>
                                     <span className="dim">{t('securitypolicy.extends')}</span>
                                     <span>{r.extends_role ?? t('securitypolicy.extends_none')}</span>
@@ -280,7 +280,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                             </div>
                         ))}
                         <div className="drawer-divider" />
-                        <div className="drawer-item" style={{ cursor: 'pointer' }} onClick={addRole}>
+                        <div className="drawer-item" onClick={addRole}>
                             <AddIcon />{t('securitypolicy.add_role')}
                         </div>
                     </CollapseCard>
@@ -294,7 +294,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                             {domains[domain].map((command, i) => (
                                 <div key={command}>
                                     {i > 0 && <div className="drawer-divider" />}
-                                    <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }}
+                                    <div className="drawer-item drawer-item--spread"
                                         onClick={() => setCapSheetCommand(command)}>
                                         <div style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'break-word' }}>
                                             <div className="name">{command}</div>

@@ -155,7 +155,7 @@ export default function ModeBar({
 
             {/* Trailing controls — fixed (never shrink or scroll away). In edit
                 mode the Add button stacks directly above Done. */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', flexShrink: 0 }}>
+            <div className="col gap-6 shrink-0">
                 {editMode && (
                     <button
                         className="btn btn-icon"

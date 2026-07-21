@@ -459,7 +459,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                                         disabled={!!actionForm}
                                         onDelete={() => setPendingDeleteIdx(index)}>
                                         <div className="item-header">
-                                            <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
+                                            <span className="font-md flex-1 pointer"
                                                 onClick={() => {
                                                     if (isEditing) { setClosingActionIndex(index); }
                                                     else if (!actionForm) { setClosingActionIndex(null); openEditActionForm(index); }

@@ -210,10 +210,9 @@ export function TelemetrySection({ attrs, send }) {
 
     return (
         <div className="card">
-            <div className="card-header--sticky"
-                 style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', cursor: 'pointer' }}
+            <div className="card-header--sticky col gap-6 pointer"
                  onClick={() => setOpen(o => !o)}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                <div className="row">
                     <button
                         className="btn btn-icon"
                         title={open ? t('common.collapse') : t('common.expand')}

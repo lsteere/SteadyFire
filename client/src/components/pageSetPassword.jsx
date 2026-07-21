@@ -63,7 +63,7 @@ export default function SetPasswordPage({ userId, inviteToken, send, onComplete 
                     </div>
                 </div>
 
-                <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-12)' }}>
+                <form onSubmit={handleSubmit} className="col gap-12">
                     <PasswordInput
                         placeholder={t('login.password_placeholder')}
                         value={password}

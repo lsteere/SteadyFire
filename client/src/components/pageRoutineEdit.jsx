@@ -1105,7 +1105,7 @@ export default function RoutineEditPage({
                             <label className="dim">{t('routineedit.mode')}</label>
                             <button className="sheet-trigger" onClick={() => setModeSheetOpen(true)}>
                                 {label
-                                    ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-6)' }}>
+                                    ? <span className="row-inline gap-6">
                                         {selectedMode && <ModeGlyph mode={selectedMode} />}{label}
                                       </span>
                                     : <span className="sheet-trigger-placeholder">{t('routineedit.select_mode')}</span>}
@@ -1328,7 +1328,7 @@ export default function RoutineEditPage({
                                                     onEnable={action.enabled === 0 ? () => setActionEnabled(index, true)  : undefined}
                                                     open={action.enabled === 0}>
                                                     <div className="item-header">
-                                                        <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
+                                                        <span className="font-md flex-1 pointer"
                                                             onClick={() => {
                                                                 if (isEditing) { setClosingActionIndex(index); }
                                                                 else if (!actionForm) { setClosingActionIndex(null); openEditActionForm(index); }

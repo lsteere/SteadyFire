@@ -72,7 +72,7 @@ function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
     if (!notifications || notifications.length === 0) return null;
     return (
         <>
-            <div className="grid-section-header font-lg" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+            <div className="grid-section-header font-lg row">
                 <span>{t('home.notifications')}</span>
                 <span className="font-md dim">({notifications.length})</span>
                 <button

@@ -76,7 +76,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                     </div>
                 </div>
 
-                <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-12)' }}>
+                <form onSubmit={handleSubmit} className="col gap-12">
                     <input
                         type="email"
                         placeholder={t('login.email_placeholder')}

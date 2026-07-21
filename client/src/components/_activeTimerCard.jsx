@@ -137,7 +137,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
 
     return (
         <>
-            <div className="grid-section-header font-lg" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+            <div className="grid-section-header font-lg row">
                 <span>{t('home.active_timers')}</span>
                 <span className="count-badge">{items.length}</span>
             </div>
@@ -149,7 +149,7 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                         style={{ cursor: item.navCid ? 'pointer' : 'default' }}
                         onClick={() => item.navCid && onNavigate(item.navCid)}
                     >
-                        <div style={{ minWidth: 0 }}>
+                        <div className="min-w-0">
                             <div className="name font-lg">{item.title}</div>
                             <div className="font-sm dim" style={{ whiteSpace: 'normal' }}>{item.subtitle}</div>
                         </div>

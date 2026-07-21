@@ -200,7 +200,7 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
             )}
 
             {naming && (
-                <div className="drawer-item" style={{ display: 'flex', gap: 'var(--space-8)', alignItems: 'center' }}>
+                <div className="drawer-item row">
                     <NameInput
                         value={newName}
                         onChange={setNewName}
@@ -219,7 +219,7 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
 
             {!naming && (<>
                 <div className="drawer-divider" />
-                <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={openSheet}>
+                <div className="drawer-item drawer-item--spread" onClick={openSheet}>
                     <span className="font-md" style={{ color: 'var(--accent)' }}>{t('groups.manage')}</span>
                 </div>
             </>)}

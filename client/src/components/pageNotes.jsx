@@ -352,11 +352,10 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
 
                 {isOwner ? (
                     <button
-                        className="btn btn-icon"
+                        className="btn btn-icon shrink-0"
                         title={shared ? t('notes.sharing') : t('notes.share')}
                         onClick={onShare}
                         onPointerDown={e => e.stopPropagation()}
-                        style={{ flexShrink: 0 }}
                     >
                         <ShareIcon tone={shared ? 'accent-amber' : undefined} />
                     </button>
@@ -372,9 +371,8 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
 
                 {canReorderCards && (
                     <span
-                        className="btn btn-icon drag-handle"
+                        className="btn btn-icon drag-handle shrink-0"
                         title={t('home.drag_reorder')}
-                        style={{ flexShrink: 0 }}
                         onPointerDown={e => { e.stopPropagation(); cardDnd.onPointerDown(e, index); }}
                         onPointerMove={cardDnd.onPointerMove}
                         onPointerUp={cardDnd.onPointerUp}
@@ -465,8 +463,7 @@ function HighPriorityCard({ entries, canFlag, onItem, onItemFlag, onItemStar, co
         <div className="card">
             {/* Standalone collapse chevron + silver count pill, matching the
                 to-do card header. No star icon. */}
-            <div className="card-header--sticky"
-                 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', cursor: 'pointer' }}
+            <div className="card-header--sticky row pointer"
                  onClick={onToggleCollapsed}>
                 <CollapseChevron open={!collapsed} onToggle={onToggleCollapsed} />
                 <span className="count-badge">{entries.length}</span>
@@ -549,7 +546,7 @@ function ArchivedCard({ card, onUnarchive }) {
         <div className="card">
             <div className={`card-header--sticky ${styles.noteHeader}`}>
                 <span className={`font-lg dim ${styles.noteTitle}`}>{card.title}</span>
-                <button className="btn btn-icon" title={t('notes.unarchive')} onClick={onUnarchive} style={{ flexShrink: 0 }}>
+                <button className="btn btn-icon shrink-0" title={t('notes.unarchive')} onClick={onUnarchive}>
                     <UnarchiveIcon />
                 </button>
             </div>
@@ -575,7 +572,7 @@ function ArchivedItemCard({ item, onUnarchive }) {
         <div className="card">
             <div className={`card-header--sticky ${styles.noteHeader}`}>
                 <span className={`font-lg dim ${styles.noteTitle}`}>{item.card_title || t('notes.untitled')}</span>
-                <button className="btn btn-icon" title={t('notes.unarchive')} onClick={onUnarchive} style={{ flexShrink: 0 }}>
+                <button className="btn btn-icon shrink-0" title={t('notes.unarchive')} onClick={onUnarchive}>
                     <UnarchiveIcon />
                 </button>
             </div>

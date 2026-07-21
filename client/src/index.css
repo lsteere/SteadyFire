@@ -315,6 +315,56 @@
 .font-xl  { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); color: var(--text); }
 
 /* ============================================================
+   LAYOUT UTILITIES
+   Composable flex primitives — use these instead of inline
+   style={{ display:'flex', ... }}. A container sets direction +
+   default gap; modifiers tune gap/alignment; child helpers control
+   grow/shrink. All spacing is drawn from the --space-* token scale.
+   Default gap is --space-8; override with a .gap-* modifier.
+   Combine freely, e.g.  className="row gap-10 between".
+   ============================================================ */
+
+/* Flex containers. Each resets --gap to the space-8 default (so a nested
+   container never inherits a parent's gap); a .gap-* modifier — declared
+   after these — overrides --gap on the same element. */
+.row        { --gap: var(--space-8); display: flex;        align-items: center; gap: var(--gap); }
+.row-inline { --gap: var(--space-8); display: inline-flex; align-items: center; gap: var(--gap); }
+.col        { --gap: var(--space-8); display: flex; flex-direction: column;     gap: var(--gap); }
+
+/* Alignment / wrap modifiers — apply to any flex container above */
+.items-center  { align-items: center; }
+.items-start   { align-items: flex-start; }
+.items-end     { align-items: flex-end; }
+.items-stretch { align-items: stretch; }
+.between       { justify-content: space-between; }
+.center-x      { justify-content: center; }
+.wrap          { flex-wrap: wrap; }
+
+/* Gap scale — overrides the default --space-8 gap on any flex container */
+.gap-2  { --gap: var(--space-2);  }
+.gap-4  { --gap: var(--space-4);  }
+.gap-6  { --gap: var(--space-6);  }
+.gap-8  { --gap: var(--space-8);  }
+.gap-10 { --gap: var(--space-10); }
+.gap-12 { --gap: var(--space-12); }
+.gap-16 { --gap: var(--space-16); }
+
+/* Flex-child helpers */
+.flex-1   { flex: 1; }
+.min-w-0  { min-width: 0; }            /* let a flex child shrink so text can ellipsis */
+.grow     { flex: 1; min-width: 0; }   /* the common "flexible, truncatable cell" */
+.shrink-0 { flex-shrink: 0; }
+.w-full   { width: 100%; }
+.pointer  { cursor: pointer; }
+
+/* Unstyled button — strips native chrome so a <button> can host any layout
+   (e.g. className="row btn-plain"). Stays keyboard-focusable and clickable. */
+.btn-plain {
+    background: none; border: none; padding: 0;
+    font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+
+/* ============================================================
    ICONS — glyph colour system (single source of truth)
    <Glyph> (utils/Icons.jsx) renders every icon with class `.icon`. Colour
    resolves from --icon-color (inheritable — a container can recolour every

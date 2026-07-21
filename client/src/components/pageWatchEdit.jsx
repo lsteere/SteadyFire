@@ -1453,7 +1453,7 @@ export default function WatchEditPage({
                     {isProgram && (
                         <>
                         {controlTarget && (
-                            <div className="field" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', flexWrap: 'wrap' }}>
+                            <div className="field row wrap">
                                 <span className="font-sm dim">
                                     {showAllRuns ? t('watchedit.runs_all') : t('watchedit.runs_device')}
                                 </span>
@@ -1525,7 +1525,7 @@ export default function WatchEditPage({
                                             onEnable={source.enabled === 0 ? () => setSourceEnabled(index, true)  : undefined}
                                             open={source.enabled === 0}>
                                             <div className="item-header">
-                                                <span className="font-md" style={{ flex: 1, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-6)' }}
+                                                <span className="font-md row-inline gap-6 flex-1 pointer"
                                                     onClick={() => {
                                                         if (isEditing) { cancelSourceForm(); }
                                                         else if (!sourceForm) { setClosingSourceIndex(null); openEditSourceForm(index); }
@@ -1609,7 +1609,7 @@ export default function WatchEditPage({
                                 <div key={cid}>
                                     <SwipeRow className="item-row" onDelete={() => toggleMode(cid)}>
                                         <div className="item-header">
-                                            <span className="font-md" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-6)' }}>
+                                            <span className="font-md row-inline gap-6">
                                                 <ModeGlyph mode={mode} />{mode?.name ?? cid}
                                             </span>
                                         </div>

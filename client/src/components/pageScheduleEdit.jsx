@@ -102,11 +102,11 @@ function FrameList({ frames, onChange, settings }) {
         <>
             {frames.map((f, i) => (
                 <div key={i} className="item-row" style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 'var(--space-8)', marginTop: 'var(--space-6)' }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="grow">
                         <label className="font-sm dim">{t('watchedit.from')}</label>
                         <TimeSpecField allowNone settings={settings} value={f.start} onChange={s => set(i, { ...f, start: s })} />
                     </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="grow">
                         <label className="font-sm dim">{t('schededit.until')}</label>
                         <TimeSpecField allowNone settings={settings} value={f.end} onChange={s => set(i, { ...f, end: s })} />
                     </div>
@@ -392,7 +392,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                     <SwipeRow className="item-row" disabled={isOpen}
                                         onDelete={() => { setGroupsBackup(null); setOpenGroup(null); setGroups(prev => prev.filter((_, j) => j !== i)); }}>
                                         <div className="item-header">
-                                            <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
+                                            <span className="font-md flex-1 pointer"
                                                 onClick={() => isOpen ? closeGroup(true) : openGroupEditor(i)}>{groupSummary(g, settings, t)}</span>
                                         </div>
                                     </SwipeRow>
@@ -448,7 +448,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                     <SwipeRow className="item-row" disabled={isOpen}
                                         onDelete={() => { setSpecialsBackup(null); setOpenSpecial(null); setSpecials(prev => prev.filter((_, j) => j !== i)); }}>
                                         <div className="item-header">
-                                            <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
+                                            <span className="font-md flex-1 pointer"
                                                 onClick={() => isOpen ? closeSpecial(true) : openSpecialEditor(i)}>
                                                 {specialLabel(s.recurrence, t)} · {framesLabel(s.frames, settings, t)}
                                             </span>
@@ -463,7 +463,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                                     {s.recurrence.type === 'holiday' && (
                                                         <div className="field">
                                                             <label className="dim">{t('schededit.day_offset')}</label>
-                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                                                            <div className="row">
                                                                 <input className="name-edit" type="number" step="1" style={{ width: 80 }}
                                                                     value={s.recurrence.offset_days ?? 0}
                                                                     onChange={e => setSpecial(i, { recurrence: { ...s.recurrence, offset_days: parseInt(e.target.value, 10) || 0 } })} />
@@ -475,7 +475,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                                     {s.recurrence.type === 'date' && (
                                                         <div className="field">
                                                             <label className="dim">{t('schededit.date')}</label>
-                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', flexWrap: 'wrap' }}>
+                                                            <div className="row wrap">
                                                                 <input className="name-edit" type="number" min="1" max="12" style={{ width: 70 }}
                                                                     placeholder="MM" value={s.recurrence.month}
                                                                     onChange={e => setSpecial(i, { recurrence: { ...s.recurrence, month: parseInt(e.target.value, 10) || 1 } })} />

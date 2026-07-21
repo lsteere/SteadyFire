@@ -163,8 +163,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
         <div className={styles.eventLog}>
             <div className="card">
                 {/* Chevron header — toggles the on-demand event list. */}
-                <div className="card-header--sticky"
-                     style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', cursor: 'pointer' }}
+                <div className="card-header--sticky row pointer"
                      onClick={loaded ? hideEvents : (!loading ? loadEvents : undefined)}>
                     <button
                         className="btn btn-icon"

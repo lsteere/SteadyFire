@@ -223,15 +223,14 @@ export default function QuickCaptureFab({ send, connected }) {
                     <div className={styles.composer}>
                         <div className={styles.addRow}>
                             <input
-                                className="row-name-input"
-                                style={{ flex: 1 }}
+                                className="row-name-input flex-1"
                                 autoFocus
                                 placeholder={t('fab.add_item_placeholder')}
                                 value={itemText}
                                 onChange={e => setItemText(e.target.value)}
                                 onKeyDown={e => { if (e.key === 'Enter') addItem(); }}
                             />
-                            <button className="btn btn-icon" style={{ flexShrink: 0 }} title={t('fab.add_item')} onClick={addItem}><AddIcon /></button>
+                            <button className="btn btn-icon shrink-0" title={t('fab.add_item')} onClick={addItem}><AddIcon /></button>
                         </div>
                         {added > 0 && <div className="font-sm dim">{t('fab.items_added', { count: added })}</div>}
                         <div className={styles.composerActions}>

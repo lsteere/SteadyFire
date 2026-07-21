@@ -91,18 +91,18 @@ export default function DurationPicker({ value, onChange, maxHours = 23 }) {
     }
 
     return (
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 'var(--space-8)' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-2)' }}>
+        <div className="row items-end">
+            <div className="col items-center gap-2">
                 <Field value={hrs}  max={maxHours} onCommit={h => emit(h, mins, secs)} />
                 <span className="font-sm dim">hours</span>
             </div>
             <span style={{ paddingBottom: 'var(--space-24)', fontWeight: 'var(--font-weight-semibold)' }}>:</span>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <div className="col items-center gap-2">
                 <Field value={mins} max={59} onCommit={m => emit(hrs, m, secs)} />
                 <span className="font-sm dim">min</span>
             </div>
             <span style={{ paddingBottom: 'var(--space-24)', fontWeight: 'var(--font-weight-semibold)' }}>:</span>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <div className="col items-center gap-2">
                 <Field value={secs} max={59} onCommit={s => emit(hrs, mins, s)} />
                 <span className="font-sm dim">sec</span>
             </div>

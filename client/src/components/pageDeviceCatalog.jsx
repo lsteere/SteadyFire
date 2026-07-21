@@ -317,7 +317,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                     <input type="text" value={filter}
                         placeholder={t('devicecatalog.search')}
                         onChange={e => setFilter(e.target.value)}
-                        style={{ width: '100%' }} />
+                        className="w-full" />
 
                     {/* ── Common Clusters — pinned first. Clusters flagged
                         cluster_dict.is_common are edited ONCE here; the
@@ -366,7 +366,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                         <div className="drawer-item"><span className="dim font-sm">
                                             {t('devicecatalog.affects_all_type', { name: ty.name })}
                                         </span></div>
-                                        <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }}
+                                        <div className="drawer-item drawer-item--spread"
                                             onClick={() => setImageSheetKey(k)}>
                                             <span className="dim">{t('devicecatalog.service_image')}</span>
                                             <span className="font-md">

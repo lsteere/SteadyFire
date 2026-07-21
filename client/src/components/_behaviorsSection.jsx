@@ -42,14 +42,14 @@ import { useT } from '../context/I18nContext.jsx';
 function CountPills({ watches, routines, t }) {
     if (!watches && !routines) return null;
     return (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-10)', flexShrink: 0 }}>
+        <span className="row-inline gap-10 shrink-0">
             {watches > 0 && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)' }} title={t('behaviors.count_watches')}>
+                <span className="row-inline gap-4" title={t('behaviors.count_watches')}>
                     <WatchIcon size={ICON_SIZE} /><span className="dim">=</span><span className="count-badge">{watches}</span>
                 </span>
             )}
             {routines > 0 && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)' }} title={t('behaviors.count_routines')}>
+                <span className="row-inline gap-4" title={t('behaviors.count_routines')}>
                     <ActionIcon size={ICON_SIZE} /><span className="dim">=</span><span className="count-badge">{routines}</span>
                 </span>
             )}
@@ -67,9 +67,9 @@ export default function BehaviorsSection({ device, watches = [], routines = [], 
         const counts = subjectBehaviorCounts({ cluster_group_cid: device?.device_cid }, { watches, routines, groups });
         return (
             <div className="card">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', cursor: 'pointer' }}
+                <div className="row pointer"
                      onClick={() => onOpenGroupBehaviors?.(device)}>
-                    <span className="font-lg dim" style={{ flex: 1, minWidth: 0 }}>{t('behaviors.section_title')}</span>
+                    <span className="font-lg dim grow">{t('behaviors.section_title')}</span>
                     <CountPills {...counts} t={t} />
                     <ChevyRightIcon />
                 </div>
@@ -96,9 +96,9 @@ export default function BehaviorsSection({ device, watches = [], routines = [], 
         const svc = services[0];
         return (
             <div className="card">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', cursor: 'pointer' }}
+                <div className="row pointer"
                      onClick={() => onOpenServiceBehaviors(svc)}>
-                    <span className="font-lg dim" style={{ flex: 1, minWidth: 0 }}>{t('behaviors.section_title')}</span>
+                    <span className="font-lg dim grow">{t('behaviors.section_title')}</span>
                     <CountPills {...svcCounts(svc)} t={t} />
                     <ChevyRightIcon />
                 </div>
@@ -121,10 +121,9 @@ export default function BehaviorsSection({ device, watches = [], routines = [], 
                 <button
                     key={svc.endpoint_cid}
                     className="drawer-item"
-                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer' }}
                     onClick={() => onOpenServiceBehaviors(svc)}
                 >
-                    <span className="font-md" style={{ flex: 1, minWidth: 0 }}>{serviceLabel(svc)}</span>
+                    <span className="font-md grow">{serviceLabel(svc)}</span>
                     <CountPills {...svcCounts(svc)} t={t} />
                     <ChevyRightIcon />
                 </button>

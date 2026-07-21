@@ -103,7 +103,7 @@ export default function ProgramGrid({
                     <div key={row._key}>
                         <SwipeRow className="item-row" onDelete={() => deleteRow(row._key)}>
                             <div className="item-header">
-                                <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
+                                <span className="font-md flex-1 pointer"
                                     onClick={() => setExpandedKey(open ? null : row._key)}>
                                     <span style={{ color: 'var(--accent)', fontWeight: 'var(--font-weight-semibold)' }}>{timeSummary(row)}</span>
                                     {' → '}{runSummary(row)}

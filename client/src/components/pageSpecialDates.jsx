@@ -108,7 +108,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                 </div>
                 <div className="field">
                     <label className="dim">{t('schededit.date')}</label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', flexWrap: 'wrap' }}>
+                    <div className="row wrap">
                         <input className="name-edit" type="number" min="1" max="12" style={{ width: 70 }} placeholder="MM"
                             value={form.month} onChange={e => setFormField({ month: e.target.value })} />
                         <input className="name-edit" type="number" min="1" max="31" style={{ width: 70 }} placeholder="DD"
@@ -165,7 +165,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                                     <SwipeRow className="item-row" disabled={!!form}
                                         onDelete={() => removeCustom(c.holiday_id)}>
                                         <div className="item-header">
-                                            <span className="font-md" style={{ flex: 1, cursor: 'pointer' }}
+                                            <span className="font-md flex-1 pointer"
                                                 onClick={() => isEditing ? cancelForm() : openEdit(c)}>
                                                 {c.name} <span className="dim">— {dateLabel(c)}</span>
                                             </span>

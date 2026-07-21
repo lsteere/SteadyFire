@@ -148,10 +148,7 @@ export default function NotificationPrefsCard({ open, send }) {
                             const ok   = !!ticked[key];
 
                             return (
-                                <div key={ch.key} style={{
-                                    display: 'flex', flexDirection: 'column',
-                                    alignItems: 'center', gap: 'var(--space-6)',
-                                }}>
+                                <div key={ch.key} className="col items-center gap-6">
                                     {/* Active toggle — disabled for not-yet-live event types */}
                                     <label style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
                                         <span className="toggle-switch">

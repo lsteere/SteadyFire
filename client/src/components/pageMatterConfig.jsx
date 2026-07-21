@@ -402,7 +402,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                     {!wifiEditing ? (
                         <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                             <span className="dim font-sm">{t('matter.credentials')}</span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-10)' }}>
+                            <div className="row gap-10">
                                 <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                                     {envFlags.wifi_credentials_set ? (<>
                                         {envFlags.wifi_ssid && <span>SSID: <strong>{envFlags.wifi_ssid}</strong></span>}
@@ -423,7 +423,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         </div>
                     ) : (
                         <div style={{ padding: '0 var(--space-16) var(--space-12)', display: 'flex', flexDirection: 'column', gap: 'var(--space-10)' }}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+                            <div className="col gap-6">
                                 <span className="dim font-sm">{t('matter.ssid_label')}</span>
                                 <input
                                     type="text"
@@ -432,7 +432,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                     autoFocus
                                 />
                             </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+                            <div className="col gap-6">
                                 <span className="dim font-sm">{t('login.password_placeholder')}</span>
                                 <PasswordInput
                                     value={wifiDraft.password}
@@ -471,11 +471,11 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                         <span className="dim font-sm">{t('matter.dataset_label')}</span>
 
                         {!threadEditing ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', width: '100%' }}>
+                            <div className="col gap-6 w-full">
                                 <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)' }}>
                                     {envFlags.thread_credentials_set ? t('matter.set_masked') : t('matter.not_set')}
                                 </span>
-                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-8)' }}>
+                                <div className="col items-start">
                                     <button
                                         className="btn btn-primary"
                                         style={{ alignSelf: 'flex-start', padding: 'var(--space-4) var(--space-12)', fontSize: 'var(--font-size-md)' }}
@@ -494,7 +494,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                 </div>
                             </div>
                         ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', width: '100%' }}>
+                            <div className="col gap-6 w-full">
                                 <input
                                     type="text"
                                     placeholder={t('matter.dataset_placeholder')}
@@ -532,7 +532,7 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
                                 <span style={{ color: 'var(--danger)' }}>
                                     {t('matter.perm_denied')}
                                 </span>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                                <div className="row">
                                     <code style={{ flex: 1, fontFamily: 'monospace', fontSize: 'var(--font-size-md)',
                                         color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                                         {otbrSudoCmd}

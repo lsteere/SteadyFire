@@ -68,12 +68,12 @@ const PIP_PX  = ICON_SIZE_SM;
 // sit uniformly beside the generic ones.
 function SubsystemIcon({ subKey }) {
     switch (subKey) {
-        case 'matter':        return <ProtoBadge protocol="Matter" size={ICON_PX} />;
-        case 'yolink':        return <ProtoBadge protocol="YoLink" size={ICON_PX} />;
-        case 'border_router': return <ThreadBadge isThread size={ICON_PX} />;
-        case 'bluetooth':     return <BluetoothIcon size={ICON_PX} />;
         case 'network':       return <NetworkIcon   size={ICON_PX} />;
         case 'database':      return <DatabaseIcon  size={ICON_PX} />;
+        case 'bluetooth':     return <BluetoothIcon size={ICON_PX} />;
+        case 'matter':        return <ProtoBadge protocol="Matter" size={ICON_PX} />;
+        case 'border_router': return <ThreadBadge isThread size={ICON_PX} />;
+        case 'yolink':        return <ProtoBadge protocol="YoLink" size={ICON_PX} />;
         default:              return null;
     }
 }
@@ -103,12 +103,12 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
     // Screen-reader name + optional deep-link per subsystem key. Matter/YoLink
     // are brand names (not translated); the rest use i18n.
     const META = {
-        matter:        { name: 'Matter',                      onClick: onOpenMatter },
-        yolink:        { name: 'YoLink',                       onClick: onOpenYoLink },
-        border_router: { name: t('serverconfig.sub_thread')                         },
-        bluetooth:     { name: 'Bluetooth'                                          },
         network:       { name: t('serverconfig.sub_network')                        },
         database:      { name: t('serverconfig.sub_database')                        },
+        bluetooth:     { name: 'Bluetooth'                                          },
+        matter:        { name: 'Matter',                      onClick: onOpenMatter },
+        border_router: { name: t('serverconfig.sub_thread')                         },
+        yolink:        { name: 'YoLink',                       onClick: onOpenYoLink },
     };
 
     return (

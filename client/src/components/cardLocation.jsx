@@ -303,7 +303,7 @@ export default function CardLocation({
                 disabled={isNew || editingName}
                 onDelete={() => handleDelete(loc.location_id, loc.name)}
             >
-                <div className="card-left" style={{ cursor: 'pointer' }}>
+                <div className="card-left pointer">
                     <div className="name font-lg">
                         {editingName
                             ? <NameInput value={nameValue} onChange={setNameValue} autoFocus
@@ -311,7 +311,7 @@ export default function CardLocation({
                                 onCommit={commitName}
                                 onCancel={() => { setNameValue(loc.name || ''); setEditingName(false); if (isNew) onDismiss?.(); }} />
                             : <LocName
-                                style={{ flex: 1 }}
+                                className="flex-1"
                                 name={loc.name}
                                 count={subLocationCounts[loc.location_id] || 0}
                                 showArrow={hasChildren(loc)}

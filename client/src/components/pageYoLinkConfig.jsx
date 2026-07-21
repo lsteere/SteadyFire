@@ -241,7 +241,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                     <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-6)' }}>
                         <span className="dim font-sm">{t('yolink.uac_secret_label')}</span>
                         {!secretChanging ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-10)', width: '100%' }}>
+                            <div className="row gap-10 w-full">
                                 <span style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', flex: 1 }}>
                                     {secretIsSet ? t('yolink.set_masked') : t('yolink.not_set')}
                                 </span>
@@ -260,7 +260,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                                     onChange={e => setSecretDraft(e.target.value)}
                                     placeholder={t('yolink.secret_placeholder')}
                                     autoFocus
-                                    style={{ flex: 1 }}
+                                    className="flex-1"
                                 />
                                 <button
                                     className="btn btn-secondary"
@@ -309,7 +309,7 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
                     <div style={{ padding: 'var(--space-12) var(--space-16)' }}>
                         <SectionError msg={error} />
                         {(dirty || restarting) && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-12)' }}>
+                            <div className="row gap-12">
                                 {dirty && (
                                     <button
                                         className="btn btn-primary"

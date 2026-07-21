@@ -234,7 +234,7 @@ function LevelSlider({ levelAttr, online, send }) {
     // range input, so there's no −90° rotation hack and full styling control.
     const PILL_W = 35, PILL_H = 100;
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-6)' }}>
+        <div className="col items-center gap-6">
             <div
                 ref={pillRef}
                 role="slider"
@@ -1041,7 +1041,7 @@ export default function ServiceDetailPage({
                             )}
                         </span>
                     )}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+                    <div className="row gap-4">
                         {/* Timer — opens the timer sheet; accent + countdown when one is set. */}
                         {!isGroup && targetClusterCid && canRun(user, COMMANDS.TIMER_SET) && (
                             <button
@@ -1104,7 +1104,7 @@ export default function ServiceDetailPage({
                         ) : (
                             <div style={{ padding: 'var(--space-8) var(--space-16) var(--space-12)', display: 'flex', flexDirection: 'column', gap: 'var(--space-10)' }}>
 
-                                <div className="font-md" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', flexWrap: 'wrap' }}>
+                                <div className="font-md row wrap gap-6">
                                     {t('detail.timer_turn')}
                                     <button
                                         type="button"
@@ -1138,11 +1138,10 @@ export default function ServiceDetailPage({
 
                                 <div className="field">
                                     <label className="font-sm dim">{t('detail.or_specific_time')}</label>
-                                    <div style={{ display: 'flex', gap: 'var(--space-8)', alignItems: 'center' }}>
+                                    <div className="row">
                                         <input
-                                            className="input"
+                                            className="input flex-1"
                                             type="time"
-                                            style={{ flex: 1 }}
                                             value={timerCustomTime}
                                             onChange={e => { setTimerCustomTime(e.target.value); setTimerCustomSecs(0); }}
                                         />
@@ -1316,9 +1315,9 @@ export default function ServiceDetailPage({
                                 First row on every real device's service page; the tier
                                 is node-level, so any of a device's service pages edits
                                 the same value (the device page is retired). */}
-                            <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={() => setOfflineSheetOpen(true)}>
+                            <div className="drawer-item drawer-item--spread" onClick={() => setOfflineSheetOpen(true)}>
                                 <span className="dim">{t('detail.when_offline')}</span>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                                <span className="row">
                                     <span className="font-md">{t(activeTier.labelKey)}</span>
                                     <ForwardIcon />
                                 </span>
@@ -1331,11 +1330,10 @@ export default function ServiceDetailPage({
                                 <div className="drawer-divider" />
                                 <div
                                     className="drawer-item drawer-item--spread"
-                                    style={{ cursor: 'pointer' }}
                                     onClick={() => setImageSheetOpen(true)}
                                 >
                                     <span className="dim">{t('detail.service_image')}</span>
-                                    <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                                    <span className="row">
                                         <span className="font-md">{targetService.service_image ? targetService.service_image : t('detail.service_image_default')}</span>
                                         <ForwardIcon />
                                     </span>
@@ -1351,13 +1349,12 @@ export default function ServiceDetailPage({
                                     <div className="drawer-divider" />
                                     <div
                                         className="drawer-item drawer-item--spread"
-                                        style={{ cursor: 'pointer' }}
                                         onClick={() => setOverrideSheetSvc(svc)}
                                     >
                                         <span className="dim">{onOffSvcs.length > 1
                                             ? `${t('detail.user_override')} · ${serviceLabel(svc)}`
                                             : t('detail.user_override')}</span>
-                                        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                                        <span className="row">
                                             <span className="font-md">{overrideLabel(svc.user_override_seconds ?? null)}</span>
                                             <ForwardIcon />
                                         </span>
@@ -1370,10 +1367,9 @@ export default function ServiceDetailPage({
                                     {svc.override_engages_hold && (
                                         <div
                                             className="drawer-item drawer-item--spread"
-                                            style={{ cursor: 'pointer' }}
                                             onClick={() => setIndicatorSheetSvc(svc)}
                                         >
-                                            <span className="dim" style={{ flexShrink: 0 }}>{t('detail.hold_indicator')}</span>
+                                            <span className="dim shrink-0">{t('detail.hold_indicator')}</span>
                                             <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)', minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
                                                 <span className="font-md" style={{ whiteSpace: 'normal', textAlign: 'right', wordBreak: 'break-word', minWidth: 0 }}>{indicatorLabel(svc)}</span>
                                                 <span style={{ flexShrink: 0, display: 'inline-flex' }}><ForwardIcon /></span>
@@ -1384,7 +1380,7 @@ export default function ServiceDetailPage({
                                     {/* State verification — confirm a command actually
                                         changed the device's state, not just that it was
                                         accepted. Opt-in per service (locks, above all). */}
-                                    <label className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }}>
+                                    <label className="drawer-item drawer-item--spread">
                                         <span className="dim">{onOffSvcs.length > 1
                                             ? `${t('detail.state_verification')} · ${serviceLabel(svc)}`
                                             : t('detail.state_verification')}</span>
@@ -1480,7 +1476,6 @@ export default function ServiceDetailPage({
                             <>
                                 <div
                                     className="drawer-item drawer-item--spread"
-                                    style={{ cursor: 'pointer' }}
                                     onClick={() => onOpenDeviceCatalog?.({
                                         protocol:         device.protocol,
                                         endpoint_type_id: targetService.endpoint_type_id,
@@ -1492,12 +1487,12 @@ export default function ServiceDetailPage({
                                 <div className="drawer-divider" />
                             </>
                         )}
-                        <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={onOpenDeviceProperties}>
+                        <div className="drawer-item drawer-item--spread" onClick={onOpenDeviceProperties}>
                             <span>{t('deviceprops.title')}</span>
                             <ForwardIcon />
                         </div>
                         <div className="drawer-divider" />
-                        <div className="drawer-item drawer-item--spread" style={{ cursor: 'pointer' }} onClick={onOpenDeviceControl}>
+                        <div className="drawer-item drawer-item--spread" onClick={onOpenDeviceControl}>
                             <span>{t('devicecontrol.title')}</span>
                             <ForwardIcon />
                         </div>

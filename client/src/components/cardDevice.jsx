@@ -119,7 +119,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     {/* Badges sit on the header's top row, inline with the favorite,
                         so a wrapping device title can't drag them onto a second line. */}
                     {(onToggleFavorite || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.battery != null)) && (
-                        <div className="row-actions" style={{ flexShrink: 0 }} onPointerDown={e => e.stopPropagation()}>
+                        <div className="row-actions shrink-0" onPointerDown={e => e.stopPropagation()}>
                             <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} battery={device.battery} online={online} />
                             {onToggleFavorite && (
                                 <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
