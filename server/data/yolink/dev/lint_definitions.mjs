@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// YoLink definitions lint  (OFFLINE DEV TOOL — not runtime)
+// ============================================================================
+// Checks every `source_field` in ../definitions.json against ./catalog.json,
+// the faithful capture of YoLink's published API. A typo'd or renamed field
+// silently yields null forever at runtime — the value is simply never found —
+// so this catches it at dev time, when you're editing the definitions.
+//
+// This is the ONE check the server can't make for itself: catalog.json is
+// dev-only (this whole directory is export-ignore'd), so it isn't present in a
+// release. Everything else — endpoint_type_id / cluster_id / attribute_id and
+// the transform + param_builder names — is validated at load by
+// YoLink._loadCatalog against the in-memory dictionaries and registries. Don't
+// duplicate those checks here.
+//
+// Usage:  node server/data/yolink/dev/lint_definitions.mjs
+// Exit:   0 clean, 1 if anything is unresolved.
+// ============================================================================
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const HERE    = dirname(fileURLToPath(import.meta.url));
+const Defs_   = JSON.parse(readFileSync(join(HERE, '..', 'definitions.json'), 'utf8'));
+const Catalog_ = JSON.parse(readFileSync(join(HERE, 'catalog.json'), 'utf8'));
+
+let checked = 0;
+const problems = [];
+
+for (const [type, Type_] of Object.entries(Defs_.types ?? {})) {
+    const documented = new Set((Catalog_[type]?.attributes ?? []).map(a => a.field));
+    if (!Catalog_[type]) {
+        problems.push(`${type}: type is not in catalog.json — re-run import_catalog.mjs ${type}`);
+        continue;
+    }
+    for (const Ep_ of Type_.endpoints ?? []) {
+        for (const A_ of Ep_.attributes ?? []) {
+            checked++;
+            // Two paths are legitimately absent from a type's catalog entry:
+            //   loraInfo.*            — the MQTT-report envelope, never part of a
+            //                           per-type getState response table.
+            //   state / state.state   — the status enum. _resolveField hardcodes
+            //                           BOTH spellings to the same value, so neither
+            //                           can be typo'd into a silent null. Exempt
+            //                           because the CATALOG is incomplete here, not
+            //                           because the field is: GarageDoor reports a
+            //                           real state that YoLink's published docs
+            //                           simply never tabulate.
+            if (A_.source_field.startsWith('loraInfo')) continue;
+            if (A_.source_field === 'state' || A_.source_field === 'state.state') continue;
+            if (!documented.has(A_.source_field)) {
+                problems.push(
+                    `${type}.${Ep_.endpoint_id}: source_field '${A_.source_field}' is not a documented field`);
+            }
+        }
+    }
+    // Commands name a bare action; the adapter prefixes the type at runtime.
+    const methods = new Set((Catalog_[type]?.methods ?? []).map(m => m.method));
+    for (const By_Name_ of Object.values(Type_.commands ?? {})) {
+        for (const [command_name, Cmd_] of Object.entries(By_Name_)) {
+            checked++;
+            if (!methods.has(`${type}.${Cmd_.method}`)) {
+                problems.push(
+                    `${type}: command ${command_name} -> '${type}.${Cmd_.method}' is not a documented method`);
+            }
+        }
+    }
+}
+
+for (const p of problems) console.error(`  ✗ ${p}`);
+console.log(`\n${checked} mapped field(s)/command(s) checked against catalog.json — ` +
+            (problems.length ? `${problems.length} unresolved` : 'all resolve'));
+process.exitCode = problems.length ? 1 : 0;
