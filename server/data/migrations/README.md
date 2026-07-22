@@ -154,16 +154,18 @@ leaves an empty database. If PG support is revived, the squash made it cheap —
 it now needs one translated `0001_baseline.postgres.sql`, not a 33-file
 dialect-parallel stream.
 
-### `retention_policy` ships empty
+### `retention_policy` ships empty — FIXED in `0003`
 
 `Maintenance.js` purges log tables according to `retention_policy` rows, but
-**no migration has ever seeded them** — the defaults on existing boxes came from
-a hand-run `add_retention_policy.sql` in the pre-migration era, which never made
-it into the stream. A fresh install therefore starts with an empty
-`retention_policy`, meaning `system_log`, `event_log`, `notification_log`, and
-`telemetry` grow without bound and are never purged.
+`0001`/`0002` never seeded them — the defaults on existing boxes came from a
+hand-run `add_retention_policy.sql` in the pre-migration era that never made it
+into the stream. A fresh install therefore started with an empty
+`retention_policy`, so `Maintenance._runSweep()` early-returned on zero rules and
+`system_log`, `event_log`, `notification_log`, and `telemetry` grew without bound.
 
-This predates the squash and was deliberately **not** fixed as part of it (a
-squash should reproduce shipped behaviour, not change it). Fixing it is a small
-Bucket-3 addition: seed the five default policy rows in a new `0003`.
+This predated the squash and was deliberately **not** fixed there (a squash
+reproduces shipped behaviour, not change it). It is now closed by
+`0003_seed_retention_policy.sqlite.sql`, a Bucket-3 addition that seeds the five
+default policy rows with `INSERT OR IGNORE` (a no-op on boxes that already carry
+them).
 
