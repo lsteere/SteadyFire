@@ -37,7 +37,6 @@ import Sheet                           from './_sheet.jsx';
 import EventLogSection                 from './_eventLogSection.jsx';
 import BehaviorsSection                 from './_behaviorsSection.jsx';
 import GroupMembershipPicker             from './_groupMembershipPicker.jsx';
-import CurvePicker                      from './_curvePicker.jsx';
 import ServiceImagePicker               from './_serviceImagePicker.jsx';
 import { percentToLevel } from '../utils/level.js';
 import { TelemetrySection }            from './_telemetryChart.jsx';
@@ -306,10 +305,6 @@ export default function ServiceDetailPage({
     onAddLocation,
     newLocationId,
     onConsumeNewLocation,
-    onAddCurve,
-    onEditCurve,
-    newCurveId,
-    onConsumeNewCurve,
     onClose,
     onOpenDeviceControl,
     onOpenDeviceProperties,
@@ -515,27 +510,6 @@ export default function ServiceDetailPage({
             setDevice(patch(svc, prev));
         }
         setOverrideSheetSvc(null);
-    }
-
-    // ---- Brightness by time of day (per dimmable service) -------------------
-    // A service references a reusable curve from the App.Curve library by
-    // curve_cid (or null to clear). The server resolves it to a percent and
-    // scales to the device's level for any On (and after a physical switch-on).
-    // Saved optimistically (mirrors setOverride).
-    async function setLevelCurveCid(svc, curve_cid) {
-        const prev = svc.level_curve_cid ?? null;
-        const patch = v => p => p && { ...p, services: p.services.map(x =>
-            x.endpoint_cid === svc.endpoint_cid ? { ...x, level_curve_cid: v } : x) };
-        setDevice(patch(curve_cid));
-        try {
-            await send(COMMANDS.DEVICE_UPDATE, {
-                device_cid:      device.device_cid,
-                endpoint_cid:    svc.endpoint_cid,
-                level_curve_cid: curve_cid,
-            });
-        } catch {
-            setDevice(patch(prev));
-        }
     }
 
     // ---- State verification (per controllable service) ----------------------
@@ -1244,7 +1218,7 @@ export default function ServiceDetailPage({
                 />
 
                 {/* Service Settings — offline alert tier plus per-service rows
-                    (user override, hold indicator, brightness curve), each a
+                    (user override, hold indicator, state verification), each a
                     BottomSheet picklist row. House policy per offline tier is set
                     in Server Config; this picks the tier. Admin-only; not shown for
                     groups (no node, so no offline tier). */}
@@ -1253,8 +1227,6 @@ export default function ServiceDetailPage({
                     const activeTier  = OFFLINE_TIERS.find(x => x.key === tier) ?? OFFLINE_TIERS[1];
                     // User override is offered per on/off service.
                     const onOffSvcs   = serviceRows.filter(r => r.onOffAttr).map(r => r.svc);
-                    // Brightness curve is offered per dimmable service.
-                    const dimmableSvcs = serviceRows.filter(r => r.levelAttr).map(r => r.svc);
                     const overrideLabel = (secs) => {
                         const p = OVERRIDE_PRESETS.find(x => x.value === (secs ?? null));
                         return p ? t(p.key) : t('detail.override_minutes', { n: Math.round(secs / 60) });
@@ -1304,7 +1276,6 @@ export default function ServiceDetailPage({
                                             <HelpItem term={t('detail.user_override')}      desc={t('help.settings.override')} />
                                             <HelpItem term={t('detail.hold_indicator')}     desc={t('help.settings.indicator')} />
                                             <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
-                                            <HelpItem term={t('detail.brightness_schedule')} desc={t('help.settings.brightness')} />
                                         </HelpBody>
                                     </HelpButton>
                                 </span>
@@ -1395,28 +1366,10 @@ export default function ServiceDetailPage({
                                 </div>
                             ))}
 
-                            {/* Brightness by time of day — per dimmable service, a spread
-                                row matching the rows above. Tapping opens the curve
-                                picker sheet (App.Curve library + "＋ New curve…"). */}
-                            {dimmableSvcs.map(svc => (
-                                <div key={`bright-${svc.endpoint_cid}`}>
-                                    <div className="drawer-divider" />
-                                    <CurvePicker
-                                        value={svc.level_curve_cid ?? null}
-                                        onChange={cid => setLevelCurveCid(svc, cid)}
-                                        send={send}
-                                        active={active}
-                                        asRow
-                                        label={dimmableSvcs.length > 1
-                                            ? `${t('detail.brightness_schedule')} · ${serviceLabel(svc)}`
-                                            : t('detail.brightness_schedule')}
-                                        onCreateCurve={() => onAddCurve?.()}
-                                        onEditCurve={onEditCurve}
-                                        newCurveId={newCurveId}
-                                        onConsumeNewCurve={onConsumeNewCurve}
-                                    />
-                                </div>
-                            ))}
+                            {/* (Brightness time-curve moved to the Behaviors page's
+                                Controls lens — a curve drives the service on a
+                                clock, so it belongs with the other things that
+                                drive it, not with identity/reliability config.) */}
                         </CollapseCard>
 
                         <BottomSheet

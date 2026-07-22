@@ -26,6 +26,15 @@
 //     glyph marks each invoker — schedule/device watch or mode). A routine with
 //     no invoker is run manually or by another routine ("(manual)").
 //
+//     Controls also leads with the subject's brightness time-curve, if it has
+//     one. A curve drives the service on a clock with no watch and no routine in
+//     the loop, so while it lived on the service settings card this lens claimed
+//     to show everything that drives the service and did not: a curve could be
+//     ramping a light with nothing here to show for it. It is still a LINK row
+//     in spirit — a curve is a shared App.Curve entity with its own editor — but
+//     it is the one row that also ASSIGNS, since the reference (level_curve_cid)
+//     is held by the service rather than by the curve.
+//
 // A lens is shown only when the subject is CAPABLE of it (decision #12): the
 // Watches lens needs watchable attributes; the Controls lens needs
 // commands/writable attributes. An incapable lens collapses away entirely; a
@@ -38,7 +47,7 @@
 // ============================================================================
 
 import { useState, useEffect } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import {
     deviceFromCid,
@@ -49,22 +58,31 @@ import {
     watchAlertIds,
     routineControlsEndpoint,
     routineControlsGroup,
+    pickLevelAttr,
     CARD_TAG_STYLE,
 } from '../utils/helpers.js';
 import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
 import BottomSheet   from './_bottomSheet.jsx';
+import CurvePicker   from './_curvePicker.jsx';
 import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, RunIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
+import { useUser }   from '../context/UserContext.js';
 
 export default function ServiceBehaviorsPage({
     open, send, service, group = null, node_cid, devices, onClose,
     onOpenWatchEdit, onOpenRoutineEdit, onOpenModeEdit, onOpenAlertEdit,
     watches = [], routines = [], groups = [], modes = [], alerts = [],
     onWatchesChange, onGroupsChange, onRoutinesChange,
+    // Brightness time-curve row (Controls lens). `active` is the pane-active flag
+    // from renderPage — it drives the curve-list reload and the "＋ New curve…"
+    // return detection, so it must be wired for that round-trip to close.
+    active,
+    onAddCurve, onEditCurve, newCurveId, onConsumeNewCurve,
 }) {
     const { t } = useT();
+    const { user } = useUser();
     const { service: labelService, device: labelDevice } = useLabel();
 
     // The behavior SUBJECT is either a service (endpoint) or a group. Both share
@@ -205,6 +223,36 @@ export default function ServiceBehaviorsPage({
         ((b.invokers.length > 0) - (a.invokers.length > 0)) || a.routine.name.localeCompare(b.routine.name));
     const controlCount = controlBlocks.length;
 
+    // ── Brightness time-curve — the subject's standing controller ────────────
+    // Read live out of `devices` rather than from the `service` prop: that prop
+    // is a snapshot taken when this page was pushed onto the nav stack, so it
+    // would still show the old curve the moment one is assigned here. App patches
+    // services[].level_curve_cid on the DEVICE_UPDATED broadcast, so `devices` is
+    // the value that actually tracks.
+    const ownerDevice   = isGroup ? null : deviceFromCid(endpoint_cid ?? node_cid, devices);
+    const liveService   = ownerDevice?.services?.find(s => s.endpoint_cid === endpoint_cid) ?? service;
+    // Curves scale a level, so the row is offered only to a service that HAS a
+    // level. A group is never dimmable here — level_curve_cid is per-endpoint.
+    // Assigning one is a DEVICE_UPDATE, the same admin gate the settings card
+    // this row came from sat behind — don't offer an affordance the server will
+    // refuse.
+    const levelCurveCid = liveService?.level_curve_cid ?? null;
+    const showCurveRow  = !isGroup
+        && !!pickLevelAttr(liveService?.primary_attrs)
+        && canRun(user, COMMANDS.DEVICE_UPDATE);
+
+    // Assign a curve to this service (null clears it). Deliberately NOT
+    // optimistic: the broadcast is what moves `devices`, so there is one source
+    // of truth and a rejected save simply leaves the row reading as it was.
+    function assignLevelCurve(curve_cid) {
+        if (!ownerDevice || !endpoint_cid) return;
+        send(COMMANDS.DEVICE_UPDATE, {
+            device_cid:      ownerDevice.device_cid,
+            endpoint_cid,
+            level_curve_cid: curve_cid,
+        }).catch(() => { /* broadcast never lands; row keeps its current value */ });
+    }
+
     // Groups referenced by `tg` that THIS service could join (same cluster type,
     // not already a member) — drives the "…or add to group X" alternative.
     function compatibleGroupsFor(tg) {
@@ -334,7 +382,30 @@ export default function ServiceBehaviorsPage({
                             </button>
                         )}
                     >
-                        {controlCount === 0 && emptyHint(t('behaviors.control_none'))}
+                        {/* The standing controller, first: a curve is always in
+                            effect while the blocks below are episodic. Rendered
+                            as a settings-style spread row (not a linkRow) because
+                            it is the one row here that assigns as well as links —
+                            the pencil opens the curve's own editor. */}
+                        {showCurveRow && (
+                            <div className="behavior-set">
+                                <CurvePicker
+                                    asRow
+                                    value={levelCurveCid}
+                                    onChange={assignLevelCurve}
+                                    send={send}
+                                    active={active}
+                                    onCreateCurve={onAddCurve}
+                                    onEditCurve={onEditCurve}
+                                    newCurveId={newCurveId}
+                                    onConsumeNewCurve={onConsumeNewCurve}
+                                />
+                            </div>
+                        )}
+
+                        {/* "Nothing controls this" must not sit under an assigned
+                            curve — that IS something controlling it. */}
+                        {controlCount === 0 && !levelCurveCid && emptyHint(t('behaviors.control_none'))}
 
                         {/* Each block = one routine, with the invoker(s) that run
                             it stacked above and the routine shown once below. A

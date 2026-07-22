@@ -1288,10 +1288,6 @@ export default function App() {
                         onAddLocation={openLocationManager}
                         newLocationId={lastCreatedLocationId}
                         onConsumeNewLocation={() => setLastCreatedLocationId(null)}
-                        onAddCurve={openCurveEdit}
-                        onEditCurve={curve => openCurveEdit({ curve })}
-                        newCurveId={lastCreatedCurveId}
-                        onConsumeNewCurve={() => setLastCreatedCurveId(null)}
                         onClose={popPage}
                         onOpenDeviceControl={() => pushPage({
                             page:         'control',
@@ -1463,6 +1459,7 @@ export default function App() {
                     <ServiceBehaviorsPage
                         open
                         send={send}
+                        active={active}
                         service={d.service ?? null}
                         group={d.group ?? null}
                         node_cid={d.node_cid ?? null}
@@ -1480,6 +1477,10 @@ export default function App() {
                         onOpenRoutineEdit={openRoutineEdit}
                         onOpenModeEdit={openModeEdit}
                         onOpenAlertEdit={openAlertEdit}
+                        onAddCurve={openCurveEdit}
+                        onEditCurve={curve => openCurveEdit({ curve })}
+                        newCurveId={lastCreatedCurveId}
+                        onConsumeNewCurve={() => setLastCreatedCurveId(null)}
                     />
                 );
 

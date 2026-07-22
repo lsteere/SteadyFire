@@ -338,7 +338,6 @@
   "detail.secondary_services": "Servicios secundarios",
   "detail.when_offline": "Cuando esté desconectado",
   "detail.user_override": "Anulación del usuario",
-  "detail.brightness_schedule": "Brillo según la hora del día",
   "detail.brightness_schedule_hint": "El brillo con el que se enciende esta luz, según la hora del día. Cualquier encendido lo usa; una rutina puede anularlo con su propia curva. Se define como porcentaje (1–100%).",
   "detail.brightness_pct": "Brillo (%)",
   "detail.level_0_254": "Nivel (0–254, 254 = máximo)",
