@@ -111,7 +111,7 @@ export default function CurveEditor({
                 const editing = form?.mode === 'edit' && form.index === i;
                 return (
                     <div key={i}>
-                        <SwipeRow className="item-row" disabled={!!form} onDelete={() => remove(i)}>
+                        <SwipeRow className="item-row item-row--compact" disabled={!!form} onDelete={() => remove(i)}>
                             <div className="item-header">
                                 <span className="font-md flex-1 pointer"
                                     onClick={() => (editing ? cancel() : (!form && openEdit(i)))}>

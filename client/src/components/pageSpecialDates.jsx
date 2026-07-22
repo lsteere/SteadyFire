@@ -162,7 +162,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                             const isEditing = form?.mode === 'edit' && form.holiday_id === c.holiday_id;
                             return (
                                 <div key={c.holiday_id}>
-                                    <SwipeRow className="item-row" disabled={!!form}
+                                    <SwipeRow className="item-row item-row--compact" disabled={!!form}
                                         onDelete={() => removeCustom(c.holiday_id)}>
                                         <div className="item-header">
                                             <span className="font-md flex-1 pointer"

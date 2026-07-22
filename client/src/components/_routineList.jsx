@@ -232,8 +232,7 @@ export default function RoutineList({
                         onEnable={holdable && item.enabled === 0 ? () => setItemEnabled(index, true)  : undefined}
                         open={holdable && item.enabled === 0}>
                         <div className="item-header">
-                            <span className="font-md"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)', ...(canOpen ? { cursor: 'pointer' } : {}) }}
+                            <span className={`font-md row-inline gap-sm${canOpen ? ' pointer' : ''}`}
                                 onClick={canOpen ? () => onOpenRoutine(itemId(item)) : undefined}>
                                 {item.execution_order}: {itemKind(item) === 'alert' ? <AlertIcon /> : <ActionIcon />}{item.name || itemId(item)}
                             </span>

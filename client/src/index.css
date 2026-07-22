@@ -1585,14 +1585,19 @@ header h1 {
 
 /* ── List item rows (actions, sources, etc.) ── */
 .item-row {
+    --item-row-py: var(--space-md);
     display: flex;
     flex-direction: column;
     gap: var(--space-xs);
-    padding: var(--space-md) 0;
+    padding: var(--item-row-py) 0;
     border-bottom: 1px solid var(--table-divider);
     transition: transform 0.15s ease, opacity 0.15s ease;
 }
 .item-row:last-child { border-bottom: none; }
+/* Rows that are a single line (an icon and a name, no summary beneath) don't
+   need the full row padding — the section's own flex gap already separates
+   them, so the default leaves a lake of white space between one-line rows. */
+.item-row--compact { --item-row-py: var(--space-xs); }
 .item-header {
     display: flex;
     align-items: center;

@@ -115,7 +115,7 @@ export default function SchedulePicker({
             )}
             {value.map(cid => (
                 <div key={cid}>
-                    <SwipeRow className="item-row" onDelete={() => onChange(value.filter(c => c !== cid))}>
+                    <SwipeRow className="item-row item-row--compact" onDelete={() => onChange(value.filter(c => c !== cid))}>
                         <div className="item-header">
                             <span className="font-md">{nameOf(cid)}</span>
                         </div>

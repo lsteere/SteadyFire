@@ -389,7 +389,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                             const isOpen = openGroup === i;
                             return (
                                 <div key={i}>
-                                    <SwipeRow className="item-row" disabled={isOpen}
+                                    <SwipeRow className="item-row item-row--compact" disabled={isOpen}
                                         onDelete={() => { setGroupsBackup(null); setOpenGroup(null); setGroups(prev => prev.filter((_, j) => j !== i)); }}>
                                         <div className="item-header">
                                             <span className="font-md flex-1 pointer"
@@ -445,7 +445,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                             const isOpen = openSpecial === i;
                             return (
                                 <div key={i}>
-                                    <SwipeRow className="item-row" disabled={isOpen}
+                                    <SwipeRow className="item-row item-row--compact" disabled={isOpen}
                                         onDelete={() => { setSpecialsBackup(null); setOpenSpecial(null); setSpecials(prev => prev.filter((_, j) => j !== i)); }}>
                                         <div className="item-header">
                                             <span className="font-md flex-1 pointer"

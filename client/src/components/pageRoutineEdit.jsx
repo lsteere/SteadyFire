@@ -171,8 +171,9 @@ export default function RoutineEditPage({
     active,
     onCreateWatch, newWatchId, onConsumeNewWatch,
     onCreateAlert, newAlertId, onConsumeNewAlert,
-    // Opens a service page (by endpoint_cid) — used by the Fired-by rows.
-    onOpenService,
+    // Opens the watch editor — a "Run by" row is a watch, so tapping it edits
+    // that watch (not the service the watch happens to listen to).
+    onOpenWatchEdit,
 }) {
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
@@ -427,13 +428,6 @@ export default function RoutineEditPage({
         setSelectedWatchCids(prev =>
             prev.includes(watch_cid) ? prev.filter(c => c !== watch_cid) : [...prev, watch_cid]
         );
-    }
-
-    // Endpoint of a watch's first service source (skips group/time sources) — the
-    // service its row icon represents, so tapping the row opens that service page.
-    function watchSourceEp(watch) {
-        const src = (watch?.sources || []).find(s => s.target_cid && s.target_type !== 'group');
-        return src ? (parseId(src.target_cid).endpoint_cid || null) : null;
     }
 
     // Fired-by sheet tap router: the "＋ New watch…" row arms the create
@@ -1415,14 +1409,12 @@ export default function RoutineEditPage({
                                 )}
                                 {selectedWatchCids.map(cid => {
                                     const watch = watches.find(tr => tr.watch_cid === cid);
-                                    const ep = watchSourceEp(watch);
                                     return (
                                         <div key={cid}>
-                                            <SwipeRow className="item-row" onDelete={() => toggleWatch(cid)}>
+                                            <SwipeRow className="item-row item-row--compact" onDelete={() => toggleWatch(cid)}>
                                                 <div className="item-header">
-                                                    <span className="font-md"
-                                                        style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)', cursor: ep ? 'pointer' : 'default' }}
-                                                        onClick={ep ? () => onOpenService?.(ep) : undefined}>
+                                                    <span className={`font-md row-inline gap-sm${watch ? ' pointer' : ''}`}
+                                                        onClick={watch ? () => onOpenWatchEdit?.({ watch }) : undefined}>
                                                         {getWatchIcon(watch, groupIconByCid, serviceIconByEp)}{watch?.name ?? cid}
                                                     </span>
                                                 </div>

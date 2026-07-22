@@ -1639,7 +1639,7 @@ export default function WatchEditPage({
                                 const mode = modes.find(m => m.mode_cid === cid);
                                 return (
                                 <div key={cid}>
-                                    <SwipeRow className="item-row" onDelete={() => toggleMode(cid)}>
+                                    <SwipeRow className="item-row item-row--compact" onDelete={() => toggleMode(cid)}>
                                         <div className="item-header">
                                             <span className="font-md row-inline gap-sm">
                                                 <ModeGlyph mode={mode} />{mode?.name ?? cid}

@@ -101,7 +101,7 @@ export default function ProgramGrid({
                 const open = expandedKey === row._key;
                 return (
                     <div key={row._key}>
-                        <SwipeRow className="item-row" onDelete={() => deleteRow(row._key)}>
+                        <SwipeRow className="item-row item-row--compact" onDelete={() => deleteRow(row._key)}>
                             <div className="item-header">
                                 <span className="font-md flex-1 pointer"
                                     onClick={() => setExpandedKey(open ? null : row._key)}>

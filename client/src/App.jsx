@@ -1406,12 +1406,7 @@ export default function App() {
                         onCreateAlert={() => openAlertEdit()}
                         newAlertId={lastCreatedAlertId}
                         onConsumeNewAlert={() => setLastCreatedAlertId(null)}
-                        onOpenService={(endpoint_cid) => pushPage({
-                            page:       'service',
-                            node_cid:   nodeCidOf(endpoint_cid),
-                            ep_filter:  endpoint_cid,
-                            device_cid: null,
-                        })}
+                        onOpenWatchEdit={openWatchEdit}
                     />
                 );
             }
