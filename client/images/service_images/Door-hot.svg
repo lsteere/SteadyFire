@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="31.105665mm"
+   height="41.901348mm"
+   viewBox="0 0 31.105665 41.901348"
+   version="1.1"
+   id="svg1"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   sodipodi:docname="DoorOpen-hot.svg"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="mm"
+     inkscape:zoom="4.0214615"
+     inkscape:cx="-9.449301"
+     inkscape:cy="79.573061"
+     inkscape:window-width="2560"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="layer1"
+     showgrid="true">
+    <inkscape:grid
+       id="grid1"
+       units="mm"
+       originx="0"
+       originy="0"
+       spacingx="0.99999998"
+       spacingy="1"
+       empcolor="#0099e5"
+       empopacity="0.30196078"
+       color="#0099e5"
+       opacity="0.14901961"
+       empspacing="5"
+       enabled="true"
+       visible="true" />
+  </sodipodi:namedview>
+  <defs
+     id="defs1" />
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1"
+     transform="translate(-107.51797,-114.54265)">
+    <g
+       id="g1">
+      <path
+         d="m 124.73716,153.65663 0.51527,-37.10509 1.81507,-0.23268 0.036,-1.64347 -19.45288,0.0673 0.10339,39.42172 1.87497,0.0132 0.0545,-37.71951 15.63549,0.0546 m 1.70292,-0.16756 11.46867,-1.55608 -0.22087,41.49491 -13.49314,-2.591 m 11.40481,-35.13676 -9.12839,1.18798 -0.15053,18.88288 9.0856,0.26872 z m -9.24173,30.98349 8.87134,1.23295 0.0811,-8.91132 -8.84435,-0.48015 z"
+         style="fill:#141414;fill-opacity:0;stroke:#000000;stroke-width:0.264583;stroke-opacity:1"
+         id="path1"
+         sodipodi:nodetypes="ccccccccccccccccccccccc" />
+    </g>
+    <path
+       style="fill:#141414;fill-opacity:0;fill-rule:evenodd;stroke:#000000;stroke-width:0.956469;stroke-linejoin:round"
+       id="path2"
+       sodipodi:type="arc"
+       sodipodi:cx="137.09183"
+       sodipodi:cy="136.12552"
+       sodipodi:rx="0.29606771"
+       sodipodi:ry="0.39475697"
+       sodipodi:start="0"
+       sodipodi:end="6.2455979"
+       sodipodi:arc-type="slice"
+       d="m 137.3879,136.12552 a 0.29606771,0.39475697 0 0 1 -0.29329,0.39474 0.29606771,0.39475697 0 0 1 -0.2988,-0.38732 0.29606771,0.39475697 0 0 1 0.28767,-0.40202 0.29606771,0.39475697 0 0 1 0.30421,0.37976 l -0.29586,0.0148 z" />
+  </g>
+</svg>
