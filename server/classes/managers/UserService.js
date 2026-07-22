@@ -27,7 +27,8 @@
 //   show_quick_note_fab  0
 // ============================================================================
 
-import { log, buildUUID } from '../../../shared/Utils.js';
+import { log, buildCid } from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 
 function defaultSettings() {
     return {
@@ -90,7 +91,7 @@ export class UserService {
         }
 
         // Create new user with server-generated UUID, email, and full defaults
-        const new_id   = buildUUID('User');
+        const new_id   = buildCid(ENTITY.USER);
         const settings = defaultSettings();
         await this.app.Database.run(
             `INSERT INTO user_account (user_id, email, settings, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)`,
@@ -242,7 +243,7 @@ export class UserService {
         );
         if (existing) throw new Error(`A user with email ${normalized} already exists`);
 
-        const new_id   = buildUUID('User');
+        const new_id   = buildCid(ENTITY.USER);
         const settings = defaultSettings();
         const now      = new Date().toISOString();
         await this.app.Database.run(

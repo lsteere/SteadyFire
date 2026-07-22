@@ -3,7 +3,8 @@
 
 import { CommandError, ROOT_PATH } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
-import { buildUUID, log } from '../../../../shared/Utils.js';
+import { buildCid, log } from '../../../../shared/Utils.js';
+import { ENTITY } from '../../../../shared/cid.js';
 import { spawn } from 'child_process';
 import path from 'path';
 
@@ -105,7 +106,7 @@ export function chatHandlers(app) {
                 // only from an agent caller (the bridge stamps it from its env) and
                 // only meaningful on 'ai' messages — never on user/system rows.
                 const message = {
-                    message_id:  buildUUID('Msg'),
+                    message_id:  buildCid(ENTITY.MESSAGE),
                     sender,
                     text:        String(params.text),
                     created_at:  Date.now(),

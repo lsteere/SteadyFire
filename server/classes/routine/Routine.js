@@ -26,8 +26,8 @@
 //   - WebSocket clients directly (uses app.broadcastEvent)
 // ============================================================================
 
-import { log, buildUUID } from '../../../shared/Utils.js';
-import { parseId }        from '../../../shared/cid.js';
+import { log, buildCid } from '../../../shared/Utils.js';
+import { ENTITY, parseId } from '../../../shared/cid.js';
 
 const MAX_DEPTH = 10;
 
@@ -193,15 +193,15 @@ export class Routine {
     /**
      * Run all linked actions for an owner — routines AND alerts — in the single
      * shared execution_order the user arranged them. The one dispatch path for
-     * both the Watch engine (owner_cid 'Trig.…', on_event '') and Mode
+     * both the Watch engine (owner_cid 'Wtch.…', on_event '') and Mode
      * select/deselect (owner_cid 'Mode.…', on_event 'select'/'deselect').
      *
      * The action's kind is read from its cid prefix (parseId().type_id): a
-     * 'Routine.…' runs through executeRoutine (each with its own event_id, all
+     * 'Rout.…' runs through executeRoutine (each with its own event_id, all
      * sharing the caller's parent_event_id); an 'Alert.…' fires the notification
      * directly. No kind column — the cid is self-describing.
      *
-     * @param {string} owner_cid    'Trig.…' or 'Mode.…'
+     * @param {string} owner_cid    'Wtch.…' or 'Mode.…'
      * @param {string} [on_event]   '' for watches; 'select'/'deselect' for modes
      * @param {object} [context]    execution context passed to each action
      * @returns {Promise<number>}   number of actions dispatched
@@ -218,14 +218,14 @@ export class Routine {
 
         let dispatched = 0;
         for (const row of rows) {
-            if (parseId(row.action_cid).type_id === 'Alert') {
+            if (parseId(row.action_cid).type_id === ENTITY.ALERT) {
                 await this.app.Notification.fire(row.action_cid, context).catch(err =>
                     log(this.app, 'ERROR', 'Routine', `Alert ${row.action_cid} failed: ${err.message}`));
             } else {
                 // Routine: skip if disabled or missing (routine_enabled is NULL
                 // when the routine row no longer exists).
                 if (!row.routine_enabled) continue;
-                await this.executeRoutine(row.action_cid, { ...context, event_id: buildUUID('Event') });
+                await this.executeRoutine(row.action_cid, { ...context, event_id: buildCid(ENTITY.EVENT) });
             }
             dispatched++;
         }
@@ -258,7 +258,7 @@ export class Routine {
             depth:                   0,
             dry_run,
             started_at:              new Date().toISOString(),
-            event_id:                buildUUID('Event'),
+            event_id:                buildCid(ENTITY.EVENT),
             parent_event_id:         null,
             user_initiated:          1,
         };
@@ -612,7 +612,7 @@ export class Routine {
             routine_cid:     target_cid,
             run_by:    context.routine_cid,
             depth:           context.depth + 1,
-            event_id:        buildUUID('Event'),
+            event_id:        buildCid(ENTITY.EVENT),
             parent_event_id: context.event_id,
         };
 

@@ -23,8 +23,8 @@
 // ============================================================================
 
 import { EVENTS }      from '../../../shared/Shared.js';
-import { log, buildUUID } from '../../../shared/Utils.js';
-import { parseId }      from '../../../shared/cid.js';
+import { log, buildCid } from '../../../shared/Utils.js';
+import { ENTITY, parseId } from '../../../shared/cid.js';
 
 // How long a verified command waits for the device's state-change echo before it
 // declares the command unconfirmed. Must stay under the origin-stamp TTL (15s in
@@ -1517,7 +1517,7 @@ export class DeviceService {
         }
         this._fireAndForgetInFlight.add(cluster_cid);
 
-        const event_id = buildUUID('Event');
+        const event_id = buildCid(ENTITY.EVENT);
 
         // The full set of attributes this command drives: the primary outcome plus
         // any sibling effects the adapter declared (e.g. MoveToLevelWithOnOff flips
@@ -1623,7 +1623,7 @@ export class DeviceService {
         }
 
         // Generate event_id now so it can be linked to the pending confirmation.
-        const event_id     = buildUUID('Event');
+        const event_id     = buildCid(ENTITY.EVENT);
         const initiated_by = this._deriveInitiatedBy(source, context);
 
         // User override: on/off can also be driven by writing the attribute (not

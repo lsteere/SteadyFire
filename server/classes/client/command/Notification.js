@@ -3,7 +3,8 @@
 
 import { CommandError, requireParams, requireSelfOrAdmin } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { buildUUID } from '../../../../shared/Utils.js';
+import { buildCid } from '../../../../shared/Utils.js';
+import { ENTITY } from '../../../../shared/cid.js';
 
 // ============================================================================
 // NOTIFICATION HANDLERS
@@ -138,7 +139,7 @@ export function notificationHandlers(app) {
 
         [COMMANDS.ALERT_CREATE]: async (params, user) => {
             requireParams(params, ['name']);
-            const alert_id        = buildUUID('Alert');
+            const alert_id        = buildCid(ENTITY.ALERT);
             const name            = params.name;
             const description     = params.description    ?? null;
             const priority        = params.priority       ?? 'normal';
@@ -153,7 +154,7 @@ export function notificationHandlers(app) {
                     [alert_id, name, description, priority, is_emergency, message_template]
                 );
                 for (const action of actions) {
-                    const action_id = buildUUID('Action');
+                    const action_id = buildCid(ENTITY.ACTION);
                     await db.run(
                         `INSERT INTO alert_action
                             (action_id, alert_id, action_type, user_id, target_users, target_role,
@@ -237,7 +238,7 @@ export function notificationHandlers(app) {
             requireParams(params, ['alert_id', 'action_type']);
 
             const is_update = !!params.action_id;
-            const action_id = is_update ? params.action_id : buildUUID('Action');
+            const action_id = is_update ? params.action_id : buildCid(ENTITY.ACTION);
 
             if (is_update) {
                 await app.Database.run(

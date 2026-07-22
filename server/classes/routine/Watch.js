@@ -24,8 +24,8 @@
 //   - How routines are executed (delegates to this.app.Routine)
 // ============================================================================
 
-import { log, buildUUID }        from '../../../shared/Utils.js';
-import { parseId }               from '../../../shared/cid.js';
+import { log, buildCid }        from '../../../shared/Utils.js';
+import { parseId, ENTITY } from '../../../shared/cid.js';
 import { formatDurationHMS } from '../../../shared/Shared.js';
 
 export class Watch {
@@ -153,7 +153,7 @@ export class Watch {
             return false;
         }
 
-        const watch_event_id = buildUUID('Event');
+        const watch_event_id = buildCid(ENTITY.EVENT);
 
         this.app.EventLog.record({
             event_id:        watch_event_id,
@@ -627,7 +627,7 @@ export class Watch {
         if (conditionsMet) {
             const source_group_cid = this._sourceGroupCid(source);
 
-            const watch_event_id = buildUUID('Event');
+            const watch_event_id = buildCid(ENTITY.EVENT);
             this.app.EventLog.record({
                 event_id:        watch_event_id,
                 parent_event_id: null,
@@ -739,7 +739,7 @@ export class Watch {
             return false;
         }
 
-        const watch_event_id = buildUUID('Event');
+        const watch_event_id = buildCid(ENTITY.EVENT);
         this.app.EventLog.record({
             event_id:        watch_event_id,
             parent_event_id: null,

@@ -18,7 +18,8 @@
 // that when a mid-burst value tripped a Watch and must stay auditable.
 // ============================================================================
 
-import { log, buildUUID } from '../../../shared/Utils.js';
+import { log, buildCid } from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 
 // Fallback settle window (ms) when config omits event_log.coalesce_window_ms.
 const DEFAULT_COALESCE_WINDOW_MS = 2000;
@@ -144,14 +145,14 @@ export class EventLog {
             // minted: the settled row is its own audit record, and reusing
             // firstEntry's id would collide if that first echo was already
             // written as a Watch anchor.
-            this.record({ ...slot.firstEntry, event_id: buildUUID('Event'), new_value: candidate.new_value });
+            this.record({ ...slot.firstEntry, event_id: buildCid(ENTITY.EVENT), new_value: candidate.new_value });
         }
     }
 
     async _write(entry, timestamp) {
         try {
             const {
-                event_id        = buildUUID('Event'),
+                event_id        = buildCid(ENTITY.EVENT),
                 parent_event_id = null,
                 event_type,
                 source,

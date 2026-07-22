@@ -29,7 +29,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { parseId }  from '../../../shared/cid.js';
+import { parseId, ENTITY }  from '../../../shared/cid.js';
 import { SaveIcon } from '../utils/Icons.jsx';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
@@ -71,7 +71,7 @@ export default function ModeEditPage({
     // the action_cid prefix (routine vs alert).
     function toLinkedItem(r) {
         const base = { name: r.name, execution_order: r.execution_order, _key: nextKey() };
-        return parseId(r.action_cid).type_id === 'Alert'
+        return parseId(r.action_cid).type_id === ENTITY.ALERT
             ? { ...base, kind: 'alert',   alert_id:    r.action_cid }
             : { ...base, kind: 'routine', routine_cid: r.action_cid };
     }

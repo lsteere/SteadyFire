@@ -39,8 +39,37 @@ import path    from 'path';
 import crypto  from 'crypto';
 import { fileURLToPath } from 'url';
 import { log } from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Identity columns whose every row is one entity kind, paired with the prefix
+// ENTITY declares for it — the input to auditEntityPrefixes().
+//
+// Deliberately excluded:
+//   - Polymorphic columns (action.owner_cid, action.action_cid,
+//     user_favorites.cid) — they legitimately hold several kinds at once.
+//   - High-volume history (event_log, notification_log) — retired prefixes are
+//     expected there, and scanning them at every boot buys nothing.
+const ENTITY_ID_COLUMNS = [
+    ['alert_',         'alert_id',          ENTITY.ALERT],
+    ['alert_action',   'action_id',         ENTITY.ACTION],
+    ['cluster_group',  'cluster_group_cid', ENTITY.GROUP],
+    ['curve',          'curve_cid',         ENTITY.CURVE],
+    ['holiday_custom', 'holiday_id',        ENTITY.HOLIDAY],
+    ['kit',            'kit_cid',           ENTITY.KIT],
+    ['location',       'location_id',       ENTITY.LOCATION],
+    ['mode',           'mode_cid',          ENTITY.MODE],
+    ['note',           'card_id',           ENTITY.NOTE],
+    ['note_item',      'item_id',           ENTITY.ITEM],
+    ['note_message',   'message_id',        ENTITY.MESSAGE],
+    ['routine',        'routine_cid',       ENTITY.ROUTINE],
+    ['session_token',  'token_id',          ENTITY.TOKEN],
+    ['timer',          'timer_cid',         ENTITY.TIMER],
+    ['user_account',   'user_id',           ENTITY.USER],
+    ['watch',          'watch_cid',         ENTITY.WATCH],
+    ['watch_source',   'source_cid',        ENTITY.WATCH_SOURCE],
+];
 
 // storage -> classes -> server, then data/migrations
 const DEFAULT_MIGRATIONS_DIR = path.join(__dirname, '..', '..', 'data', 'migrations');
@@ -71,7 +100,57 @@ export class Migrator {
     async migrate() {
         await this._runMigrations();
         this.schemaVersion = await this._head();
+        await this.auditEntityPrefixes();
         return this.schemaVersion;
+    }
+
+    /**
+     * Verify the entity cids already in the database still carry the prefix the
+     * code declares for them (ENTITY in shared/cid.js).
+     *
+     * Renaming a prefix is a two-part change — edit ENTITY, migrate the rows —
+     * and skipping the second part is silent: old rows simply stop matching code
+     * that looks them up by prefix. That exact miss (data on 'Wtch.', code still
+     * minting 'Trig.') went unnoticed for weeks. This turns it into a boot
+     * warning, the same way auditPolicy() catches command/policy drift.
+     *
+     * Only the identity columns in ENTITY_ID_COLUMNS are checked — cheap, and the
+     * place a mismatch actually breaks lookups.
+     *
+     * The question asked is "does every entity cid carry its declared prefix?",
+     * NOT "is every id an entity cid?". Some of these columns legitimately hold
+     * ids in other schemes — the fixed 'User-ai-agent' identity, offline note ids
+     * minted client-side as 'n-<ts>-<rand>', plain UUID session tokens — and those
+     * are outside this contract, not drift. A "Prefix.…" shape with the wrong
+     * prefix is the only thing that indicates the rename-without-migration bug,
+     * so the check keys on the dot.
+     */
+    async auditEntityPrefixes() {
+        const drift = [];
+        for (const [table, column, prefix] of ENTITY_ID_COLUMNS) {
+            let row;
+            try {
+                row = await this.db.get(
+                    `SELECT COUNT(*) AS n FROM ${table}
+                      WHERE ${column} LIKE '%.%' AND ${column} NOT LIKE ?`,
+                    [`${prefix}.%`]
+                );
+            } catch {
+                continue;   // table not present in this schema version — not drift
+            }
+            if (row?.n > 0) drift.push(`${table}.${column}: ${row.n} row(s) not on "${prefix}."`);
+        }
+
+        if (drift.length) {
+            log(this.app, 'WARN', 'Migrator',
+                `Entity cid prefix drift — the code declares a prefix the stored rows ` +
+                `do not use, so lookups by prefix will miss them. Migrate the rows or ` +
+                `restore the declared prefix in ENTITY (shared/cid.js): ${drift.join('; ')}`);
+        } else {
+            log(this.app, 'INFO', 'Migrator',
+                `Entity cid audit clean — ${ENTITY_ID_COLUMNS.length} identity column(s) match their declared prefix`);
+        }
+        return drift;
     }
 
     async _runMigrations() {

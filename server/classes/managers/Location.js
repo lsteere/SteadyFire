@@ -20,7 +20,8 @@
 // - WebSocket transport
 // ============================================================================
 
-import { log, buildUUID } from '../../../shared/Utils.js';
+import { log, buildCid } from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 
 export class Location {
     constructor(app) {
@@ -79,7 +80,7 @@ export class Location {
             if (!parent) throw new Error(`Parent location not found: ${parent_id}`);
         }
 
-        const location_id = buildUUID('Loc');
+        const location_id = buildCid(ENTITY.LOCATION);
         const created_at  = new Date().toISOString();
 
         await this.App.Database.run(

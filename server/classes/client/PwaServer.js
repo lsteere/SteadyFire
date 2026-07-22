@@ -16,7 +16,8 @@ import http              from 'http';
 import fs                from 'fs';
 import path              from 'path';
 import { WebSocketServer } from 'ws';
-import { log, buildUUID }  from '../../../shared/Utils.js';
+import { log, buildCid }  from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 import { buildSuccess, buildError, buildProgress, buildEvent, ERRORS }
     from '../../../shared/Shared.js';
 
@@ -144,7 +145,7 @@ export class PwaServer {
         const { action_type, cluster_cid, attribute_id, value, command, params } = body;
 
         this.app.EventLog.record({
-            event_id:   buildUUID('Event'),
+            event_id:   buildCid(ENTITY.EVENT),
             event_type:   'user_action',
             source:       'user',
             initiated_by: 'ui',

@@ -3,13 +3,39 @@
 
 import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueOptions } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { parseId, buildId } from '../../../../shared/cid.js';
-import { buildUUID } from '../../../../shared/Utils.js';
+import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
+import { buildCid } from '../../../../shared/Utils.js';
 import path from 'path';
 
 // ============================================================================
 // ROUTINE HANDLERS — routine queries
 // ============================================================================
+
+/**
+ * The watches that run a routine — the one answer to that question, shared by
+ * the editor's "Run by" list and the delete-impact probe.
+ *
+ * An action is owned either by the watch itself (owner_cid = watch_cid) or by
+ * one of its sources (owner_cid = source_cid) — e.g. schedule-fire watches, which
+ * hang their runs off the source so each moment can run something different.
+ * Source-owned rows resolve back to their parent watch.
+ *
+ * The join to `watch` is what says "this owner is a watch" — never a cid prefix
+ * test. Owners of other kinds (a Mode, say) simply don't join, and a prefix that
+ * drifts from what the data actually holds can't silently drop rows.
+ *
+ * @returns {Promise<Array<{watch_cid: string, name: string}>>}
+ */
+async function _watchesRunningRoutine(app, routine_cid) {
+    return app.Database.all(
+        `SELECT DISTINCT w.watch_cid, w.name
+         FROM action a
+         LEFT JOIN watch_source ws ON ws.source_cid = a.owner_cid
+         JOIN watch w ON w.watch_cid = COALESCE(ws.watch_cid, a.owner_cid)
+         WHERE a.action_cid = ?`,
+        [routine_cid]
+    );
+}
 
 export function routineHandlers(app) {
     return {
@@ -58,20 +84,9 @@ export function routineHandlers(app) {
         },
 
         // Returns watch_cids for all fires that include this routine.
-        // Actions are owned either at the watch level (owner_cid = watch_cid,
-        // 'Trig.%') or per-source (owner_cid = source_cid, 'Tsrc.%') — e.g.
-        // schedule-fire watches. Resolve source-owned rows back to their parent
-        // watch so per-source runs still surface in "Run by".
         [COMMANDS.ROUTINE_GET_WATCHES]: async (params, user) => {
             requireParams(params, ['routine_cid']);
-            const rows = await app.Database.all(
-                `SELECT DISTINCT COALESCE(ws.watch_cid, a.owner_cid) AS watch_cid
-                 FROM action a
-                 LEFT JOIN watch_source ws ON ws.source_cid = a.owner_cid
-                 WHERE a.action_cid = ?
-                   AND (a.owner_cid LIKE 'Trig.%' OR ws.watch_cid IS NOT NULL)`,
-                [params.routine_cid]
-            );
+            const rows = await _watchesRunningRoutine(app, params.routine_cid);
             return { watch_cids: rows.map(r => r.watch_cid) };
         },
 
@@ -282,7 +297,7 @@ export function routineHandlers(app) {
         [COMMANDS.ROUTINE_CREATE]: async (params, user) => {
             requireParams(params, ['name']);
 
-            const routine_cid = buildUUID('Rout');
+            const routine_cid = buildCid(ENTITY.ROUTINE);
             const now         = new Date().toISOString();
 
             await app.Database.transaction(async (tx) => {
@@ -372,13 +387,7 @@ export function routineHandlers(app) {
             const force = params.force ?? true;
 
             if (!force) {
-                const watchRows = await app.Database.all(
-                    `SELECT DISTINCT t.watch_cid, t.name
-                     FROM watch t
-                     JOIN action a ON a.owner_cid = t.watch_cid
-                     WHERE a.action_cid = ?`,
-                    [params.routine_cid]
-                );
+                const watchRows = await _watchesRunningRoutine(app, params.routine_cid);
 
                 const callerRows = await app.Database.all(
                     `SELECT DISTINCT r.routine_cid, r.name

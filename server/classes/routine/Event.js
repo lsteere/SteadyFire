@@ -45,8 +45,8 @@
 // ============================================================================
 
 import { EVENTS }      from '../../../shared/Shared.js';
-import { log, buildUUID } from '../../../shared/Utils.js';
-import { parseId }     from '../../../shared/cid.js';
+import { log, buildCid } from '../../../shared/Utils.js';
+import { parseId, ENTITY } from '../../../shared/cid.js';
 
 // How long an origin stamp waits for the echo it expects before expiring. A
 // command's success is the adapter ack (see DeviceService.processClusterCommand),
@@ -354,7 +354,7 @@ export class Event {
         // parent_event_id. Always mint it and build the entry so the anchor is
         // available if this change trips a watch below; the id is free until
         // the entry is actually persisted.
-        const attribute_event_id = buildUUID('Event');
+        const attribute_event_id = buildCid(ENTITY.EVENT);
         const eventEntry = {
             event_id:        attribute_event_id,
             parent_event_id: command_event_id,

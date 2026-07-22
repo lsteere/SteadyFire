@@ -3,7 +3,8 @@
 
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
-import { buildUUID } from '../../../../shared/Utils.js';
+import { buildCid } from '../../../../shared/Utils.js';
+import { ENTITY } from '../../../../shared/cid.js';
 import path from 'path';
 
 // ============================================================================
@@ -142,7 +143,7 @@ export function noteHandlers(app) {
                 } else if (mChanged && tChanged && _itemChanged(m, t)) {
                     const cg = _shortId();                                             // same-item conflict → flag BOTH copies
                     out.push({ ..._keepTheirs(t), conflict: 1, conflict_group: cg });
-                    out.push({ ..._mineItem(m, mineUser), item_id: buildUUID('Item'), conflict: 1, conflict_group: cg });
+                    out.push({ ..._mineItem(m, mineUser), item_id: buildCid(ENTITY.ITEM), conflict: 1, conflict_group: cg });
                 } else if (mChanged) {
                     out.push(_mineItem(m, mineUser));                                  // mine changed → mine (clears conflict)
                 } else {
@@ -439,7 +440,7 @@ export function noteHandlers(app) {
                 const now   = Date.now();
                 const items = params.type === 'todo' && Array.isArray(params.items)
                     ? params.items.filter(it => it && it.text != null).map(it => ({
-                        item_id:       buildUUID('Item'),
+                        item_id:       buildCid(ENTITY.ITEM),
                         text:          String(it.text),
                         done:          it.done ? 1 : 0,
                         flagged:       it.flagged ? 1 : 0,
@@ -447,7 +448,7 @@ export function noteHandlers(app) {
                     }))
                     : [];
                 const card = {
-                    card_id:       buildUUID('Note'),
+                    card_id:       buildCid(ENTITY.NOTE),
                     owner_user_id: user_id,
                     type:          params.type,
                     title:         params.title ?? null,
@@ -486,7 +487,7 @@ export function noteHandlers(app) {
                 await _attachItems([existing]);                 // current items (note_item is authoritative)
                 const added = (Array.isArray(params.items) ? params.items : [])
                     .filter(it => it && it.text != null).map(it => ({
-                        item_id:       buildUUID('Item'),
+                        item_id:       buildCid(ENTITY.ITEM),
                         text:          String(it.text),
                         done:          it.done ? 1 : 0,
                         flagged:       it.flagged ? 1 : 0,

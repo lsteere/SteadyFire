@@ -3,8 +3,8 @@
 
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
-import { parseId } from '../../../../shared/cid.js';
-import { buildUUID } from '../../../../shared/Utils.js';
+import { parseId, ENTITY } from '../../../../shared/cid.js';
+import { buildCid } from '../../../../shared/Utils.js';
 
 // ============================================================================
 // GROUP HANDLERS — cluster group management
@@ -61,7 +61,7 @@ export function groupHandlers(app) {
 
         [COMMANDS.GROUP_CREATE]: async (params, user) => {
             requireParams(params, ['name']);
-            const cid   = buildUUID('Group');
+            const cid   = buildCid(ENTITY.GROUP);
             const group = await app.Group.createGroup(cid, params.name);
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
             return { group };

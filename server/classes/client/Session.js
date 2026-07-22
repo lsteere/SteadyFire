@@ -14,7 +14,8 @@
 //   token_id, user_id, expires_at, created_at
 // ============================================================================
 
-import { log, buildUUID } from '../../../shared/Utils.js';
+import { log, buildCid } from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 
 // Minimum staleness before validateToken rewrites last_seen_at, so "last active"
 // tracking costs at most one DB write per user per window (not one per request).
@@ -39,7 +40,7 @@ export class Session {
     // ========================================================================
 
     async createToken(user_id) {
-        const token      = buildUUID('Token');
+        const token      = buildCid(ENTITY.TOKEN);
         const expiry_days = this.App.config.session?.token_expiry_days ?? 90;
         const now        = new Date();
         const expires_at = new Date(now.getTime() + expiry_days * 24 * 60 * 60 * 1000).toISOString();
@@ -141,7 +142,7 @@ export class Session {
     // Expiry windows come from config.invite.
 
     async createInviteToken(user_id, kind) {
-        const token  = buildUUID('Invite');
+        const token  = buildCid(ENTITY.INVITE);
         const invite = this.App.config.invite ?? {};
         const now    = new Date();
         const ms = kind === 'reset'

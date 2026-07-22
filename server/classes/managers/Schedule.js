@@ -32,7 +32,8 @@
 // on App.ScheduleEngine until Phase 3 folds it into Watch.)
 // ============================================================================
 
-import { log, buildUUID } from '../../../shared/Utils.js';
+import { log, buildCid } from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 import { DAYS }           from '../../../shared/Shared.js';
 
 // getDay() (0=Sun..6=Sat) -> the matching DAYS bit.
@@ -156,7 +157,7 @@ export class Schedule {
         if (!name?.trim()) throw new Error('Schedule name cannot be empty');
         segments.forEach(s => this._validateSegment(s));
 
-        const schedule_cid = buildUUID('Sch');
+        const schedule_cid = buildCid(ENTITY.SCHEDULE);
         await this.App.Database.run(
             `INSERT INTO schedule (schedule_cid, name, description, created_at) VALUES (?, ?, ?, ?)`,
             [schedule_cid, name.trim(), description ?? null, new Date().toISOString()]
@@ -298,7 +299,7 @@ export class Schedule {
                    (segment_id, schedule_cid, recurrence, start_spec, end_spec, label)
                  VALUES (?, ?, ?, ?, ?, ?)`,
                 [
-                    buildUUID('Seg'),
+                    buildCid(ENTITY.SEGMENT),
                     schedule_cid,
                     JSON.stringify(seg.recurrence),
                     seg.start_spec != null ? JSON.stringify(seg.start_spec) : null,

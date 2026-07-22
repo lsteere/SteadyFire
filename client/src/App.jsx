@@ -14,7 +14,7 @@
 import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
 import { COMMANDS, EVENTS, canRun, DISCLAIMER_VERSION } from '../../shared/Shared.js';
-import { parseId }          from '../../shared/cid.js';
+import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
 import { TimerEventsContext } from './context/TimerEventsContext.js';
@@ -980,11 +980,11 @@ export default function App() {
     const navigateToCid = (cid) => {
         if (!cid) return;
         const { type_id, node_cid, endpoint_cid } = parseId(cid);
-        if (type_id === 'Rout') {
+        if (type_id === ENTITY.ROUTINE) {
             if ((routines || []).some(r => r.routine_cid === cid)) openRoutineEdit(cid);
             return;
         }
-        if (type_id === 'Group') {
+        if (type_id === ENTITY.GROUP) {
             if ((groups || []).some(g => g.cluster_group_cid === cid)) openDeviceOrService(null, null, cid);
             return;
         }

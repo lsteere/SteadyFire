@@ -26,7 +26,8 @@
 // changed since the last successful push — it never goes to the server.
 
 import { COMMANDS } from '../../../shared/Shared.js';
-import { buildUUID } from '../../../shared/Utils.js';
+import { buildCid } from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 
 export function now() {
     return Date.now();
@@ -136,7 +137,7 @@ export function saveCards(cards) {
 
 export function makeCard(type, owner_user_id, sort) {
     return {
-        card_id:       buildUUID('Note'),
+        card_id:       buildCid(ENTITY.NOTE),
         owner_user_id,
         type,                                   // 'text' | 'todo'
         title:         type === 'todo' ? 'To-do' : 'Note',
@@ -169,7 +170,7 @@ export function unarchiveCard(card) {
 }
 
 export function makeItem(text = '') {
-    return { item_id: buildUUID('Item'), text, done: 0, high_priority: 0 };
+    return { item_id: buildCid(ENTITY.ITEM), text, done: 0, high_priority: 0 };
 }
 
 // ── Visibility ──────────────────────────────────────────────────────────────

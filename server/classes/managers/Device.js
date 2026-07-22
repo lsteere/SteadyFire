@@ -24,8 +24,8 @@
 //   - WebSocket transport
 // ============================================================================
 
-import { log, buildUUID } from '../../../shared/Utils.js';
-import { parseId } from '../../../shared/cid.js';
+import { log, buildCid } from '../../../shared/Utils.js';
+import { parseId, ENTITY } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
 
 // Matter global metadata attributes (FeatureMap, AttributeList, …) live at the
@@ -94,7 +94,7 @@ export class Device {
         // it even when the bridge is new and not yet in the DB.
         let bridge_device_cid = null;
         if (node.is_bridge) {
-            bridge_device_cid = nodeLevelDevice?.device_cid ?? buildUUID('Device');
+            bridge_device_cid = nodeLevelDevice?.device_cid ?? buildCid(ENTITY.DEVICE);
         }
 
         // ----------------------------------------------------------------
@@ -211,7 +211,7 @@ export class Device {
                     [g.bridge_cid, is_bridge, g.serial_number ?? null, device_cid]
                 );
             } else {
-                device_cid = g.device_cid_override ?? buildUUID('Device');
+                device_cid = g.device_cid_override ?? buildCid(ENTITY.DEVICE);
                 await this.App.Database.run(
                     `INSERT INTO device (device_cid, serial_number, location_id, node_cid, bridge_cid, is_bridge)
                      VALUES (?, ?, NULL, ?, ?, ?)`,

@@ -31,7 +31,8 @@ import { spawn }             from 'child_process';
 import { Transform }         from 'stream';
 import fs                    from 'fs';
 import nodemailer            from 'nodemailer';
-import { log, buildUUID, scrubCids } from '../../../shared/Utils.js';
+import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS }            from '../../../shared/Shared.js';
 
 // Alert/pref priority ladder for min_priority comparisons in _isSuppressed().
@@ -1112,7 +1113,7 @@ export class Notification {
      * Write a row to notification_log. Returns the new log_id (or null on error).
      */
     async _log(log_entry) {
-        const log_id = buildUUID('NotifLog');
+        const log_id = buildCid(ENTITY.NOTIF_LOG);
         const sent_at = new Date().toISOString();
 
         try {

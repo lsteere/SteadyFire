@@ -28,7 +28,8 @@
 // on-demand. Calendar knows nothing about schedules, watches, or notes.
 // ============================================================================
 
-import { log, buildUUID } from '../../../shared/Utils.js';
+import { log, buildCid } from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 
 // Local-midnight Date for a calendar day (month is 1-12).
 const _date = (year, month, day) => new Date(year, month - 1, day);
@@ -204,7 +205,7 @@ export class Calendar {
         if (!(month >= 1 && month <= 12))  throw new Error('Month must be 1-12');
         if (!(day   >= 1 && day   <= 31))  throw new Error('Day must be 1-31');
 
-        const holiday_id = buildUUID('Hol');
+        const holiday_id = buildCid(ENTITY.HOLIDAY);
         await this.App.Database.run(
             `INSERT INTO holiday_custom (holiday_id, name, month, day, year) VALUES (?, ?, ?, ?, ?)`,
             [holiday_id, name.trim(), month, day, year ?? null]

@@ -3,7 +3,8 @@
 
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
-import { buildUUID } from '../../../../shared/Utils.js';
+import { buildCid } from '../../../../shared/Utils.js';
+import { ENTITY } from '../../../../shared/cid.js';
 
 // ============================================================================
 // KIT HANDLERS — co-location viewports of dissimilar services (display only).
@@ -16,7 +17,7 @@ export function kitHandlers(app) {
 
         [COMMANDS.KIT_CREATE]: async (params, user) => {
             requireParams(params, ['name']);
-            const cid = buildUUID('Kit');
+            const cid = buildCid(ENTITY.KIT);
             const kit = await app.Kit.createKit(cid, params.name);
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
             return { kit };

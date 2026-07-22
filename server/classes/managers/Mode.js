@@ -22,7 +22,8 @@
 // ============================================================================
 
 import { EVENTS }          from '../../../shared/Shared.js';
-import { log, buildUUID }    from '../../../shared/Utils.js';
+import { log, buildCid }    from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 
 export class Mode {
     constructor(app) {
@@ -125,7 +126,7 @@ export class Mode {
     // ========================================================================
 
     async createMode(name, description = null, icon = null) {
-        const mode_cid  = buildUUID('Mode');
+        const mode_cid  = buildCid(ENTITY.MODE);
         const created_at = new Date().toISOString();
         await this.app.Database.run(
             `INSERT INTO mode (mode_cid, name, description, icon, is_active, created_at) VALUES (?, ?, ?, ?, 0, ?)`,

@@ -9,6 +9,64 @@
 // Import directly: import { buildId, parseId } from '../shared/cid.js';
 // ============================================================================
 
+// ============================================================================
+// ENTITY CID PREFIXES
+// ============================================================================
+// There are two cid namespaces. A DEVICE cid is protocol-rooted and positional
+// ("Matter.<fabric>.<node>.<endpoint>…", built by buildId below). An ENTITY cid
+// is "Prefix.uuidv7" ("Wtch.019f…") and names a first-class record that owns its
+// own row — a watch, a routine, a mode.
+//
+// The prefix is a PERSISTED DATA CONTRACT: once minted it is written into the
+// database and stays there for the life of the record. So it is declared exactly
+// once — here — and is never written as a string literal anywhere else. Mint
+// through buildCid(ENTITY.X); compare through ENTITY.X. buildCid rejects any
+// prefix that is not declared below, so an undeclared one cannot reach the DB.
+//
+// Renaming a prefix therefore means exactly two things: change it here, and
+// migrate the rows already carrying the old spelling. Nothing else spells it.
+// (Learned the hard way: a rename that updated the DB but missed a mint site
+// left code and data disagreeing for weeks, silently.)
+export const ENTITY = Object.freeze({
+    ACTION:       'Action',    // alert action (notification package step)
+    ALERT:        'Alert',
+    CURVE:        'Curve',
+    DEVICE:       'Device',
+    EVENT:        'Event',
+    GROUP:        'Group',
+    HOLIDAY:      'Hol',
+    INVITE:       'Invite',
+    ITEM:         'Item',      // note item
+    KIT:          'Kit',
+    LOCATION:     'Loc',
+    MESSAGE:      'Msg',       // chat message
+    MODE:         'Mode',
+    NOTE:         'Note',
+    NOTIF_LOG:    'NotifLog',
+    ROUTINE:      'Rout',
+    SCHEDULE:     'Sch',
+    SEGMENT:      'Seg',       // schedule segment
+    TIMER:        'Timer',
+    TOKEN:        'Token',
+    USER:         'User',
+    WATCH:        'Wtch',
+    WATCH_SOURCE: 'Wsrc',
+});
+
+// Prefixes that exist in historical rows but must never be minted again. Kept
+// so the startup audit can tell "old data, expected" from "code and data have
+// drifted apart" — and so none of these is ever reused for a new entity kind.
+//   Auto  → routine, renamed to Rout
+//   Trig/Tsrc → watch / watch source, renamed to Wtch / Wsrc
+export const RETIRED_ENTITY_PREFIXES = Object.freeze(['Auto', 'Trig', 'Tsrc']);
+
+const _ENTITY_PREFIXES = new Set(Object.values(ENTITY));
+
+/** True when `prefix` is a currently mintable entity prefix. */
+export function isEntityPrefix(prefix) {
+    return _ENTITY_PREFIXES.has(prefix);
+}
+
 /**
  * Build a composite dot-separated ID from parts.
  *

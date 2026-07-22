@@ -10,20 +10,26 @@
 // ============================================================================
 
 import { formatPascalCase } from './Shared.js';
-import { parseId } from './cid.js';
+import { parseId, ENTITY, isEntityPrefix } from './cid.js';
 
 /**
- * Build a composite CID using a type prefix and a UUIDv7.
- * Reserved for future use — kept here for upcoming features.
- * 
- * @param {string} type - Type prefix (e.g. 'routine', 'watch')
- * @returns {string} Composite CID: "type.uuidv7"
+ * Mint an entity cid: "Prefix.uuidv7" ("Wtch.019f8b9f-…").
+ *
+ * The one place an entity cid is created. Pass a prefix from ENTITY — never a
+ * bare string — so the prefix has a single definition that mint sites and the
+ * code reading them both point at. An unknown prefix throws rather than being
+ * written to the database, where it would outlive the mistake.
+ *
+ * @param {string} type - A value from ENTITY (shared/cid.js)
+ * @returns {string} Entity cid: "Prefix.uuidv7"
  */
 export function buildCid(type) {
-    return `${type}.${uuidv7()}`;
-}
-
-export function buildUUID(type) {
+    if (!isEntityPrefix(type)) {
+        throw new Error(
+            `buildCid: "${type}" is not a declared entity prefix. ` +
+            `Add it to ENTITY in shared/cid.js and pass ENTITY.<NAME>.`
+        );
+    }
     return `${type}.${uuidv7()}`;
 }
 
@@ -59,19 +65,22 @@ function _endpointTypeLabel(Endpoint) {
     return (Endpoint?.endpoint_type_name && formatPascalCase(Endpoint.endpoint_type_name)) || 'Service';
 }
 
-// Entity CIDs are the OTHER cid namespace: "Prefix.uuidv7" minted by buildUUID
+// Entity CIDs are the OTHER cid namespace: "Prefix.uuidv7" minted by buildCid
 // (Curve.019f…, Rout.…, Mode.…). Unlike device cids they name a first-class
 // record with its own name, so each prefix delegates to the manager that owns
 // that record — no schema knowledge leaks in here. A prefix we don't map, a
 // missing manager/method, or a not-found record all fall through to the raw cid.
+// Keyed by ENTITY so a prefix change can never leave this map pointing at a
+// spelling the database no longer uses — the failure that made watch cids
+// render as raw ids in logs.
 const _ENTITY_SOURCES = {
-    Curve: (app, cid)       => app?.Curve?.CURVES?.[cid]?.name,
-    Group: (app, cid)       => app?.Group?.GROUPS?.[cid]?.name,
-    Mode:  async (app, cid) => (await app?.Mode?.getById?.(cid))?.name,
-    Sch:   async (app, cid) => (await app?.Schedule?.getById?.(cid))?.name,
-    Loc:   async (app, cid) => (await app?.Location?.getById?.(cid))?.name,
-    Rout:  async (app, cid) => (await app?.Routine?.getById?.(cid))?.name,
-    Trig:  async (app, cid) => (await app?.Watch?.getById?.(cid))?.name,
+    [ENTITY.CURVE]:    (app, cid)       => app?.Curve?.CURVES?.[cid]?.name,
+    [ENTITY.GROUP]:    (app, cid)       => app?.Group?.GROUPS?.[cid]?.name,
+    [ENTITY.MODE]:     async (app, cid) => (await app?.Mode?.getById?.(cid))?.name,
+    [ENTITY.SCHEDULE]: async (app, cid) => (await app?.Schedule?.getById?.(cid))?.name,
+    [ENTITY.LOCATION]: async (app, cid) => (await app?.Location?.getById?.(cid))?.name,
+    [ENTITY.ROUTINE]:  async (app, cid) => (await app?.Routine?.getById?.(cid))?.name,
+    [ENTITY.WATCH]:    async (app, cid) => (await app?.Watch?.getById?.(cid))?.name,
 };
 
 // "Prefix.uuidv7" — the entity-cid shape. UUIDv7 is specific enough (version

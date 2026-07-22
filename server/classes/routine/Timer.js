@@ -32,6 +32,7 @@
 // ============================================================================
 
 import { log, buildCid }              from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS, formatDurationHMS } from '../../../shared/Shared.js';
 
 export class Timer {
@@ -149,7 +150,7 @@ export class Timer {
             };
         }
 
-        const timer_cid = buildCid('Timer');
+        const timer_cid = buildCid(ENTITY.TIMER);
 
         const row = {
             timer_cid,
@@ -306,7 +307,7 @@ export class Timer {
         );
         if (existing) await this._fullDelete(existing.timer_cid, existing, 'auto');
 
-        const timer_cid = buildCid('Timer');
+        const timer_cid = buildCid(ENTITY.TIMER);
         const fire_at   = new Date(Date.now() + Math.max(0, duration_seconds ?? 0) * 1000).toISOString();
 
         const row = {

@@ -26,7 +26,8 @@
 // split as routine/Schedule.js engine vs managers/Schedule.js entity.)
 // ============================================================================
 
-import { log, buildUUID }   from '../../../shared/Utils.js';
+import { log, buildCid }   from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
 import { evaluateCurveRows } from '../domain/Curve.js';
 
 export class Curve {
@@ -109,7 +110,7 @@ export class Curve {
         if (!name?.trim()) throw new Error('Curve name cannot be empty');
         this._validateRows(rows);
 
-        const curve_cid = buildUUID('Curve');
+        const curve_cid = buildCid(ENTITY.CURVE);
         const now       = new Date().toISOString();
         await this.App.Database.run(
             `INSERT INTO curve (curve_cid, name, value_type, rows, created_at, updated_at)

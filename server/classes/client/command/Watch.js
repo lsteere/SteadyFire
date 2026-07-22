@@ -3,8 +3,8 @@
 
 import { CommandError, requireParams, _resolveEndpointAttrRows, _buildWatchAttrs } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { parseId, buildId } from '../../../../shared/cid.js';
-import { buildUUID } from '../../../../shared/Utils.js';
+import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
+import { buildCid } from '../../../../shared/Utils.js';
 
 // ============================================================================
 // WATCH HANDLERS
@@ -151,7 +151,7 @@ export function watchHandlers(app) {
     async function insertSources(tx, watch_cid, sources, now) {
         for (let i = 0; i < (sources?.length ?? 0); i++) {
             const s          = sources[i];
-            const source_cid = buildUUID('Tsrc');
+            const source_cid = buildCid(ENTITY.WATCH_SOURCE);
             const fire_mode  = ['change', 'hold', 'schedule'].includes(s.fire_mode) ? s.fire_mode : 'change';
             const isHold     = fire_mode === 'hold';
             const isSchedule = fire_mode === 'schedule';
@@ -381,7 +381,7 @@ export function watchHandlers(app) {
             requireParams(params, ['name']);
 
             const now         = new Date().toISOString();
-            const watch_cid = buildUUID('Trig');
+            const watch_cid = buildCid(ENTITY.WATCH);
 
             try {
                 await app.Database.transaction(async (tx) => {
@@ -639,7 +639,7 @@ export function watchHandlers(app) {
                 await app.Database.run(
                     `INSERT INTO watch_source (source_cid, watch_cid, target_cid, target_type, internal_value, enabled, created_at, evaluation_order, fire_mode)
                      VALUES (?, ?, ?, ?, ?, 1, ?, ?, 'change')`,
-                    [buildUUID('Tsrc'), watch_cid, target_cid, params.target_type ?? 'cluster', internal_value, new Date().toISOString(), evaluation_order]
+                    [buildCid(ENTITY.WATCH_SOURCE), watch_cid, target_cid, params.target_type ?? 'cluster', internal_value, new Date().toISOString(), evaluation_order]
                 );
             } catch (err) {
                 if (err.code === '23505') {
