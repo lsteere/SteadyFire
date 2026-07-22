@@ -11,11 +11,14 @@
 // just NAMES that link to the object's own edit page — no inline cards — because
 // this is a reverse index, not the home of the object.
 //
-//   • "When [service] changes" — the subject as a SOURCE (outbound edges): each
+// The subject is named ONCE, in the page header ("Name (Location)"), so the two
+// cards below are titled plainly:
+//
+//   • "Watches" — the subject as a SOURCE (outbound edges): each
 //     watch reading one of its attributes, with the routine(s) that watch runs
 //     nested beneath it (service changes → watch fires → routine runs).
 //
-//   • "Control [service]" — the subject as a TARGET (inbound edges): everything
+//   • "Controls" — the subject as a TARGET (inbound edges): everything
 //     that drives it, ROUTINE-ROOTED (invoker(s) → routine → this service). The
 //     routine is what actually touches the service; watches and modes are just
 //     invokers of it, so we pivot on the routine: every invoker that runs the
@@ -24,7 +27,7 @@
 //     no invoker is run manually or by another routine ("(manual)").
 //
 // A lens is shown only when the subject is CAPABLE of it (decision #12): the
-// "When changes" lens needs watchable attributes; the "Control" lens needs
+// Watches lens needs watchable attributes; the Controls lens needs
 // commands/writable attributes. An incapable lens collapses away entirely; a
 // capable-but-empty lens shows just its ＋ and an empty hint.
 //
@@ -38,8 +41,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import {
-    serviceLabel,
-    deviceLabel,
+    deviceFromCid,
     watchFireMode,
     watchWatchesEndpoint,
     watchWatchesGroup,
@@ -54,6 +56,7 @@ import CollapseCard  from './_collapseCard.jsx';
 import BottomSheet   from './_bottomSheet.jsx';
 import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, RunIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
+import { useLabel }  from '../context/LabelContext.jsx';
 
 export default function ServiceBehaviorsPage({
     open, send, service, group = null, node_cid, devices, onClose,
@@ -62,6 +65,7 @@ export default function ServiceBehaviorsPage({
     onWatchesChange, onGroupsChange, onRoutinesChange,
 }) {
     const { t } = useT();
+    const { service: labelService, device: labelDevice } = useLabel();
 
     // The behavior SUBJECT is either a service (endpoint) or a group. Both share
     // the same lenses and editors; only the matching / preset / capability source
@@ -71,7 +75,14 @@ export default function ServiceBehaviorsPage({
     const groupCid     = isGroup ? group.device_cid : null;
     const endpoint_cid = isGroup ? null : (service?.endpoint_cid ?? null);
     const epCids       = endpoint_cid ? [endpoint_cid] : [];
-    const subjectLabel = isGroup ? (group.name || deviceLabel(group)) : (service ? serviceLabel(service) : '');
+    // Page subject identity, shown once at the top. The cards below are then just
+    // "Watches" / "Controls" — naming the subject in every card title only
+    // repeated what the header already says. fullPath gives the explicit
+    // "where exactly" location rather than the minimal disambiguating suffix,
+    // which is what you want when the page is ABOUT this one subject.
+    const { qualified: subjectQualified } = isGroup
+        ? labelDevice(group, { fullPath: true })
+        : labelService(service, deviceFromCid(endpoint_cid ?? node_cid, devices), { fullPath: true });
     const presetSource = isGroup ? { cluster_group_cid: groupCid } : { node_cid, endpoint_cid };
     const controlTarget = isGroup ? groupCid : endpoint_cid;
 
@@ -251,8 +262,8 @@ export default function ServiceBehaviorsPage({
     }
 
     // ── Render helpers — names that link to the object's own edit page ───────
-    // A tappable name row; `depth` indents nested rows, `icon` is a leading kind
-    // glyph, `prefix` the → connector, `suffix` a muted trailing tag.
+    // A tappable name row; `icon` is a leading kind glyph, `prefix` the ↳
+    // connector that marks a child row, `suffix` a muted trailing tag.
     //
     // `disabled` marks a row whose object is switched off. This is a reverse
     // index of live wiring, so a disabled watch/routine/alert sitting here
@@ -260,10 +271,9 @@ export default function ServiceBehaviorsPage({
     // pill in words (the same neutral tag pill the cards use), never colour
     // alone. Every row kind on this page funnels through here, so watches,
     // their nested routines and alerts, and mode invokers all show it.
-    function linkRow(key, label, onClick, { depth = 0, icon = null, prefix = null, suffix = null, counted = false, disabled = false } = {}) {
+    function linkRow(key, label, onClick, { icon = null, prefix = null, suffix = null, counted = false, disabled = false } = {}) {
         return (
-            <button key={key} className={`drawer-item${counted ? ' drawer-item--counted' : ''}`} onClick={onClick}
-                    style={{ paddingLeft: 'var(--space-md)' + depth * 18 }}>
+            <button key={key} className={`drawer-item${counted ? ' drawer-item--counted' : ''}`} onClick={onClick}>
                 {prefix && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{prefix}</span>}
                 {icon   && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{icon}</span>}
                 <span className={disabled ? 'dim' : undefined} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
@@ -287,7 +297,7 @@ export default function ServiceBehaviorsPage({
     const routineChildren = (rs, keyPrefix) => rs.map(r => linkRow(
         `${keyPrefix}-${r.routine_cid}`, r.name,
         () => onOpenRoutineEdit?.(r.routine_cid),
-        { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, disabled: r.enabled === 0 },
+        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, disabled: r.enabled === 0 },
     ));
 
     // Alerts a watch fires — rendered exactly like routine children, but with the
@@ -297,18 +307,24 @@ export default function ServiceBehaviorsPage({
         () => onOpenAlertEdit?.(a),
         // An alert's enabled flag is is_active; a per-source alert resolved by
         // name only (not in the alerts list) carries no flag, so it stays plain.
-        { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <AlertIcon size={ICON_SIZE_SM} />, disabled: a.is_active === 0 },
+        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <AlertIcon size={ICON_SIZE_SM} />, disabled: a.is_active === 0 },
     ));
 
     return (
         <Page open={open} title={t('behaviors.edit_title')} onClose={onClose}>
             <main className="card-grid behaviors-lens">
+                {/* Who this page is about — named once, spanning the grid, so the
+                    cards below don't have to repeat it in their titles. */}
+                <div className="grid-section-header">
+                    <span className="font-lg">{subjectQualified}</span>
+                </div>
+
                 {/* "Control this" — invoker-rooted hierarchy, grouped by kind.
                     Each row links to the shared object's editor (affects all
                     participants), same stance as group/shared-routine. */}
                 {canControl && (
                     <CollapseCard
-                        title={t('behaviors.control', { service: subjectLabel })}
+                        title={t('behaviors.controls')}
                         defaultExpanded={true}
                         persistKey="svc-control"
                         headerRight={(
@@ -323,9 +339,11 @@ export default function ServiceBehaviorsPage({
                         {/* Each block = one routine, with the invoker(s) that run
                             it stacked above and the routine shown once below. A
                             block with no invokers is a routine run manually / by
-                            another routine. */}
+                            another routine. `.behavior-set` pulls the rows of one
+                            block tight and rules off the next, so two watches over
+                            one routine read as tied to it, not as a flat list. */}
                         {controlBlocks.map(({ routine, invokers }) => (
-                            <div key={`blk-${routine.routine_cid}`} className="mb-sm">
+                            <div key={`blk-${routine.routine_cid}`} className="behavior-set">
                                 {invokers.map((inv, i) => inv.kind === 'watch'
                                     ? linkRow(`inv-${routine.routine_cid}-w-${inv.record.watch_cid}-${i}`, inv.record.name,
                                         // A control invoker can be a schedule (program) OR a device-change
@@ -340,7 +358,7 @@ export default function ServiceBehaviorsPage({
                                 {invokers.length > 0
                                     ? linkRow(`rt-${routine.routine_cid}`, routine.name,
                                         () => onOpenRoutineEdit?.(routine.routine_cid),
-                                        { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted: true, disabled: routine.enabled === 0 })
+                                        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted: true, disabled: routine.enabled === 0 })
                                     : linkRow(`rt-${routine.routine_cid}`, routine.name,
                                         () => onOpenRoutineEdit?.(routine.routine_cid),
                                         { icon: <RunIcon size={ICON_SIZE_SM} />, suffix: t('behaviors.manual'), counted: true, disabled: routine.enabled === 0 })}
@@ -352,7 +370,7 @@ export default function ServiceBehaviorsPage({
                 {/* "When this changes" — service changes → watch fires → routines. */}
                 {canWatch && (
                     <CollapseCard
-                        title={t(isGroup ? 'behaviors.when_changes_group' : 'behaviors.when_changes', { service: subjectLabel })}
+                        title={t('behaviors.watches')}
                         defaultExpanded={true}
                         persistKey="svc-when"
                         headerRight={(
@@ -364,7 +382,7 @@ export default function ServiceBehaviorsPage({
                     >
                         {whenRows.length === 0 && emptyHint(t('behaviors.when_none'))}
                         {whenRows.map(({ watch, viaGroup, groupCid: gc, routines: rs, alerts: as }) => (
-                            <div key={watch.watch_cid} className="mb-sm">
+                            <div key={watch.watch_cid} className="behavior-set">
                                 {linkRow(
                                     `w-${watch.watch_cid}`,
                                     viaGroup ? `${watch.name} ${t('behaviors.via_group', { name: viaGroup })}` : watch.name,

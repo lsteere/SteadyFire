@@ -684,9 +684,32 @@ header h1 {
 
 /* Behaviors lens: rows that directly act on the subject read bright, while the
    supporting context rows (nested routines/alerts, invokers) are muted. Scoped
-   to the lens so the app-wide .drawer-item default is untouched. */
-.behaviors-lens .drawer-item { color: var(--text-muted); }
+   to the lens so the app-wide .drawer-item default is untouched.
+
+   :where() holds the row colour at a DEFAULT rather than an override — it adds
+   no specificity, so this selector counts as one class (.behaviors-lens) and any
+   row that names its own colour (.text-accent on the "Add to an existing watch…"
+   action, .text-danger, …) wins on its own. Without it, a two-class selector
+   silently beat every single-class colour utility and the lens repainted rows
+   that had explicitly asked to be otherwise. The alternative — re-listing each
+   utility here — would copy its colour value to a second place. */
+.behaviors-lens :where(.drawer-item) { color: var(--text-muted); }
 .behaviors-lens .drawer-item--counted { color: var(--text); --icon-color: currentColor; }
+
+/* The lens is a dense reverse index, not a nav menu: rows are pulled tight so a
+   SET (the invoker(s) plus the routine/alerts they share) reads as one cluster
+   rather than as evenly-spaced unrelated lines. The row drops its own inline
+   padding entirely — the card already insets its content, and paying that inset
+   twice just pushes the kind glyph away from the edge for nothing. */
+.behaviors-lens .drawer-item { padding: var(--space-xs) 0; }
+
+/* …and a rule between sets marks where one ends and the next begins, so several
+   watches stacked above a single routine are visibly tied to it. The card's own
+   flex gap supplies the space above the rule; only the leading set is exempt. */
+.behaviors-lens .behavior-set + .behavior-set {
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-sm);
+}
 
 .drawer-item input[type="checkbox"],
 .drawer-item input[type="radio"] {
