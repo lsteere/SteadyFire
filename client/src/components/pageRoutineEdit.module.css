@@ -23,14 +23,6 @@
     padding: var(--space-xs) 0;
 }
 
-/* ── Textarea variant ── */
-.textarea {
-    resize: vertical;
-    min-height: 60px;
-    font-family: monospace;
-    font-size: var(--fs-body);
-}
-
 /* Bitmap multi-select checkboxes → global .bitmap-option(s) */
 
 /* ── Nullable "Use default" checkbox ── */

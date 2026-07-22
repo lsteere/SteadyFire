@@ -1,45 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 Larry Steere */
 
-/* Name Row — name+pencil left, ProtoBadge+WiFi right */
-.nameRow {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    padding: var(--space-md) var(--space-lg);
-}
-
-
-
-.nameText {
-    font-size: var(--font-size-xl);
-    font-weight: var(--font-weight-semibold);
-    color: var(--text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.nameInput {
-    font-size: var(--font-size-lg);
-    font-weight: var(--font-weight-semibold);
-    background: var(--surface2);
-    border: 1px solid var(--primary-value);
-    border-radius: var(--radius-sm);
-    padding: var(--space-xs) var(--space-sm);
-    color: var(--text);
-    outline: none;
-    width: 160px;
-    box-sizing: border-box;
-}
-
-.nameMeta {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    flex-shrink: 0;
-}
-
 .iconBtn {
     background: none;
     border: none;
@@ -74,21 +35,6 @@
 
 /* Name/location content row → utilities: className="row grow gap-lg" */
 
-
-/*.locationText {
-    color: var(--text);
-    font-size: var(--font-size-md);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-} */
-
-.locationNone {
-    color: var(--text-muted);
-    font-size: var(--font-size-md);
-    font-style: italic;
-}
-
 /* Service Icons */
 .servicesSection {
     display: flex;
@@ -104,81 +50,6 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-xs);
-}
-
-/* Non-primary services on a multi-service device — vertically stacked rows
-   under the hero. One small icon + label + current value per row. */
-.secondaryServices {
-    display: flex;
-    flex-direction: column;
-}
-
-.secondaryRow {
-    display: flex;
-    align-items: center;
-    gap: var(--space-md);
-    padding: var(--space-md) var(--space-lg);
-}
-
-.secondaryRow .label {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.secondaryRow .value {
-    flex-shrink: 0;
-    color: var(--text-muted);
-}
-
-/* Fixed-width icon column so labels always start at the same x, the same way
-   the device card's icon sits in a fixed column. */
-.rowIcon {
-    flex-shrink: 0;
-    width: 44px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.statusTime {
-    font-size: var(--font-size-sm);
-    color: var(--text-muted);
-}
-
-.identifyBtn {
-    background: none;
-    border: none;
-    padding: var(--space-xs);
-    cursor: pointer;
-    color: var(--text-muted);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.identifyBtn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
-.countdownText {
-    font-size: var(--font-size-md);
-    color: var(--primary-value);
-    white-space: nowrap;
-}
-
-/* Event Log */
-.eventLogTitle {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-semibold);
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    padding: var(--space-md) var(--space-lg) var(--space-sm);
-    flex-shrink: 0;
 }
 
 .eventLog {

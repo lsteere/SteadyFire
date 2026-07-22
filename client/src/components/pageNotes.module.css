@@ -17,7 +17,6 @@
 
 /* Card delete/archive backdrops → global .swipe-action-bg--delete/--archive */
 
-
 /* Current ⇄ Archived view toggle (mirrors the .tab pattern used elsewhere). */
 .viewTabs {
     display: flex;
@@ -111,7 +110,6 @@
     font-size: var(--font-size-md);
 }
 
-
 /* Wrapper clips the row so the red delete backdrop only shows as the row slides. */
 .todoRowWrap {
     position: relative;
@@ -120,16 +118,6 @@
 }
 
 /* To-do delete/archive backdrops → global .swipe-action-bg--delete/--archive */
-
-/* Archived to-do item rows in the Archived view. */
-.archivedItem {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-sm);
-    padding: var(--space-sm) 0;
-    border-bottom: 1px solid var(--border);
-}
-
 
 .archivedItemText {
     font-size: var(--font-size-md);

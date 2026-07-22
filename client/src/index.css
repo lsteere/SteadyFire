@@ -372,13 +372,6 @@
 .pointer  { cursor: pointer; }
 .ws-normal{ white-space: normal; }   /* re-enable wrapping inside a nowrap ancestor */
 
-/* Unstyled button — strips native chrome so a <button> can host any layout
-   (e.g. className="row btn-plain"). Stays keyboard-focusable and clickable. */
-.btn-plain {
-    background: none; border: none; padding: 0;
-    font: inherit; color: inherit; text-align: left; cursor: pointer;
-}
-
 /* ============================================================
    SPACING UTILITIES
    Margin/padding on the --space-* scale — use instead of inline
@@ -548,7 +541,6 @@
 body { font-family: 'Barlow', sans-serif; color: var(--text); }
 button { -webkit-tap-highlight-color: transparent; -webkit-appearance: none; appearance: none; }
 
-
 /* ============================================================
    HEADER
    ============================================================ */
@@ -571,7 +563,6 @@ header {
    gap + 12px here). Defined once so every header — home and sub-page — matches. */
 .header-menu-btn { margin-left: var(--space-md); }
 
-
 header h1 {
     letter-spacing: 0.02em;
 }
@@ -582,7 +573,6 @@ header h1 {
     align-items: center;
     margin-left: 0;
 }
-
 
 /* ============================================================
    Drawer Classes
@@ -597,11 +587,6 @@ header h1 {
     max-height: 4000px;
     overflow-y: auto;
     transition: max-height var(--t) ease-in;
-}
-
-.drawer-container {
-    background: var(--surface);
-    overflow: hidden;
 }
 
 /* ── Drawer sections ── */
@@ -645,12 +630,6 @@ header h1 {
     padding: var(--space-md) 0;
 }
 
-.drawer-body--wrap {
-    flex-direction: row;
-    flex-wrap: wrap;
-    padding: var(--space-sm) var(--space-lg) var(--space-md);
-}
-
 .editor-section,
 .separator-line {
     display: flex;
@@ -679,25 +658,6 @@ header h1 {
     transform: rotate(180deg);
 }
 
-.drawer-btn {
-    min-width: 72px;
-    height: 34px;
-    padding: 0 var(--space-md);
-    background: var(--surface2);
-    color: var(--text-muted);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
-    white-space: nowrap;
-}
-
-.drawer-btn-active {
-    background: color-mix(in srgb, var(--accent) 18%, var(--surface2));
-    color: var(--accent);
-    border-color: var(--accent);
-}
-
 /* ── Drawer wrap + toggle (shared by dropdowns, hamburger, scene drawer) ── */
 .drawer-wrap {
     position: relative;
@@ -721,15 +681,6 @@ header h1 {
 
 .drawer-toggle:hover  { color: var(--text-muted); }
 .drawer-toggle.active { color: var(--accent); }
-
-.drawer-toggle--center {
-    width: 100%;
-    justify-content: center;
-    color: var(--text-muted);
-    padding: var(--space-xs) 0 0;
-    letter-spacing: 0.05em;
-    line-height: 1;
-}
 
 /* ── Drawer items ── */
 .drawer-item {
@@ -1038,30 +989,6 @@ header h1 {
     -webkit-touch-callout: none;
 }
 
-/* Long-press progress fill — grows left→right over the useLongPress hold
-   (600ms) while .pressing is set, mirroring the mode-button fill bar. Reusable
-   underline for any small long-press target (e.g. the enable/disable zap). */
-.longpress-progress {
-    position: relative;
-    overflow: hidden;
-}
-.longpress-progress::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0;
-    z-index: 1;
-    height: 2px;
-    width: 0%;
-    background: var(--accent);
-    border-radius: var(--radius-xs);
-    transition: none;
-}
-.longpress-progress.pressing::after {
-    width: 100%;
-    transition: width 600ms linear;
-}
-
 /* ── Toggle switch ── */
 .toggle-switch {
     position: relative;
@@ -1102,12 +1029,6 @@ header h1 {
 
 .toggle-switch input:checked + .toggle-slider         { background: var(--palette-amber); }
 .toggle-switch input:checked + .toggle-slider::before { transform: translateX(16px); }
-
-.resize-40 {
-  transform: scale(0.4);
-  /* Optional: Ensures scaling happens from the center */
-  transform-origin: center; 
-}
 
 /* ============================================================
    CARD (base)
@@ -1184,26 +1105,11 @@ header h1 {
     color:        var(--card-benign-text);
 }
 
-/* ── Generic card anatomy ── */
-.card-header {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-}
-
 .card-body {
     display: flex;
     flex-direction: column;
     gap: var(--space-xs);
     flex: 1;
-}
-
-.card-footer {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    gap: var(--space-sm);
-    margin-top: auto;
 }
 
 /* ── Sticky card headers (phones only) ──
@@ -1442,11 +1348,6 @@ header h1 {
     border-bottom: 1px solid var(--border);
 }
 
-.group-bridged-btn {
-    margin-left: auto;
-    justify-content: flex-end;
-}
-
 /* ── Mode bar (home page) ── */
 .mode-bar {
     grid-column: 1 / -1;
@@ -1566,15 +1467,6 @@ header h1 {
     filter: brightness(0) invert(1);
 }
 
-.filter-clear {
-    background: none;
-    border: none;
-    color: var(--accent);
-    cursor: pointer;
-    padding: var(--space-sm) var(--space-md) var(--space-xs);
-    display: block;
-}
-
 .filter-category {
     text-transform: uppercase;
     color: var(--text-muted);
@@ -1586,24 +1478,6 @@ header h1 {
     padding-top: 0;
 }
 
-.bridge-group-proto-logo {
-    height: 16px;
-    width: auto;
-    flex-shrink: 0;
-    vertical-align: middle;
-}
-
-.bridge-group-proto-logo-push {
-    margin-left: auto;
-}
-
-.bridge-group-empty {
-    grid-column: 1 / -1;
-    text-align: center;
-    color: var(--text-muted);
-    padding: var(--space-md) 0;
-}
-
 .empty-state {
     grid-column: 1 / -1;
     text-align: center;
@@ -1612,26 +1486,6 @@ header h1 {
 }
 
 .empty-state p { margin-top: var(--space-sm); }
-
-
-.wifi-bar {
-    display: block;
-    width: 1.5px;
-    background: var(--wifi-bar-active);
-    border-radius: var(--radius-xs);
-}
-
-/* ── Disconnected message ── */
-.disconnected-message {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    font-size: var(--font-size-2xl);
-    font-weight: var(--font-weight-semibold);
-    color: var(--text-muted);
-    text-align: center;
-}
 
 /* Connection status block shown under the header during startup / reconnect.
    Does not unmount the underlying UI — the user keeps seeing their last
@@ -1675,16 +1529,6 @@ header h1 {
     100%    { box-shadow: 0 0 0 2px transparent; }
 }
 
-/* ── Active status dot ── */
-.active-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: var(--radius-round);
-    flex-shrink: 0;
-    background: transparent;
-}
-.active-dot-on { background: var(--online); }
-
 /* ── Item info — flex column text block inside a row ── */
 .item-info {
     display: flex;
@@ -1715,7 +1559,6 @@ header h1 {
 }
 .list-row:last-child { border-bottom: none; }
 .list-row:hover      { background: var(--surface2); }
-.list-row-active     { cursor: default; }
 
 /* ── Plain section — strips card styling from drawer-section ── */
 .plain-section { border: none; background: transparent; padding: 0; }
@@ -1794,7 +1637,6 @@ textarea:focus { border-color: var(--accent); }
     gap: var(--space-sm);
 }
 
-
 /* ── Inline name editor ── */
 .name-edit,
 .row-name-input {
@@ -1810,16 +1652,6 @@ textarea:focus { border-color: var(--accent); }
 }
 .name-edit      { text-align: left; }
 .row-name-input { margin-top: var(--space-xs); }
-
-.row-desc-input {
-    background: transparent;
-    border: none;
-    border-bottom: 1px solid var(--border);
-    color: var(--text-muted);
-    padding: 0 0 var(--space-xs);
-    width: 100%;
-    outline: none;
-}
 
 /* ── Form action row (Save / Cancel buttons) ── */
 .form-actions {
@@ -1889,28 +1721,6 @@ textarea:focus { border-color: var(--accent); }
     padding: var(--space-sm) 0;
 }
 
-/* ── Card left/right layout ── */
-.status-indicator {
-    width: 6px;
-    height: 22px;
-    border-radius: var(--radius-xs);
-    border: 0.5px solid var(--text-muted);
-    background: transparent;
-    cursor: pointer;
-    flex-shrink: 0;
-    align-self: center;
-    padding: 0;
-    transition: background var(--t), border-color var(--t);
-}
-.status-indicator.enabled {
-    background: var(--accent);
-    border-color: var(--accent);
-}
-.status-indicator.broken {
-    background: var(--warning-fg);
-    border-color: var(--warning-fg);
-}
-
 .item-desc {
     color: var(--text-muted);
     margin-top: var(--space-xs);
@@ -1967,26 +1777,6 @@ textarea:focus { border-color: var(--accent); }
     align-items: center;
     justify-content: center;
 }
-
-.svc-count-badge {
-    position: absolute;
-    top: 0;
-    right: 2px;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 var(--space-xs);
-    box-sizing: border-box;
-    border-radius: var(--radius-pill);
-    background: var(--accent);
-    color: var(--text-on-accent);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-semibold);
-    line-height: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
 
 /* ============================================================
    MODALS
@@ -2082,5 +1872,4 @@ textarea:focus { border-color: var(--accent); }
     border-bottom-color: var(--accent);
     font-weight: var(--font-weight-semibold);
 }
-
 
