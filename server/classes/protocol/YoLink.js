@@ -18,14 +18,14 @@
 //     in the Matter sense, so the YoLink home id stands in as the fabric_id.
 //   - Devices are FLAT and typed (Outlet, MotionSensor, ...) with a single
 //     state blob -- there is no endpoint/cluster/attribute tree on the wire.
-//     This adapter SYNTHESIZES that tree from the device type using DATABASE-
-//     DRIVEN definitions (the yolink_*_map tables, loaded into _MODEL at
+//     This adapter SYNTHESIZES that tree from the device type using DECLARATIVE
+//     definitions (server/data/yolink/definitions.json, loaded into _MODEL at
 //     connect() by _loadCatalog; the successor to the old hardcoded _DEVICE_MAP),
 //     emitting the SAME canonical cluster ids + raw value shapes as Matter
 //     (On/Off -> boolean, Occupancy -> 0/1, battery -> Matter 0-200 scale) so
 //     the domain + client layers treat YoLink and Matter devices identically.
 //     The one bit of per-value code that remains is the closed _TRANSFORMS
-//     registry the map rows reference; new device types are just new rows.
+//     registry the definitions reference; new device types are just new entries.
 //
 // node_id is the YoLink device id (a hex string) used verbatim -- the cid
 // contract treats node_id as an opaque string (see shared/cid.js), so no
@@ -40,12 +40,21 @@
 // ============================================================================
 
 import mqtt from 'mqtt';
+import { readFile }        from 'node:fs/promises';
+import path                from 'node:path';
+import { fileURLToPath }   from 'node:url';
 import { ProtocolAdapter } from './ProtocolAdapter.js';
 import { EVENTS }          from '../../../shared/Shared.js';
 import { log }             from '../../../shared/Utils.js';
 import { buildId, parseId } from '../../../shared/cid.js';
 import { Fabric }          from '../domain/Fabric.js';
 import { Node }            from '../domain/Node.js';
+
+// Shipped device definitions (see _loadCatalog). Resolved from this module so it
+// works identically from the repo and from an installed release.
+const _DEFINITIONS_FILE = path.join(
+    path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'yolink', 'definitions.json',
+);
 
 // YoLink puts a device's readings under `data.state` when getState returns a full
 // object, but MQTT reports frequently send `data.state` as a bare STATUS STRING
@@ -87,13 +96,13 @@ export class YoLink extends ProtocolAdapter {
     static LEVEL_MAX_BUSY          = 5;
 
     // ── Value transforms ────────────────────────────────────────────────────
-    // Device-type synthesis is DATABASE-DRIVEN (yolink_endpoint_map /
-    // _attribute_map / _command_map, loaded into _MODEL at connect()). The map
-    // rows name a transform here to convert a native YoLink field value into a
-    // canonical value that MATCHES Matter's raw wire form, so the shared
-    // (protocol='YoLink') dictionary rows resolve YoLink and Matter identically.
-    // This closed registry is the ONLY per-value code left; a new device type is
-    // just new map rows unless it needs a genuinely new primitive.
+    // Device-type synthesis is DECLARATIVE (server/data/yolink/definitions.json,
+    // loaded into _MODEL at connect()). Each mapped attribute names a transform
+    // here to convert a native YoLink field value into a canonical value that
+    // MATCHES Matter's raw wire form, so the shared (protocol='YoLink')
+    // dictionary rows resolve YoLink and Matter identically. This closed registry
+    // is the ONLY per-value code left; a new device type is just new definition
+    // entries unless it needs a genuinely new primitive.
     // Signature: (raw, arg, blob) -> canonical value | null. Structure never
     // depends on a value being present — null just means "unknown right now".
     static _TRANSFORMS = {
@@ -120,7 +129,7 @@ export class YoLink extends ProtocolAdapter {
 
     // ── Command param builders ──────────────────────────────────────────────
     // For commands whose YoLink params are COMPUTED from the command value
-    // (can't be a static template). Named by yolink_command_map.param_transform.
+    // (can't be a static `params` object). Named by a command's `param_builder`.
     static _PARAM_BUILDERS = {
         // MoveToLevel(WithOnOff): Matter Level 0-254 -> YoLink Dimmer.setState.
         // Level 0 = off (YoLink brightness is 1-100, so express it as a plain
@@ -179,9 +188,9 @@ export class YoLink extends ProtocolAdapter {
         this._LAST_RSSI = new Map();
         // yolink_type -> { endpoints:[{ endpoint_id, endpoint_type_id,
         //   attrs:[{ source_field, cluster_id, attribute_id, transform, transform_arg }] }],
-        //   commands: Map<"cluster command", { method, params_template, param_transform, echo }> }.
-        // The database-driven successor to the old hardcoded _DEVICE_MAP; built
-        // once at connect() by _loadCatalog from the yolink_*_map tables.
+        //   commands: Map<"cluster command", { method, params, param_builder, echo }> }.
+        // The declarative successor to the old hardcoded _DEVICE_MAP; built once
+        // at connect() by _loadCatalog from definitions.json.
         this._MODEL = new Map();
     }
 
@@ -393,57 +402,70 @@ export class YoLink extends ProtocolAdapter {
     // ========================================================================
 
     /**
-     * Load the yolink_*_map tables into _MODEL once at connect(). Joins the
-     * endpoint spine with its attribute mappings and command mappings, and
-     * validates each mapped source_field against the imported catalog
-     * (yolink_attribute_dict) — a warning, not a failure, flags a stale or
-     * mistyped mapping without breaking startup. This is the one place the DB
-     * device definitions become the in-memory model the interpreter walks.
+     * Load the shipped device definitions into _MODEL once at connect().
+     *
+     * These live in a committed JSON file rather than database tables because
+     * they are static, adapter-private, and VERSION-LOCKED TO THIS FILE — every
+     * `transform` and `param_builder` names a member of the _TRANSFORMS /
+     * _PARAM_BUILDERS registries above, so a definition can never usefully be
+     * newer than the code. Supporting a new device type is a file edit, not a
+     * schema migration.
+     *
+     * Every id the definitions point at is validated against the in-memory
+     * dictionaries as it loads — a warning, not a failure, so one stale entry
+     * flags itself without stopping startup. This is the one place the shipped
+     * definitions become the model the interpreter walks.
      */
     async _loadCatalog() {
-        const [eps, attrs, cmds, catRows] = await Promise.all([
-            this.app.Database.all('SELECT yolink_type, endpoint_id, endpoint_type_id FROM yolink_endpoint_map ORDER BY yolink_type, endpoint_id'),
-            this.app.Database.all('SELECT yolink_type, endpoint_id, source_field, cluster_id, attribute_id, transform, transform_arg FROM yolink_attribute_map'),
-            this.app.Database.all('SELECT yolink_type, cluster_id, command_name, method, params_template, param_transform, echo FROM yolink_command_map'),
-            this.app.Database.all('SELECT yolink_type, field FROM yolink_attribute_dict'),
-        ]);
-
-        const documented = new Set(catRows.map(r => `${r.yolink_type} ${r.field}`));
+        const Def_  = JSON.parse(await readFile(_DEFINITIONS_FILE, 'utf8'));
+        const Dict  = this.app.Dictionaries;
         const MODEL = new Map();
+        const warn  = (msg) => log(this.app, 'WARN', 'YoLink.catalog', msg);
 
-        for (const e of eps) {
-            if (!MODEL.has(e.yolink_type)) MODEL.set(e.yolink_type, { endpoints: [], commands: new Map() });
-            MODEL.get(e.yolink_type).endpoints.push({
-                endpoint_id: e.endpoint_id, endpoint_type_id: e.endpoint_type_id, attrs: [],
+        for (const [type, Type_] of Object.entries(Def_.types ?? {})) {
+            const endpoints = (Type_.endpoints ?? []).map(Ep_ => {
+                if (!Dict.ENDPOINT_TYPE_DICT?.[this.protocol]?.[Ep_.endpoint_type_id]) {
+                    warn(`${type}.${Ep_.endpoint_id}: unknown endpoint_type_id ${Ep_.endpoint_type_id}`);
+                }
+                return {
+                    endpoint_id:      Ep_.endpoint_id,
+                    endpoint_type_id: Ep_.endpoint_type_id,
+                    attrs: (Ep_.attributes ?? []).map(A_ => {
+                        if (!Dict.ATTRIBUTE_DICT?.[this.protocol]?.[A_.cluster_id]?.[A_.attribute_id]) {
+                            warn(`${type}.${Ep_.endpoint_id}: unknown attribute ${A_.cluster_id}.${A_.attribute_id}`);
+                        }
+                        if (!YoLink._TRANSFORMS[A_.transform]) {
+                            warn(`${type}.${Ep_.endpoint_id}: unknown transform '${A_.transform}'`);
+                        }
+                        return {
+                            source_field:  A_.source_field,
+                            cluster_id:    A_.cluster_id,
+                            attribute_id:  A_.attribute_id,
+                            transform:     A_.transform,
+                            transform_arg: A_.transform_arg ?? null,
+                        };
+                    }),
+                };
             });
-        }
 
-        for (const a of attrs) {
-            const ep = MODEL.get(a.yolink_type)?.endpoints.find(x => x.endpoint_id === a.endpoint_id);
-            if (!ep) {
-                log(this.app, 'WARN', 'YoLink.catalog', `attribute_map references unknown endpoint ${a.yolink_type}.${a.endpoint_id}`);
-                continue;
+            // Flattened to "<cluster_id> <command_name>" — the key _commandToYoLink
+            // looks up. The file nests by cluster so related commands read together.
+            const commands = new Map();
+            for (const [cluster_id, By_Name_] of Object.entries(Type_.commands ?? {})) {
+                for (const [command_name, Cmd_] of Object.entries(By_Name_)) {
+                    if (Cmd_.param_builder && !YoLink._PARAM_BUILDERS[Cmd_.param_builder]) {
+                        warn(`${type}: unknown param_builder '${Cmd_.param_builder}'`);
+                    }
+                    commands.set(`${cluster_id} ${command_name}`, {
+                        method:        Cmd_.method,
+                        params:        Cmd_.params ?? null,
+                        param_builder: Cmd_.param_builder ?? null,
+                        echo:          Cmd_.echo ?? null,
+                    });
+                }
             }
-            // loraInfo.* is the MQTT-report envelope (never in a per-type getState
-            // response table), so it's legitimately absent from the catalog.
-            if (!a.source_field.startsWith('loraInfo') && !documented.has(`${a.yolink_type} ${a.source_field}`)) {
-                log(this.app, 'WARN', 'YoLink.catalog', `${a.yolink_type}: mapped field '${a.source_field}' not in imported catalog`);
-            }
-            ep.attrs.push({
-                source_field: a.source_field, cluster_id: a.cluster_id, attribute_id: a.attribute_id,
-                transform: a.transform, transform_arg: a.transform_arg ? JSON.parse(a.transform_arg) : null,
-            });
-        }
 
-        for (const c of cmds) {
-            const model = MODEL.get(c.yolink_type);
-            if (!model) continue;
-            model.commands.set(`${c.cluster_id} ${c.command_name}`, {
-                method: c.method,
-                params_template: c.params_template ? JSON.parse(c.params_template) : null,
-                param_transform: c.param_transform || null,
-                echo: c.echo ? JSON.parse(c.echo) : null,
-            });
+            MODEL.set(type, { endpoints, commands });
         }
 
         this._MODEL = MODEL;
@@ -820,9 +842,9 @@ export class YoLink extends ProtocolAdapter {
 
     /**
      * Translate a canonical cluster command to a YoLink { method, params, echo }
-     * from the type's yolink_command_map rows (in _MODEL). params come from a
-     * static params_template, or — when the command carries a runtime value like
-     * a brightness level — from a named param builder. echo is an optimistic
+     * from the type's command definitions (in _MODEL). params come from a static
+     * `params` object, or — when the command carries a runtime value like a
+     * brightness level — from a named param builder. echo is an optimistic
      * result for state-less devices (the garage controller) so the write
      * confirmation still resolves. Returns null for an unmapped command or when a
      * builder can't produce usable params (e.g. a non-numeric level).
@@ -831,16 +853,16 @@ export class YoLink extends ProtocolAdapter {
         const cmd = this._MODEL.get(type)?.commands.get(`${cluster_id} ${command_name}`);
         if (!cmd) return null;
 
-        let params = cmd.params_template ?? {};
-        if (cmd.param_transform) {
-            const build = YoLink._PARAM_BUILDERS[cmd.param_transform];
+        let params = cmd.params ?? {};
+        if (cmd.param_builder) {
+            const build = YoLink._PARAM_BUILDERS[cmd.param_builder];
             params = build ? build(value) : null;
             if (params == null) return null;   // no usable params — don't send a bad command
         }
         return {
             // Every YoLink device command is "<DeviceType>.<action>", always the
-            // device's own type — so the map stores just the action and we prefix
-            // it here (the type is the row's own yolink_type).
+            // device's own type — so the definition stores just the action and we
+            // prefix it here (the type is the entry's own key).
             method: `${type}.${cmd.method}`,
             params,
             ...(cmd.echo ? { echo: cmd.echo } : {}),

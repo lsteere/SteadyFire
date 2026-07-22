@@ -23,8 +23,8 @@
 // (nodes, routines, users, …) — those start empty on a fresh install.
 //
 // Usage:
-//   node server/tools/dump-and-reload-migration.mjs yolink-leak-support \
-//        yolink_type_dict yolink_attribute_dict yolink_function_dict
+//   node server/tools/dump-and-reload-migration.mjs new-device-types \
+//        endpoint_type_dict endpoint_type_cluster_dict
 //   node server/tools/dump-and-reload-migration.mjs refresh-catalog --catalog
 // ============================================================================
 

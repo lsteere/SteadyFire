@@ -33,10 +33,12 @@ files apply in ascending numeric order.
 
 ## What's seeded (three buckets)
 
-- **Bucket 1 — product catalog** (`*_dict`, yolink `*_map`, `node_quirk`):
-  developer-curated lookup data loaded into memory at startup. Ships as product
-  data (seeded in `0002_seed`). Future catalog edits ship as new numbered
-  migrations.
+- **Bucket 1 — product catalog** (`*_dict`, `node_quirk`): developer-curated
+  lookup data loaded into memory at startup. Ships as product data (seeded in
+  `0002_seed`). Future catalog edits ship as new numbered migrations.
+  *Not* in this bucket: YoLink's device definitions, which are adapter-private
+  and version-locked to `YoLink.js`, so they ship as a committed JSON file
+  (`server/data/yolink/definitions.json`) instead of catalog tables.
 - **Bucket 2 — user/runtime data** (nodes, routines, watches, groups, human
   users, …): starts empty on a fresh install; migrations never seed or mutate it.
 - **Bucket 3 — system-default rows in shared tables**: seeded with an
@@ -76,9 +78,9 @@ rows in the DB) — dumps the tables as a full `DELETE`+`INSERT` reload with **a
 columns**, so curated columns (`suppress_*`, precision, `system_name`, `_map`
 rows) are preserved:
 ```
-node server/tools/dump-and-reload-migration.mjs yolink-leak-support \
-     yolink_type_dict yolink_attribute_dict yolink_function_dict
-# → creates 0003_yolink-leak-support.sqlite.sql; restart (no-op on this DB), commit
+node server/tools/dump-and-reload-migration.mjs new-device-types \
+     endpoint_type_dict endpoint_type_cluster_dict
+# → creates 0004_new-device-types.sqlite.sql; restart (no-op on this DB), commit
 ```
 Only dump **Bucket-1** tables (product-owned, no user rows). Applying a
 dump-and-reload migration reproduces the dumped contents exactly on every

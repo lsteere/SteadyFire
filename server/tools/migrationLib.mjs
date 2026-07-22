@@ -18,16 +18,16 @@ export const LIVE_DB        = path.join(__dirname, '..', 'data', 'auto.db');
 
 // Bucket-1 product catalog tables (see migrations/README.md). Used by
 // dump-and-reload-migration's --catalog convenience and to document intent.
+// NOTE: YoLink's device definitions are NOT here. They ship as a committed JSON
+// file (server/data/yolink/definitions.json) rather than catalog tables — see
+// that file and YoLink._loadCatalog.
 export const CATALOG_TABLES = [
     'cluster_dict', 'cluster_adapter_dict', 'cluster_bit_dict', 'cluster_command_dict',
     'cluster_command_arg_dict', 'cluster_event_dict', 'cluster_event_field_dict',
     'cluster_type_def_dict', 'cluster_type_value_dict', 'attribute_dict',
     'endpoint_type_dict', 'endpoint_type_cluster_dict',
-    'yolink_type_dict', 'yolink_attribute_dict', 'yolink_function_dict',
-    'yolink_attribute_map', 'yolink_command_map', 'yolink_endpoint_map',
     'node_quirk',
 ];
-export const YOLINK_TABLES = CATALOG_TABLES.filter(t => t.startsWith('yolink_'));
 
 const SUFFIX = { generic: '', sqlite: '.sqlite', postgres: '.postgres' };
 
