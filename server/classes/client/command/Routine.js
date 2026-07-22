@@ -58,11 +58,18 @@ export function routineHandlers(app) {
         },
 
         // Returns watch_cids for all fires that include this routine.
+        // Actions are owned either at the watch level (owner_cid = watch_cid,
+        // 'Trig.%') or per-source (owner_cid = source_cid, 'Tsrc.%') — e.g.
+        // schedule-fire watches. Resolve source-owned rows back to their parent
+        // watch so per-source runs still surface in "Run by".
         [COMMANDS.ROUTINE_GET_WATCHES]: async (params, user) => {
             requireParams(params, ['routine_cid']);
             const rows = await app.Database.all(
-                `SELECT DISTINCT owner_cid AS watch_cid FROM action
-                 WHERE action_cid = ? AND owner_cid LIKE 'Trig.%'`,
+                `SELECT DISTINCT COALESCE(ws.watch_cid, a.owner_cid) AS watch_cid
+                 FROM action a
+                 LEFT JOIN watch_source ws ON ws.source_cid = a.owner_cid
+                 WHERE a.action_cid = ?
+                   AND (a.owner_cid LIKE 'Trig.%' OR ws.watch_cid IS NOT NULL)`,
                 [params.routine_cid]
             );
             return { watch_cids: rows.map(r => r.watch_cid) };
