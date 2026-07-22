@@ -24,7 +24,7 @@ import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
-import DeleteFooter, { ImpactList } from './_deleteFooter.jsx';
+import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, TimeSpecField, DayChips } from './_timeSpec.jsx';
@@ -527,7 +527,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                     {saveError && <p className="status-error">{saveError}</p>}
 
                     {!isNew && (
-                        <DeleteFooter
+                        <EditorFooter
                             send={send}
                             command={COMMANDS.SCHEDULE_DELETE}
                             idParams={{ schedule_cid }}

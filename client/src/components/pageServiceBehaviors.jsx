@@ -47,6 +47,7 @@ import {
     watchAlertIds,
     routineControlsEndpoint,
     routineControlsGroup,
+    CARD_TAG_STYLE,
 } from '../utils/helpers.js';
 import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
@@ -252,13 +253,21 @@ export default function ServiceBehaviorsPage({
     // ── Render helpers — names that link to the object's own edit page ───────
     // A tappable name row; `depth` indents nested rows, `icon` is a leading kind
     // glyph, `prefix` the → connector, `suffix` a muted trailing tag.
-    function linkRow(key, label, onClick, { depth = 0, icon = null, prefix = null, suffix = null, counted = false } = {}) {
+    //
+    // `disabled` marks a row whose object is switched off. This is a reverse
+    // index of live wiring, so a disabled watch/routine/alert sitting here
+    // silently reading as working is the whole problem — it gets a "Disabled"
+    // pill in words (the same neutral tag pill the cards use), never colour
+    // alone. Every row kind on this page funnels through here, so watches,
+    // their nested routines and alerts, and mode invokers all show it.
+    function linkRow(key, label, onClick, { depth = 0, icon = null, prefix = null, suffix = null, counted = false, disabled = false } = {}) {
         return (
             <button key={key} className={`drawer-item${counted ? ' drawer-item--counted' : ''}`} onClick={onClick}
                     style={{ paddingLeft: 'var(--space-md)' + depth * 18 }}>
                 {prefix && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{prefix}</span>}
                 {icon   && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{icon}</span>}
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+                <span className={disabled ? 'dim' : undefined} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+                {disabled && <span className="shrink-0 ml-xs" style={CARD_TAG_STYLE}>{t('editcard.disabled')}</span>}
                 {suffix && <span className="dim shrink-0 ml-xs">{suffix}</span>}
             </button>
         );
@@ -278,7 +287,7 @@ export default function ServiceBehaviorsPage({
     const routineChildren = (rs, keyPrefix) => rs.map(r => linkRow(
         `${keyPrefix}-${r.routine_cid}`, r.name,
         () => onOpenRoutineEdit?.(r.routine_cid),
-        { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} /> },
+        { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, disabled: r.enabled === 0 },
     ));
 
     // Alerts a watch fires — rendered exactly like routine children, but with the
@@ -286,7 +295,9 @@ export default function ServiceBehaviorsPage({
     const alertChildren = (as, keyPrefix) => as.map(a => linkRow(
         `${keyPrefix}-alert-${a.alert_id}`, a.name,
         () => onOpenAlertEdit?.(a),
-        { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <AlertIcon size={ICON_SIZE_SM} /> },
+        // An alert's enabled flag is is_active; a per-source alert resolved by
+        // name only (not in the alerts list) carries no flag, so it stays plain.
+        { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <AlertIcon size={ICON_SIZE_SM} />, disabled: a.is_active === 0 },
     ));
 
     return (
@@ -322,17 +333,17 @@ export default function ServiceBehaviorsPage({
                                         // type, not a fixed 'program', so a condition watch (e.g. one whose
                                         // sources were removed) opens Edit Watch, not Edit Schedule.
                                         () => onOpenWatchEdit({ watch: inv.record, presetSource, intent: inv.schedule ? 'program' : 'condition', controlTarget }),
-                                        { icon: inv.schedule ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} /> })
+                                        { icon: inv.schedule ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, disabled: inv.record.enabled === 0 })
                                     : linkRow(`inv-${routine.routine_cid}-m-${inv.record.mode_cid ?? inv.record.name}-${i}`, inv.record.name,
                                         () => onOpenModeEdit?.(inv.record),
                                         { icon: <ModeIcon size={ICON_SIZE_SM} /> }))}
                                 {invokers.length > 0
                                     ? linkRow(`rt-${routine.routine_cid}`, routine.name,
                                         () => onOpenRoutineEdit?.(routine.routine_cid),
-                                        { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted: true })
+                                        { depth: 1, prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted: true, disabled: routine.enabled === 0 })
                                     : linkRow(`rt-${routine.routine_cid}`, routine.name,
                                         () => onOpenRoutineEdit?.(routine.routine_cid),
-                                        { icon: <RunIcon size={ICON_SIZE_SM} />, suffix: t('behaviors.manual'), counted: true })}
+                                        { icon: <RunIcon size={ICON_SIZE_SM} />, suffix: t('behaviors.manual'), counted: true, disabled: routine.enabled === 0 })}
                             </div>
                         ))}
                     </CollapseCard>
@@ -362,7 +373,7 @@ export default function ServiceBehaviorsPage({
                                         presetSource: gc ? { cluster_group_cid: gc } : presetSource,
                                         intent: 'condition',
                                     }),
-                                    { icon: watchFireMode(watch) === 'schedule' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true },
+                                    { icon: watchFireMode(watch) === 'schedule' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true, disabled: watch.enabled === 0 },
                                 )}
                                 {routineChildren(rs, `w-${watch.watch_cid}`)}
                                 {alertChildren(as, `w-${watch.watch_cid}`)}

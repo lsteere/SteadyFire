@@ -33,7 +33,8 @@ import NameInput    from './_nameInput.jsx';
 import AutoTextarea from './_autoTextarea.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import ModalConfirm  from './_modalConfirm.jsx';
-import DeleteFooter, { ImpactList } from './_deleteFooter.jsx';
+import EditorFooter, { ImpactList } from './_editorFooter.jsx';
+import DisabledBanner  from './_disabledBanner.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
@@ -222,6 +223,12 @@ export default function RoutineEditPage({
     const [editAuto,    setEditAuto]    = useState(isNew ? auto : null);
     const [editActions, setEditActions] = useState([]);
 
+    // Enabled is held locally, not read off the `auto` prop at save time: the
+    // in-editor toggle writes through immediately (ROUTINE_TOGGLE), so the prop
+    // goes stale and saving would silently re-enable a just-disabled routine.
+    // Refreshed from the server's copy by the load effect below.
+    const [enabled, setEnabled] = useState(auto?.enabled !== 0);
+
     const actionKeyRef = useRef(0);
     const nextActionKey = () => `ak-${++actionKeyRef.current}`;
 
@@ -279,6 +286,19 @@ export default function RoutineEditPage({
         }
     );
 
+    // ── Enable / disable ──────────────────────────────────────────────────────
+    // Writes through immediately (the same command the card slide/menu uses)
+    // rather than riding the dirty draft — it is a record-level flag, not editor
+    // content. A new routine has no row to toggle, so the controls are gated on
+    // `!isNew`. `onSaved` only upserts App's list state; it does not navigate.
+    async function toggleEnabled() {
+        if (isNew || !auto?.routine_cid) return;
+        const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
+        if (!result) return;
+        setEnabled(result.enabled !== 0);
+        onSaved?.({ ...auto, enabled: result.enabled });
+    }
+
     // ── Open / close editor ───────────────────────────────────────────────────
 
     async function saveEditor() {
@@ -308,12 +328,12 @@ export default function RoutineEditPage({
             let cid = auto.routine_cid;
             const autoFlags = { auto_derived_name: nameAuto ? 1 : 0, auto_derived_description: descAuto ? 1 : 0 };
             if (cid) {
-                await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, ...autoFlags, enabled: auto.enabled ? 1 : 0, actions });
+                await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, ...autoFlags, enabled: enabled ? 1 : 0, actions });
             } else {
                 const result = await send(COMMANDS.ROUTINE_CREATE, { name, description, ...autoFlags, actions });
                 cid = result.routine_cid;
             }
-            onSaved({ ...auto, routine_cid: cid, name, description, ...autoFlags, actions: currentActions, action_count: currentActions.length });
+            onSaved({ ...auto, routine_cid: cid, name, description, ...autoFlags, enabled: enabled ? 1 : 0, actions: currentActions, action_count: currentActions.length });
             // Save watch links: update any fires that were added or removed
             if (cid) {
                 const added   = selectedWatchCids.filter(c => !origWatchCids.includes(c));
@@ -369,6 +389,7 @@ export default function RoutineEditPage({
             setEditAuto(full);
             setNameValue(full.name || '');
             setDescValue(full.description || '');
+            setEnabled(full.enabled !== 0);
             // Auto/custom from the stored flags (default 0 = custom for old rows).
             // A brand-new routine carries no flag, so fall back to "blank = auto".
             setNameIsAuto(full.auto_derived_name != null ? full.auto_derived_name === 1 : !full.name);
@@ -1279,6 +1300,14 @@ export default function RoutineEditPage({
         >
             <main className="card-grid">
                 <div className="editor-content">
+                    {/* Disabled state — indicator + the Enable control, above
+                        everything else so it can't be missed. */}
+                    <DisabledBanner
+                        disabled={!isNew && !enabled}
+                        message={t('disabled.routine')}
+                        onEnable={toggleEnabled}
+                    />
+
                     {/* Name + description — a blank field auto-generates on save.
                         Label = the field noun, placeholder = the auto-generate hint;
                         the shared pattern for every auto-derivable text field. */}
@@ -1405,13 +1434,15 @@ export default function RoutineEditPage({
                         )}
 
                     {!isNew && (
-                        <DeleteFooter
+                        <EditorFooter
                             send={send}
                             command={COMMANDS.ROUTINE_DELETE}
                             idParams={{ routine_cid: auto.routine_cid }}
                             itemName={nameValue || auto?.name}
                             label={t('routineedit.delete')}
                             title={t('routineedit.delete_title')}
+                            enabled={enabled}
+                            onDisable={toggleEnabled}
                             renderImpacts={r => (
                                 <>
                                     <ImpactList heading={t('routines.fired_by_watches')}

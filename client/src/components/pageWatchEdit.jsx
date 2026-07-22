@@ -43,7 +43,8 @@ import Page                from './_page.jsx';
 import NameInput           from './_nameInput.jsx';
 import AutoTextarea        from './_autoTextarea.jsx';
 import ModalConfirm        from './_modalConfirm.jsx';
-import DeleteFooter, { ImpactList } from './_deleteFooter.jsx';
+import EditorFooter, { ImpactList } from './_editorFooter.jsx';
+import DisabledBanner  from './_disabledBanner.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import RoutineList         from './_routineList.jsx';
 import SwipeRow       from './_swipeRow.jsx';
@@ -191,6 +192,14 @@ export default function WatchEditPage({
 
     // Groups self-load (the source picker needs them); cards no longer pass them.
     const [groups, setGroups] = useState([]);
+
+    // ── Enabled ───────────────────────────────────────────────────────────────
+    // Held locally rather than read off `initialWatch` at save time: the in-editor
+    // toggle writes straight through (WATCH_TOGGLE), so the prop goes stale the
+    // moment it is used and saving would silently re-enable a just-disabled watch.
+    // The page remounts per edit, so seeding from the prop is safe; the mount load
+    // below refreshes it from the server's copy.
+    const [enabled, setEnabled] = useState(watch.enabled !== 0);
 
     // ── Name / description ─────────────────────────────────────────────────
     // The description is editable; when left blank it falls back to the
@@ -351,6 +360,7 @@ export default function WatchEditPage({
 
                     setNameValue(full.name || '');
                     setDescriptionValue(full.description || '');
+                    setEnabled(full.enabled !== 0);
                     // Auto/custom comes straight from the stored flags (default 0 =
                     // custom for rows predating the flag).
                     setNameIsAuto(full.auto_derived_name === 1);
@@ -1020,6 +1030,20 @@ export default function WatchEditPage({
         enabled: it.enabled === 0 ? 0 : 1,
     }));
 
+    // ── Enable / disable ──────────────────────────────────────────────────────
+    // Writes through immediately (same command the card slide/menu uses) rather
+    // than riding the dirty draft: it is a record-level flag, not editor content,
+    // and the server owns the flip. Unsaved drafts have no row to toggle, so the
+    // banner/footer controls are gated on `!isNew`. `onSaved` here only upserts
+    // App's list state — it does not navigate — so the lists stay in step.
+    async function toggleEnabled() {
+        if (isNew || !watch.watch_cid) return;
+        const result = await send(COMMANDS.WATCH_TOGGLE, { watch_cid: watch.watch_cid }).catch(() => null);
+        if (!result) return;
+        setEnabled(result.enabled !== 0);
+        onSaved?.({ ...watch, enabled: result.enabled });
+    }
+
     // ── Save ──────────────────────────────────────────────────────────────────
     async function saveEditor() {
         // Auto-commit a pending condition form so the user doesn't have to tap the
@@ -1106,7 +1130,7 @@ export default function WatchEditPage({
                     name, description,
                     auto_derived_name:        nameAuto ? 1 : 0,
                     auto_derived_description: descAuto ? 1 : 0,
-                    enabled:      watch.enabled ?? 1,
+                    enabled:      enabled ? 1 : 0,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModeCids,
                     schedule_cids: selectedScheduleCids,
@@ -1141,7 +1165,7 @@ export default function WatchEditPage({
                 auto_derived_description: descAuto ? 1 : 0,
                 source_logic: sourceLogic,
                 sources,
-                enabled:      watch.enabled ?? 1,
+                enabled:      enabled ? 1 : 0,
                 is_broken:    watch.is_broken ?? 0,
             });
             if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
@@ -1433,6 +1457,14 @@ export default function WatchEditPage({
             <main className="card-grid">
                 <div className="editor-content">
 
+                    {/* Disabled state — indicator + the Enable control, above
+                        everything else so it can't be missed. */}
+                    <DisabledBanner
+                        disabled={!isNew && !enabled}
+                        message={t(isProgram ? 'disabled.schedule' : 'disabled.watch')}
+                        onEnable={toggleEnabled}
+                    />
+
                     {/* Name + description — a blank field auto-generates on save.
                         Label = the field noun, placeholder = the auto-generate hint;
                         the shared pattern for every auto-derivable text field. */}
@@ -1639,13 +1671,15 @@ export default function WatchEditPage({
                     {saveError && <p className="status-error">{saveError}</p>}
 
                     {!isNew && (
-                        <DeleteFooter
+                        <EditorFooter
                             send={send}
                             command={COMMANDS.WATCH_DELETE}
                             idParams={{ watch_cid: watch.watch_cid }}
                             itemName={nameValue || watch.name}
                             label={t(isProgram ? 'schededit.delete' : 'watchedit.delete')}
                             title={t(isProgram ? 'schedules.delete_title' : 'watches.delete_title')}
+                            enabled={enabled}
+                            onDisable={toggleEnabled}
                             renderImpacts={r => (
                                 <ImpactList heading={t('watches.routines_wont_fire')}
                                     items={r.routines} keyOf={x => x.routine_cid} />

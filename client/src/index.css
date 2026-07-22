@@ -879,19 +879,38 @@ header h1 {
     padding: var(--space-md) 0 var(--space-xs);
 }
 
-/* Destructive "Delete …" action, pinned to the bottom of an editor's content. */
-.editor-delete-footer {
+/* Record-lifecycle actions ("Disable …" / "Delete …"), pinned to the bottom of
+   an editor's content. Stacked so each action gets its own full-width target. */
+.editor-footer {
     margin-top: var(--space-xl);
     padding-top: var(--space-lg);
     border-top: 1px solid var(--border);
     display: flex;
-    justify-content: center;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-sm);
 }
 
-.editor-delete-footer .btn-danger {
+.editor-footer .btn {
     width: 100%;
     max-width: 320px;
     padding: var(--space-md);
+    justify-content: center;
+}
+
+/* "This record is disabled" strip at the top of an editor. Amber + the pause
+   glyph + the word "Disabled" — never colour alone. */
+.disabled-banner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-md);
+    border: 1px solid var(--warning-border);
+    border-radius: var(--radius-md);
+    background: var(--warning-bg);
+    color: var(--warning-fg);
+    font-size: var(--font-size-md);
+    --icon-color: var(--warning-fg);
 }
 
 /* ── Buttons ── */

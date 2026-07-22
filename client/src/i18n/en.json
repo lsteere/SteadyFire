@@ -437,6 +437,12 @@
   "editcard.disable": "Disable",
   "editcard.enable": "Enable",
   "editcard.duplicate": "Duplicate",
+  "editcard.disabled": "Disabled",
+
+  "disabled.watch": "Disabled — this watch will not fire",
+  "disabled.schedule": "Disabled — this schedule will not run",
+  "disabled.routine": "Disabled — this routine will not run, even when something calls it",
+  "disabled.alert": "Disabled — this alert will not notify anyone",
 
   "cardalert.system": "System",
   "cardalert.duplicate_title": "Duplicate Alert?",
