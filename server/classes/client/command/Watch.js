@@ -195,11 +195,20 @@ export function watchHandlers(app) {
         // Order: broken last, then name ASC.
         [COMMANDS.WATCH_GET_ALL]: async (_params, _user) => {
             const watches = await app.Database.all(
+                // enabled_routine_count mirrors routine_count over the same
+                // rows, restricted to the links that actually run (dispatch
+                // filters a.enabled = 1). Equal-to-zero-while-routine_count-is-
+                // not is the "fires but runs nothing" case the client flags.
                 `SELECT t.*,
                         (SELECT COUNT(*) FROM action a
                          WHERE a.owner_cid = t.watch_cid
                             OR a.owner_cid IN (SELECT source_cid FROM watch_source
-                                               WHERE watch_cid = t.watch_cid)) AS routine_count
+                                               WHERE watch_cid = t.watch_cid)) AS routine_count,
+                        (SELECT COUNT(*) FROM action a
+                         WHERE a.enabled = 1
+                           AND (a.owner_cid = t.watch_cid
+                            OR a.owner_cid IN (SELECT source_cid FROM watch_source
+                                               WHERE watch_cid = t.watch_cid))) AS enabled_routine_count
                  FROM watch t
                  ORDER BY t.is_broken ASC, t.name ASC`
             );

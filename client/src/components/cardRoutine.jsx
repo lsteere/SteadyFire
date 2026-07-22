@@ -41,7 +41,9 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
     // device). Same health resolver the watch card uses; devices/routines aren't
     // threaded here because a routine has no transitive breakage and a direct
     // is_broken flag resolves without them. Suppressed for unsaved drafts.
-    const { reasonKey } = auto.routine_cid ? recordHealth(auto) : { reasonKey: null };
+    // The reason line takes its tone from the status, so an inert routine (amber,
+    // switched off a piece at a time) doesn't read as a red breakage.
+    const { reasonKey, status } = auto.routine_cid ? recordHealth(auto) : { reasonKey: null };
 
     async function handleToggle() {
         const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
@@ -102,7 +104,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
                 </div>
             )}
             {reasonKey && (
-                <div className="font-sm text-danger">{t(reasonKey)}</div>
+                <div className={`font-sm ${status === 'warning' ? 'text-warning' : 'text-danger'}`}>{t(reasonKey)}</div>
             )}
             {auto.description && (
                 <div className="item-desc">

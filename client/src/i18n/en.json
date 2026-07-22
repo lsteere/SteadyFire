@@ -418,6 +418,8 @@
   "watch.broken_no_source": "No sources. This watch isn't watching anything!",
   "watch.broken_no_routine": "No routine attached — this watch does nothing",
   "watch.broken_orphaned": "A device this watch uses is missing",
+  "watch.inert_sources": "Every condition is disabled — this watch can't fire",
+  "watch.inert_routines": "Everything this watch runs is disabled — it fires, but nothing happens",
 
   "routines.running": "Running…",
   "routines.running_dry": "Running dry run…",
@@ -432,6 +434,7 @@
   "cardroutine.watch_count_plural": "{count} watches",
   "cardroutine.broken_no_action": "No actions — this routine does nothing",
   "cardroutine.broken_orphaned": "A device this routine uses is missing",
+  "cardroutine.inert_actions": "Every action is disabled — this routine does nothing",
 
   "editcard.broken": "Broken",
   "editcard.disable": "Disable",

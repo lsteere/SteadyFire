@@ -282,6 +282,24 @@ export function brokenCardStatus(record, devices, routines) {
     return best;
 }
 
+// True when `list` has items and EVERY one is individually disabled — the
+// record is switched on, but nothing inside it can run. An empty or absent list
+// is false: "nothing there at all" is the structural case, not this one, and an
+// absent array must never be read as "all disabled".
+function _allDisabled(list) {
+    return Array.isArray(list) && list.length > 0 && list.every(x => x.enabled === 0);
+}
+
+// Whether every routine/alert a watch runs is disabled, across both payload
+// shapes: the list projection (WATCH_GET_ALL) carries the counts, the detail
+// projection (WATCH_GET) carries the arrays. Per-source runs are folded into
+// the counts server-side, so the list shape covers program watches too.
+function _watchRunsAllDisabled(record) {
+    if (typeof record.enabled_routine_count === 'number')
+        return (record.routine_count ?? 0) > 0 && record.enabled_routine_count === 0;
+    return _allDisabled([...(record.routines || []), ...(record.alerts || [])]);
+}
+
 // Overall health of a WATCH or ROUTINE, folding the ways each can be "broken"
 // into one status + reason:
 //   • structural — the record does nothing: a saved watch with no sources (isn't
@@ -292,9 +310,18 @@ export function brokenCardStatus(record, devices, routines) {
 //   • orphaned — a device it references was removed or went offline, surfaced by
 //     the shared brokenCardStatus() (direct is_broken flag, or transitively via a
 //     broken routine a watch runs).
+//   • inert — enabled, structurally complete, and still does nothing because
+//     every one of its parts was individually switched off: all sources disabled
+//     (can never fire), all runs disabled (fires, runs nothing), all actions
+//     disabled. The engine skips each of these at fire time, so the record reads
+//     as live while being as dead as the structural cases. A record that is
+//     itself disabled is EXCLUDED — that is deliberate, and already shown.
 // Returns { status, reasonKey }: `status` drives the card tint (see IssueCard),
 // `reasonKey` is an i18n key for the inline reason line (null when healthy).
-// Structural wins when both apply — "add content" is the actionable fix.
+// Precedence is structural → orphaned → inert: "add content" and "a device
+// vanished" are both wrong in a way inert isn't, so they claim the card first.
+// Inert is amber (degraded), not red — the record is intact, just switched off
+// a piece at a time.
 export function recordHealth(record, devices, routines) {
     if (record.watch_cid) {
         const sourceCount = record.source_count ?? (record.sources || []).length;
@@ -305,11 +332,25 @@ export function recordHealth(record, devices, routines) {
         const actionCount = record.action_count ?? (record.actions || []).length;
         if (actionCount === 0) return { status: 'error', reasonKey: 'cardroutine.broken_no_action' };
     }
+
     const status = brokenCardStatus(record, devices, routines);
-    const reasonKey = status
-        ? (record.watch_cid ? 'watch.broken_orphaned' : 'cardroutine.broken_orphaned')
-        : null;
-    return { status, reasonKey };
+    if (status) {
+        return {
+            status,
+            reasonKey: record.watch_cid ? 'watch.broken_orphaned' : 'cardroutine.broken_orphaned',
+        };
+    }
+
+    if (record.enabled !== 0) {
+        if (record.watch_cid) {
+            if (_allDisabled(record.sources))  return { status: 'warning', reasonKey: 'watch.inert_sources' };
+            if (_watchRunsAllDisabled(record)) return { status: 'warning', reasonKey: 'watch.inert_routines' };
+        } else if (record.routine_cid && _allDisabled(record.actions)) {
+            return { status: 'warning', reasonKey: 'cardroutine.inert_actions' };
+        }
+    }
+
+    return { status: undefined, reasonKey: null };
 }
 
 // ----------------------------------------------------------------------------

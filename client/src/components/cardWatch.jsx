@@ -132,7 +132,9 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
     // Plain-language reason when this watch is broken (does nothing / dangling
     // device). The IssueCard wrapper already tints the card by the same health;
     // this surfaces WHY inline. Suppressed for unsaved drafts still being built.
-    const { reasonKey } = isNew ? { reasonKey: null } : recordHealth(watch, devices, routines);
+    // The reason line takes its tone from the status, so an inert watch (amber,
+    // switched off a piece at a time) doesn't read as a red breakage.
+    const { reasonKey, status } = isNew ? { reasonKey: null } : recordHealth(watch, devices, routines);
 
     return (
         <EditableCard
@@ -165,7 +167,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                 </div>
             )}
             {reasonKey && (
-                <div className="font-sm text-danger">{t(reasonKey)}</div>
+                <div className={`font-sm ${status === 'warning' ? 'text-warning' : 'text-danger'}`}>{t(reasonKey)}</div>
             )}
             {viaGroup && (
                 <div className="font-sm dim row gap-xs">
