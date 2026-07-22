@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="142"
+   height="192"
+   viewBox="0 0 37.570851 50.800003"
+   version="1.1"
+   id="svg1"
+   sodipodi:docname="WaterMain-Hot.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs1">
+    <filter
+       id="glow"
+       x="-0.44464286"
+       y="-0.44464286"
+       width="1.8892857"
+       height="1.8892857">
+      <feGaussianBlur
+         stdDeviation="2.5"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
+    </filter>
+    <filter
+       id="glow-5"
+       x="-1.0230531"
+       y="-0.95792698"
+       width="3.0461062"
+       height="2.915854">
+      <feGaussianBlur
+         stdDeviation="8.8803596"
+         result="b"
+         id="feGaussianBlur1-0" />
+      <feMerge
+         id="feMerge2-3">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1-6" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2-1" />
+      </feMerge>
+    </filter>
+  </defs>
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="mm"
+     showgrid="true"
+     inkscape:zoom="2.8284271"
+     inkscape:cx="62.932504"
+     inkscape:cy="107.48023"
+     inkscape:window-width="2560"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="layer3">
+    <inkscape:grid
+       id="grid1"
+       units="mm"
+       originx="0"
+       originy="0"
+       spacingx="1"
+       spacingy="0.99999994"
+       empcolor="#0099e5"
+       empopacity="0.30196078"
+       color="#0099e5"
+       opacity="0.14901961"
+       empspacing="5"
+       enabled="true"
+       visible="true" />
+  </sodipodi:namedview>
+  <g
+     transform="translate(-89.398238,-130.72375)"
+     fill="none"
+     stroke="#5dc6b2"
+     stroke-width="0.45"
+     stroke-linejoin="round"
+     stroke-linecap="round"
+     id="g1"
+     style="display:inline">
+    <g
+       inkscape:groupmode="layer"
+       id="layer1"
+       inkscape:label="Layer 1"
+       style="display:inline">
+      <g
+         id="g3" />
+      <path
+         id="path1"
+         style="display:inline;opacity:0.953;fill:#b3f9ce;fill-opacity:1;stroke-width:0.562644;stroke-dasharray:none;stroke:#5dc6b2;stroke-opacity:1"
+         d="m 102.6234,164.74354 c 3.56064,-3.21582 3.7972,-8.88815 -0.0546,-12.13686 l 1.9e-4,-15.79663 -9.42668,0.0462 c 0,0 0.0039,11.12614 0.0024,15.70558 -3.439172,2.56154 -3.52506,8.36555 0.04326,12.1476 -0.09992,4.36437 -0.04326,15.97784 -0.04326,15.97784 l 9.42423,0.0332 c 0,0 0.0886,-11.88411 0.0546,-15.977 z m -2.979193,-0.15752 c 7.837603,-3.03353 4.199553,-14.28535 -4.39687,-11.57534 -5.663035,2.42006 -3.98719,12.96388 4.396971,11.57624 z"
+         sodipodi:nodetypes="cccccccccccccc" />
+    </g>
+    <g
+       inkscape:groupmode="layer"
+       id="layer2"
+       inkscape:label="Layer 2"
+       style="display:inline">
+      <path
+         id="path13"
+         style="display:inline;opacity:0.953;fill:#b3f9ce;fill-opacity:1;stroke-width:0.562644;stroke-dasharray:none;stroke:#5dc6b2;stroke-opacity:1"
+         d="m 105.66715,157.02098 -1.5665,1.07349 -5.627388,-0.0544 v 1.29678 l 5.626998,0.0544 1.67788,0.98409 c 7.07601,0.48993 7.0446,0.54185 18.19975,1.23087 2.76596,-2.8768 0.0312,-5.83559 0.0312,-5.83559 0,0 -11.33722,0.71296 -18.34188,1.25036 z"
+         sodipodi:nodetypes="cccccccccc" />
+      <g
+         id="g12"
+         transform="matrix(1.4615927,0,0,1.4846748,-41.658991,-70.824459)">
+        <g
+           id="g13" />
+      </g>
+    </g>
+    <g
+       inkscape:groupmode="layer"
+       id="layer3"
+       inkscape:label="Layer 3"
+       style="display:inline">
+      <path
+         fill="#ef5a4a"
+         filter="url(#glow)"
+         id="circle11-3"
+         transform="matrix(0.23453934,0,0,0.20881461,48.380904,121.46459)"
+         style="display:inline;mix-blend-mode:normal;stroke:#ee5949;stroke-width:0;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;filter:url(#glow-5)"
+         inkscape:transform-center-y="0.058849365"
+         sodipodi:type="arc"
+         sodipodi:cx="211.54329"
+         sodipodi:cy="178.06877"
+         sodipodi:rx="10.416304"
+         sodipodi:ry="11.124472"
+         sodipodi:start="0"
+         sodipodi:end="6.2455979"
+         sodipodi:arc-type="slice"
+         d="m 221.95959,178.06877 a 10.416304,11.124472 0 0 1 -10.31842,11.12398 10.416304,11.124472 0 0 1 -10.51234,-10.91492 10.416304,11.124472 0 0 1 10.12086,-11.32911 10.416304,11.124472 0 0 1 10.70255,10.70201 l -10.40895,0.41804 z"
+         inkscape:transform-center-x="-2.8767728e-06" />
+      <text
+         xml:space="preserve"
+         style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:3.52778px;font-family:sans-serif;-inkscape-font-specification:sans-serif;text-align:start;writing-mode:lr-tb;direction:ltr;text-anchor:start;mix-blend-mode:normal;fill:#b3f9ce;fill-opacity:1;fill-rule:evenodd;stroke:#010000;stroke-width:0.450001;stroke-opacity:0.51764143"
+         x="116.52333"
+         y="160.00035"
+         id="text1"><tspan
+           sodipodi:role="line"
+           id="tspan1"
+           style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:3.52778px;font-family:sans-serif;-inkscape-font-specification:sans-serif;stroke:#010000;stroke-width:0.45;stroke-opacity:0.51764143"
+           x="116.52333"
+           y="160.00035">OFF</tspan></text>
+    </g>
+  </g>
+</svg>
