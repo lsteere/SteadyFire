@@ -1244,33 +1244,48 @@ header h1 {
     color: var(--text-muted);
 }
 
+/* ── Status pip ── */
+/* The corner state disc, shared by the subsystem status strip and the Thread
+   repeater badge. GEOMETRY lives here and nowhere else so the two can never
+   drift apart; callers supply colour only — --pip-bg for the fill and --pip-ring
+   for the ring, which should match whatever surface the pip sits on so the disc
+   reads as a cutout over the icon beneath. Sized off --icon-size-sm, the shared
+   corner-badge token. Requires a positioned parent. */
+.status-pip {
+    position: absolute;
+    right: -5px;
+    bottom: -5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--icon-size-sm);
+    height: var(--icon-size-sm);
+    border-radius: var(--radius-round);
+    background: var(--pip-bg);
+    border: 2px solid var(--pip-ring, var(--bg));
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-bold);
+    line-height: 1;
+}
+
 /* ── Thread-repeater badge: Thread logo + "repeat" pip ── */
-/* A Thread node that takes part in mesh routing carries a small repeat pip in
-   the corner: a filled disc in the role colour with a dark glyph, matching the
-   subsystem status pip. Role colour = --palette-amber-vivid for an active Router/
-   Leader, --palette-sage for a standby REED (router-capable). Both hues are the
-   shared status-pip tokens; the distinct glyph shape + the tooltip carry the
-   meaning, so it never depends on hue alone. The 2px --card-bg ring makes the
-   disc read as a cutout over the logo. */
+/* A Thread node that takes part in mesh routing carries a .status-pip in the
+   corner, filled with the role colour: --palette-amber-vivid for an active
+   Router/Leader, --palette-sage for a standby REED (router-capable). Both hues
+   are the shared status tokens; the distinct glyph shape + the tooltip carry the
+   meaning, so it never depends on hue alone. */
 .thread-badge--repeater {
     position: relative;
     display: inline-flex;
 }
-.thread-badge--repeater-active  { --repeater-color: var(--palette-amber-vivid); }  /* Router/Leader — routing now */
-.thread-badge--repeater-standby { --repeater-color: var(--palette-sage); }  /* REED — router-capable, on standby */
+.thread-badge--repeater-active  { --pip-bg: var(--palette-amber-vivid); }  /* Router/Leader — routing now */
+.thread-badge--repeater-standby { --pip-bg: var(--palette-sage); }  /* REED — router-capable, on standby */
+/* Only what differs from .status-pip: these badges sit on cards rather than the
+   page, so the ring follows the card surface, and the glyph is drawn dark on the
+   light-ish disc. */
 .thread-repeater-pip {
-    position: absolute;
-    right: -8px;
-    bottom: -7px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--space-xs);
-    line-height: 0;
-    background: var(--repeater-color);
-    --icon-color: var(--palette-ink);   /* dark glyph on the light-ish disc, like the status pip */
-    border: 2px solid var(--card-bg, var(--surface));
-    border-radius: var(--radius-round);
+    --pip-ring:   var(--card-bg, var(--surface));
+    --icon-color: var(--palette-ink);
 }
 
 /* ── Card left/right layout ── */

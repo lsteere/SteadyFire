@@ -374,7 +374,7 @@ export function ThreadBadge({ isThread, repeaterRole = null, size = ICON_SIZE, c
     return (
         <span className={`thread-badge--repeater thread-badge--repeater-${repeaterRole}`} title={label} aria-label={label}>
             <Glyph d={_d('ThreadLogo')} size={size} strokeWidth={_PROTO_STROKE} className={className} />
-            <span className="thread-repeater-pip" aria-hidden="true">
+            <span className="status-pip thread-repeater-pip" aria-hidden="true">
                 <Glyph d={_d('Repeat')} size={10} strokeWidth={2.5} />
             </span>
         </span>

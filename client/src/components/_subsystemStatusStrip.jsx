@@ -39,7 +39,7 @@ import { useT }     from '../context/I18nContext.jsx';
 import {
     ProtoBadge, ThreadBadge,
     BluetoothIcon, DatabaseIcon, NetworkIcon,
-    ICON_SIZE_LG, ICON_SIZE_SM,
+    ICON_SIZE_LG,
 } from '../utils/Icons.jsx';
 
 const POLL_MS = 12000;
@@ -60,8 +60,6 @@ const STATES = {
 // Subsystem icons render at the large token — all glyphs now, sized by the
 // size prop off the shared ICON_SIZE_LG constant.
 const ICON_PX = ICON_SIZE_LG;
-// Status pip = a corner badge, the canonical use of the small token.
-const PIP_PX  = ICON_SIZE_SM;
 
 // Subsystem identity icon. Every one is now a line-art glyph sized to the large
 // token and coloured through currentColor (--icon-color), so the protocol badges
@@ -148,16 +146,13 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                             <SubsystemIcon subKey={key} />
                             <span
                                 aria-hidden="true"
-                                style={{
-                                    position: 'absolute', right: -5, bottom: -5,
-                                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                                    width: PIP_PX, height: PIP_PX, borderRadius: 'var(--radius-round)',
-                                    background: s.color, color: s.ink,
-                                    // Ring matches the page background so the pip
-                                    // reads as a cutout over the icon on any theme.
-                                    border: '2px solid var(--bg)',
-                                    fontSize: 'var(--font-size-xs)', fontWeight: 'var(--font-weight-bold)', lineHeight: 1,
-                                }}
+                                className="status-pip"
+                                // Geometry lives in .status-pip (shared with the
+                                // Thread repeater badge); only the per-state
+                                // colours are set here. The ring defaults to the
+                                // page background, so the pip reads as a cutout
+                                // over the icon on any theme.
+                                style={{ '--pip-bg': s.color, color: s.ink }}
                             >
                                 {s.glyph}
                             </span>
