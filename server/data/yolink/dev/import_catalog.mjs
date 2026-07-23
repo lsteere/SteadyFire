@@ -12,7 +12,7 @@
 // This mirrors how Matter's full cluster/attribute surface is ingested from the
 // spec — YoLink just publishes docs as HTML instead of a machine schema, so we
 // parse the HTML. The runtime adapter NEVER touches the web, and never reads
-// this catalog: it loads only ../definitions.json. If YoLink restructures their
+// this catalog: it loads only ../types/*.json. If YoLink restructures their
 // docs this breaks HERE, at dev time — re-run, review the diff, commit.
 // Production is unaffected.
 //
@@ -21,7 +21,7 @@
 //
 // Emits:
 //   ./catalog.json  — the full documented surface of every device type. Reference
-//                     material for AUTHORING ../definitions.json by hand (which
+//                     material for AUTHORING ../types/<Type>.json by hand (which
 //                     fields exist, their types and enum tokens) and the source
 //                     the definitions lint checks mapped fields against. Dev-only:
 //                     this whole directory is export-ignore'd from releases.

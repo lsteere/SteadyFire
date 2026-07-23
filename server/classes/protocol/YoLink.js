@@ -19,7 +19,7 @@
 //   - Devices are FLAT and typed (Outlet, MotionSensor, ...) with a single
 //     state blob -- there is no endpoint/cluster/attribute tree on the wire.
 //     This adapter SYNTHESIZES that tree from the device type using DECLARATIVE
-//     definitions (server/data/yolink/definitions.json, loaded into _MODEL at
+//     definitions (server/data/yolink/types/<Type>.json, loaded into _MODEL at
 //     connect() by _loadCatalog; the successor to the old hardcoded _DEVICE_MAP),
 //     emitting the SAME canonical cluster ids + raw value shapes as Matter
 //     (On/Off -> boolean, Occupancy -> 0/1, battery -> Matter 0-200 scale) so
@@ -40,7 +40,7 @@
 // ============================================================================
 
 import mqtt from 'mqtt';
-import { readFile }        from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import path                from 'node:path';
 import { fileURLToPath }   from 'node:url';
 import { ProtocolAdapter } from './ProtocolAdapter.js';
@@ -50,10 +50,12 @@ import { buildId, parseId } from '../../../shared/cid.js';
 import { Fabric }          from '../domain/Fabric.js';
 import { Node }            from '../domain/Node.js';
 
-// Shipped device definitions (see _loadCatalog). Resolved from this module so it
+// Shipped device definitions — one file per YoLink device type, the FILENAME
+// being the type key (Dimmer.json defines "Dimmer", the exact string YoLink
+// returns in device.type). See _loadCatalog. Resolved from this module so it
 // works identically from the repo and from an installed release.
-const _DEFINITIONS_FILE = path.join(
-    path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'yolink', 'definitions.json',
+const _DEFINITIONS_DIR = path.join(
+    path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'yolink', 'types',
 );
 
 // YoLink puts a device's readings under `data.state` when getState returns a full
@@ -101,7 +103,7 @@ export class YoLink extends ProtocolAdapter {
     static RESTORE_DEBOUNCE_MS     = 30_000;
 
     // ── Value transforms ────────────────────────────────────────────────────
-    // Device-type synthesis is DECLARATIVE (server/data/yolink/definitions.json,
+    // Device-type synthesis is DECLARATIVE (server/data/yolink/types/<Type>.json,
     // loaded into _MODEL at connect()). Each mapped attribute names a transform
     // here to convert a native YoLink field value into a canonical value that
     // MATCHES Matter's raw wire form, so the shared (protocol='YoLink')
@@ -195,7 +197,7 @@ export class YoLink extends ProtocolAdapter {
         //   attrs:[{ source_field, cluster_id, attribute_id, transform, transform_arg }] }],
         //   commands: Map<"cluster command", { method, params, param_builder, echo }> }.
         // The declarative successor to the old hardcoded _DEVICE_MAP; built once
-        // at connect() by _loadCatalog from definitions.json.
+        // at connect() by _loadCatalog from the per-type files in data/yolink/types.
         this._MODEL = new Map();
         // deviceIds with a proof-of-life re-sync in flight (see _restoreIfOffline).
         this._RESTORE_PENDING = new Set();
@@ -441,31 +443,59 @@ export class YoLink extends ProtocolAdapter {
     }
 
     // ========================================================================
-    // DEVICE-TYPE CATALOG (database-driven synthesis — replaces _DEVICE_MAP)
+    // DEVICE-TYPE CATALOG (declarative synthesis — replaces _DEVICE_MAP)
     // ========================================================================
 
     /**
      * Load the shipped device definitions into _MODEL once at connect().
      *
-     * These live in a committed JSON file rather than database tables because
+     * These live in committed JSON files rather than database tables because
      * they are static, adapter-private, and VERSION-LOCKED TO THIS FILE — every
      * `transform` and `param_builder` names a member of the _TRANSFORMS /
      * _PARAM_BUILDERS registries above, so a definition can never usefully be
-     * newer than the code. Supporting a new device type is a file edit, not a
-     * schema migration.
+     * newer than the code. Supporting a new device type is a new file, not a
+     * schema migration — and not an edit to a shared one, so types stay
+     * independently reviewable and their git history stays per-type.
      *
      * Every id the definitions point at is validated against the in-memory
      * dictionaries as it loads — a warning, not a failure, so one stale entry
-     * flags itself without stopping startup. This is the one place the shipped
-     * definitions become the model the interpreter walks.
+     * flags itself without stopping startup. A file that won't parse DOES throw:
+     * these are shipped, lint-checked artifacts, so a broken one means a broken
+     * release and should fail where it can be seen rather than quietly leaving a
+     * device type unsupported.
      */
     async _loadCatalog() {
-        const Def_  = JSON.parse(await readFile(_DEFINITIONS_FILE, 'utf8'));
         const Dict  = this.app.Dictionaries;
         const MODEL = new Map();
         const warn  = (msg) => log(this.app, 'WARN', 'YoLink.catalog', msg);
 
-        for (const [type, Type_] of Object.entries(Def_.types ?? {})) {
+        // Filename (minus .json) IS the type key — one source for it, so it can't
+        // drift from an inner field. Sorted for deterministic load order. A missing
+        // directory is the same condition as an empty one, so it reads as ENOENT →
+        // [] and falls into the single guard below rather than a raw fs error.
+        const files = (await readdir(_DEFINITIONS_DIR, { withFileTypes: true })
+            .catch(err => { if (err.code === 'ENOENT') return []; throw err; }))
+            .filter(Ent_ => Ent_.isFile() && Ent_.name.endsWith('.json'))
+            .map(Ent_ => Ent_.name)
+            .sort();
+
+        // No definitions means they never made it into the build (see the manifest
+        // check in deploy/make-release.sh) — every YoLink device would otherwise
+        // sync as an unknown type. Refuse to come up instead.
+        if (!files.length) {
+            throw new Error(`YoLink: no device definitions found in ${_DEFINITIONS_DIR}`);
+        }
+
+        const Definitions_ = await Promise.all(files.map(async name => {
+            const text = await readFile(path.join(_DEFINITIONS_DIR, name), 'utf8');
+            try {
+                return [name.slice(0, -'.json'.length), JSON.parse(text)];
+            } catch (err) {
+                throw new Error(`YoLink: ${name} is not valid JSON — ${err.message}`);
+            }
+        }));
+
+        for (const [type, Type_] of Definitions_) {
             const endpoints = (Type_.endpoints ?? []).map(Ep_ => {
                 if (!Dict.ENDPOINT_TYPE_DICT?.[this.protocol]?.[Ep_.endpoint_type_id]) {
                     warn(`${type}.${Ep_.endpoint_id}: unknown endpoint_type_id ${Ep_.endpoint_type_id}`);

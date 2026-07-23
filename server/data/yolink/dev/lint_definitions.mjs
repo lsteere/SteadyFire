@@ -4,7 +4,7 @@
 // ============================================================================
 // YoLink definitions lint  (OFFLINE DEV TOOL — not runtime)
 // ============================================================================
-// Checks every `source_field` in ../definitions.json against ./catalog.json,
+// Checks every `source_field` in ../types/*.json against ./catalog.json,
 // the faithful capture of YoLink's published API. A typo'd or renamed field
 // silently yields null forever at runtime — the value is simply never found —
 // so this catches it at dev time, when you're editing the definitions.
@@ -20,18 +20,24 @@
 // Exit:   0 clean, 1 if anything is unresolved.
 // ============================================================================
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const HERE    = dirname(fileURLToPath(import.meta.url));
-const Defs_   = JSON.parse(readFileSync(join(HERE, '..', 'definitions.json'), 'utf8'));
+const HERE     = dirname(fileURLToPath(import.meta.url));
+const TYPES    = join(HERE, '..', 'types');
 const Catalog_ = JSON.parse(readFileSync(join(HERE, 'catalog.json'), 'utf8'));
+
+// Filename (minus .json) is the type key, exactly as YoLink._loadCatalog reads it.
+const Defs_ = readdirSync(TYPES)
+    .filter(name => name.endsWith('.json'))
+    .sort()
+    .map(name => [name.slice(0, -'.json'.length), JSON.parse(readFileSync(join(TYPES, name), 'utf8'))]);
 
 let checked = 0;
 const problems = [];
 
-for (const [type, Type_] of Object.entries(Defs_.types ?? {})) {
+for (const [type, Type_] of Defs_) {
     const documented = new Set((Catalog_[type]?.attributes ?? []).map(a => a.field));
     if (!Catalog_[type]) {
         problems.push(`${type}: type is not in catalog.json — re-run import_catalog.mjs ${type}`);

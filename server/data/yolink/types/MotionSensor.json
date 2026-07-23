@@ -1,0 +1,43 @@
+{
+  "endpoints": [
+    {
+      "endpoint_id": 1,
+      "endpoint_type_id": 263,
+      "attributes": [
+        {
+          "cluster_id": 1030,
+          "attribute_id": 0,
+          "source_field": "state.state",
+          "transform": "bool_num",
+          "transform_arg": {
+            "true": "alert"
+          }
+        },
+        {
+          "cluster_id": 47,
+          "attribute_id": 12,
+          "source_field": "state.battery",
+          "transform": "battery_50"
+        },
+        {
+          "cluster_id": 54,
+          "attribute_id": 4,
+          "source_field": "loraInfo.signal",
+          "transform": "signal"
+        }
+      ]
+    },
+    {
+      "endpoint_id": 2,
+      "endpoint_type_id": 770,
+      "attributes": [
+        {
+          "cluster_id": 1026,
+          "attribute_id": 0,
+          "source_field": "state.devTemperature",
+          "transform": "temp_c100"
+        }
+      ]
+    }
+  ]
+}

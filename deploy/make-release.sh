@@ -65,12 +65,22 @@ rm -rf "$STAGE/package.json" "$STAGE/package-lock.json"
 
 # --- Manifest check: refuse to ship a broken artifact ------------------------
 for f in server/Server.js server/package.json server/data/migrations/0001_baseline.sqlite.sql \
-         server/data/yolink/definitions.json \
          shared/Shared.js client/dist/index.html config.example.json \
          deploy/install.sh deploy/update.sh deploy/_lib.sh \
          deploy/systemd/rapidfyer-server.service.template; do
     [ -e "$STAGE/$f" ] || fail "Manifest check failed: $f missing from release."
 done
+
+# YoLink device definitions are a DIRECTORY of per-type files, so a name check
+# can't cover them. Compare the staged count against the packaged ref itself —
+# self-maintaining as types are added, and it catches the real failure (an
+# export-ignore rule swallowing the directory, which git archive does silently).
+YOLINK_DIR="server/data/yolink/types"
+want=$(git -C "$ROOT" ls-tree -r --name-only "$REF" -- "$YOLINK_DIR" | grep -c '\.json$' || true)
+got=$(find "$STAGE/$YOLINK_DIR" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l)
+[ "$want" -gt 0 ] || fail "Manifest check failed: no YoLink definitions at $REF ($YOLINK_DIR)."
+[ "$got" -eq "$want" ] || fail "Manifest check failed: $YOLINK_DIR has $got of $want definition file(s)."
+
 node --check "$STAGE/server/Server.js" || fail "server/Server.js does not parse."
 
 # --- Pack --------------------------------------------------------------------
