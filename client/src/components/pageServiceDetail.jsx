@@ -1271,20 +1271,44 @@ export default function ServiceDetailPage({
                                 <span className="ml-auto">
                                     <HelpButton title={t('help.settings.title')}>
                                         <HelpBody lead={t('help.settings.lead')}>
+                                            <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
                                             <HelpItem term={t('detail.when_offline')}       desc={t('help.settings.offline')} />
                                             <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
                                             <HelpItem term={t('detail.user_override')}      desc={t('help.settings.override')} />
                                             <HelpItem term={t('detail.hold_indicator')}     desc={t('help.settings.indicator')} />
-                                            <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
                                         </HelpBody>
                                     </HelpButton>
                                 </span>
                             }
                         >
+                            {/* State verification — confirm a command actually
+                                changed the device's state, not just that it was
+                                accepted. Opt-in per on/off service (locks, above
+                                all), so it leads the card. */}
+                            {onOffSvcs.map((svc, oi) => (
+                                <div key={`verify-${svc.endpoint_cid}`}>
+                                    {oi > 0 && <div className="drawer-divider" />}
+                                    <label className="drawer-item drawer-item--spread">
+                                        <span className="dim">{onOffSvcs.length > 1
+                                            ? `${t('detail.state_verification')} · ${serviceLabel(svc)}`
+                                            : t('detail.state_verification')}</span>
+                                        <span className="toggle-switch">
+                                            <input
+                                                type="checkbox"
+                                                checked={svc.state_verification === true}
+                                                onChange={e => setStateVerification(svc, e.target.checked)}
+                                            />
+                                            <span className="toggle-slider" />
+                                        </span>
+                                    </label>
+                                </div>
+                            ))}
+                            {onOffSvcs.length > 0 && <div className="drawer-divider" />}
+
                             {/* "How important is this service?" — the offline tier.
-                                First row on every real device's service page; the tier
-                                is node-level, so any of a device's service pages edits
-                                the same value (the device page is retired). */}
+                                The tier is node-level, so any of a device's service
+                                pages edits the same value (the device page is
+                                retired). */}
                             <div className="drawer-item drawer-item--spread" onClick={() => setOfflineSheetOpen(true)}>
                                 <span className="dim">{t('detail.when_offline')}</span>
                                 <span className="row">
@@ -1346,23 +1370,6 @@ export default function ServiceDetailPage({
                                             </span>
                                         </div>
                                     )}
-                                    <div className="drawer-divider" />
-                                    {/* State verification — confirm a command actually
-                                        changed the device's state, not just that it was
-                                        accepted. Opt-in per service (locks, above all). */}
-                                    <label className="drawer-item drawer-item--spread">
-                                        <span className="dim">{onOffSvcs.length > 1
-                                            ? `${t('detail.state_verification')} · ${serviceLabel(svc)}`
-                                            : t('detail.state_verification')}</span>
-                                        <span className="toggle-switch">
-                                            <input
-                                                type="checkbox"
-                                                checked={svc.state_verification === true}
-                                                onChange={e => setStateVerification(svc, e.target.checked)}
-                                            />
-                                            <span className="toggle-slider" />
-                                        </span>
-                                    </label>
                                 </div>
                             ))}
 
