@@ -565,27 +565,51 @@ header h1 {
     touch-action: pan-y;
 }
 
-/* ── Nav stack slide transitions (iOS-style parallax) ──
-   Applied by NavViewport to each page's full-screen container. Push: incoming
-   slides in from the right, covered page parallaxes ~30% left + dims. Pop is
-   the reverse. `both` fill-mode holds the leaving page off-screen until it is
-   unmounted. Home / the commission modal don't match this selector, so they
-   stay static and the page slides over them. */
+/* ── Nav stack panes ──
+   Every pushed pane is its own full-screen, opaque layer. The slide is driven
+   by the PANE, not by whatever the page inside it happens to render: the pane
+   always exists, the page's container does not always exist yet (route pages
+   are lazily loaded, so the pane is empty while its chunk arrives, and a page
+   may render nothing until its data lands). Hanging the animation off the
+   page's own container let the covered page parallax away with nothing sliding
+   in over it, which flashed the page beneath through the gap.
+   The pane MUST carry --z-page: `position: fixed` creates a stacking context on
+   its own, whatever the z-index, so the page's container can no longer raise
+   itself out of the pane. Leave the pane at the default level and it sinks
+   below anything in the root context with a positive z-index — the sticky app
+   header, and the pinned .card-header--sticky rows on Home, which then show
+   through every pushed page. This is the same boundary the page's own
+   container already imposed (it is fixed + --z-page too), just one level out,
+   so nothing inside a page changes level; the overlays that must escape it
+   (bottom sheets, delete confirms) portal to <body> and are unaffected.
+   The root (Home) pane is left in normal flow — it lives under the app header
+   — so it never gets --stacked and, as before, never animates. */
+.nav-pane--stacked {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-page);
+    background: var(--bg);
+}
+
+/* ── Slide transitions (iOS-style parallax) ──
+   Push: incoming slides in from the right, covered pane parallaxes ~30% left +
+   dims. Pop is the reverse. `both` fill-mode holds the leaving pane off-screen
+   until it is unmounted. */
 @keyframes navEnter   { from { transform: translateX(100%); }                       to { transform: translateX(0); } }
 @keyframes navExit    { from { transform: translateX(0); }                          to { transform: translateX(100%); } }
 @keyframes navCover   { from { transform: translateX(0);     filter: brightness(1);   } to { transform: translateX(-30%); filter: brightness(0.8); } }
 @keyframes navUncover { from { transform: translateX(-30%); filter: brightness(0.8); } to { transform: translateX(0);     filter: brightness(1);   } }
 
-.nav-pane--enter   > .drawer-container--fullscreen { animation: navEnter   .3s ease both; }
-.nav-pane--exit    > .drawer-container--fullscreen { animation: navExit    .3s ease both; }
-.nav-pane--cover   > .drawer-container--fullscreen { animation: navCover   .3s ease both; }
-.nav-pane--uncover > .drawer-container--fullscreen { animation: navUncover .3s ease both; }
+.nav-pane--stacked.nav-pane--enter   { animation: navEnter   .3s ease both; }
+.nav-pane--stacked.nav-pane--exit    { animation: navExit    .3s ease both; }
+.nav-pane--stacked.nav-pane--cover   { animation: navCover   .3s ease both; }
+.nav-pane--stacked.nav-pane--uncover { animation: navUncover .3s ease both; }
 
 @media (prefers-reduced-motion: reduce) {
-    .nav-pane--enter   > .drawer-container--fullscreen,
-    .nav-pane--exit    > .drawer-container--fullscreen,
-    .nav-pane--cover   > .drawer-container--fullscreen,
-    .nav-pane--uncover > .drawer-container--fullscreen { animation-duration: 1ms; }
+    .nav-pane--stacked.nav-pane--enter,
+    .nav-pane--stacked.nav-pane--exit,
+    .nav-pane--stacked.nav-pane--cover,
+    .nav-pane--stacked.nav-pane--uncover { animation-duration: 1ms; }
 }
 
 .drawer-body {

@@ -15,9 +15,13 @@
 // from the right while the covered page parallaxes ~30% left and dims; on pop
 // the leaving page slides back off to the right while the revealed page
 // un-parallaxes. Driven by CSS keyframe animations (see index.css) applied to
-// each page's `.drawer-container--fullscreen`. Home (no such container) and the
-// commission modal don't match the selector, so they stay static and the page
-// simply slides in/out over them.
+// the PANE itself, which is why every pushed pane carries `nav-pane--stacked`
+// (its own full-screen opaque layer). Animating the pane rather than the page
+// inside it is what keeps the two halves of the transition in lockstep: the
+// pane is there from the first frame, whereas the page's own container arrives
+// late whenever its lazy chunk is still loading. The root pane (Home) is index
+// 0, lives in normal flow under the app header and so is never --stacked; it
+// stays static and pushed pages simply slide over it.
 //
 // Pane keys are `${index}-${page}[-editKey]`: indices are stable because the
 // stack only ever appends (push) or drops its last entry (pop), so a retained
@@ -35,9 +39,11 @@ const keyOf = (d, i) => `${i}-${d.page}${d._editKey ? `-${d._editKey}` : ''}`;
 
 // Shown while a lazy-loaded page chunk is fetched (route pages are code-split in
 // App.jsx). Per-pane so only the incoming page shows the spinner — the covered
-// page stays visible behind it. Reuses the shell's .connection-spinner.
+// page stays visible behind it. Reuses the shell's .connection-spinner, and the
+// same full-screen container the real page will render, so the placeholder sits
+// at the page layer (over the sticky header) exactly as the page does.
 const PageFallback = () => (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', padding: 'var(--space-2xl)' }}>
+    <div className="drawer-container--fullscreen row center-x">
         <div className="connection-spinner" />
     </div>
 );
@@ -85,13 +91,17 @@ export default function NavViewport({ stack, renderPage }) {
 
     const topIndex = stack.length - 1;
 
-    function paneClass(key) {
-        if (!anim) return 'nav-pane';
-        if (key === anim.enterKey)   return 'nav-pane nav-pane--enter';
-        if (key === anim.coverKey)   return 'nav-pane nav-pane--cover';
-        if (key === anim.exitKey)    return 'nav-pane nav-pane--exit';
-        if (key === anim.uncoverKey) return 'nav-pane nav-pane--uncover';
-        return 'nav-pane';
+    // `stacked` marks every pane above the root: those are the full-screen
+    // layers that slide. The root pane (index 0) is excluded so Home keeps its
+    // place in normal document flow beneath the app header.
+    function paneClass(key, stacked) {
+        const base = stacked ? 'nav-pane nav-pane--stacked' : 'nav-pane';
+        if (!anim) return base;
+        if (key === anim.enterKey)   return `${base} nav-pane--enter`;
+        if (key === anim.coverKey)   return `${base} nav-pane--cover`;
+        if (key === anim.exitKey)    return `${base} nav-pane--exit`;
+        if (key === anim.uncoverKey) return `${base} nav-pane--uncover`;
+        return base;
     }
 
     return (
@@ -100,7 +110,7 @@ export default function NavViewport({ stack, renderPage }) {
                 const active = i === topIndex;
                 const key = keyOf(descriptor, i);
                 return (
-                    <div key={key} className={paneClass(key)} {...(active ? null : { inert: '' })}>
+                    <div key={key} className={paneClass(key, i > 0)} {...(active ? null : { inert: '' })}>
                         <Suspense fallback={<PageFallback />}>
                             {renderPage(descriptor, active)}
                         </Suspense>
@@ -109,9 +119,10 @@ export default function NavViewport({ stack, renderPage }) {
             })}
 
             {/* The pane being popped, kept mounted (original key) until it has
-                finished sliding out. Rendered last so it sits on top. */}
+                finished sliding out. Rendered last so it sits on top. Always
+                stacked — the root pane can never be the one popped. */}
             {exiting && (
-                <div key={exiting.key} className={paneClass(exiting.key)} inert="">
+                <div key={exiting.key} className={paneClass(exiting.key, true)} inert="">
                     <Suspense fallback={<PageFallback />}>
                         {renderPage(exiting.descriptor, false)}
                     </Suspense>
