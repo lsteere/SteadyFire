@@ -885,10 +885,13 @@ export class DeviceService {
      * act on this service there is nothing to suppress and no override should arm.
      *
      * Counts (inclusive — under-counting would silently drop the user's protection):
-     *  1. a routine action targeting this on/off cluster or any cluster on its
+     *  1. an assigned level curve — App.CurveFollower re-asserts it on the clock
+     *     (and a 0% row switches the service off), which is exactly the fight the
+     *     override exists to stop, with no routine or watch involved,
+     *  2. a routine action targeting this on/off cluster or any cluster on its
      *     endpoint (target_cid = cluster_cid or endpoint_cid.%),
-     *  2. a routine action targeting a group this cluster belongs to, and
-     *  3. an enabled watch source watching this service — a manual touch could
+     *  3. a routine action targeting a group this cluster belongs to, and
+     *  4. an enabled watch source watching this service — a manual touch could
      *     fire it (e.g. a routine acting on '@watch', the touched cluster itself).
      *
      * @param {string} cluster_cid  the on/off cluster the user just set
@@ -898,7 +901,11 @@ export class DeviceService {
         const { endpoint_cid } = parseId(cluster_cid);
         const endpointLike = `${endpoint_cid}.%`;
 
-        // 1. A routine action targeting this service directly.
+        // 1. A level curve the service follows. Checked first — it's an in-memory
+        //    lookup, and it's the one autonomous actor that needs no wiring at all.
+        if (this.LEVEL_CURVE_CIDS?.[endpoint_cid]) return true;
+
+        // 2. A routine action targeting this service directly.
         const directRoutine = await this.app.Database.get(
             `SELECT 1 FROM routine_action
              WHERE target_cid = ? OR target_cid LIKE ?
@@ -907,7 +914,7 @@ export class DeviceService {
         );
         if (directRoutine) return true;
 
-        // 2. A routine action targeting a group this cluster is a member of.
+        // 3. A routine action targeting a group this cluster is a member of.
         const groupCids = this.app.Group.getGroupsContaining(cluster_cid)
             .map(g => g.cluster_group_cid);
         if (groupCids.length > 0) {
@@ -921,7 +928,7 @@ export class DeviceService {
             if (groupRoutine) return true;
         }
 
-        // 3. An enabled watch source watching this service.
+        // 4. An enabled watch source watching this service.
         const watchingWatch = await this.app.Database.get(
             `SELECT 1 FROM watch_source
              WHERE enabled = 1 AND target_cid LIKE ?
