@@ -252,10 +252,9 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     // ── Deep-link target ({ protocol, endpoint_type_id }) ─────────────────────
     // When opened from a service's Developer card we land directly on that
     // service's type: the tab seeds to its protocol (below), and the matching
-    // type card is force-expanded, scrolled into view, and briefly highlighted.
-    const [targetOpen, setTargetOpen] = useState(true);   // the target card starts open
-    const targetRef   = useRef(null);
-    const scrolledRef = useRef(false);
+    // type card is force-expanded, scrolled into view, and briefly highlighted —
+    // all of which CollapseCard does for us off its `focus` prop. The token is
+    // held back until `loaded`, because the type cards render behind that gate.
 
     // ── One tab per protocol; types of the active tab, filtered by name ───────
     const [tab, setTab] = useState(target?.protocol ?? null);   // null until first load → first protocol
@@ -280,13 +279,6 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 meta.clusterName[`${activeProtocol}/${b}`] ?? ''));
     }, [meta, activeProtocol]);
     const isCommon = (protocol, cid) => (meta?.commonClusters[protocol] ?? []).includes(cid);
-
-    // Once the target type's card has rendered, scroll it into view (one-shot).
-    useEffect(() => {
-        if (!target || scrolledRef.current || !targetRef.current) return;
-        scrolledRef.current = true;
-        targetRef.current.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }, [target, loaded, visibleTypes]);
 
     if (!open) return null;
 
@@ -348,20 +340,15 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                 // pinned Common Clusters card — so the type card can point
                                 // there instead of looking empty.
                                 const hasCommon = allClusters.some(cid => isCommon(ty.protocol, cid));
-                                // Deep-link target: this card is force-expanded (rendered
-                                // controlled), scrolled to (targetRef), and highlighted.
+                                // Deep-link target: this card opens itself, scrolls into
+                                // view and flashes off the `focus` token.
                                 const isTarget = !!target && ty.protocol === target.protocol
                                     && ty.endpoint_type_id === target.endpoint_type_id;
                                 return (
-                                    <div key={k}
-                                        ref={isTarget ? targetRef : undefined}
-                                        className={isTarget ? 'catalog-target' : undefined}>
-                                    <CollapseCard title={ty.name}
+                                    <CollapseCard key={k} title={ty.name}
                                         summary={`#${ty.endpoint_type_id}`}
                                         persistKey={`devcat.${k}`}
-                                        {...(isTarget
-                                            ? { expanded: targetOpen, onToggle: () => setTargetOpen(o => !o) }
-                                            : {})}>
+                                        focus={isTarget && loaded ? k : null}>
                                         {/* ── Type settings ── */}
                                         <div className="drawer-item"><span className="dim font-sm">
                                             {t('devicecatalog.affects_all_type', { name: ty.name })}
@@ -429,7 +416,6 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                             </span></div>
                                         )}
                                     </CollapseCard>
-                                    </div>
                                 );
                             })}
                     </div>

@@ -14,10 +14,12 @@
 //   send        — WebSocket send function
 //   onClose     — called when the page is dismissed
 //   adapterInfo — live adapter status from ADAPTER_INFO_UPDATED events
+//   focus       — deep-link section to scroll to on open (e.g. 'thread')
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
+import { useFocusTarget }      from '../hooks/useFocusTarget.js';
 import Header                  from './_header.jsx';
 import ModalConfirm            from './_modalConfirm.jsx';
 import PasswordInput           from './_passwordInput.jsx';
@@ -80,7 +82,7 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function MatterConfigPage({ open, send, onClose, adapterInfo, navGuardRef, active }) {
+export default function MatterConfigPage({ open, send, onClose, adapterInfo, focus = null, navGuardRef, active }) {
     const { t } = useT();
     useBodyScrollLock(open);
 
@@ -116,6 +118,11 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, nav
     const [threadEditing,  setThreadEditing]  = useState(false);
     const [threadFetching, setThreadFetching] = useState(false);
     const [threadPermErr,  setThreadPermErr]  = useState(false);
+
+    // Deep-link landing for the Thread subsystem icon. Armed only once the page
+    // body exists, since the target card renders behind the loading gate.
+    const threadReady = !loading && !loadError && focus === 'thread';
+    const [threadRef, threadFocus] = useFocusTarget(threadReady ? 'thread' : null);
 
     // Wi-Fi Credentials
     const [wifiSaving,  setWifiSaving]  = useState(false);
@@ -456,7 +463,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, nav
                 </div>
 
                 {/* ── Thread Network ───────────────────────────────────────── */}
-                <div className="card">
+                <div ref={threadRef} className={threadFocus ? `card ${threadFocus}` : 'card'}>
                     <div className="drawer-section-title">{t('matter.thread_section')}</div>
 
                     <div className="drawer-item drawer-item--stack">

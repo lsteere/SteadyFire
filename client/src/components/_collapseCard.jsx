@@ -20,14 +20,17 @@
 //   defaultExpanded — initial open state when uncontrolled (default false)
 //   persistKey      — when set (uncontrolled), the open state is saved to and
 //                     recalled from localStorage under this key
+//   focus           — deep-link token (see useFocusTarget): when it turns truthy
+//                     the card opens, scrolls into view and flashes
 //   onToggle        — chevron / header click (always fired; required when controlled)
 //   headerLeft      — optional content before the chevron (shown open or collapsed)
 //   headerRight     — optional content at the right of the header while expanded
 //   children        — card body, rendered only while expanded
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { ChevyRightIcon } from '../utils/Icons.jsx';
 import { loadFlag, saveFlag } from '../utils/localPrefs.js';
+import { useFocusTarget } from '../hooks/useFocusTarget.js';
 import { useT } from '../context/I18nContext.jsx';
 
 // Shared chevron toggle button — the one collapse affordance reused by this
@@ -59,9 +62,14 @@ function readPersisted(key, fallback) {
 // Uncontrolled open/closed state with optional localStorage persistence — the
 // reusable core behind CollapseCard, exported so bespoke headers (e.g. the
 // group device card) can adopt the same collapse + persist behaviour without
-// duplicating the storage logic. Returns [open, toggle].
+// duplicating the storage logic. Returns [open, toggle, set] — `set` is the one
+// writer, so a programmatic open (a deep link) persists exactly like a tap.
 export function useCollapsed(persistKey, defaultExpanded = false) {
     const [open, setOpen] = useState(() => readPersisted(persistKey, defaultExpanded));
+    function set(next) {
+        setOpen(next);
+        if (persistKey) saveFlag(`collapse:${persistKey}`, next);
+    }
     function toggle() {
         setOpen(o => {
             const next = !o;
@@ -69,13 +77,21 @@ export function useCollapsed(persistKey, defaultExpanded = false) {
             return next;
         });
     }
-    return [open, toggle];
+    return [open, toggle, set];
 }
 
-export default function CollapseCard({ title, summary, expanded, defaultExpanded = false, persistKey, onToggle, headerLeft, headerRight, children }) {
+export default function CollapseCard({ title, summary, expanded, defaultExpanded = false, persistKey, focus = null, onToggle, headerLeft, headerRight, children }) {
     const isControlled = expanded !== undefined;
-    const [internalOpen, toggleInternal] = useCollapsed(persistKey, defaultExpanded);
+    const [internalOpen, toggleInternal, setInternalOpen] = useCollapsed(persistKey, defaultExpanded);
     const open = isControlled ? expanded : internalOpen;
+    const [focusRef, focusClass] = useFocusTarget(focus);
+
+    // A deep link that names this card opens it as well as scrolling to it —
+    // landing on a collapsed card reads as if the link went nowhere. Controlled
+    // cards are the caller's to open.
+    useEffect(() => {
+        if (focus && !isControlled) setInternalOpen(true);
+    }, [focus]);
 
     function toggle() {
         if (!isControlled) toggleInternal();
@@ -83,7 +99,7 @@ export default function CollapseCard({ title, summary, expanded, defaultExpanded
     }
 
     return (
-        <div className="card">
+        <div ref={focusRef} className={focusClass ? `card ${focusClass}` : 'card'}>
             <div className="card-header--sticky row pointer"
                  onClick={toggle}>
                 {headerLeft}

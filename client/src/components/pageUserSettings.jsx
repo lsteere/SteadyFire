@@ -9,6 +9,7 @@
 //
 // Controls:
 //   Theme                toggle  Dark / Light
+//   Subsystem Monitor    toggle  show the health monitor on Home too
 //   Temperature          toggle  Celsius / Fahrenheit
 //   Time Format          toggle  12h / 24h
 //   Date Format          select  MDY / DMY / YMD  (BottomSheet)
@@ -102,6 +103,23 @@ export default function UserSettingsPage({ open, send, onClose }) {
                                 type="checkbox"
                                 checked={s.hide_modes === 1}
                                 onChange={e => updateSetting('hide_modes', e.target.checked ? 1 : 0)}
+                            />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+
+                    <div className="drawer-divider" />
+
+                    {/* The monitor always lives on Server Config; this puts a
+                        copy on Home. Admin-only content, so the Gate inside the
+                        strip still decides whether it renders. */}
+                    <label className="drawer-item drawer-item--spread">
+                        <span>{t('settings.subsystem_monitor')}</span>
+                        <span className="toggle-switch">
+                            <input
+                                type="checkbox"
+                                checked={s.show_subsystem_monitor === 1}
+                                onChange={e => updateSetting('show_subsystem_monitor', e.target.checked ? 1 : 0)}
                             />
                             <span className="toggle-slider" />
                         </span>

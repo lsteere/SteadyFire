@@ -1587,10 +1587,11 @@ header h1 {
     50% { transform: scale(1.35); opacity: 0.4; }
 }
 
-/* Deep-link highlight: the device-catalog type card jumped to from a service's
-   Developer card. A one-shot accent ring that fades so the eye lands on it. */
-.catalog-target { border-radius: var(--radius); animation: catalog-target-flash 1.6s ease-out 1; }
-@keyframes catalog-target-flash {
+/* Deep-link highlight: the element a link jumped to (a catalog type card, the
+   card a subsystem-monitor icon names). A one-shot accent ring that fades so
+   the eye lands on it. Applied by the useFocusTarget hook. */
+.focus-target { border-radius: var(--radius); animation: focus-target-flash 1.6s ease-out 1; }
+@keyframes focus-target-flash {
     0%, 30% { box-shadow: 0 0 0 2px var(--accent); }
     100%    { box-shadow: 0 0 0 2px transparent; }
 }

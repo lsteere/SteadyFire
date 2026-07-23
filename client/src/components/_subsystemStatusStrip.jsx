@@ -4,12 +4,13 @@
 // ============================================================================
 // _subsystemStatusStrip.jsx
 // ============================================================================
-// Live health monitor on the Home page. Renders a "Subsystem Monitor" section
-// header (matching the page's other headers) followed by one icon per
-// connectivity subsystem (Network, Database, Bluetooth, Matter, Thread border
-// router, YoLink) placed directly on the page — like the mode buttons — each
-// with a small corner status pip. Display order is the server's: HealthMonitor
-// .SUBSYSTEMS is the ordered registry and we render what arrives, unsorted.
+// Live health monitor, shown on the Server Config page and — per-user, opt-in —
+// on Home. Renders a "Subsystem Monitor" section header (matching the page's
+// other headers) followed by one icon per connectivity subsystem (Network,
+// Database, Bluetooth, Matter, Thread border router, YoLink) placed directly on
+// the page — like the mode buttons — each with a small corner status pip.
+// Display order is the server's: HealthMonitor.SUBSYSTEMS is the ordered
+// registry and we render what arrives, unsorted.
 //
 // Identity vs state are split across two channels so neither depends on the
 // other:
@@ -28,11 +29,15 @@
 // fires offline alerts). We poll while the page is open; states change on a
 // ~30s server cadence, so a light client poll is plenty live.
 //
+// Deep links: the subsystems that have somewhere to go (Bluetooth, Matter,
+// Thread, YoLink) are tappable and call onOpenSubsystem(key). The strip only
+// says WHICH subsystem was tapped — where that lands is the host page's call,
+// since Server Config configures Bluetooth itself but pushes the rest.
+//
 // Props:
-//   open         — whether the parent page is visible (gates polling)
-//   send         — WebSocket send function
-//   onOpenMatter — deep-link for the Matter icon
-//   onOpenYoLink — deep-link for the YoLink icon
+//   open            — whether the parent page is visible (gates polling)
+//   send            — WebSocket send function
+//   onOpenSubsystem — (key) => void; omit to render the icons inert
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -87,7 +92,7 @@ function SubsystemIcon({ subKey, detail }) {
     }
 }
 
-export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenYoLink }) {
+export default function SubsystemStatusStrip({ open, send, onOpenSubsystem }) {
     const { t } = useT();
     const [subsystems, setSubsystems] = useState(null); // null = not loaded yet
 
@@ -109,15 +114,16 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
         return () => { aliveRef.current = false; clearInterval(id); };
     }, [open, send]);
 
-    // Screen-reader name + optional deep-link per subsystem key. Matter/YoLink
-    // are brand names (not translated); the rest use i18n.
+    // Screen-reader name per subsystem key, and whether it deep-links. Matter/
+    // YoLink are brand names (not translated); the rest use i18n. Network and
+    // Database have no settings page of their own, so they stay inert.
     const META = {
-        network:       { name: t('serverconfig.sub_network')                        },
-        database:      { name: t('serverconfig.sub_database')                        },
-        bluetooth:     { name: 'Bluetooth'                                          },
-        matter:        { name: 'Matter',                      onClick: onOpenMatter },
-        border_router: { name: t('serverconfig.sub_thread')                         },
-        yolink:        { name: 'YoLink',                       onClick: onOpenYoLink },
+        network:       { name: t('serverconfig.sub_network')             },
+        database:      { name: t('serverconfig.sub_database')            },
+        bluetooth:     { name: 'Bluetooth',                  link: true },
+        matter:        { name: 'Matter',                     link: true },
+        border_router: { name: t('serverconfig.sub_thread'), link: true },
+        yolink:        { name: 'YoLink',                     link: true },
     };
 
     // Network names the medium it actually measured, and its strength on WiFi,
@@ -151,14 +157,15 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                     const meta = META[key] ?? { name: key };
                     const name = nameOf(key, detail);
                     const s    = STATES[state] ?? STATES.not_configured;
-                    const clickable = typeof meta.onClick === 'function';
+                    const clickable = !!meta.link && typeof onOpenSubsystem === 'function';
+                    const openIt = () => onOpenSubsystem(key);
                     return (
                         <span
                             key={key}
                             role={clickable ? 'button' : undefined}
                             tabIndex={clickable ? 0 : undefined}
-                            onClick={clickable ? meta.onClick : undefined}
-                            onKeyDown={clickable ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); meta.onClick(); } }) : undefined}
+                            onClick={clickable ? openIt : undefined}
+                            onKeyDown={clickable ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openIt(); } }) : undefined}
                             aria-label={`${name}: ${t(`serverconfig.state_${state}`)}`}
                             title={`${name} — ${t(`serverconfig.state_${state}`)}`}
                             style={{

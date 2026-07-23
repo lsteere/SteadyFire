@@ -25,6 +25,7 @@
 //   quiet_end            null
 //   developer_mode       0
 //   show_quick_note_fab  0
+//   show_subsystem_monitor 0   (the monitor's home is the Server Config page)
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
@@ -41,6 +42,7 @@ function defaultSettings() {
         quiet_end:            null,
         developer_mode:       0,
         show_quick_note_fab:  0,
+        show_subsystem_monitor: 0,
     };
 }
 

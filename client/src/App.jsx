@@ -1011,6 +1011,18 @@ export default function App() {
     // a new invite draft). A fresh _editKey forces the keyed editor to remount.
     const openUserEdit              = (account = null, roles = []) => pushPage({ page: 'user_edit', account, roles, _editKey: Date.now() });
 
+    // Subsystem monitor deep links — the one table mapping a HealthMonitor
+    // subsystem key to the page that configures it. Keys with no destination
+    // (network, database) never reach here; the strip renders them inert.
+    const openSubsystem = (key) => {
+        switch (key) {
+            case 'bluetooth':     return pushPage({ page: 'server_config', focus: 'bluetooth' });
+            case 'matter':        return pushPage({ page: 'matter_config' });
+            case 'border_router': return pushPage({ page: 'matter_config', focus: 'thread' });
+            case 'yolink':        return pushPage({ page: 'yolink_config' });
+        }
+    };
+
     // ---- Mode actions ------------------------------------------------------
 
     const openModeEdit = (mode = null) => pushPage({ page: 'mode_edit', mode, _editKey: Date.now() });
@@ -1198,6 +1210,7 @@ export default function App() {
                         onWatchesChange={setWatches}
                         onOpenRoutineEdit={openRoutineEdit}
                         onOpenNotification={navigateToCid}
+                        onOpenSubsystem={openSubsystem}
                         user={user}
                     />
                 );
@@ -1596,11 +1609,11 @@ export default function App() {
                         open
                         send={send}
                         onClose={popPage}
-                        onOpenMatter={() => pushPage({ page: 'matter_config' })}
-                        onOpenYoLink={() => pushPage({ page: 'yolink_config' })}
                         onOpenSpecialDates={openSpecialDates}
                         onOpenSecurityPolicy={() => pushPage({ page: 'security_policy' })}
                         onOpenDeviceCatalog={() => pushPage({ page: 'device_catalog' })}
+                        onOpenSubsystem={openSubsystem}
+                        focus={d.focus ?? null}
                         navGuardRef={navGuardRef}
                         active={active}
                     />
@@ -1638,6 +1651,7 @@ export default function App() {
                         send={send}
                         onClose={popPage}
                         adapterInfo={adapterInfo}
+                        focus={d.focus ?? null}
                         navGuardRef={navGuardRef}
                         active={active}
                     />

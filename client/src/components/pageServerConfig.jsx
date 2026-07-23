@@ -11,6 +11,7 @@
 //   open      — whether the page is visible
 //   send      — WebSocket send function
 //   onClose    — called when the page is dismissed
+//   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, canRun }    from '../../../shared/Shared.js';
@@ -24,6 +25,7 @@ import CollapseCard            from './_collapseCard.jsx';
 import Gate                    from './_gate.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import HelpButton, { HelpBody } from './_helpBody.jsx';
+import SubsystemStatusStrip    from './_subsystemStatusStrip.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
 // Browser geolocation is only exposed in a secure context (HTTPS or localhost).
@@ -227,9 +229,25 @@ function advancedFromConfig(c) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function ServerConfigPage({ open, send, onClose, onOpenMatter, onOpenYoLink, onOpenSpecialDates, onOpenSecurityPolicy, onOpenDeviceCatalog, navGuardRef, active }) {
+export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active }) {
     const { user } = useUser();
     const { t } = useT();
+
+    // Deep-link focus. The `focus` prop arms a section once, when the page is
+    // pushed; tapping a monitor icon for a section on THIS page re-arms it with
+    // a fresh token so the same target scrolls again (see useFocusTarget).
+    const focusSeq = useRef(0);
+    const [focusKey, setFocusKey] = useState(focus ? `${focus}#0` : null);
+    const requestFocus  = (section) => setFocusKey(`${section}#${++focusSeq.current}`);
+    const focusTokenFor = (section) => (focusKey?.startsWith(`${section}#`) ? focusKey : null);
+
+    // Subsystem monitor deep links. Bluetooth is configured on this very page,
+    // so it scrolls in place rather than pushing a second copy of Server Config;
+    // everything else routes through the app-level table.
+    const handleOpenSubsystem = (key) => {
+        if (key === 'bluetooth') requestFocus('bluetooth');
+        else onOpenSubsystem?.(key);
+    };
 
     const [loading,   setLoading]   = useState(true);
     const [loadError, setLoadError] = useState(null);
@@ -861,6 +879,17 @@ export default function ServerConfigPage({ open, send, onClose, onOpenMatter, on
                     </div>
                 )}
 
+                {/* ── Subsystem Monitor ────────────────────────────────────── */}
+                {/* Live health for every connectivity subsystem, sitting under
+                    System because it reports on this server. Same component the
+                    Home page can show; the icons deep-link to whatever configures
+                    them. Reaching this page already proves admin, so no Gate. */}
+                <SubsystemStatusStrip
+                    open={open && active}
+                    send={send}
+                    onOpenSubsystem={handleOpenSubsystem}
+                />
+
                 {/* ── Developer (dev tools — only shown if either row is runnable) ── */}
                 {(canRun(user, COMMANDS.AUTHZ_GET) || canRun(user, COMMANDS.CATALOG_GET)) && (
                     <CollapseCard title={t('serverconfig.developer')} persistKey="serverconfig.developer">
@@ -886,17 +915,19 @@ export default function ServerConfigPage({ open, send, onClose, onOpenMatter, on
                 )}
 
                 {/* ── Protocol Adapters ───────────────────────────────────── */}
+                {/* These rows and the monitor's protocol icons go to the same
+                    pages, so both go through onOpenSubsystem — one route table. */}
                 <CollapseCard title={t('serverconfig.protocol_adapters')} persistKey="serverconfig.protocol">
                     <div
                         className="drawer-item drawer-item--spread"
-                        onClick={onOpenMatter}
+                        onClick={() => handleOpenSubsystem('matter')}
                     >
                         <span>Matter</span>
                         <span className="font-lg dim">›</span>
                     </div>
                     <div
                         className="drawer-item drawer-item--spread"
-                        onClick={onOpenYoLink}
+                        onClick={() => handleOpenSubsystem('yolink')}
                     >
                         <span>YoLink</span>
                         <span className="font-lg dim">›</span>
@@ -979,6 +1010,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenMatter, on
                 <CollapseCard
                     title={<>Bluetooth {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && <RestartBadge />}</>}
                     persistKey="serverconfig.bluetooth"
+                    focus={focusTokenFor('bluetooth')}
                 >
                     <div className="drawer-item font-md ws-normal dim">
                         {t('serverconfig.bt_hint')}

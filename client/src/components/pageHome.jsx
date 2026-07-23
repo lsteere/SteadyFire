@@ -144,11 +144,13 @@ export default function HomePage({
     onWatchesChange,
     onOpenRoutineEdit,
     onOpenNotification,
+    onOpenSubsystem,
     user,
 }) {
     const { settings } = useUser();
     const { t } = useT();
-    const hideModes = settings?.hide_modes === 1;
+    const hideModes  = settings?.hide_modes === 1;
+    const showHealth = settings?.show_subsystem_monitor === 1;
 
     // ── Active timers ─────────────────────────────────────────────────────────
 
@@ -470,12 +472,12 @@ export default function HomePage({
     // ── Subsystem health monitor ─────────────────────────────────────────────────
     // Live subsystem health, surfaced under the mode bar as a "Subsystem Monitor"
     // section header plus a row of icons placed directly on the page (no card).
-    // SYSTEM_CONFIG_GET is the same command that gates Server Config, so this
-    // reuses "admin or above" with no new role logic. Deep-link handlers don't
-    // apply on Home, so the icons are inert here.
-    const healthStrip = (
+    // Its home is the Server Config page; showing it here is opt-in per user
+    // (Settings → Preferences). SYSTEM_CONFIG_GET is the same command that gates
+    // Server Config, so the Gate reuses "admin or above" with no new role logic.
+    const healthStrip = !showHealth ? null : (
         <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
-            <SubsystemStatusStrip open={connected} send={send} />
+            <SubsystemStatusStrip open={connected} send={send} onOpenSubsystem={onOpenSubsystem} />
         </Gate>
     );
 
