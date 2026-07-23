@@ -432,7 +432,7 @@ export default function ServiceBehaviorsPage({
                                     <div className="behavior-set">
                                         {linkRow(`curve-${curve.curve_cid}`, curve.name,
                                             () => onEditCurve?.(curve),
-                                            { icon: <CurveIcon size={ICON_SIZE_SM} /> })}
+                                            { icon: <CurveIcon size={ICON_SIZE_SM} />, counted: true })}
                                     </div>
                                 )}
                             />
