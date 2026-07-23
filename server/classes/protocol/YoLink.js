@@ -94,6 +94,11 @@ export class YoLink extends ProtocolAdapter {
     // retries are bounded so a stuck device doesn't loop forever.
     static LEVEL_MIN_INTERVAL_MS   = 3_000;
     static LEVEL_MAX_BUSY          = 5;
+    // How long a proof-of-life re-sync suppresses further ones for the same
+    // device. A device that wakes up can push a burst of reports before the
+    // re-sync finishes and clears its offline status — without this, each one
+    // would queue another sync (see _restoreIfOffline).
+    static RESTORE_DEBOUNCE_MS     = 30_000;
 
     // ── Value transforms ────────────────────────────────────────────────────
     // Device-type synthesis is DECLARATIVE (server/data/yolink/definitions.json,
@@ -192,6 +197,8 @@ export class YoLink extends ProtocolAdapter {
         // The declarative successor to the old hardcoded _DEVICE_MAP; built once
         // at connect() by _loadCatalog from definitions.json.
         this._MODEL = new Map();
+        // deviceIds with a proof-of-life re-sync in flight (see _restoreIfOffline).
+        this._RESTORE_PENDING = new Set();
     }
 
     // ========================================================================
@@ -394,7 +401,43 @@ export class YoLink extends ProtocolAdapter {
             return;
         }
 
+        this._restoreIfOffline(deviceId);
         this._emitState(deviceId, msg.data);
+    }
+
+    /**
+     * A report is proof of life — restore the node if we have it marked offline.
+     *
+     * YoLink pushes no node-status event, so a node that failed its startup ping
+     * would otherwise stay offline permanently while its reports were thrown
+     * away: _handleNodeOffline() removes an offline node's clusters from the
+     * index, and DeviceService.processAttributeChange() deliberately discards
+     * attribute events whose node is offline. The device would be reporting
+     * normally and the app would never notice.
+     *
+     * Dispatching node_updated routes into the standard restore path
+     * (Event.onNodeChange → SyncService.syncNodeById → _handleNodeRestored),
+     * which re-reads live state — so the values from THIS report being dropped
+     * downstream costs nothing.
+     *
+     * Status comes from the in-memory index, not the database: this runs on
+     * every inbound report, and the common case must not touch storage.
+     */
+    _restoreIfOffline(deviceId) {
+        if (this._RESTORE_PENDING.has(deviceId)) return;
+
+        const node_cid = buildId(this.protocol, this.Fabric?.fabric_id, deviceId);
+        // Status 2 = OFFLINE. An un-indexed node (undefined) is left to the
+        // periodic re-check — we can't tell what it needs from here.
+        if (this.app.DeviceService?.getNode(node_cid)?.status !== 2) return;
+
+        log(this.app, 'INFO', 'YoLink.mqtt',
+            `Report from an offline device — restoring: ${node_cid}`);
+
+        this._RESTORE_PENDING.add(deviceId);
+        setTimeout(() => this._RESTORE_PENDING.delete(deviceId), YoLink.RESTORE_DEBOUNCE_MS).unref?.();
+
+        this.dispatchEvent({ event: 'node_updated', node_id: deviceId });
     }
 
     // ========================================================================

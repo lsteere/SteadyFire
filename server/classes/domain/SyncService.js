@@ -30,6 +30,9 @@
 // Availability:
 //   _handleNodeOffline()  — marks node OFFLINE, flags dependent records.
 //   _handleNodeRestored() — clears broken flags, marks node ONLINE.
+//   recheckOfflineNodes() — periodic re-ping of OFFLINE nodes; restores any
+//                           that answer. Without it, offline is permanent for
+//                           any protocol that doesn't push a status event.
 //
 // Domain objects (Fabric, Node, Endpoint) are pure data — they handle only
 // their own database persistence. All traversal logic and logging live here.
@@ -53,6 +56,14 @@ import { Cluster as ClusterDef }    from './Cluster.js';
 const VERIFY_MAX_ATTEMPTS  = 3;
 const VERIFY_INTERVAL_MS   = 30_000;   // 30 seconds between attempts
 
+// Periodic offline re-check. Every attempt is a live protocol read — a billable
+// cloud API call on protocols like YoLink — so the default cadence is unhurried:
+// a recovered device returns within a few minutes, not seconds. Overridable via
+// config.offline_recheck; the floor keeps a mis-typed config from hammering a
+// cloud API.
+const RECHECK_INTERVAL_SECONDS = 300;
+const RECHECK_MIN_SECONDS      = 60;
+
 export class SyncService {
     constructor(App) {
         this.App = App;
@@ -68,6 +79,12 @@ export class SyncService {
         // the server boots faster than the devices (e.g. after a power outage).
         this._pendingVerification = new Map();
         this._verificationTimer   = null;
+
+        // Periodic offline re-check state. The running flag keeps a slow pass
+        // (one live ping per offline node, serially) from overlapping the next
+        // tick and double-pinging the same devices.
+        this._recheckTimer   = null;
+        this._recheckRunning = false;
 
         // node_cids currently mid-sync after a restore. Used by DeviceService to
         // distinguish transient "cluster not yet indexed" from genuine sync faults.
@@ -228,6 +245,125 @@ export class SyncService {
             this._verificationTimer = null;
         }
         this._pendingVerification.clear();
+    }
+
+    // ========================================================================
+    // PERIODIC OFFLINE RE-CHECK
+    // ========================================================================
+
+    /**
+     * Start the periodic re-check of nodes already marked OFFLINE.
+     * Called once at startup by Server.js. Idempotent.
+     */
+    startOfflineRecheck() {
+        if (this._recheckTimer) return;
+
+        const cfg = this.App.config?.offline_recheck ?? {};
+        if (cfg.enabled === false) {
+            log(this.App, 'INFO', 'SyncService.startOfflineRecheck',
+                'Offline re-check disabled via config — offline nodes recover only on sync');
+            return;
+        }
+
+        const seconds = Math.max(
+            RECHECK_MIN_SECONDS,
+            cfg.interval_seconds ?? RECHECK_INTERVAL_SECONDS
+        );
+        this._recheckTimer = setInterval(
+            () => this.recheckOfflineNodes().catch(() => {}),
+            seconds * 1000
+        );
+        log(this.App, 'INFO', 'SyncService.startOfflineRecheck',
+            `Started — re-pinging offline nodes every ${seconds}s`);
+    }
+
+    stopOfflineRecheck() {
+        if (this._recheckTimer) {
+            clearInterval(this._recheckTimer);
+            this._recheckTimer = null;
+        }
+    }
+
+    // Re-read the interval / enabled switch from config and re-arm. Called by
+    // App.Config after a live config.offline_recheck edit so tuning applies
+    // without a restart.
+    reloadOfflineRecheck() {
+        this.stopOfflineRecheck();
+        this.startOfflineRecheck();
+    }
+
+    /**
+     * Re-ping every node currently marked OFFLINE and restore the ones that
+     * answer.
+     *
+     * Without this, offline is permanent. The only other restore path is
+     * _syncNode() seeing available = true, which needs either a full adapter
+     * sync (startup and reconnect only) or a protocol-pushed node_updated
+     * event — and not every protocol pushes one. Matter self-heals through
+     * matterjs-server's node events; YoLink has no equivalent, so a device that
+     * failed its startup ping stayed offline until the next server restart.
+     *
+     * Adapters are resolved per row through App[protocol] — the same convention
+     * Event.onNodeChange() uses — so a protocol added later is covered here
+     * with no change.
+     */
+    async recheckOfflineNodes() {
+        if (this._recheckRunning) return;
+        this._recheckRunning = true;
+
+        try {
+            const rows = await this.App.Database.all(
+                `SELECT node_cid, node_id, protocol FROM node WHERE status = 2`
+            );
+            if (rows.length === 0) return;
+
+            let restored = 0;
+
+            for (const row of rows) {
+                // Startup verification already owns this node — it has its own
+                // retry schedule and hasn't given up on it yet.
+                if (this._pendingVerification.has(row.node_cid)) continue;
+
+                // No adapter mounted at all — the protocol is disabled.
+                const Adapter = this.App[row.protocol];
+                if (!Adapter) continue;
+
+                let reachable = false;
+                try {
+                    // A ping while the adapter's own transport is down would
+                    // fail for a reason that has nothing to do with the node —
+                    // and on a cloud protocol it would spend an API call to
+                    // learn that.
+                    if (!Adapter.isConnected()) continue;
+                    reachable = await Adapter.pingNode(row.node_id);
+                } catch (error) {
+                    log(this.App, 'WARN', 'SyncService.recheckOfflineNodes',
+                        `Ping failed for ${row.node_cid}: ${error.message}`);
+                    continue;
+                }
+                if (!reachable) continue;
+
+                log(this.App, 'INFO', 'SyncService.recheckOfflineNodes',
+                    `Offline node answered — restoring: ${row.node_cid}`);
+
+                // syncNodeById owns the whole restore: _syncNode() sees the node
+                // available, _handleNodeRestored() clears the broken flags and
+                // sets status ONLINE, then the endpoints and clusters that
+                // _handleNodeOffline() removed are re-indexed.
+                try {
+                    await this.syncNodeById(Adapter, row.node_id);
+                    restored++;
+                } catch (error) {
+                    log(this.App, 'ERROR', 'SyncService.recheckOfflineNodes',
+                        `Restore sync failed for ${row.node_cid}`, error);
+                }
+            }
+
+            log(this.App, restored > 0 ? 'INFO' : 'DEBUG', 'SyncService.recheckOfflineNodes',
+                `Re-checked ${rows.length} offline node(s) — ${restored} restored`);
+        } finally {
+            this._recheckRunning = false;
+        }
     }
 
     /**

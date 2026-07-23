@@ -427,6 +427,11 @@ class AutoServer {
                 5 * 60 * 1000
             );
 
+            // Re-ping nodes marked offline so a device that comes back on its
+            // own is restored without a restart — the only other restore path
+            // is a full adapter sync, which runs on connect only.
+            this.SyncService.startOfflineRecheck();
+
             // Start connectivity health monitoring (border router + network).
             this.Health = new HealthMonitor(this);
             this.Health.start();
@@ -619,6 +624,7 @@ class AutoServer {
         this.CurveFollower?.shutdown();
         this.Timer?.shutdown();
         this.SyncService?.stopVerification();
+        this.SyncService?.stopOfflineRecheck();
 
         this._releaseInstanceLock();
 

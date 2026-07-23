@@ -59,6 +59,11 @@
         "poll_seconds": 900
     },
 
+    "offline_recheck": {
+        "enabled": true,
+        "interval_seconds": 300
+    },
+
     "maintenance": {
         "interval_hours": 6,
         "run_on_start": true,
