@@ -11,7 +11,6 @@ import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, formatDurationHMS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
 import { useUser }                     from '../context/UserContext.js';
-import { useLabel }                    from '../context/LabelContext.jsx';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import {
     formatAttributeValue,
@@ -30,7 +29,7 @@ import {
     formatElapsedSince,
     telemetryChartLabel,
 } from '../utils/helpers.js';
-import { EndpointIcon, DeviceBadges, ServiceOptionIcon } from './_deviceComponents.jsx';
+import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
 import Header                          from './_header.jsx';
 import BottomSheet, { ADD_LOCATION, locationOptions }  from './_bottomSheet.jsx';
 import Sheet                           from './_sheet.jsx';
@@ -50,18 +49,9 @@ import { CONTROL_REGISTRY }           from './controls/index.js';
 import { useT }                      from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns, formatCountdown } from './_activeTimerCard.jsx';
 
-// User-override presets carried on user_override_seconds. null = use global
-// default, 0 = off, -1 = toggle (indefinite latch), > 0 = timer window seconds.
-const OVERRIDE_PRESETS = [
-    { value: null, key: 'detail.override_use_default' },
-    { value: 0,    key: 'detail.override_off' },
-    { value: -1,   key: 'detail.override_toggle' },
-    { value: 300,  key: 'detail.override_5min' },
-    { value: 900,  key: 'detail.override_15min' },
-    { value: 1800, key: 'detail.override_30min' },
-    { value: 3600, key: 'detail.override_1hr' },
-    { value: 7200, key: 'detail.override_2hr' },
-];
+// (User Override and its hold indicator moved to the service's behaviors page —
+// a hold suppresses the watches/routines/modes listed there, so it belongs with
+// them rather than with identity/reliability config. See _overrideCard.jsx.)
 
 // ---- Helpers ----------------------------------------------------------------
 
@@ -319,7 +309,6 @@ export default function ServiceDetailPage({
     useBodyScrollLock(open);
     const { user, settings } = useUser();
     const { t } = useT();
-    const label = useLabel();
 
     const [device,        setDevice]        = useState(null);
     const [loading,       setLoading]       = useState(false);
@@ -368,10 +357,6 @@ export default function ServiceDetailPage({
     const [developerOpen,      setDeveloperOpen]      = useState(false);
     // Picklist sheets inside the Device Settings card.
     const [offlineSheetOpen, setOfflineSheetOpen] = useState(false);
-    // The on/off service whose User Override duration is being edited, or null.
-    const [overrideSheetSvc, setOverrideSheetSvc] = useState(null);
-    // The on/off service whose hold indicator is being chosen, or null.
-    const [indicatorSheetSvc, setIndicatorSheetSvc] = useState(null);
     // Service image picker state
     const [imageSheetOpen, setImageSheetOpen] = useState(false);
 
@@ -490,32 +475,10 @@ export default function ServiceDetailPage({
         }
     }
 
-    // ---- User override (per on/off service) ---------------------------------
-    // How long routine/watch/mode control of this service is suppressed after
-    // the user sets it by hand. null = use global default, 0 = off, > 0 = window.
-
-    async function setOverride(svc, seconds) {
-        const prev = svc.user_override_seconds ?? null;
-        if (seconds === prev) { setOverrideSheetSvc(null); return; }
-        const patch = (s, v) => p => p && { ...p, services: p.services.map(x =>
-            x.endpoint_cid === s.endpoint_cid ? { ...x, user_override_seconds: v } : x) };
-        setDevice(patch(svc, seconds));
-        try {
-            await send(COMMANDS.DEVICE_UPDATE, {
-                device_cid:   device.device_cid,
-                endpoint_cid: svc.endpoint_cid,
-                user_override_seconds: seconds,
-            });
-        } catch {
-            setDevice(patch(svc, prev));
-        }
-        setOverrideSheetSvc(null);
-    }
-
     // ---- State verification (per controllable service) ----------------------
     // Opt-in "Layer 3": after a command is accepted, also wait for the device's
     // state-change echo confirming it actually reached the commanded value (a
-    // lock, above all). Off by default. Saved optimistically (mirrors setOverride).
+    // lock, above all). Off by default. Saved optimistically against local state.
     async function setStateVerification(svc, on) {
         const prev = svc.state_verification ?? false;
         const patch = v => p => p && { ...p, services: p.services.map(x =>
@@ -530,30 +493,6 @@ export default function ServiceDetailPage({
         } catch {
             setDevice(patch(prev));
         }
-    }
-
-    // ---- Hold indicator (per on/off service) --------------------------------
-    // An on/off service switched on while a toggle hold is active on this service
-    // and off when it releases — a glance-able physical sign. '' clears it.
-
-    async function setIndicator(svc, indicator_cid) {
-        const prev = svc.override_indicator_cid ?? null;
-        const next = indicator_cid || null;
-        if (next === prev) { setIndicatorSheetSvc(null); return; }
-        const patch = (v) => p => p && { ...p, services: p.services.map(x =>
-            x.endpoint_cid === svc.endpoint_cid ? { ...x, override_indicator_cid: v } : x) };
-        setDevice(patch(next));
-        try {
-            await send(COMMANDS.DEVICE_UPDATE, {
-                device_cid:              device.device_cid,
-                endpoint_cid:            svc.endpoint_cid,
-                override_indicator_cid:  next,
-                override_indicator_type: 'cluster',
-            });
-        } catch {
-            setDevice(patch(prev));
-        }
-        setIndicatorSheetSvc(null);
     }
 
     // ---- Service image (per service) -------------------------------------------
@@ -1217,50 +1156,18 @@ export default function ServiceDetailPage({
                     locations={locations}
                 />
 
-                {/* Service Settings — offline alert tier plus per-service rows
-                    (user override, hold indicator, state verification), each a
-                    BottomSheet picklist row. House policy per offline tier is set
-                    in Server Config; this picks the tier. Admin-only; not shown for
-                    groups (no node, so no offline tier). */}
+                {/* Service Settings — what this service IS and how far we trust
+                    it: the offline alert tier, its image, and state verification.
+                    House policy per offline tier is set in Server Config; this
+                    picks the tier. (User override and its hold indicator live on
+                    the behaviors page — they govern the watches/routines listed
+                    there.) Admin-only; not shown for groups (no node, so no
+                    offline tier). */}
                 {!isGroup && canRun(user, COMMANDS.DEVICE_UPDATE) && (() => {
                     const tier        = device.offline_tier ?? 'non_critical';
                     const activeTier  = OFFLINE_TIERS.find(x => x.key === tier) ?? OFFLINE_TIERS[1];
-                    // User override is offered per on/off service.
+                    // State verification is offered per on/off service.
                     const onOffSvcs   = serviceRows.filter(r => r.onOffAttr).map(r => r.svc);
-                    const overrideLabel = (secs) => {
-                        const p = OVERRIDE_PRESETS.find(x => x.value === (secs ?? null));
-                        return p ? t(p.key) : t('detail.override_minutes', { n: Math.round(secs / 60) });
-                    };
-                    // Candidate hold indicators: every on/off service in the system.
-                    // Labels come from the centralized location-aware resolver
-                    // (useLabel().fromCid) so a service with no user-set name shows
-                    // "Type (Location)" — never the raw cid.
-                    // Dedup by on_off_cluster_cid — the same service can surface
-                    // under more than one entry in `devices`, which would list it
-                    // multiple times in the picklist.
-                    const indicatorByCid = new Map();
-                    for (const d of devices || []) {
-                        for (const s of d.services || []) {
-                            if (s.on_off_cluster_cid && !indicatorByCid.has(s.on_off_cluster_cid)) {
-                                indicatorByCid.set(s.on_off_cluster_cid, {
-                                    value: s.on_off_cluster_cid,
-                                    // Full location path in the picklist (not the minimal suffix).
-                                    label: label.fromCid(s.on_off_cluster_cid, { fullPath: true }).qualified,
-                                    icon:  <ServiceOptionIcon icon_name={s.icon_name} />,
-                                });
-                            }
-                        }
-                    }
-                    const indicatorOptions = [
-                        { value: '', label: t('detail.indicator_none') },
-                        ...[...indicatorByCid.values()]
-                            .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })),
-                    ];
-                    const indicatorLabel = (svc) => {
-                        const cid = svc.override_indicator_cid ?? null;
-                        if (!cid) return t('detail.indicator_none');
-                        return indicatorOptions.find(o => o.value === cid)?.label ?? cid;
-                    };
                     return (
                         <>
                         <CollapseCard
@@ -1274,8 +1181,6 @@ export default function ServiceDetailPage({
                                             <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
                                             <HelpItem term={t('detail.when_offline')}       desc={t('help.settings.offline')} />
                                             <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
-                                            <HelpItem term={t('detail.user_override')}      desc={t('help.settings.override')} />
-                                            <HelpItem term={t('detail.hold_indicator')}     desc={t('help.settings.indicator')} />
                                         </HelpBody>
                                     </HelpButton>
                                 </span>
@@ -1335,74 +1240,12 @@ export default function ServiceDetailPage({
                                 </>
                             )}
 
-                            {/* User override — how long to ignore routine control of an
-                                on/off service after the user sets it by hand. One row
-                                per on/off service. */}
-                            {onOffSvcs.map((svc, oi) => (
-                                <div key={svc.endpoint_cid}>
-                                    <div className="drawer-divider" />
-                                    <div
-                                        className="drawer-item drawer-item--spread"
-                                        onClick={() => setOverrideSheetSvc(svc)}
-                                    >
-                                        <span className="dim">{onOffSvcs.length > 1
-                                            ? `${t('detail.user_override')} · ${serviceLabel(svc)}`
-                                            : t('detail.user_override')}</span>
-                                        <span className="row">
-                                            <span className="font-md">{overrideLabel(svc.user_override_seconds ?? null)}</span>
-                                            <ForwardIcon />
-                                        </span>
-                                    </div>
-                                    {/* Hold indicator — shown whenever the override
-                                        engages a hold (toggle latch or any timed
-                                        window). Server-resolved so "Use default"
-                                        tracks the actual global default: the row is
-                                        hidden for Off and for a default that is Off. */}
-                                    {svc.override_engages_hold && (
-                                        <div
-                                            className="drawer-item drawer-item--spread"
-                                            onClick={() => setIndicatorSheetSvc(svc)}
-                                        >
-                                            <span className="dim shrink-0">{t('detail.hold_indicator')}</span>
-                                            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
-                                                <span className="font-md" style={{ whiteSpace: 'normal', textAlign: 'right', wordBreak: 'break-word', minWidth: 0 }}>{indicatorLabel(svc)}</span>
-                                                <span style={{ flexShrink: 0, display: 'inline-flex' }}><ForwardIcon /></span>
-                                            </span>
-                                        </div>
-                                    )}
-                                </div>
-                            ))}
-
-                            {/* (Brightness time-curve moved to the Behaviors page's
-                                Controls lens — a curve drives the service on a
-                                clock, so it belongs with the other things that
-                                drive it, not with identity/reliability config.) */}
+                            {/* (Brightness time-curve, user override and its hold
+                                indicator all moved to the Behaviors page — a curve
+                                drives the service on a clock and an override
+                                suppresses the things that drive it, so both belong
+                                with them, not with identity/reliability config.) */}
                         </CollapseCard>
-
-                        <BottomSheet
-                            open={!!overrideSheetSvc}
-                            title={t('detail.user_override')}
-                            options={OVERRIDE_PRESETS.map(p => ({
-                                value: p.value === null ? '__default__' : p.value,
-                                label: t(p.key),
-                            }))}
-                            value={overrideSheetSvc
-                                ? ((overrideSheetSvc.user_override_seconds ?? null) === null
-                                    ? '__default__'
-                                    : overrideSheetSvc.user_override_seconds)
-                                : undefined}
-                            onSelect={(v) => setOverride(overrideSheetSvc, v === '__default__' ? null : v)}
-                            onClose={() => setOverrideSheetSvc(null)}
-                        />
-
-                        <BottomSheet
-                            open={!!indicatorSheetSvc}
-                            title={t('detail.hold_indicator')}
-                            options={indicatorOptions}
-                            value={(indicatorSheetSvc?.override_indicator_cid) ?? ''}
-                            onSelect={(v) => setIndicator(indicatorSheetSvc, v)}
-                            onClose={() => setIndicatorSheetSvc(null)}
-                        />
 
                         <ServiceImagePicker
                             open={imageSheetOpen}

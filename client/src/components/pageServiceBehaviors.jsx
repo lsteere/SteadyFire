@@ -38,6 +38,13 @@
 //     service, reading "add" while unassigned and "change or remove" once a
 //     curve is set. The row is therefore present exactly when a curve is.
 //
+// Above both lenses sits the User Override card (_overrideCard) — not a lens at
+// all but the ARBITER over them: while a hold is engaged it suppresses every
+// watch, routine and mode listed below, so the page would otherwise explain a
+// service's behavior while omitting the one thing currently overruling it. It
+// also surfaces the live hold and its release, which is the real answer to "why
+// is this ignoring its schedule?".
+//
 // A lens is shown only when the subject is CAPABLE of it (decision #12): the
 // Watches lens needs watchable attributes; the Controls lens needs
 // commands/writable attributes. An incapable lens collapses away entirely; a
@@ -68,6 +75,7 @@ import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
 import BottomSheet   from './_bottomSheet.jsx';
 import CurvePicker   from './_curvePicker.jsx';
+import OverrideCard  from './_overrideCard.jsx';
 import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, RunIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
@@ -372,6 +380,21 @@ export default function ServiceBehaviorsPage({
                 <div className="grid-section-header">
                     <span className="font-lg">{subjectQualified}</span>
                 </div>
+
+                {/* User Override — the arbiter above the lenses: while a hold is
+                    engaged it suppresses every watch, routine and mode below, so
+                    it leads the page (and shows the live hold, with the release
+                    that ends it). Endpoint-scoped like the curve, so never for a
+                    group; the card decides for itself whether it applies. */}
+                {!isGroup && (
+                    <OverrideCard
+                        service={liveService}
+                        device_cid={ownerDevice?.device_cid}
+                        devices={devices}
+                        send={send}
+                        active={active}
+                    />
+                )}
 
                 {/* "Control this" — invoker-rooted hierarchy, grouped by kind.
                     Each row links to the shared object's editor (affects all

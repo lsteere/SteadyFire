@@ -199,6 +199,10 @@ export function deviceHandlers(app) {
                     device_cid:   params.device_cid,
                     endpoint_cid: params.endpoint_cid,
                     user_override_seconds: secs,
+                    // Ride the resolved projection along (same value buildServicePojo
+                    // computes) so the client can gate the hold-indicator row on the
+                    // new mode immediately, without re-deriving the global default.
+                    override_engages_hold: app.DeviceService.overrideEngagesHold(secs),
                 });
             }
             // override_indicator_cid is the on/off service (or group) switched on

@@ -633,6 +633,7 @@ export default function App() {
                                     if (data.service_image !== undefined) servicePatch.service_image = data.service_image;
                                     if (data.level_curve_cid !== undefined) servicePatch.level_curve_cid = data.level_curve_cid;
                                     if (data.user_override_seconds !== undefined) servicePatch.user_override_seconds = data.user_override_seconds;
+                                    if (data.override_engages_hold !== undefined) servicePatch.override_engages_hold = data.override_engages_hold;
                                     if (data.override_indicator_cid !== undefined) servicePatch.override_indicator_cid = data.override_indicator_cid;
                                     if (Object.keys(servicePatch).length > 0) ns = { ...ns, ...servicePatch };
                                 }
