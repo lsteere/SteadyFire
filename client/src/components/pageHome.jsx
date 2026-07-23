@@ -530,18 +530,22 @@ export default function HomePage({
                     <div className="grid-section-header font-lg">{t('home.current_issues')}</div>
 
                     {issueGroups.devices.map(({ device, watches, looseRoutines }) => {
-                        const tier = offlineTier(device.offline_tier);
-                        const sub  = [locationName(device, locations), formatOffline(device.offline_since, t)]
-                            .filter(Boolean).join(' · ');
+                        const tier    = offlineTier(device.offline_tier);
+                        // Location and offline duration each get their own line —
+                        // the duration is the reason the card is here, so it reads
+                        // as its own fact rather than a tail on the location.
+                        const where   = locationName(device, locations);
+                        const offline = formatOffline(device.offline_since, t);
                         return (
                             <div key={device.device_cid} className="card" data-status={tier.cardStatus}>
                                 <div
                                     className="drawer-item drawer-item--spread pointer p-0"
                                     onClick={() => onControl(device.node_cid)}
                                 >
-                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <div className="col gap-xs">
                                         <span className="font-md">{deviceLabel(device)}</span>
-                                        {sub && <span className="font-sm dim">{sub}</span>}
+                                        {where   && <span className="font-sm dim">{where}</span>}
+                                        {offline && <span className="font-sm dim">{offline}</span>}
                                     </div>
                                     <ForwardIcon />
                                 </div>
