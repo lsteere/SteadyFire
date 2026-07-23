@@ -30,10 +30,13 @@
 //     one. A curve drives the service on a clock with no watch and no routine in
 //     the loop, so while it lived on the service settings card this lens claimed
 //     to show everything that drives the service and did not: a curve could be
-//     ramping a light with nothing here to show for it. It is still a LINK row
-//     in spirit — a curve is a shared App.Curve entity with its own editor — but
-//     it is the one row that also ASSIGNS, since the reference (level_curve_cid)
-//     is held by the service rather than by the curve.
+//     ramping a light with nothing here to show for it. It is a LINK row like
+//     all the others — a curve is a shared App.Curve entity with its own editor,
+//     so its name opens it. The reference (level_curve_cid) is held by the
+//     service rather than by the curve, so the ASSIGNING half can't live in that
+//     editor: it sits in the ＋ picklist with everything else that controls this
+//     service, reading "add" while unassigned and "change or remove" once a
+//     curve is set. The row is therefore present exactly when a curve is.
 //
 // A lens is shown only when the subject is CAPABLE of it (decision #12): the
 // Watches lens needs watchable attributes; the Controls lens needs
@@ -65,7 +68,7 @@ import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
 import BottomSheet   from './_bottomSheet.jsx';
 import CurvePicker   from './_curvePicker.jsx';
-import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, RunIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, RunIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useUser }   from '../context/UserContext.js';
@@ -115,6 +118,9 @@ export default function ServiceBehaviorsPage({
     // group (affects every behavior using it) — decision #16.
     const [groupChoice, setGroupChoice] = useState(null); // the chosen watch
     const [controlAddOpen, setControlAddOpen] = useState(false);
+    // The curve selection sheet, opened from the ＋ picklist (assign / change /
+    // clear all live there — the row itself only links, like every other row).
+    const [curveSheetOpen, setCurveSheetOpen] = useState(false);
 
     // Capability: does this subject have watchable attrs / controllable
     // actions? Per-subject, so not derivable from the global behavior lists.
@@ -231,13 +237,13 @@ export default function ServiceBehaviorsPage({
     // the value that actually tracks.
     const ownerDevice   = isGroup ? null : deviceFromCid(endpoint_cid ?? node_cid, devices);
     const liveService   = ownerDevice?.services?.find(s => s.endpoint_cid === endpoint_cid) ?? service;
-    // Curves scale a level, so the row is offered only to a service that HAS a
+    // Curves scale a level, so a curve is offered only to a service that HAS a
     // level. A group is never dimmable here — level_curve_cid is per-endpoint.
     // Assigning one is a DEVICE_UPDATE, the same admin gate the settings card
     // this row came from sat behind — don't offer an affordance the server will
     // refuse.
     const levelCurveCid = liveService?.level_curve_cid ?? null;
-    const showCurveRow  = !isGroup
+    const curveCapable  = !isGroup
         && !!pickLevelAttr(liveService?.primary_attrs)
         && canRun(user, COMMANDS.DEVICE_UPDATE);
 
@@ -383,24 +389,30 @@ export default function ServiceBehaviorsPage({
                         )}
                     >
                         {/* The standing controller, first: a curve is always in
-                            effect while the blocks below are episodic. Rendered
-                            as a settings-style spread row (not a linkRow) because
-                            it is the one row here that assigns as well as links —
-                            the pencil opens the curve's own editor. */}
-                        {showCurveRow && (
-                            <div className="behavior-set">
-                                <CurvePicker
-                                    asRow
-                                    value={levelCurveCid}
-                                    onChange={assignLevelCurve}
-                                    send={send}
-                                    active={active}
-                                    onCreateCurve={onAddCurve}
-                                    onEditCurve={onEditCurve}
-                                    newCurveId={newCurveId}
-                                    onConsumeNewCurve={onConsumeNewCurve}
-                                />
-                            </div>
+                            effect while the blocks below are episodic. It is a
+                            plain linkRow like every other row here — the name
+                            opens the curve's own editor — so the assigning half
+                            lives in the ＋ picklist instead, which is where the
+                            other things that control this service are added. */}
+                        {curveCapable && (
+                            <CurvePicker
+                                value={levelCurveCid}
+                                onChange={assignLevelCurve}
+                                send={send}
+                                active={active}
+                                open={curveSheetOpen}
+                                onClose={() => setCurveSheetOpen(false)}
+                                onCreateCurve={onAddCurve}
+                                newCurveId={newCurveId}
+                                onConsumeNewCurve={onConsumeNewCurve}
+                                renderRow={curve => (
+                                    <div className="behavior-set">
+                                        {linkRow(`curve-${curve.curve_cid}`, curve.name,
+                                            () => onEditCurve?.(curve),
+                                            { icon: <CurveIcon size={ICON_SIZE_SM} /> })}
+                                    </div>
+                                )}
+                            />
                         )}
 
                         {/* "Nothing controls this" must not sit under an assigned
@@ -501,12 +513,21 @@ export default function ServiceBehaviorsPage({
                 onClose={() => setGroupChoice(null)}
             />
 
-            {/* Control ＋ — pick what drives this control: a clock (schedule
-                program) or another device changing. */}
+            {/* Control ＋ — pick what drives this control: a standing curve, a
+                clock (schedule program) or another device changing. The curve
+                entry leads (it is the standing controller) and is the ONLY way
+                in: unassigned it offers a curve, assigned it opens the same
+                sheet to swap it or pick "None" to drop it. */}
             <BottomSheet
                 open={controlAddOpen}
                 title={t('behaviors.add_control')}
                 options={[
+                    ...(curveCapable ? [{ value: 'curve', label: (
+                        <span className="col gap-xs text-left">
+                            <span>{levelCurveCid ? t('behaviors.control_curve_change') : t('behaviors.control_curve')}</span>
+                            <span className="font-sm dim">{t('behaviors.control_curve_desc')}</span>
+                        </span>
+                    ) }] : []),
                     { value: 'device', label: (
                         <span className="col gap-xs text-left">
                             <span>{t('behaviors.control_device')}</span>
@@ -528,7 +549,8 @@ export default function ServiceBehaviorsPage({
                 ]}
                 onSelect={kind => {
                     setControlAddOpen(false);
-                    if      (kind === 'schedule') onOpenWatchEdit({ watch: null, presetSource, intent: 'program', controlTarget });
+                    if      (kind === 'curve')    setCurveSheetOpen(true);
+                    else if (kind === 'schedule') onOpenWatchEdit({ watch: null, presetSource, intent: 'program', controlTarget });
                     else if (kind === 'routine')  onOpenRoutineEdit?.(null, { presetTarget: controlTarget });
                     else                          onOpenWatchEdit({ watch: null, intent: 'condition', controlTarget });
                 }}

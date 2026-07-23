@@ -6,10 +6,18 @@
 // ============================================================================
 // Reusable single-select picker for assigning one curve (by curve_cid) from the
 // reusable App.Curve library to a service. Self-contained: fetches the curve
-// list, renders a sheet-trigger + BottomSheet (with a "None" option to clear),
-// and handles the "＋ New curve…" round-trip (push the editor, auto-select the
-// curve on return) when the host wires the create callbacks. Mirrors
-// _schedulePicker.
+// list, owns the selection sheet (with a "None" option to clear) and the
+// "＋ New curve…" round-trip (push the editor, auto-select the curve on
+// return). Mirrors _schedulePicker.
+//
+// It owns the DATA, not the presentation. The assigned curve is drawn by the
+// host through `renderRow`, so a curve reads as whatever a row reads like on
+// that surface — on the behaviors lens it is the same name-and-glyph link row
+// as a watch or a mode, rather than a picker-shaped row of its own. Nothing is
+// drawn at all while unassigned, and the sheet is opened by the host, because
+// what INVITES you to assign a curve is host business too (on the behaviors
+// lens it is the card's ＋ picklist, alongside the other things that control
+// the service).
 //
 // Props:
 //   value                 selected curve_cid, or null
@@ -17,10 +25,9 @@
 //   send                  command sender
 //   active                truthy when this surface is on top (drives reload +
 //                         new-curve return detection)
-//   label, placeholder    display text (label also titles the picker sheet)
-//   asRow                 render as a compact "label … {selection} →" spread row
-//                         (matching sibling settings rows) instead of the full
-//                         field + preview; tapping opens the same selection sheet
+//   open / onClose        selection sheet visibility — host-controlled
+//   renderRow(curve)      draws the assigned curve; nothing is drawn while
+//                         unassigned (or before the list resolves it)
 //   onCreateCurve, newCurveId, onConsumeNewCurve
 //                         optional "＋ New curve…" flow
 // ============================================================================
@@ -28,9 +35,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
-import { EditIcon, ForwardIcon } from '../utils/Icons.jsx';
-import { specLabel } from './_timeSpec.jsx';
-import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 
 const ADD_CURVE = '__add_curve__';
@@ -41,19 +45,14 @@ export default function CurvePicker({
     onChange,
     send,
     active,
-    label,
-    asRow = false,
-    placeholder,
+    open = false,
+    onClose,
+    renderRow,
     onCreateCurve, newCurveId, onConsumeNewCurve,
-    onEditCurve,
 }) {
     const { t } = useT();
-    const { settings } = useUser();
-    label       = label ?? t('curvepicker.default_label');
-    placeholder = placeholder ?? t('curvepicker.none');
-    const [curves, setCurves]     = useState([]);
-    const [sheetOpen, setSheetOpen] = useState(false);
-    const [awaiting,  setAwaiting]  = useState(false);
+    const [curves, setCurves]   = useState([]);
+    const [awaiting, setAwaiting] = useState(false);
     const baselineRef = useRef(null);
 
     async function load() {
@@ -81,21 +80,15 @@ export default function CurvePicker({
         if (v === ADD_CURVE) {
             baselineRef.current = newCurveId ?? null;
             setAwaiting(true);
-            setSheetOpen(false);
+            onClose?.();
             onCreateCurve?.();
             return;
         }
         onChange(v === NONE ? null : v);
-        setSheetOpen(false);
+        onClose?.();
     }
 
-    const nameOf = cid => curves.find(c => c.curve_cid === cid)?.name ?? cid;
     const selectedCurve = value ? curves.find(c => c.curve_cid === value) : null;
-
-    function handleEdit() {
-        const curve = curves.find(c => c.curve_cid === value);
-        if (curve) onEditCurve?.(curve);
-    }
 
     const options = [
         { value: NONE, label: t('curvepicker.none') },
@@ -103,68 +96,11 @@ export default function CurvePicker({
         ...newItemOption(ADD_CURVE, t('noun.curve'), !!onCreateCurve),
     ];
 
-    // Compact spread row matching sibling settings rows (offline tier, user
-    // override): title on the left, current selection + chevron on the right,
-    // tap opens the same selection sheet. Shows an edit pencil for the selected
-    // curve when onEditCurve is wired.
-    if (asRow) {
-        return (
-            <>
-                <div className="drawer-item drawer-item--spread" onClick={() => setSheetOpen(true)}>
-                    <span className="col gap-xs min-w-0">
-                        {/* Title, then the selected curve name, then its values —
-                            stacked so the name reads as the card's subtitle. */}
-                        <span className="dim">{label}</span>
-                        <span className="font-lg dim" style={{ textDecoration: 'underline' }}>{value ? nameOf(value) : placeholder}</span>
-                        {selectedCurve?.rows?.length > 0 && (
-                            <span className="font-sm">
-                                {selectedCurve.rows.map((r, i) => (
-                                    <span key={i} style={{ display: 'block' }}>{specLabel(r.from, settings, t)} → {r.value}%</span>
-                                ))}
-                            </span>
-                        )}
-                    </span>
-                    <span className="row">
-                        {value && onEditCurve && (
-                            <button className="btn btn-icon" title={t('curvepicker.edit')}
-                                onClick={e => { e.stopPropagation(); handleEdit(); }}><EditIcon /></button>
-                        )}
-                        <ForwardIcon />
-                    </span>
-                </div>
-                <BottomSheet open={sheetOpen} title={label} options={options}
-                    value={value ?? NONE} onSelect={handlePick} onClose={() => setSheetOpen(false)} />
-            </>
-        );
-    }
-
     return (
-        <div className="field">
-            <label className="font-lg dim">{label}</label>
-            <div className="row items-stretch gap-sm">
-                <button className="sheet-trigger flex-1" onClick={() => setSheetOpen(true)}>
-                    {value
-                        ? <span>{nameOf(value)}</span>
-                        : <span className="sheet-trigger-placeholder">{placeholder}</span>}
-                    <span className="sheet-trigger-arrow">▾</span>
-                </button>
-                {value && onEditCurve && (
-                    <button className="btn btn-icon" title={t('curvepicker.edit')} onClick={handleEdit}><EditIcon /></button>
-                )}
-            </div>
-
-            {/* Read-only preview of the selected curve's rows, so the values are
-                visible without opening the editor. */}
-            {selectedCurve?.rows?.length > 0 && (
-                <div className="font-sm dim mt-xs">
-                    {selectedCurve.rows.map((r, i) => (
-                        <div key={i}>{specLabel(r.from, settings, t)} → {r.value}%</div>
-                    ))}
-                </div>
-            )}
-
-            <BottomSheet open={sheetOpen} title={label} options={options}
-                value={value ?? NONE} onSelect={handlePick} onClose={() => setSheetOpen(false)} />
-        </div>
+        <>
+            {selectedCurve && renderRow?.(selectedCurve)}
+            <BottomSheet open={open} title={t('curvepicker.title')} options={options}
+                value={value ?? NONE} onSelect={handlePick} onClose={onClose} />
+        </>
     );
 }
