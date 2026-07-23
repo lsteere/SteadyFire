@@ -412,7 +412,8 @@ export function ModeGlyph({ mode, style }) {
     const url = getModeIcon(mode?.icon || mode?.name);
     if (!url) return null;
     return <span className="mode-btn-icon" aria-hidden="true"
-        style={{ '--mode-icon-url': `url("${url}")`, opacity: 1, ...style }} />;
+        style={{ '--mode-icon-url': `url("${url}")`, opacity: 1,
+            backgroundColor: 'var(--icon-color, var(--icon-default))', ...style }} />;
 }
 
 // Curated user/ icons offered in the mode icon picker → [{ name, url }] sorted.
