@@ -11,7 +11,7 @@
 //
 // Sections:
 //   Identity  — display name, email, privileges (read-only chips), timestamps
-//   Security  — Change Password (verifies current pw), Developer Mode, Sign Out
+//   Security  — Change Password (verifies current pw), Sign Out
 //
 // Change Password calls USER_CHANGE_PASSWORD, which re-verifies the CURRENT
 // password server-side before setting the new one — a hijacked session cannot
@@ -26,14 +26,14 @@ import { useState } from 'react';
 import { useUser }        from '../context/UserContext.js';
 import { useT }           from '../context/I18nContext.jsx';
 import { formatDateTime } from '../utils/helpers.js';
-import { COMMANDS, userCan, CAP } from '../../../shared/Shared.js';
+import { COMMANDS } from '../../../shared/Shared.js';
 import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
 import PasswordInput from './_passwordInput.jsx';
 
 export default function AccountPage({ open, send, onClose }) {
     const { t, tError }  = useT();
-    const { user, settings, updateSetting, onSignOut } = useUser();
+    const { user, settings, onSignOut } = useUser();
 
     // ── Change-password inline form ───────────────────────────────────────────
     const [pwOpen,   setPwOpen]   = useState(false);
@@ -178,24 +178,6 @@ export default function AccountPage({ open, send, onClose }) {
                             {t('account.password_changed')}
                         </div>
                     )}
-
-                    {/* Developer Mode — dev role only. Personal sub-switch that
-                        controls the Developer card on each device page. Lives here
-                        (not in Settings) because it is unlocked by a capability. */}
-                    {userCan(user, CAP.DEV_TOOLS) && <>
-                        <div className="drawer-divider" />
-                        <label className="drawer-item drawer-item--spread">
-                            <span>{t('settings.developer_mode')}</span>
-                            <span className="toggle-switch">
-                                <input
-                                    type="checkbox"
-                                    checked={s.developer_mode === 1}
-                                    onChange={e => updateSetting('developer_mode', e.target.checked ? 1 : 0)}
-                                />
-                                <span className="toggle-slider" />
-                            </span>
-                        </label>
-                    </>}
 
                     <div className="drawer-divider" />
 

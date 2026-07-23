@@ -20,8 +20,8 @@
 //   Quiet Hours End      time input  (quiet_end HH:MM)
 //   Notification Prefs   per-event/channel delivery matrix (cardNotificationPrefs)
 //
-// Account identity, password, Developer Mode, and Sign Out live on the
-// separate Account page (pageAccount.jsx), not here.
+// Account identity, password, and Sign Out live on the separate Account
+// page (pageAccount.jsx), not here. Developer Mode lives in Preferences below.
 //
 // Props:
 //   open     — whether the page is visible
@@ -31,6 +31,7 @@
 import { useState } from 'react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useUser }     from '../context/UserContext.js';
+import { userCan, CAP } from '../../../shared/Shared.js';
 import Header          from './_header.jsx';
 import BottomSheet     from './_bottomSheet.jsx';
 import CollapseCard    from './_collapseCard.jsx';
@@ -50,7 +51,7 @@ function getTimezoneOptions() {
 export default function UserSettingsPage({ open, send, onClose }) {
     useBodyScrollLock(open);
 
-    const { settings, updateSetting } = useUser();
+    const { user, settings, updateSetting } = useUser();
     const { t } = useT();
 
     const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -97,12 +98,12 @@ export default function UserSettingsPage({ open, send, onClose }) {
                     <div className="drawer-divider" />
 
                     <label className="drawer-item drawer-item--spread">
-                        <span>{t('settings.hide_modes')}</span>
+                        <span>{t('settings.show_modes')}</span>
                         <span className="toggle-switch">
                             <input
                                 type="checkbox"
-                                checked={s.hide_modes === 1}
-                                onChange={e => updateSetting('hide_modes', e.target.checked ? 1 : 0)}
+                                checked={s.hide_modes !== 1}
+                                onChange={e => updateSetting('hide_modes', e.target.checked ? 0 : 1)}
                             />
                             <span className="toggle-slider" />
                         </span>
@@ -199,8 +200,23 @@ export default function UserSettingsPage({ open, send, onClose }) {
                         </span>
                     </div>
 
-                    {/* Developer Mode moved to the Account page (pageAccount.jsx),
-                        grouped with the other capability-gated security controls. */}
+                    {/* Developer Mode — dev role only. Personal sub-switch that
+                        controls the Developer card on each device page; unlocked
+                        by the DEV_TOOLS capability. */}
+                    {userCan(user, CAP.DEV_TOOLS) && <>
+                        <div className="drawer-divider" />
+                        <label className="drawer-item drawer-item--spread">
+                            <span>{t('settings.developer_mode')}</span>
+                            <span className="toggle-switch">
+                                <input
+                                    type="checkbox"
+                                    checked={s.developer_mode === 1}
+                                    onChange={e => updateSetting('developer_mode', e.target.checked ? 1 : 0)}
+                                />
+                                <span className="toggle-slider" />
+                            </span>
+                        </label>
+                    </>}
                 </CollapseCard>
 
                 {/* ── Notifications ────────────────────────────────────── */}

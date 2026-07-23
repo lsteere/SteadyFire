@@ -214,7 +214,7 @@
   "settings.theme": "Theme",
   "settings.dark": "Dark",
   "settings.light": "Light",
-  "settings.hide_modes": "Hide Modes",
+  "settings.show_modes": "Show Modes",
   "settings.subsystem_monitor": "Subsystem Monitor on Home",
   "settings.quick_note_fab": "Quick Note Fab",
   "settings.temperature": "Temperature",
