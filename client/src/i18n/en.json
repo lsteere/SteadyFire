@@ -936,6 +936,8 @@
   "serverconfig.subsystems_title": "Subsystem Monitor",
   "serverconfig.sub_thread": "Thread",
   "serverconfig.sub_network": "Network",
+  "serverconfig.sub_wifi": "Wi-Fi",
+  "serverconfig.sub_wired": "Wired network",
   "serverconfig.sub_database": "Database",
   "serverconfig.state_up": "Up",
   "serverconfig.state_down": "Down",

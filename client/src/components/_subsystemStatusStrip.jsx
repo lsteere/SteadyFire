@@ -6,9 +6,10 @@
 // ============================================================================
 // Live health monitor on the Home page. Renders a "Subsystem Monitor" section
 // header (matching the page's other headers) followed by one icon per
-// connectivity subsystem (Matter, YoLink, Thread border router, Bluetooth,
-// Network, Database) placed directly on the page — like the mode buttons — each
-// with a small corner status pip.
+// connectivity subsystem (Network, Database, Bluetooth, Matter, Thread border
+// router, YoLink) placed directly on the page — like the mode buttons — each
+// with a small corner status pip. Display order is the server's: HealthMonitor
+// .SUBSYSTEMS is the ordered registry and we render what arrives, unsorted.
 //
 // Identity vs state are split across two channels so neither depends on the
 // other:
@@ -37,7 +38,7 @@ import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT }     from '../context/I18nContext.jsx';
 import {
-    ProtoBadge, ThreadBadge,
+    ProtoBadge, ThreadBadge, WifiIcon,
     BluetoothIcon, DatabaseIcon, NetworkIcon,
     ICON_SIZE_LG,
 } from '../utils/Icons.jsx';
@@ -61,12 +62,22 @@ const STATES = {
 // size prop off the shared ICON_SIZE_LG constant.
 const ICON_PX = ICON_SIZE_LG;
 
-// Subsystem identity icon. Every one is now a line-art glyph sized to the large
+// Subsystem identity icon. Every one is a line-art glyph sized to the large
 // token and coloured through currentColor (--icon-color), so the protocol badges
 // sit uniformly beside the generic ones.
-function SubsystemIcon({ subKey }) {
+//
+// Network is the one subsystem whose icon depends on live detail. The probe is a
+// gateway ping, which passes over either medium, so a fixed icon would imply a
+// link type nobody verified. On WiFi it shows the actual signal — reusing the
+// same banded WifiIcon the device rows use, so one RSSI scale covers the app —
+// and on wired (or when the medium/RSSI can't be read) it falls back to the
+// neutral network glyph. Its title is suppressed because the row labels itself.
+function SubsystemIcon({ subKey, detail }) {
     switch (subKey) {
-        case 'network':       return <NetworkIcon   size={ICON_PX} />;
+        case 'network':
+            return detail?.link === 'wifi' && detail.rssi != null
+                ? <WifiIcon rssi={detail.rssi} size={ICON_PX} title={null} />
+                : <NetworkIcon size={ICON_PX} />;
         case 'database':      return <DatabaseIcon  size={ICON_PX} />;
         case 'bluetooth':     return <BluetoothIcon size={ICON_PX} />;
         case 'matter':        return <ProtoBadge protocol="Matter" size={ICON_PX} />;
@@ -109,6 +120,20 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
         yolink:        { name: 'YoLink',                       onClick: onOpenYoLink },
     };
 
+    // Network names the medium it actually measured, and its strength on WiFi,
+    // so the label answers "what is this checking?" rather than leaving it to
+    // the icon. Everything else is a fixed name. Falls back to the generic
+    // "Network" until the first probe reports, or if the medium is unreadable.
+    const nameOf = (key, detail) => {
+        if (key !== 'network') return META[key]?.name ?? key;
+        if (detail?.link === 'wired') return t('serverconfig.sub_wired');
+        if (detail?.link === 'wifi') {
+            const wifi = t('serverconfig.sub_wifi');
+            return detail.rssi == null ? wifi : `${wifi} ${detail.rssi} dBm`;
+        }
+        return META.network.name;
+    };
+
     return (
         <>
             {/* Section header — same treatment as the page's other headers. */}
@@ -122,8 +147,9 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                     <span className="dim font-sm">{t('common.loading')}</span>
                 )}
 
-                {subsystems?.map(({ key, state }) => {
+                {subsystems?.map(({ key, state, detail }) => {
                     const meta = META[key] ?? { name: key };
+                    const name = nameOf(key, detail);
                     const s    = STATES[state] ?? STATES.not_configured;
                     const clickable = typeof meta.onClick === 'function';
                     return (
@@ -133,8 +159,8 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                             tabIndex={clickable ? 0 : undefined}
                             onClick={clickable ? meta.onClick : undefined}
                             onKeyDown={clickable ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); meta.onClick(); } }) : undefined}
-                            aria-label={`${meta.name}: ${t(`serverconfig.state_${state}`)}`}
-                            title={`${meta.name} — ${t(`serverconfig.state_${state}`)}`}
+                            aria-label={`${name}: ${t(`serverconfig.state_${state}`)}`}
+                            title={`${name} — ${t(`serverconfig.state_${state}`)}`}
                             style={{
                                 position: 'relative',
                                 display: 'inline-flex',
@@ -143,7 +169,7 @@ export default function SubsystemStatusStrip({ open, send, onOpenMatter, onOpenY
                                 cursor: clickable ? 'pointer' : 'default',
                             }}
                         >
-                            <SubsystemIcon subKey={key} />
+                            <SubsystemIcon subKey={key} detail={detail} />
                             <span
                                 aria-hidden="true"
                                 className="status-pip"

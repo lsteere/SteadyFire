@@ -12,17 +12,19 @@
 // status strip reads getStatus() from here, so a dot on screen can never
 // disagree with the alert that fired for the same subsystem.
 //
-// Subsystems (see SUBSYSTEMS):
-//   matter         — connection to matterjs-server (adapter isConnected).
-//   yolink         — YoLink cloud MQTT link (adapter isConnected; not_configured
-//                    when the adapter isn't enabled).
-//   border_router  — Thread border router; delegated to Matter (OTBR service),
-//                    keeping the Thread-specific detail inside Matter.js.
+// Subsystems, in SUBSYSTEMS order — host resources first, then the protocols:
+//   network        — LAN reachability (ping the default gateway). Also reports
+//                    which medium the default route runs over, and the RSSI
+//                    when that is WiFi, as getStatus() `detail`.
+//   database       — SQL adapter connection.
 //   bluetooth      — host BLE adapter powered (the transport Matter/other
 //                    protocols commission over); host resource, not protocol
 //                    -specific, so probed here rather than in an adapter.
-//   network        — Pi LAN/WiFi reachability (ping the default gateway).
-//   database       — SQL adapter connection.
+//   matter         — connection to matterjs-server (adapter isConnected).
+//   border_router  — Thread border router; delegated to Matter (OTBR service),
+//                    keeping the Thread-specific detail inside Matter.js.
+//   yolink         — YoLink cloud MQTT link (adapter isConnected; not_configured
+//                    when the adapter isn't enabled).
 //
 // Only `alerting` subsystems fire Notification.fireSystem (network,
 // border_router have seeded system alerts). The rest are status-only: they
@@ -38,9 +40,10 @@
 // local speaker still announces it.
 // ============================================================================
 
-import { exec }      from 'child_process';
-import { promisify } from 'util';
-import { log }       from '../../../shared/Utils.js';
+import { exec }            from 'child_process';
+import { promisify }       from 'util';
+import { promises as fsp } from 'fs';
+import { log }             from '../../../shared/Utils.js';
 
 const execAsync = promisify(exec);
 
@@ -48,12 +51,12 @@ export class HealthMonitor {
     // Ordered registry — also the display order of the status strip.
     // alerting=true subsystems fire Notification.fireSystem on transitions.
     static SUBSYSTEMS = [
-        { key: 'matter',        alerting: false },
-        { key: 'yolink',        alerting: false },
-        { key: 'border_router', alerting: true  },
-        { key: 'bluetooth',     alerting: false },
         { key: 'network',       alerting: true  },
         { key: 'database',      alerting: false },
+        { key: 'bluetooth',     alerting: false },
+        { key: 'matter',        alerting: false },
+        { key: 'border_router', alerting: true  },
+        { key: 'yolink',        alerting: false },
     ];
 
     constructor(app) {
@@ -71,6 +74,10 @@ export class HealthMonitor {
         for (const { key } of HealthMonitor.SUBSYSTEMS) {
             this._status[key] = { failures: 0, down: false, configured: true };
         }
+
+        // Medium + signal behind the default route, refreshed by the network
+        // probe. Null until the first check completes.
+        this._Network_Link = null;
     }
 
     start() {
@@ -173,6 +180,12 @@ export class HealthMonitor {
     // Ordered subsystem states for the UI. Derives a display state from the
     // debounce fields: not_configured > down > degraded (in the debounce
     // window) > up.
+    //
+    // `detail` is optional per-subsystem identity the UI needs to draw the
+    // subsystem honestly — today only network carries it (which medium, and the
+    // RSSI on WiFi). It is deliberately NOT folded into `state`: the pip means
+    // reachability for every subsystem alike, so a weak-but-working link stays
+    // `up` and its strength is carried by the icon instead.
     getStatus() {
         return HealthMonitor.SUBSYSTEMS.map(({ key }) => {
             const s = this._status[key];
@@ -181,7 +194,9 @@ export class HealthMonitor {
             else if (s.down)         state = 'down';
             else if (s.failures > 0) state = 'degraded';
             else                     state = 'up';
-            return { key, state };
+            const Row = { key, state };
+            if (key === 'network' && this._Network_Link) Row.detail = this._Network_Link;
+            return Row;
         });
     }
 
@@ -200,13 +215,18 @@ export class HealthMonitor {
 
     // True if the default gateway answers a ping; false if no route or no reply.
     async _isNetworkReachable() {
-        let gateway = this.App.config?.health?.gateway ?? null;
-        if (!gateway) {
-            try {
-                const { stdout } = await execAsync('ip route show default');
-                gateway = stdout.match(/default via (\S+)/)?.[1] ?? null;
-            } catch { gateway = null; }
-        }
+        const Route = await this._readDefaultRoute();
+
+        // Record what the route actually runs over, so the status surface can
+        // name and draw the medium it measured instead of implying a link type
+        // nobody verified. Refreshed every cycle: a host that fails over from
+        // wired to WiFi re-reports on the next poll.
+        this._Network_Link = await this._readLink(Route.iface);
+
+        // A configured gateway overrides the discovered one as the ping target,
+        // but the route is still read above — that's where the interface, and
+        // therefore the medium, comes from.
+        const gateway = this.App.config?.health?.gateway ?? Route.gateway;
         if (!gateway) return false;   // no default route → network is down
 
         try {
@@ -215,6 +235,49 @@ export class HealthMonitor {
         } catch {
             return false;
         }
+    }
+
+    // Gateway + the interface carrying it, from one `ip route` call. Reading
+    // both together means the medium is decided by the route in use rather than
+    // by guessing at interface names.
+    async _readDefaultRoute() {
+        try {
+            const { stdout } = await execAsync('ip route show default');
+            return {
+                gateway: stdout.match(/default via (\S+)/)?.[1] ?? null,
+                iface:   stdout.match(/\bdev (\S+)/)?.[1]       ?? null,
+            };
+        } catch {
+            return { gateway: null, iface: null };
+        }
+    }
+
+    // Link medium for `iface`, plus signal strength when it is wireless. Both
+    // come from files the kernel already publishes — no extra package, no root:
+    //   /sys/class/net/<iface>/wireless  exists only for wireless interfaces.
+    //   /proc/net/wireless               one row per wireless interface, whose
+    //                                    `level` column is the live RSSI in dBm
+    //                                    (" wlan0: 0000  64.  -46.  -256 ...").
+    // A wireless interface whose RSSI can't be read reports rssi: null rather
+    // than a zero reading, so the UI falls back to the neutral icon instead of
+    // claiming no signal.
+    async _readLink(iface) {
+        if (!iface) return { link: null, rssi: null, iface: null };
+
+        try { await fsp.access(`/sys/class/net/${iface}/wireless`); }
+        catch { return { link: 'wired', rssi: null, iface }; }
+
+        let rssi = null;
+        try {
+            const table = await fsp.readFile('/proc/net/wireless', 'utf8');
+            const row   = table.split('\n').find(l => l.trim().startsWith(`${iface}:`));
+            // Columns: iface | status | link | level | noise — the kernel writes
+            // each with a trailing dot, which parseInt stops at.
+            const level = parseInt(row?.trim().split(/\s+/)[3], 10);
+            if (Number.isFinite(level)) rssi = level;
+        } catch { /* wext compat file absent — the medium is still known */ }
+
+        return { link: 'wifi', rssi, iface };
     }
 
     // Host BLE adapter readiness, via BlueZ. `bluetoothctl show` runs unprivileged

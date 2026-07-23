@@ -322,7 +322,9 @@ const _PROTOCOL_RADIO = { YoLink: 'LoRa' };
 // WifiIcon — signal-strength indicator mapping RSSI (dBm) to one of four glyphs.
 // The band table is chosen by protocol so LoRa isn't judged on WiFi thresholds.
 // Identity-row sibling of BatteryIndicator; defaults to ICON_SIZE.
-export function WifiIcon({ rssi, protocol, size = ICON_SIZE }) {
+// `title` defaults to the RSSI readout; pass null where the caller already
+// labels the icon (a nested title would mask the outer one on hover).
+export function WifiIcon({ rssi, protocol, size = ICON_SIZE, title }) {
     if (rssi == null) return null;
     const n = Number(rssi);
     const radio = _PROTOCOL_RADIO[protocol] ?? 'WiFi';
@@ -330,7 +332,10 @@ export function WifiIcon({ rssi, protocol, size = ICON_SIZE }) {
     const glyph = band?.[1] ?? 'WifiZero';    // below the weakest band → no signal
     const tone = band ? band[2] : 'danger';   // weakest band and no-signal stroke danger
     return (
-        <span title={`${radio} RSSI: ${n} dBm`} style={{ display: 'flex' }}>
+        <span
+            title={title === undefined ? `${radio} RSSI: ${n} dBm` : (title ?? undefined)}
+            style={{ display: 'flex' }}
+        >
             <Glyph d={_d(glyph)} size={size} strokeWidth={_STROKE} tone={tone} />
         </span>
     );
