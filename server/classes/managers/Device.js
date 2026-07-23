@@ -633,6 +633,9 @@ export class Device {
             // hold-indicator row without re-deriving the default: true for the toggle
             // latch and every timed window, false only for Off.
             override_engages_hold:   this.App.DeviceService.overrideEngagesHold(s.user_override_seconds ?? null),
+            // The resolved global default (seconds), so the client can name it in
+            // the "Use default (…)" row/option without knowing server config.
+            override_default_seconds: this.App.DeviceService.defaultOverrideSeconds(),
             override_indicator_cid:  s.override_indicator_cid ?? null,
             override_indicator_type: s.override_indicator_type ?? 'cluster',
             level_curve_cid,

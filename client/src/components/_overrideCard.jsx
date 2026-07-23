@@ -130,10 +130,18 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
 
     // ---- Display values -----------------------------------------------------
     const overrideSecs  = service?.user_override_seconds ?? null;
-    const overrideLabel = (() => {
-        const p = OVERRIDE_PRESETS.find(x => x.value === overrideSecs);
-        return p ? t(p.key) : t('detail.override_minutes', { n: Math.round(overrideSecs / 60) });
-    })();
+    // Preset label for a concrete seconds value (never null — the "Use default"
+    // preset is handled separately so its resolved value can be shown in parens).
+    const presetLabel = (secs) => {
+        const p = OVERRIDE_PRESETS.find(x => x.value === secs);
+        return p ? t(p.key) : t('detail.override_minutes', { n: Math.round(secs / 60) });
+    };
+    // "Use default (30 min)" / "Use default (Off)" — the resolved global default
+    // rides along on the service as override_default_seconds (server-projected),
+    // named with the same preset labels so the two can never disagree.
+    const defaultSecs      = service?.override_default_seconds ?? 0;
+    const useDefaultLabel  = `${t('detail.override_use_default')} (${presetLabel(defaultSecs)})`;
+    const overrideLabel    = overrideSecs === null ? useDefaultLabel : presetLabel(overrideSecs);
 
     // Candidate hold indicators: every on/off service in the system. Labels come
     // from the centralized location-aware resolver so a service with no user-set
@@ -247,7 +255,7 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
                 title={t('behaviors.override_when_manual')}
                 options={OVERRIDE_PRESETS.map(p => ({
                     value: p.value === null ? USE_DEFAULT : p.value,
-                    label: t(p.key),
+                    label: p.value === null ? useDefaultLabel : t(p.key),
                 }))}
                 value={overrideSecs === null ? USE_DEFAULT : overrideSecs}
                 onSelect={v => {

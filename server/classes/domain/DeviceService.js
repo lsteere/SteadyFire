@@ -865,6 +865,13 @@ export class DeviceService {
         return this.app.config?.user_override_default_seconds ?? 0;
     }
 
+    /** Public accessor for the global override default (seconds), so the service
+     *  POJO can project it and the client's "Use default (…)" label can name the
+     *  resolved value without re-deriving the fallback. */
+    defaultOverrideSeconds() {
+        return this._defaultOverrideSeconds();
+    }
+
     /**
      * Does a per-service override value engage a hold — i.e. is it indicator-worthy?
      * Resolves "Use default" (null) against the global default, matching
