@@ -11,7 +11,6 @@
 //   open      — whether the page is visible
 //   send      — WebSocket send function
 //   onClose    — called when the page is dismissed
-//   connStatus — connection status enum (drives the connection notice)
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, canRun }    from '../../../shared/Shared.js';
@@ -19,7 +18,6 @@ import { OFFLINE_TIERS }       from '../utils/helpers.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from './_page.jsx';
 import ModalConfirm            from './_modalConfirm.jsx';
-import ConnectionNotice        from './_connectionNotice.jsx';
 import BottomSheet             from './_bottomSheet.jsx';
 import SwipeRow           from './_swipeRow.jsx';
 import CollapseCard            from './_collapseCard.jsx';
@@ -229,7 +227,7 @@ function advancedFromConfig(c) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function ServerConfigPage({ open, send, onClose, connStatus, onOpenMatter, onOpenYoLink, onOpenSpecialDates, onOpenSecurityPolicy, onOpenDeviceCatalog, navGuardRef, active }) {
+export default function ServerConfigPage({ open, send, onClose, onOpenMatter, onOpenYoLink, onOpenSpecialDates, onOpenSecurityPolicy, onOpenDeviceCatalog, navGuardRef, active }) {
     const { user } = useUser();
     const { t } = useT();
 
@@ -816,8 +814,6 @@ export default function ServerConfigPage({ open, send, onClose, connStatus, onOp
 
     return (
         <Page open={open} title={t('serverconfig.title')} onClose={onClose}>
-            <ConnectionNotice status={connStatus} />
-
             <main className="card-grid">
 
                 {loading && (

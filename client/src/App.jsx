@@ -1596,7 +1596,6 @@ export default function App() {
                         open
                         send={send}
                         onClose={popPage}
-                        connStatus={connStatus}
                         onOpenMatter={() => pushPage({ page: 'matter_config' })}
                         onOpenYoLink={() => pushPage({ page: 'yolink_config' })}
                         onOpenSpecialDates={openSpecialDates}
@@ -1638,7 +1637,6 @@ export default function App() {
                         open
                         send={send}
                         onClose={popPage}
-                        connStatus={connStatus}
                         adapterInfo={adapterInfo}
                         navGuardRef={navGuardRef}
                         active={active}
@@ -1651,7 +1649,6 @@ export default function App() {
                         open
                         send={send}
                         onClose={popPage}
-                        connStatus={connStatus}
                         navGuardRef={navGuardRef}
                         active={active}
                     />

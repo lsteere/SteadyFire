@@ -273,6 +273,7 @@
     --z-card-menu:   400;    /* card kebab menu — sits above the FAB      */
     --z-modal:       1000;
     --z-sheet:       1100;   /* bottom sheet — can open from a modal      */
+    --z-conn-notice: 1150;   /* connection banner — over any page or modal */
     --z-toast:       1200;   /* transient notifications — above everything */
 
     /* --icon-size / --icon-size-sm are injected at boot by applyIconSizeVars()
@@ -1535,8 +1536,27 @@ header h1 {
 
 /* Connection status block shown under the header during startup / reconnect.
    Does not unmount the underlying UI — the user keeps seeing their last
-   page with cached data while the socket comes back. */
+   page with cached data while the socket comes back.
+
+   Mounted once at app level, but pinned rather than left in flow: every pushed
+   page is a full-screen fixed layer at --z-page, so an in-flow banner is only
+   ever visible on Home and buried everywhere else. Fixed + above the page layer
+   makes it show on whatever is on top, with no page having to opt in — a new
+   page cannot forget it. It sits above modals and sheets too, since those are
+   exactly the moments a user is about to act on a server that isn't answering,
+   and below the toast, which stays the top-most surface.
+
+   Anchored to --sticky-card-top: the measured height of the live header
+   (published on :root by _header.jsx), so the banner tucks under whichever
+   header is showing — the app bar on Home, the page bar on a pushed page —
+   without hardcoding either. It overlays the top of the page content rather
+   than displacing it; pages are fixed layers, so there is nothing to push. */
 .connection-notice {
+    position: fixed;
+    top: var(--sticky-card-top, 48px);
+    left: 0;
+    right: 0;
+    z-index: var(--z-conn-notice);
     display: flex;
     flex-direction: column;
     align-items: center;

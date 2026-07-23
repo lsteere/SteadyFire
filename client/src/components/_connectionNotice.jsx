@@ -12,6 +12,12 @@
 //   server-unreachable → network is up but the server isn't answering
 //
 // The status enum is produced by useWebSocket's onStatus callback.
+//
+// Mount this ONCE, at app level — .connection-notice pins itself above the page
+// layer (see index.css), so the single instance shows over whatever page, modal
+// or sheet is on top. Pages must not render their own: three config pages used
+// to, back when the app-level banner was in flow and therefore buried under
+// every pushed page, and a second copy now just double-draws the same message.
 
 import { useT } from '../context/I18nContext.jsx';
 

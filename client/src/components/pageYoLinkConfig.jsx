@@ -19,13 +19,11 @@
 //   open       — whether the page is visible
 //   send       — WebSocket send function
 //   onClose    — called when the page is dismissed
-//   connStatus — connection status enum (drives the connection notice)
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
 import Header                  from './_header.jsx';
-import ConnectionNotice        from './_connectionNotice.jsx';
 import ModalConfirm            from './_modalConfirm.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import { useT }                from '../context/I18nContext.jsx';
@@ -52,7 +50,7 @@ function SectionError({ msg }) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function YoLinkConfigPage({ open, send, onClose, connStatus, navGuardRef, active }) {
+export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, active }) {
     const { t } = useT();
     useBodyScrollLock(open);
 
@@ -180,8 +178,6 @@ export default function YoLinkConfigPage({ open, send, onClose, connStatus, navG
     return (
         <div className="drawer-container--fullscreen">
             <Header title={t('yolink.title')} onClose={onClose} />
-
-            <ConnectionNotice status={connStatus} />
 
             <main className="card-grid">
 

@@ -13,14 +13,12 @@
 //   open        — whether the page is visible
 //   send        — WebSocket send function
 //   onClose     — called when the page is dismissed
-//   connStatus  — connection status enum (drives the connection notice)
 //   adapterInfo — live adapter status from ADAPTER_INFO_UPDATED events
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
 import Header                  from './_header.jsx';
-import ConnectionNotice        from './_connectionNotice.jsx';
 import ModalConfirm            from './_modalConfirm.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import { useT }                from '../context/I18nContext.jsx';
@@ -82,7 +80,7 @@ function SaveRow({ dirty, saving, onSave, restarting }) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function MatterConfigPage({ open, send, onClose, connStatus, adapterInfo, navGuardRef, active }) {
+export default function MatterConfigPage({ open, send, onClose, adapterInfo, navGuardRef, active }) {
     const { t } = useT();
     useBodyScrollLock(open);
 
@@ -294,8 +292,6 @@ export default function MatterConfigPage({ open, send, onClose, connStatus, adap
     return (
         <div className="drawer-container--fullscreen">
             <Header title={t('matter.title')} onClose={onClose} />
-
-            <ConnectionNotice status={connStatus} />
 
             <main className="card-grid">
 
