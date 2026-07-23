@@ -496,12 +496,12 @@ export class DeviceService {
             return false;
         }
 
-        const { new_value, display_name, hot_value } = Resolved_Values;
+        const { new_value, display_name, hot_value, is_active } = Resolved_Values;
 
         const old_value = Cluster.getAttribute(attribute_id);
         if (old_value === new_value) return { old_value: new_value, new_value };
 
-        Cluster.applyResolvedValue(attribute_id, new_value, display_name, hot_value);
+        Cluster.applyResolvedValue(attribute_id, Resolved_Values);
 
         log(this.app, 'INFO', 'DeviceService.processAttributeChange',
             `${cluster_cid}  attr=${attribute_id}  ` +
@@ -518,6 +518,7 @@ export class DeviceService {
             new_value,
             display_name,
             hot_value: hot_value ?? null,
+            is_active: is_active ?? null,
             cluster_system_name,
             attribute_system_name,
         });

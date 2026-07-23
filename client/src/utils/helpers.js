@@ -830,7 +830,7 @@ export function extractSetupCode(raw) {
 //      system_name to avoid overwriting the display value when a secondary
 //      attribute (e.g. FeatureMap) changes on the same cluster.
 export function applyClusterStateToNodes(nodes, data, parsed) {
-    const { display_name, new_value, hot_value, cluster_system_name, attribute_system_name } = data;
+    const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name } = data;
     const { node_cid, cluster_cid, attribute_id } = parsed;
 
     return nodes.map(node => {
@@ -856,6 +856,7 @@ export function applyClusterStateToNodes(nodes, data, parsed) {
                     value:         new_value,
                     display_value: display_name ?? String(new_value ?? ''),
                     hot_value:     hot_value ?? null,
+                    is_active:     is_active ?? null,
                 };
             }),
         }));
@@ -889,7 +890,7 @@ export function applyClusterStateToNodes(nodes, data, parsed) {
 //   2. Primary attribute on one of this device's services — matched by
 //      cluster_cid and system_name.
 export function applyClusterStateToDevices(devices, data, parsed) {
-    const { display_name, new_value, hot_value, cluster_system_name, attribute_system_name, last_changed } = data;
+    const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name, last_changed } = data;
     const { node_cid, cluster_cid, endpoint_cid, attribute_id } = parsed;
 
     return devices.map(device => {
@@ -925,6 +926,7 @@ export function applyClusterStateToDevices(devices, data, parsed) {
                         value:         new_value,
                         display_value: display_name ?? String(new_value ?? ''),
                         hot_value:     hot_value ?? null,
+                        is_active:     is_active ?? null,
                         // The changed attribute carries its OWN change time, so the
                         // card's timestamp tracks the attribute it's shown beside.
                         last_changed:  last_changed ?? attr.last_changed ?? null,
@@ -943,7 +945,7 @@ export function applyClusterStateToDevices(devices, data, parsed) {
 //   2. Primary attribute — targets only the specific endpoint, matched by
 //      cluster_cid and system_name.
 export function applyClusterStateToEndpoints(endpoints, data, parsed) {
-    const { display_name, new_value, hot_value, cluster_system_name, attribute_system_name, last_changed } = data;
+    const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name, last_changed } = data;
     const { node_cid, cluster_cid, endpoint_cid } = parsed;
 
     return endpoints.map(ep => {
@@ -968,6 +970,7 @@ export function applyClusterStateToEndpoints(endpoints, data, parsed) {
                     value:         new_value,
                     display_value: display_name ?? String(new_value ?? ''),
                     hot_value:     hot_value ?? null,
+                    is_active:     is_active ?? null,
                     // Per-attribute change time — keeps a shown value paired with
                     // the moment that exact attribute changed.
                     last_changed:  last_changed ?? attr.last_changed ?? null,

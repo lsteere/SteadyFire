@@ -1072,7 +1072,7 @@ export class SyncService {
                 // Store resolved value if dict entry exists, otherwise store raw value.
                 // Always store so every attribute is visible in console/UI.
                 if (result !== null) {
-                    Cluster.applyResolvedValue(attribute_id, result.new_value, result.display_name, result.hot_value);
+                    Cluster.applyResolvedValue(attribute_id, result);
                 } else {
                     Cluster.setAttribute(attribute_id, raw_value);
                 }

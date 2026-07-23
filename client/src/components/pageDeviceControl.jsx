@@ -316,7 +316,9 @@ function WritableAttrRow({ attr, dirtyValue, offline, onAttrChange, onAttrSave, 
 
 // ── ClusterSection ────────────────────────────────────────────────────────────
 
-function ClusterSection({ cluster, dirtyAttrs, offline, onAttrChange, onAttrSave, onAttrCancel, onCommand }) {
+// Exported so per-device-type control components (controls/) can render the
+// clusters they don't handle specially without duplicating this.
+export function ClusterSection({ cluster, dirtyAttrs, offline, onAttrChange, onAttrSave, onAttrCancel, onCommand }) {
     return (
         <div className={styles.cluster}>
             <div className={`${styles.clusterName} font-sm`}>{formatPascalCase(cluster.system_name) ?? `Cluster ${cluster.cluster_id}`}</div>
@@ -420,7 +422,7 @@ export default function DeviceControlPage({ open, node_cid, endpoint_cid, connec
                                 if (attr.attribute_id !== attribute_id) return attr;
                                 // Don't overwrite a user's in-progress edit
                                 if (dirtyAttrsRef.current[attr.attribute_cid] !== undefined) return attr;
-                                return { ...attr, value: data.new_value };
+                                return { ...attr, value: data.new_value, is_active: data.is_active ?? null };
                             }),
                         };
                     }),

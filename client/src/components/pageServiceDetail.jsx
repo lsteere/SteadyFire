@@ -750,7 +750,7 @@ export default function ServiceDetailPage({
                 type:       a.type ?? null,
             })));
     const onOffTimerAttr    = supportsOnOffActions(targetPrimaryAttr?.system_name) ? targetPrimaryAttr : null;
-    const timerDeviceIsOn  = onOffTimerAttr?.hot_value === 1 || onOffTimerAttr?.value === 1;
+    const timerDeviceIsOn  = onOffTimerAttr?.is_active === true;
     // Default to flipping the current state, but honour an explicit user choice
     // so they can force ON or OFF regardless of the present state.
     const timerAction      = timerActionOverride ?? (timerDeviceIsOn ? 'off' : 'on');
@@ -805,7 +805,7 @@ export default function ServiceDetailPage({
 
     // First OnOff cluster across all services — drives the action-bar power button.
     const primaryOnOff = serviceRows.find(r => r.onOffAttr)?.onOffAttr ?? null;
-    const isOn         = primaryOnOff?.hot_value === 1 || primaryOnOff?.value === 1;
+    const isOn         = primaryOnOff?.is_active === true;
 
     // Events are already scoped by the server (per active tab endpoint).
 
@@ -989,7 +989,7 @@ export default function ServiceDetailPage({
                                         <div style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 'var(--space-2xl)' }}>
                                             <LevelSlider
                                                 levelAttr={levelAttr}
-                                                online={online && (onOffAttr ? onOffAttr.hot_value === 1 || onOffAttr.value === 1 : true)}
+                                                online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
                                                 send={send}
                                             />
                                         </div>

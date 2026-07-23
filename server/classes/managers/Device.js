@@ -521,7 +521,7 @@ export class Device {
 
             // One payload entry per attribute — shape is identical for attr 0
             // and the extras; only the role flags differ per attribute.
-            const buildEntry = (attrDef, value, display_name, hot_value) => ({
+            const buildEntry = (attrDef, value, display_name, hot_value, is_active) => ({
                 cluster_cid:         cl.cluster_cid,
                 cluster_id:          cl.cluster_id,
                 cluster_system_name,
@@ -542,7 +542,11 @@ export class Device {
                 max_value:           attrDef.max_value ?? null,
                 value,
                 display_value:       display_name ?? String(value ?? ''),
+                // hot_value drives VISUALS only (icon variant, bright/dim text);
+                // is_active is the logical on/off. They usually agree — never
+                // assume they must.
                 hot_value,
+                is_active:           is_active ?? null,
             });
 
             // Primary attribute entry — only when the cluster actually exposes
@@ -550,7 +554,8 @@ export class Device {
             // have no primary attr but still carry telemetry extras below.
             if (cl.hasPrimaryAttribute() && primaryAttrDef?.name) {
                 result.push(buildEntry(primaryAttrDef,
-                    cl.getPrimaryAttribute(), cl.getPrimaryDisplayName(), cl.getPrimaryHotValue()));
+                    cl.getPrimaryAttribute(), cl.getPrimaryDisplayName(), cl.getPrimaryHotValue(),
+                    cl.getPrimaryActive()));
             }
 
             // Extra attributes: every non-primary attribute the service exposes
@@ -566,7 +571,8 @@ export class Device {
                 const value = cl.getAttribute(attrDef.attribute_id);
                 if (value == null) continue;
                 result.push(buildEntry(attrDef,
-                    value, cl.getDisplayName(attrDef.attribute_id), cl.getHotValue(attrDef.attribute_id)));
+                    value, cl.getDisplayName(attrDef.attribute_id), cl.getHotValue(attrDef.attribute_id),
+                    cl.getActiveState(attrDef.attribute_id)));
             }
         }
 

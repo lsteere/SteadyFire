@@ -44,7 +44,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // have one by design (a kit is a viewport, not a controllable unit).
     const isMemberContainer = device.is_group || device.is_kit;
     const primaryOnOff    = isMemberContainer ? null : (services.find(s => s.onOffAttr)?.onOffAttr ?? null);
-    const isOn            = primaryOnOff?.hot_value === 1 || primaryOnOff?.value === 1;
+    const isOn            = primaryOnOff?.is_active === true;
     const bridgeStatus = device.is_bridge ? (online ? t('status.online') : t('status.offline')) : null;
     const serviceEpCids = services.map(s => s.svc.endpoint_cid);
 

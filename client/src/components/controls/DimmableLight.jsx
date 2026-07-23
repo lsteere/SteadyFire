@@ -9,7 +9,7 @@
 // LevelControl cluster  — brightness slider (server resolves wire value → %)
 // Everything else       — generic ClusterSection fallback
 
-import { ClusterSection } from '../formatDeviceControl.jsx';
+import { ClusterSection } from '../pageDeviceControl.jsx';
 import { levelToPercent, percentToLevel } from '../../utils/level.js';
 
 function findCluster(service, system_name) {
@@ -29,7 +29,9 @@ export default function DimmableLightControl({
     const onOffAttr    = findAttr(onOffCluster, 'OnOff');
     const levelAttr    = findAttr(levelCluster, 'CurrentLevel');
 
-    const isOn = onOffAttr?.value === true || onOffAttr?.value === 1;
+    // is_active, never value: value is the resolved internal label ('On'/'Off'),
+    // and never hot_value, which is a display flag a device type may invert.
+    const isOn = onOffAttr?.is_active === true;
     const pct  = levelAttr?.value ?? 0;  // server resolves 0-254 → 0-100%
 
     const dirtyLevel = dirtyAttrs[levelAttr?.attribute_cid];

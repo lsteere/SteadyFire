@@ -42,7 +42,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     const { t } = useT();
 
     const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
-    const isOn = onOffAttr?.hot_value === 1 || onOffAttr?.value === 1;
+    const isOn = onOffAttr?.is_active === true;
 
     // Value line — identical in both modes: brightness % (for dimmables) +
     // last-changed time, coloured by on/off. (A sensor's reading is shown on

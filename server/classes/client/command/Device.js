@@ -479,6 +479,7 @@ export function deviceHandlers(app) {
                         attribute_id:  attr.attribute_id,
                         value:         attr.value,
                         hot_value:     attr.hot_value ?? null,
+                        is_active:     attr.is_active ?? null,
                         display_value: attr.display_value ?? String(attr.value),
                     });
                 }

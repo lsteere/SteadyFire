@@ -46,9 +46,16 @@ export class Cluster {
         this._displayNames = new Map();
 
         // Hot state values for attributes, keyed by attribute_id.
-        // null = cluster doesn't drive icon state; 1 = hot (on/open); 0 = cold (off/closed).
+        // null = cluster doesn't drive icon state; 1 = hot; 0 = cold.
+        // VISUAL ONLY — see _activeStates for the logical on/off.
         // Populated by ValueResolver at sync time and on live attribute changes.
         this._hotValues = new Map();
+
+        // Logical active states for attributes, keyed by attribute_id.
+        // true = on/open/engaged; false = off/closed; null = not a toggle.
+        // This — never _hotValues — answers "is this service on?".
+        // Populated by ValueResolver at sync time and on live attribute changes.
+        this._activeStates = new Map();
     }
 
     // ========================================================================
@@ -80,17 +87,24 @@ export class Cluster {
     /**
      * Apply a fully-resolved attribute value in one call.
      * Used by both the startup sync path (SyncService) and the live update
-     * path (DeviceService) so the three stores stay in sync.
+     * path (DeviceService) so the four stores stay in sync.
      *
-     * @param {number}      attribute_id
-     * @param {*}           new_value    - Resolved internal value
-     * @param {string|null} display_name - Human-readable label (null = leave unchanged)
-     * @param {number|null} hot_value    - Icon state (1 = hot, 0 = cold, null = stateless)
+     * Takes the ValueResolver result whole rather than field by field, so a new
+     * resolved facet costs nothing at the call sites.
+     *
+     * @param {number} attribute_id
+     * @param {object} Resolved_               - ValueResolver.resolve() result
+     * @param {*}            Resolved_.new_value    - Resolved internal value
+     * @param {string|null}  Resolved_.display_name - Human-readable label (null = leave unchanged)
+     * @param {number|null}  Resolved_.hot_value    - Icon state (1 = hot, 0 = cold, null = stateless)
+     * @param {boolean|null} Resolved_.is_active    - Logical on/off (null = not a toggle)
      */
-    applyResolvedValue(attribute_id, new_value, display_name, hot_value) {
+    applyResolvedValue(attribute_id, Resolved_ = {}) {
+        const { new_value, display_name, hot_value, is_active } = Resolved_;
         this.Attributes.set(attribute_id, new_value);
         if (display_name != null) this._displayNames.set(attribute_id, display_name);
         this._hotValues.set(attribute_id, hot_value ?? null);
+        this._activeStates.set(attribute_id, is_active ?? null);
     }
 
     /**
@@ -134,6 +148,19 @@ export class Cluster {
     }
 
     /**
+     * Get the logical active state for an attribute — the answer to "is this
+     * on?". Returns null when the attribute is not a toggle, or has not been
+     * resolved yet.
+     * @param {number} attribute_id
+     * @returns {boolean|null} true = on/open, false = off/closed, null = not a toggle
+     */
+    getActiveState(attribute_id) {
+        return this._activeStates.has(attribute_id)
+            ? this._activeStates.get(attribute_id)
+            : null;
+    }
+
+    /**
      * Check if this cluster has a specific attribute.
      * @param {number} attribute_id - Raw attribute ID
      * @returns {boolean}
@@ -156,6 +183,7 @@ export class Cluster {
     getPrimaryAttribute()   { return this.getAttribute(0); }
     getPrimaryDisplayName() { return this.getDisplayName(0); }
     getPrimaryHotValue()    { return this.getHotValue(0); }
+    getPrimaryActive()      { return this.getActiveState(0); }
     hasPrimaryAttribute()   { return this.hasAttribute(0); }
 
     /** attribute_id 65532 — the universal Matter FeatureMap attribute */

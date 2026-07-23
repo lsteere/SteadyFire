@@ -114,9 +114,10 @@ export class ValueResolver {
             }
         }
 
-        // Ensure hot_value is always present. Mapped/bitmap paths set it explicitly;
+        // Ensure hot_value and is_active are always present. The mapped/bitmap
+        // paths set hot_value explicitly and the mapped path sets is_active;
         // all other categories default to null here.
-        return { hot_value: null, ...Resolved };
+        return { hot_value: null, is_active: null, ...Resolved };
     }
 
     // ========================================================================
@@ -138,7 +139,7 @@ export class ValueResolver {
      * @param {object} Attribute_     - Row from attribute_dict (includes .type)
      * @param {*}      raw_value      - Wire value from adapter
      * @param {number} endpoint_type_id
-     * @returns {{ new_value: *, display_name: string }}
+     * @returns {{ new_value: *, display_name: string, hot_value: number|null, is_active: boolean|null }}
      */
     _resolveMapped(Attribute_, raw_value, endpoint_type_id = 0) {
 
@@ -189,7 +190,38 @@ export class ValueResolver {
             return { new_value: raw_value, display_name: String(raw_value) };
         }
 
-        return { new_value: Cad.internal_value, display_name: Cad.internal_value, hot_value: Cad.hot_value ?? null };
+        return {
+            new_value:    Cad.internal_value,
+            display_name: Cad.internal_value,
+            hot_value:    Cad.hot_value ?? null,
+            is_active:    this._isActiveState(Attribute_, Cad),
+        };
+    }
+
+    /**
+     * Is this resolved value the LOGICALLY ACTIVE state (on / open / engaged)?
+     *
+     * The single place the wire-level truthiness convention is interpreted.
+     * cluster_adapter_dict.inbound_value carries whatever the protocol sends for
+     * that attribute — overwhelmingly enum ordinals ('0', '1', '2', '4' …) that
+     * mean nothing on their own ('1' on cluster 769 attribute 2 is LampFailure).
+     * Only mapped BOOLEAN attributes speak the true/false convention, so only
+     * they get a verdict; everything else is null ("not a toggle"). A protocol
+     * that one day sends '1'/'0' for a boolean widens the test HERE, not at each
+     * consumer.
+     *
+     * Deliberately separate from hot_value, which is purely VISUAL. The two
+     * coincide for nearly every value, but not by definition: a water valve is
+     * logically active when Open, while Closed is the state that warrants the
+     * hot icon. Anything asking "is this on?" must read this, never hot_value.
+     *
+     * @param {object} Attribute_ - Row from attribute_dict (.type, .value_category)
+     * @param {object} Cad        - Matched cluster_adapter_dict row
+     * @returns {boolean|null} true = active, false = inactive, null = not a toggle
+     */
+    _isActiveState(Attribute_, Cad) {
+        if (Attribute_.type !== 'boolean' || Attribute_.value_category !== 'mapped') return null;
+        return Cad.inbound_value === 'true';
     }
 
     // ========================================================================

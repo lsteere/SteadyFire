@@ -858,12 +858,16 @@ export class YoLink extends ProtocolAdapter {
      * actually goes on the wire (a static On/Off result) instead of an inverted
      * Toggle YoLink can't perform. Unknown state defaults to On. The protocol-
      * neutral level-curve swap is applied by DeviceService after this returns.
+     *
+     * Reads getPrimaryActive() — the LOGICAL state — never hot_value, which is
+     * a display flag a device type is free to invert (a valve shows its hot icon
+     * when Closed while still being logically active when Open).
      */
     resolveCommand(cluster_cid, command_name, value = null, initiated_by = null) {
         const { cluster_id } = parseId(cluster_cid);
         if (cluster_id === 6 && command_name === 'Toggle') {
             const Cluster = this.app.DeviceService.getCluster?.(cluster_cid);
-            const isOn    = Cluster?.getPrimaryHotValue?.() === 1;
+            const isOn    = Cluster?.getPrimaryActive?.() === true;
             return { cluster_cid, command_name: isOn ? 'Off' : 'On', value: null };
         }
         return { cluster_cid, command_name, value };

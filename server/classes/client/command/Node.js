@@ -373,6 +373,10 @@ export function nodeHandlers(app) {
                             type:         ad.type ?? null,
                             precision:    ad.precision ?? null,
                             value:        currentValue,
+                            // Logical on/off for mapped booleans (null = not a
+                            // toggle). value is the resolved internal label
+                            // ('On' / 'Open'), so it can't answer this itself.
+                            is_active:    cl.getActiveState(attribute_id),
                             min_value,
                             max_value,
                             is_nullable:  !!ad.is_nullable,
