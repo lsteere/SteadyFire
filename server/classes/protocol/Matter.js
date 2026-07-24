@@ -593,10 +593,15 @@ export class Matter extends ProtocolAdapter {
      */
     async pingNode(node_id) {
         try {
+            // A ping to an OFFLINE node is expected to fail — that is the whole
+            // point of the probe. Mark it quiet so the error response logs at
+            // DEBUG (not ERROR) and doesn't fire the System Error alert on every
+            // periodic recheck; this method already owns the failure (WARN +
+            // return false).
             await this.sendCommand('read_attribute', {
                 node_id: this._wireNodeId(node_id),
                 attribute_path: `0/${Matter.CLUSTER.BASIC_INFO}/0`
-            });
+            }, { quiet: true });
             return true;
         } catch (error) {
             log(this.app, 'WARN', 'Matter.pingNode',
