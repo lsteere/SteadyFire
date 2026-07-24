@@ -1,0 +1,398 @@
+# Commissionable Device Discovery — Design
+
+Status: **SPEC — not started**
+Roadmap item: CLAUDE.md → Upcoming → "Commission via device broadcast"
+
+---
+
+## 1. Goal
+
+Today adding a Matter device is a cold start: the user opens the commission modal
+and must produce a setup code before the system shows any sign of the device.
+This project makes the server **watch for devices that are advertising themselves
+as commissionable** and surface them as "waiting to be added", with the device
+already identified by brand and type.
+
+**Non-goal: this does not remove the setup code.** The setup passcode is the
+shared secret for the SPAKE2+/PASE handshake and is never present in the
+advertisement. No controller — ours, Apple, Google, Alexa — can commission
+without it. What discovery removes is the *hunting*: the system finds and names
+the device, and the user confirms rather than searches.
+
+The genuine wins:
+
+- **Multi-admin sharing.** A device already commissioned elsewhere with an open
+  commissioning window advertises with `CM=2` and shows up reliably. This is the
+  most tedious flow to do by hand today.
+- **Devices already on the LAN** (Ethernet, and WiFi devices that are already
+  networked).
+- **Identification before pairing** — brand + product + type, instead of a blank
+  code box.
+- **Pre-flight validation** — "that code doesn't match anything we can see"
+  beats a 60-second commissioning timeout.
+
+---
+
+## 2. What the middleware gives us
+
+matterjs-server already exposes `discover_commissionable_nodes`. Per device it
+returns:
+
+| Field | Use |
+|---|---|
+| `vendor_id`, `product_id` | brand + product identity |
+| `device_name` (`DN`) | device's own advertised name, often empty |
+| `device_type` (`DT`) | Matter device type id → resolvable to a friendly name |
+| `long_discriminator` (`D`) | needed to commission this specific device |
+| `commissioning_mode` (`CM`) | 1 = standard, 2 = open commissioning window |
+| `pairing_hint` / `pairing_instruction` | "press the button 3 times" |
+| `addresses`, `port` | reachability |
+| `instance_name` | stable-ish identity for de-duplication |
+
+`get_vendor_names` maps vendor ids to brand names. Matter device types resolve
+through the dictionary we already load — `Dictionaries.getEndpointTypeName('Matter', device_type)`
+([Dictionaries.js:86](../server/classes/storage/Dictionaries.js#L86)). **No new
+naming logic is needed** — reuse both.
+
+### 2.1 Three upstream constraints (verified in matterjs-server source)
+
+1. **mDNS only.** The discovery call passes `{ onIpNetwork: true }`. A
+   factory-fresh WiFi or Thread device advertises over BLE until it joins a
+   network, so it will **not** appear. Full coverage needs the BLE path
+   (`packages/ble-proxy` / `ProxyBleScanner`), which is the same road as the
+   Android BLE proxy project. **Out of scope here.**
+
+2. **One device per scan.** The handler does `result[result.length - 1]` and
+   returns that single entry wrapped in an array, with a comment blaming stale
+   discovery results not being cleared upstream. A true "here are all 3 waiting
+   devices" list needs a patch to matterjs-server. We peg a tested version
+   already, so this is within our control — but it is a separate decision, and
+   this design works around it (§4.3).
+
+3. **One-shot 3-second scan**, not a live subscription. "Always looking" means
+   we poll.
+
+---
+
+## 3. Architecture
+
+Discovery is **not** a Matter concept — YoLink and future protocols have their
+own notion of an unpaired device in range. So the polling, accumulation and
+client surface are protocol-agnostic, and only the scan itself lives in the
+adapter.
+
+```
+Discovery (manager, App.Discovery)      ← poll loop, seen-set, broadcast
+   └── adapter.discoverCommissionable()  ← optional capability
+         ├── Matter.js   → discover_commissionable_nodes   (this project)
+         └── YoLink.js   → not implemented, returns []      (future)
+```
+
+### 3.1 `ProtocolAdapter.discoverCommissionable()`
+
+New **optional** capability on the base class
+([ProtocolAdapter.js](../server/classes/protocol/ProtocolAdapter.js)).
+
+Unlike the sync/runtime methods, this one **returns `[]` rather than throwing**.
+The base-class convention of throwing exists so integration gaps surface at
+startup, but discovery is genuinely optional per protocol — a protocol with no
+concept of "unpaired device in range" is complete without it. Document that
+distinction in the header comment so the exception is deliberate, not an
+oversight.
+
+```js
+/**
+ * OPTIONAL capability — protocols that can see devices which are not yet
+ * paired override this. Returning [] means "this protocol cannot see
+ * unpaired devices", which is a valid, complete implementation.
+ * @returns {Promise<Array<Discovered_Device>>}
+ */
+async discoverCommissionable() { return []; }
+```
+
+### 3.2 `Matter.discoverCommissionable()`
+
+Lives in [Matter.js](../server/classes/protocol/Matter.js), next to
+`commissionWithCode()` (~L1285). Calls
+`this.sendCommand('discover_commissionable_nodes', {})` and maps the wire
+payload to the agnostic POJO below. **Raw wire objects never leave the adapter**
+(CLAUDE.md invariant).
+
+Vendor names come from a lazily-built cache of `get_vendor_names`, refreshed at
+most once per server run — vendor ids are static.
+
+**Guards — skip the scan and return `[]` when:**
+- `isConnected()` is false (no point, and it would block on the 60s timeout);
+- a commissioning operation is in flight (`_commissioning` flag set by
+  `commissionWithCode`) — do not run an mDNS browse across an active PASE.
+
+### 3.3 `Discovered_Device` (protocol-agnostic POJO)
+
+```js
+{
+    discovery_id:        'Matter:<instance_name>',  // stable key for dedupe
+    protocol:            'Matter',
+    display_name:        'Eve Motion Sensor',       // resolved, never null
+    vendor_name:         'Eve Systems',             // via get_vendor_names
+    product_id:          8194,
+    type_name:           'Occupancy Sensor',        // via getEndpointTypeName
+    is_open_window:      false,                     // CM === 2
+    pairing_instruction: 'Press the button 3 times',
+    pairing_hint:        4,
+    first_seen:          1753200000000,
+    last_seen:           1753200060000,
+    protocol_ref:        { /* opaque — adapter round-trips this */ }
+}
+```
+
+`protocol_ref` carries the Matter-specific bits the adapter needs to commission
+this device later (long discriminator, addresses, port). Nothing outside
+`Matter.js` may read it. This keeps `long_discriminator` — a Matter concept —
+from leaking into the manager, the commands, or the client.
+
+`display_name` is resolved server-side with a deterministic fallback chain:
+`device_name` → `"<vendor_name> <type_name>"` → `type_name` → `"Unknown device"`.
+Note this names a *discovered candidate*, not a service; it does not conflict
+with the "server never auto-names services" rule — nothing is persisted.
+
+### 3.4 `Discovery` manager — `server/classes/managers/Discovery.js`
+
+Modelled directly on [HealthMonitor.js](../server/classes/managers/HealthMonitor.js),
+which is the established polling-manager pattern: `start()` / `stop()` /
+`reload()`, an immediate first run so the UI is truthful within seconds of boot,
+config-driven interval, and `setInterval` with a swallowed rejection.
+
+```js
+export class Discovery {
+    static DEFAULT_POLL_SECONDS = 60;
+    static STALE_SCANS          = 3;   // misses before a device is dropped
+
+    constructor(app) { this.App = app; this._SEEN = new Map(); ... }
+
+    start()   // immediate scan, then setInterval
+    stop()
+    reload()  // re-read config, re-arm  → wire into Config._reloadLiveSettings
+    getSeen() // array, newest first, dismissed entries filtered out
+    dismiss(discovery_id)
+}
+```
+
+**Scan cycle** — for every adapter that is enabled and connected, call
+`discoverCommissionable()`, then merge results into `this._SEEN`.
+
+### 3.5 Accumulation — the workaround for constraint #2
+
+Because a scan returns at most one device, the seen-set is **accumulated across
+scans** rather than replaced:
+
+- A returned device is upserted by `discovery_id`; `last_seen` is stamped, and
+  `misses` resets to 0.
+- Every entry **not** returned this cycle increments `misses`.
+- An entry is dropped at `misses >= STALE_SCANS` (3 misses ≈ 3 minutes at the
+  default interval).
+
+This surfaces multiple waiting devices over successive scans instead of
+flip-flopping between them. It is explicitly a workaround; if the upstream patch
+lands, the merge simplifies to a full replace and `STALE_SCANS` goes away.
+
+**Consequence to accept:** with two devices waiting, both appear within ~2
+scans, but a device that has genuinely gone away lingers for up to 3 minutes.
+That is the right trade — a stale "waiting" card is harmless, a flickering one
+is not.
+
+### 3.6 Suppressing our own devices
+
+`CM=2` means an open commissioning window — which includes windows **we opened
+ourselves** when sharing one of our devices to another ecosystem. Those must not
+appear as "waiting to be added".
+
+Phase 1 rule: `Matter.js` records the discriminator of any window it opens via
+`open_commissioning_window` and filters matching discoveries for the window's
+lifetime. Devices already in our fabric that were re-opened by *another*
+controller are not reliably identifiable from the advertisement alone — see
+Open Question 3. Every card is dismissible, which bounds the damage.
+
+### 3.7 Commands, events, authz
+
+New commands in [Shared.js](../shared/Shared.js) alongside `MATTER_COMMISSION`:
+
+| Command | Capability | Purpose |
+|---|---|---|
+| `discovery.list` | `device.manage` | current waiting set |
+| `discovery.dismiss` | `device.manage` | hide one until it reappears |
+
+Handlers go in a new `server/classes/client/command/Discovery.js` (protocol-agnostic,
+so **not** in `command/Matter.js`).
+
+`discovery.list` is gated at `device.manage` rather than a read capability
+deliberately — a pairable device in the house is not something to advertise to
+every account tier.
+
+New event: `DISCOVERY_CHANGED: 'discovery.changed'`, broadcast via
+`app.broadcastEvent()` **only when the seen-set actually changes** (an add or a
+drop — not on every scan, and not on `last_seen` refresh). The client re-fetches
+on receipt; the payload carries no device data.
+
+**Migration `0007_seed_discovery_commands.sqlite.sql`** adds the two
+`authz_command` rows. Migrations already applied are immutable — do not edit
+`0002_seed`.
+
+### 3.8 Config
+
+```json
+"discovery": {
+    "enabled": true,
+    "poll_seconds": 60
+}
+```
+
+Added to `config.example.json` next to the `health` block. Default **on** —
+an mDNS browse once a minute on a home LAN is cheap, and a feature that only
+works after you find the setting is a feature most users never see.
+
+Wire `this.App.Discovery?.reload()` into `Config._reloadLiveSettings()`
+([Config.js:116](../server/classes/Config.js#L116)) so interval changes apply
+without a restart, matching `health` and `telemetry`. Surface the toggle and
+interval in the Server Config → Advanced card.
+
+---
+
+## 4. Client
+
+### 4.1 Where it appears
+
+A **"New Devices"** section on **both**
+[pageHome.jsx](../client/src/components/pageHome.jsx) and
+[pageDevices.jsx](../client/src/components/pageDevices.jsx) (decided
+2026-07-22), rendered only when the set is non-empty so it costs nothing in the
+normal case.
+
+Home carries it because the whole point of passive discovery is that the system
+tells you — a notification you must navigate to in order to receive is not a
+notification, and Home is where the user lands. Devices carries it because that
+is where someone goes once they have *decided* to add something, and will look
+for it there.
+
+To keep that from becoming two implementations, the section is **one reusable
+component** — `_discoverySection.jsx` wrapping `cardDiscovered.jsx` — consumed by
+both pages with no page-specific logic. Both render the same seen-set from the
+same `discovery.list` fetch held in App.jsx; neither page fetches its own.
+
+It is its **own section**, not a member of Current Issues. Current Issues means
+"something you own is broken"; a device waiting to be paired is neither owned
+nor broken, and folding them together dilutes both. Order on Home: Current
+Issues first (breakage outranks opportunity), then New Devices, then the
+favourited routines and devices. On Devices it sits at the top of the list.
+
+### 4.2 `cardDiscovered.jsx`
+
+Follows the `cardXXX.jsx` convention (`cardDevice`, `cardAlert`, …).
+
+Each card shows `display_name`, a `vendor_name · type_name` subline,
+`pairing_instruction` when present, and a primary **Add** action. A secondary
+dismiss action removes it from the set until it disappears and returns.
+
+**Status colour:** these cards are informational, not a fault. Use the neutral
+card with no `data-status` tint, and carry the meaning in an icon plus the
+section header. Do not introduce a new status value, and do not signal state by
+red-vs-green — if a tint is wanted later, `warning` (amber) is the only
+appropriate existing value; `error` (red) is reserved for real faults.
+
+Grep for an existing class before adding any CSS — `.card`, `.drawer-item`,
+`.drawer-item--spread`, `.grid-section-header`, `.font-lg`/`.font-md` cover this
+layout as-is, per the Current Issues section it mirrors.
+
+### 4.3 Add flow (Phase 1)
+
+**Add** opens the existing commission modal
+([_modalCommission.jsx](../client/src/components/_modalCommission.jsx)) exactly
+as the ＋ entry does today, passing the discovered device through so the modal
+can show *which* device is being added and validate the entered code's
+discriminator against `protocol_ref` before firing.
+
+`MATTER_COMMISSION` and `commissionWithCode()` are **unchanged**. The new
+surface is two read-ish commands and a card. See §6 for the alternative.
+
+### 4.4 Live updates
+
+`DISCOVERY_CHANGED` joins the event switch in
+[App.jsx](../client/src/App.jsx) (~L518) and re-fetches `discovery.list`. New
+i18n keys go in `en.json` **only** — `es.json` is machine-generated.
+
+---
+
+## 5. Phasing
+
+| Phase | Scope | Depends on |
+|---|---|---|
+| **1** | Everything above: adapter capability, Discovery manager, commands, card, config knob | nothing — ships on stock matterjs-server |
+| **1b** | `commission_on_network`: enter the 8-digit PIN only, no QR/11-digit code | Phase 1 |
+| **2** | Patch matterjs-server to return all discovered nodes; simplify the merge | fork/upstream decision |
+| **3** | BLE discovery for factory-fresh WiFi/Thread devices | BLE proxy project |
+
+---
+
+## 6. Decisions to confirm
+
+1. **Commissioning path** — DECIDED: stay on `commission_with_code` for Phase 1.
+
+   Correcting an earlier framing: `commission_on_network` is **not** a keystroke
+   saving. Consumer labels print the QR plus the 11-digit manual pairing code; a
+   bare 8-digit passcode is rarely printed separately, because the manual code
+   already encodes it. "Type 8 digits instead of 11" is mostly not an option the
+   user has.
+
+   The real argument for `commission_on_network` is **targeting precision**.
+   `commission_with_code` carries the full 12-bit discriminator when the user
+   scans a QR, but only the **4-bit short discriminator** when they type the
+   11-digit manual code — 16 possible values, so two units of the same model in
+   pairing mode at once can collide. `commission_on_network` lets us supply the
+   12-bit long discriminator we already have from the advertisement, regardless
+   of how the user supplied the secret. Worth doing in 1b for that reason, not
+   for typing.
+
+2. **Upstream patch** — STILL OPEN; re-check after the 1.3.0 upgrade.
+
+   Constraint #2 caps this at roughly one newly-surfaced device per minute.
+   Acceptable for a home, and §3.5's accumulation hides it.
+
+   Before deciding to patch: the installed middleware is **1.2.6**, upstream
+   stable is **1.3.0**. Re-read `ControllerCommandHandler.handleDiscovery()`
+   after upgrading — the `result[result.length - 1]` truncation may already be
+   fixed there, which would moot this decision and let the accumulation logic
+   collapse to a plain replace.
+
+3. **Foreign open windows** — DECIDED: show them, labelled "Shared from another
+   system".
+
+   Correcting §3.6's original wording: these are **not** indistinguishable from
+   a virgin device. The `CM` TXT record separates them cleanly —
+   `CM=1` is the device's own basic commissioning window (factory-fresh or
+   freshly reset), `CM=2` is an Enhanced Commissioning Method window opened by an
+   administrator, which means the device is **already commissioned to someone
+   else**. So the label is reliable, not a guess.
+
+   The card branches on `is_open_window` (§3.3): `CM=1` reads as a new device,
+   `CM=2` reads as shared from another system, with its action worded to match
+   ("Add" vs "Accept share" — final wording at build time). The one case still
+   needing suppression is a `CM=2` window **we** opened ourselves, which §3.6
+   already handles.
+
+---
+
+## 7. Verification
+
+Server-side, without hardware:
+
+- `discovery.list` returns `[]` with Matter disabled, and does not throw.
+- With `matter.enabled=false`, `Discovery.start()` is a no-op — no timer, no log
+  spam.
+- Killing matterjs-server mid-poll must not produce an unhandled rejection or
+  block the interval (the `isConnected()` guard should short-circuit first).
+- `Config` patch of `discovery.poll_seconds` re-arms the timer without restart.
+- Migration 0007 applies cleanly and `Commands.auditPolicy()` reports no drift
+  (every new handler has a policy row).
+
+With hardware — a factory-reset Matter device on Ethernet or an open
+commissioning window from another ecosystem is the cheapest real test; a
+Thread/WiFi virgin device will **not** appear and that is expected, not a bug.
