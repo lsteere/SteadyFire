@@ -140,6 +140,38 @@ export class ProtocolAdapter {
     }
 
     // ========================================================================
+    // COMMISSIONABLE DISCOVERY (concrete — no-op default)
+    // ========================================================================
+
+    /**
+     * OPTIONAL capability — a protocol that can see devices which are in range
+     * but not yet paired (advertising themselves as commissionable) overrides
+     * this. Returning [] means "this protocol has no notion of an unpaired
+     * device in range", which is a valid, COMPLETE implementation.
+     *
+     * This is the one interface method that deliberately does NOT throw. The
+     * throwing convention elsewhere exists so a protocol that forgets a
+     * mandatory sync/runtime method fails loudly at integration time. Discovery
+     * is genuinely optional per protocol, so the absence of an override is
+     * correctness, not a gap — hence a no-op default rather than a throw.
+     *
+     * App.Discovery polls this across every enabled adapter and merges the
+     * results. Raw protocol wire objects must never leave the adapter: return
+     * the protocol-agnostic Discovered_Device shape, hiding any protocol-only
+     * fields (e.g. a Matter long discriminator) inside the opaque protocol_ref.
+     *
+     * @returns {Promise<object[]>} Array of Discovered_Device POJOs:
+     *   {
+     *     discovery_id, protocol, display_name, vendor_name, product_id,
+     *     type_name, is_open_window, pairing_instruction, pairing_hint,
+     *     protocol_ref
+     *   }
+     */
+    async discoverCommissionable() {
+        return [];
+    }
+
+    // ========================================================================
     // LIFECYCLE
     // ========================================================================
 

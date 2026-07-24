@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// DISCOVERY
+// ============================================================================
+// Watches for devices advertising themselves as commissionable ("waiting to be
+// added") and holds the current set for the client to render. Mounted on
+// App.Discovery.
+//
+// Protocol-agnostic by design: the poll loop, accumulation, and broadcast live
+// here; only the scan itself is protocol-specific and lives in each adapter's
+// discoverCommissionable() (base returns [] — an optional capability). Adapters
+// are enumerated by name, the same way HealthMonitor does — there is no generic
+// adapter registry, and the call is polymorphic, so no protocol knowledge
+// leaks into this manager.
+//
+// Two upstream realities shape the design (see design/Discovery_Design.md):
+//   - matterjs-server's scan is mDNS only and returns AT MOST ONE device per
+//     call. To surface multiple waiting devices we ACCUMULATE across scans
+//     rather than replace: a device lingers until it has been missed
+//     STALE_SCANS times in a row. A stale "waiting" card is harmless; a
+//     flickering one is not.
+//   - The scan is one-shot, not a subscription, so "always looking" = polling.
+//
+// DISCOVERY_CHANGED is broadcast ONLY when the visible set actually changes (an
+// add, a drop, or a dismiss) — never on a bare last_seen refresh — and carries
+// no device data; the client re-fetches discovery.list on receipt.
+// ============================================================================
+
+import { EVENTS } from '../../../shared/Shared.js';
+import { log }    from '../../../shared/Utils.js';
+
+export class Discovery {
+    static DEFAULT_POLL_SECONDS = 60;
+    static STALE_SCANS          = 3;   // consecutive misses before a device drops
+
+    constructor(app) {
+        this.App = app;
+
+        const cfg = app.config?.discovery ?? {};
+        this._enabled = cfg.enabled !== false;   // default ON
+        this._pollMs  = (cfg.poll_seconds ?? Discovery.DEFAULT_POLL_SECONDS) * 1000;
+        this._timer   = null;
+
+        // discovery_id -> { device, first_seen, last_seen, misses }
+        this._SEEN = new Map();
+        // discovery_ids the user hid; cleared when the device disappears and
+        // returns, or ages out of _SEEN entirely.
+        this._DISMISSED = new Set();
+    }
+
+    // Adapters that MIGHT see unpaired devices in range. Absent/null adapters
+    // (e.g. Matter opted out) filter out. base.discoverCommissionable() returns
+    // [] so a protocol with no such notion is harmless to include.
+    _sources() {
+        return [this.App.Matter, this.App.YoLink].filter(Boolean);
+    }
+
+    start() {
+        if (this._timer) return;
+        if (!this._enabled) {
+            log(this.App, 'INFO', 'Discovery', 'Disabled by config — not started');
+            return;
+        }
+        // No discovery-capable adapter present → no timer, no log spam.
+        if (this._sources().length === 0) {
+            log(this.App, 'INFO', 'Discovery', 'No discovery-capable adapter — not started');
+            return;
+        }
+        // Immediate first scan so the UI is truthful within seconds of boot.
+        this._scan().catch(() => {});
+        this._timer = setInterval(() => this._scan().catch(() => {}), this._pollMs);
+        log(this.App, 'INFO', 'Discovery', `Started — polling every ${this._pollMs / 1000}s`);
+    }
+
+    stop() {
+        if (this._timer) {
+            clearInterval(this._timer);
+            this._timer = null;
+        }
+    }
+
+    // Re-read config and re-arm. Wired into Config._reloadLiveSettings so an
+    // enable/interval edit applies without a restart. The seen-set is preserved.
+    reload() {
+        this.stop();
+        const cfg = this.App.config?.discovery ?? {};
+        this._enabled = cfg.enabled !== false;
+        this._pollMs  = (cfg.poll_seconds ?? Discovery.DEFAULT_POLL_SECONDS) * 1000;
+        this.start();
+    }
+
+    // ========================================================================
+    // SCAN CYCLE
+    // ========================================================================
+
+    async _scan() {
+        const now      = Date.now();
+        const returned = [];
+
+        for (const adapter of this._sources()) {
+            try {
+                const list = await adapter.discoverCommissionable();
+                if (Array.isArray(list)) returned.push(...list);
+            } catch (err) {
+                // A scan failure for one protocol must not stall the loop or the
+                // other adapters. The adapter already guards connected/in-flight.
+                log(this.App, 'DEBUG', 'Discovery',
+                    `${adapter.protocol} scan failed: ${err?.message ?? err}`);
+            }
+        }
+
+        let changed      = false;
+        const seenThisRun = new Set();
+
+        for (const device of returned) {
+            if (!device?.discovery_id) continue;
+            seenThisRun.add(device.discovery_id);
+
+            const existing = this._SEEN.get(device.discovery_id);
+            if (existing) {
+                existing.device    = device;   // refresh descriptive fields
+                existing.last_seen = now;
+                existing.misses    = 0;
+            } else {
+                this._SEEN.set(device.discovery_id,
+                    { device, first_seen: now, last_seen: now, misses: 0 });
+                changed = true;
+            }
+            // NB: do NOT clear a dismissal here. "Dismiss until it disappears and
+            // returns" means a dismissal must survive continuous re-returns — the
+            // matterjs-server stale-discovery cache re-returns a device on every
+            // scan, so clearing on re-return would instantly undo the dismiss. A
+            // dismissal is cleared only when the entry actually ages out below
+            // (the true disappear→return cycle), so a genuinely returning device
+            // gets a fresh, undismissed entry.
+        }
+
+        // Age out entries not returned this cycle.
+        for (const [id, entry] of this._SEEN) {
+            if (seenThisRun.has(id)) continue;
+            entry.misses += 1;
+            if (entry.misses >= Discovery.STALE_SCANS) {
+                this._SEEN.delete(id);
+                this._DISMISSED.delete(id);
+                changed = true;
+            }
+        }
+
+        if (changed) this._broadcast();
+    }
+
+    _broadcast() {
+        // Payload carries no device data — the client re-fetches discovery.list.
+        this.App.broadcastEvent?.(EVENTS.DISCOVERY_CHANGED, {});
+    }
+
+    // ========================================================================
+    // PUBLIC SURFACE (read by discovery.list / discovery.dismiss)
+    // ========================================================================
+
+    // Current waiting set, newest first, dismissed entries filtered out.
+    getSeen() {
+        return [...this._SEEN.values()]
+            .filter(e => !this._DISMISSED.has(e.device.discovery_id))
+            .sort((a, b) => b.first_seen - a.first_seen)
+            .map(e => ({ ...e.device, first_seen: e.first_seen, last_seen: e.last_seen }));
+    }
+
+    // Hide one device until it disappears and returns. Returns false for an
+    // unknown/already-gone id so the handler can report honestly.
+    dismiss(discovery_id) {
+        if (!this._SEEN.has(discovery_id)) return false;
+        if (this._DISMISSED.has(discovery_id)) return true;
+        this._DISMISSED.add(discovery_id);
+        this._broadcast();
+        return true;
+    }
+}

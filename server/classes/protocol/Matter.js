@@ -65,6 +65,7 @@ const _MATTERJS_ENV_FILE = path.resolve(
 
 export class Matter extends ProtocolAdapter {
     static TIMEOUT_MS         = 60000;   // command round-trip (commissioning can be slow)
+    static FABRIC_IPS_TTL_MS  = 5 * 60 * 1000;  // rebuild the fabric-node IP set at most every 5 min
     static CONNECT_TIMEOUT_MS = 10000;   // WS handshake to a local matterjs-server — must fail
                                          // fast so a hung server doesn't stall each reconnect
                                          // (or boot) for a full command-timeout cycle.
@@ -146,6 +147,22 @@ export class Matter extends ProtocolAdapter {
         // and getClusterList(). Cleared at the start of each sync cycle.
         // Raw matterjs-server node objects never leave this class.
         this._SYNC_CACHE = new Map();  // node_id (number) -> Raw_Node
+
+        // Set while a commissionWithCode() round-trip is in flight. discovery
+        // scans short-circuit on it: a commissionable browse must not run across
+        // an active PASE handshake (harmless over mDNS today, but the guard is
+        // the real safeguard once BLE discovery shares the one radio).
+        this._commissioning = 0;
+
+        // Lazy per-run cache of get_vendor_names ({ vendorId: name }). Vendor ids
+        // are static, so this is fetched at most once and reused for every scan.
+        this._vendorNames = null;
+
+        // Cached IP set of nodes already in our fabric, used to suppress stale
+        // commissionable adverts of devices we already have (see
+        // discoverCommissionable / _getFabricNodeIps). Rebuilt on a TTL.
+        this._fabricIps   = null;   // Set<string> | null
+        this._fabricIpsAt = 0;      // ms of last successful build
     }
 
     // ========================================================================
@@ -1289,7 +1306,173 @@ export class Matter extends ProtocolAdapter {
 
     async commissionWithCode(setup_code) {
         log(this.app, 'INFO', 'Matter.commissionWithCode', `Commissioning with code: ${setup_code}`);
-        return await this.sendCommand('commission_with_code', { code: setup_code });
+        this._commissioning = 1;
+        try {
+            return await this.sendCommand('commission_with_code', { code: setup_code });
+        } finally {
+            this._commissioning = 0;
+        }
+    }
+
+    // ========================================================================
+    // COMMISSIONABLE DISCOVERY (mDNS browse — Phase 1)
+    // ========================================================================
+
+    /**
+     * Scan for Matter devices advertising themselves as commissionable and map
+     * them to the protocol-agnostic Discovered_Device shape App.Discovery
+     * consumes. Raw wire objects never leave this method.
+     *
+     * Guards return [] (never throw — see ProtocolAdapter.discoverCommissionable):
+     *   - not connected: a scan would just block on the command timeout;
+     *   - mid-commission: never browse across an active PASE.
+     *
+     * Upstream note: matterjs-server's discover_commissionable_nodes is mDNS
+     * only ({ onIpNetwork: true }) and returns at most one device per call.
+     * App.Discovery accumulates across scans to surface multiple waiting
+     * devices — this method just reports whatever this scan saw.
+     *
+     * @returns {Promise<object[]>}
+     */
+    async discoverCommissionable() {
+        if (!this.isConnected() || this._commissioning) return [];
+
+        let Raw_List;
+        try {
+            Raw_List = await this.sendCommand('discover_commissionable_nodes', {}, { quiet: true });
+        } catch (err) {
+            log(this.app, 'DEBUG', 'Matter.discoverCommissionable', `Scan failed: ${err?.message ?? err}`);
+            return [];
+        }
+        if (!Array.isArray(Raw_List) || Raw_List.length === 0) return [];
+
+        // Suppress stale adverts of devices ALREADY in our fabric. matterjs-server's
+        // chip cache keeps returning a device we just paired as commissionable
+        // (constraint #2), so filter any advert whose IP matches a fabric node's IP —
+        // it is not "waiting to be added". Sticky dismiss is the backstop for the rare
+        // case where the device's IP changed (DHCP) after commissioning. This is
+        // Matter-specific (get_node_ip_addresses), so it lives here, not in the
+        // protocol-agnostic Discovery manager. Zone suffixes (%wlan0) are stripped so
+        // link-local addresses compare too.
+        const Fabric_Ips = await this._getFabricNodeIps();
+        const Fresh = Raw_List.filter((Raw) => {
+            const addrs = Array.isArray(Raw.addresses) ? Raw.addresses : [];
+            const known = addrs.some(a => Fabric_Ips.has(String(a).split('%')[0]));
+            if (known) log(this.app, 'DEBUG', 'Matter.discoverCommissionable',
+                `Suppressed already-in-fabric device ${Raw.instance_name} (${addrs.join(', ')})`);
+            return !known;
+        });
+        if (Fresh.length === 0) return [];
+
+        const Vendor_Names = await this._getVendorNames();
+
+        return Fresh.map((Raw) => {
+            // Wire fields are snake_case over the WS — VERIFIED against a live
+            // discover_commissionable_nodes response. (The matterjs-server handler
+            // builds a camelCase object internally, but the WS layer serializes it
+            // to snake_case before sending, matching the python-matter-server API.
+            // Ground on the wire, not the handler's return type.)
+            //   instance_name, vendor_id, product_id, commissioning_mode,
+            //   device_type, device_name, long_discriminator, pairing_hint,
+            //   pairing_instruction, addresses (string[]), port.
+            const vendor_id   = Number(Raw.vendor_id);
+            const product_id  = Number(Raw.product_id);
+            const vendor_name = vendor_id > 0 ? (Vendor_Names[String(vendor_id)] ?? null) : null;
+            // device_type 0/absent = no type — don't resolve it to a bogus
+            // "Unknown (0x0)"; leave type_name null and let the fallback chain run.
+            const type_name   = Raw.device_type ? this.app.Dictionaries.getEndpointTypeName('Matter', Raw.device_type) : null;
+
+            const advertised  = typeof Raw.device_name === 'string' ? Raw.device_name.trim() : '';
+            const display_name =
+                advertised ||
+                (vendor_name && type_name ? `${vendor_name} ${type_name}` : null) ||
+                type_name || vendor_name || 'Unknown device';
+
+            return {
+                discovery_id:        `Matter:${Raw.instance_name}`,
+                protocol:            this.protocol,
+                display_name,
+                vendor_name,
+                product_id:          Number.isFinite(product_id) ? product_id : null,
+                type_name,
+                is_open_window:      Raw.commissioning_mode === 2,
+                pairing_instruction: Raw.pairing_instruction || null,
+                pairing_hint:        Number.isInteger(Raw.pairing_hint) && Raw.pairing_hint >= 0 ? Raw.pairing_hint : null,
+                // Opaque — only Matter.js reads this. Carries what a later
+                // commission needs and keeps long_discriminator out of the
+                // manager, commands, and client. short_discriminator is the top
+                // 4 bits of the 12-bit discriminator (not sent separately).
+                protocol_ref: {
+                    long_discriminator:  Raw.long_discriminator,
+                    short_discriminator: Number.isInteger(Raw.long_discriminator) ? (Raw.long_discriminator >> 8) & 0x0f : null,
+                    vendor_id,
+                    product_id,
+                    addresses:           Array.isArray(Raw.addresses) ? Raw.addresses : [],
+                    port:                Raw.port ?? 0,
+                },
+            };
+        });
+    }
+
+    // Lazily fetch and cache the vendor-id → name map. Vendor ids are static, so
+    // one fetch per server run is reused for every scan. Returns {} on failure
+    // so display falls back to type name rather than the scan erroring out.
+    async _getVendorNames() {
+        if (this._vendorNames) return this._vendorNames;
+        try {
+            // Pass an explicit empty filter: sendCommand drops an empty {} args
+            // object, but the middleware's get_vendor_names destructures `args`
+            // and throws if it is undefined. { filter_vendors: [] } = "all".
+            const map = await this.sendCommand('get_vendor_names', { filter_vendors: [] }, { quiet: true });
+            this._vendorNames = (map && typeof map === 'object') ? map : {};
+        } catch (err) {
+            log(this.app, 'DEBUG', 'Matter._getVendorNames', `Fetch failed: ${err?.message ?? err}`);
+            return {};   // don't cache the failure — retry next scan
+        }
+        return this._vendorNames;
+    }
+
+    // IP set of every node already in our fabric, used by discoverCommissionable to
+    // suppress stale commissionable adverts of devices we already have. Cached on a
+    // TTL (node IPs rarely change); one get_node_ip_addresses per node, run in
+    // parallel and each capped so an unreachable/slow node can't stall the scan. On
+    // total failure the last good set is kept so a transient blip doesn't briefly
+    // un-suppress paired devices.
+    async _getFabricNodeIps() {
+        const now = Date.now();
+        if (this._fabricIps && (now - this._fabricIpsAt) < Matter.FABRIC_IPS_TTL_MS) {
+            return this._fabricIps;
+        }
+
+        const prefix    = this.Fabric ? `${this.Fabric.fabric_cid}.` : null;
+        const node_cids = prefix
+            ? Object.keys(this.app.DeviceService?.getAllNodes() ?? {}).filter(c => c.startsWith(prefix))
+            : [];
+
+        // Bound each lookup so one slow/offline node can't hold up the whole build.
+        const cap = (promise, ms) => {
+            let timer;
+            const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('ip-timeout')), ms); });
+            return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+        };
+
+        const ips = new Set();
+        await Promise.all(node_cids.map(async (node_cid) => {
+            try {
+                const { node_id } = parseId(node_cid);
+                const addrs = await cap(
+                    this.sendCommand('get_node_ip_addresses', { node_id: this._wireNodeId(node_id) }, { quiet: true }),
+                    5000);
+                if (Array.isArray(addrs)) for (const ip of addrs) ips.add(String(ip).split('%')[0]);
+            } catch { /* offline/slow node — skip; sticky dismiss covers the gap */ }
+        }));
+
+        // Keep the last good set on a total failure so paired devices stay suppressed.
+        if (ips.size > 0 || !this._fabricIps) {
+            this._fabricIps   = ips;
+            this._fabricIpsAt = now;
+        }
+        return this._fabricIps;
     }
 
     isConnected() {

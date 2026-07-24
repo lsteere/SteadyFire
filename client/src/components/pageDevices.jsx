@@ -16,6 +16,7 @@
 import { useState, useEffect } from 'react';
 import DeviceSummary from './cardDevice.jsx';
 import Header from './_header.jsx';
+import DiscoverySection from './_discoverySection.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from './_bottomSheet.jsx';
@@ -81,7 +82,7 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
     );
 }
 
-export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onNewGroup, onNewKit, showToast }) {
+export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onNewGroup, onNewKit, showToast, discovered, onAddDiscovered, onDismissDiscovered }) {
     if (!open) return null;
     const { settings, updateSetting } = useUser();
     const { t } = useT();
@@ -433,6 +434,17 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                 searchable
                 showCancel={false}
             />
+
+            {/* New Devices — waiting to be added — at the top of the Devices
+                list (design/Discovery_Design.md §4.1). Devices tab only: a
+                commissionable node is a device, not a group or kit. */}
+            {view === 'devices' && (
+                <DiscoverySection
+                    devices={discovered}
+                    onAdd={onAddDiscovered}
+                    onDismiss={onDismissDiscovered}
+                />
+            )}
 
             {renderItems.length === 0 ? (
                 <div className="empty-state">

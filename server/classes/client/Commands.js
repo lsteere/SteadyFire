@@ -22,6 +22,7 @@ import { CommandError, validateParams, PUBLIC_COMMANDS } from './command/_shared
 import { systemHandlers }        from './command/System.js';
 import { systemConfigHandlers }  from './command/SystemConfig.js';
 import { matterHandlers }        from './command/Matter.js';
+import { discoveryHandlers }     from './command/Discovery.js';
 import { nodeHandlers }          from './command/Node.js';
 import { endpointHandlers }      from './command/Endpoint.js';
 import { deviceHandlers }        from './command/Device.js';
@@ -63,6 +64,7 @@ export class Commands {
         this.register(systemHandlers(this.app));
         this.register(systemConfigHandlers(this.app));
         this.register(matterHandlers(this.app));
+        this.register(discoveryHandlers(this.app));
         this.register(nodeHandlers(this.app));
         this.register(endpointHandlers(this.app));
         this.register(deviceHandlers(this.app));

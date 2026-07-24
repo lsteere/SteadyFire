@@ -41,6 +41,10 @@ export const COMMANDS = {
     MATTER_SET_THREAD:      'matter.setThread',
     MATTER_COMMISSION:      'matter.commission',
 
+    // Discovery (protocol-agnostic — devices "waiting to be added")
+    DISCOVERY_LIST:         'discovery.list',
+    DISCOVERY_DISMISS:      'discovery.dismiss',
+
     // Nodes (protocol-agnostic)
     NODE_GET_ALL:           'node.getAll',
     NODE_GET:               'node.get',
@@ -275,6 +279,10 @@ export const EVENTS = {
     ADAPTER_CONNECTED:      'adapter.connected',
     ADAPTER_DISCONNECTED:   'adapter.disconnected',
     ADAPTER_INFO_UPDATED:   'adapter.infoUpdated',
+
+    // Discovery (protocol-agnostic — commissionable set changed; payload empty,
+    // client re-fetches discovery.list)
+    DISCOVERY_CHANGED:      'discovery.changed',
 
     // Device structural changes (protocol-agnostic)
     DEVICE_ADDED:           'device.added',

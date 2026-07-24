@@ -23,6 +23,7 @@ import SubsystemStatusStrip from './_subsystemStatusStrip.jsx';
 import Gate    from './_gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns } from './_activeTimerCard.jsx';
+import DiscoverySection from './_discoverySection.jsx';
 
 // ── formatOffline / locationName — Current Issues header helpers ─────────────
 
@@ -146,6 +147,9 @@ export default function HomePage({
     onOpenNotification,
     onOpenSubsystem,
     user,
+    discovered,
+    onAddDiscovered,
+    onDismissDiscovered,
 }) {
     const { settings } = useUser();
     const { t } = useT();
@@ -454,7 +458,8 @@ export default function HomePage({
         || issueGroups.otherRoutines.length > 0
         || issueGroups.otherWatches.length > 0;
 
-    const hasAny = favDevices.length > 0 || favRoutines.length > 0 || hasIssues;
+    const hasDiscovered = (discovered?.length ?? 0) > 0;
+    const hasAny = favDevices.length > 0 || favRoutines.length > 0 || hasIssues || hasDiscovered;
 
     // ── Routine update/delete helpers ─────────────────────────────────────────
     function handleAutoUpdate(updated) {
@@ -607,6 +612,16 @@ export default function HomePage({
                     )}
                 </>
             )}
+
+            {/* ── New Devices ──
+                Devices waiting to be added. Its own section, below Current
+                Issues (breakage outranks opportunity) and above favourites
+                (design/Discovery_Design.md §4.1). Renders null when empty. */}
+            <DiscoverySection
+                devices={discovered}
+                onAdd={onAddDiscovered}
+                onDismiss={onDismissDiscovered}
+            />
 
             {/* ── Favourited Routines ── */}
             {orderedfavRoutines.length > 0 && (

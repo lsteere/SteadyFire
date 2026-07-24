@@ -31,6 +31,26 @@ The genuine wins:
 - **Pre-flight validation** — "that code doesn't match anything we can see"
   beats a 60-second commissioning timeout.
 
+### 1.1 Prior art / validation — this is the universal hub behavior
+
+mDNS commissionable discovery is not novel; it is what every hub-based ecosystem
+already does. SmartThings, Apple Home hubs, Google, and Alexa all continuously
+browse mDNS and proactively surface already-networked commissionable devices —
+that "it found the device by itself" experience is mDNS on an always-on hub, **not
+BLE**. Phase 1 simply gives RapidFyer the same table-stakes behavior.
+
+Observed in the field (2026-07): removing a node from RapidFyer's fabric caused
+SmartThings to surface it for commissioning **within seconds**. The mechanism
+confirms the design: a WiFi/Ethernet device removed from its last fabric keeps its
+network link, re-opens a `CM=1` basic commissioning window, and immediately
+advertises commissionable over mDNS on the LAN; SmartThings' hub, continuously
+browsing mDNS, saw it at once. The proactive, instant notification is the
+fingerprint of mDNS-on-a-hub (a foreground phone BLE scan cannot pop up
+unprompted). This is exactly the event Phase 1 catches — and it means the BLE gap
+(§2.1 #1, §6 Decision 4) bites **only** for devices genuinely off the network
+(factory-fresh, or reset with network creds wiped), never for a device that was
+already networked.
+
 ---
 
 ## 2. What the middleware gives us
@@ -54,13 +74,30 @@ through the dictionary we already load — `Dictionaries.getEndpointTypeName('Ma
 ([Dictionaries.js:86](../server/classes/storage/Dictionaries.js#L86)). **No new
 naming logic is needed** — reuse both.
 
+**Two wire gotchas (verified live, 2026-07-24 — ground on the WIRE, not the
+handler source):**
+- The WS response is **snake_case** (`instance_name`, `vendor_id`, `product_id`,
+  `commissioning_mode`, `device_type`, `device_name`, `long_discriminator`,
+  `pairing_hint`, `pairing_instruction`, `addresses`, `port`) even though the
+  matterjs-server `handleDiscovery` handler builds a camelCase object — the WS
+  layer re-serialises to snake_case (python-matter-server compatibility). There is
+  **no** `short_discriminator` on the wire; derive it as `(long_discriminator >> 8) & 0x0f`.
+- `get_vendor_names` **must** be called with `{ filter_vendors: [] }`, not `{}`:
+  the adapter's `sendCommand` omits an empty args object, but the middleware
+  handler destructures `args` and throws on `undefined`. `[]` means "all".
+
 ### 2.1 Three upstream constraints (verified in matterjs-server source)
 
-1. **mDNS only.** The discovery call passes `{ onIpNetwork: true }`. A
-   factory-fresh WiFi or Thread device advertises over BLE until it joins a
-   network, so it will **not** appear. Full coverage needs the BLE path
-   (`packages/ble-proxy` / `ProxyBleScanner`), which is the same road as the
-   Android BLE proxy project. **Out of scope here.**
+1. **mDNS only — *by a single flag*, not by inability.** The discovery call
+   passes `{ onIpNetwork: true }`, so a factory-fresh WiFi/Thread device
+   advertising over BLE will **not** appear. But this is a one-line choice in
+   the wrapper, not a stack limitation: the BLE scanner is already registered
+   at startup under `--bluetooth-adapter 0`, and enabling it for discovery is
+   a single flag (§6 Decision 4). That covers devices **in range of the Pi's
+   own radio** — the same range you already accept when commissioning by code
+   today. *Out-of-range* coverage is the separate BLE-proxy road
+   (`packages/ble-proxy` / `ProxyBleScanner`), tied to the Android BLE proxy
+   project, and is out of scope here.
 
 2. **One device per scan.** The handler does `result[result.length - 1]` and
    returns that single entry wrapped in an array, with a comment blaming stale
@@ -212,6 +249,18 @@ lifetime. Devices already in our fabric that were re-opened by *another*
 controller are not reliably identifiable from the advertisement alone — see
 Open Question 3. Every card is dismissible, which bounds the damage.
 
+**A node we just removed correctly reappears — do not suppress it.** When
+RapidFyer removes a node from its last fabric, the device self-opens its own
+`CM=1` basic window and re-advertises commissionable over mDNS (see §1.1). Our own
+Discovery will then surface the device we just removed as "waiting to be added" —
+which is **correct**: it genuinely is addable again. This is distinct from the
+`CM=2` self-opened-window case above (a window *we* opened via
+`open_commissioning_window`); a removed node's window is the *device's* own, has no
+discriminator we recorded, and must not be filtered. The only caveat is cosmetic:
+after a removal, expect the freed device to appear in New Devices within a scan or
+two — and note two controllers can race to offer the same freed device (both
+RapidFyer and, as observed, SmartThings).
+
 ### 3.7 Commands, events, authz
 
 New commands in [Shared.js](../shared/Shared.js) alongside `MATTER_COMMISSION`:
@@ -327,8 +376,9 @@ i18n keys go in `en.json` **only** — `es.json` is machine-generated.
 |---|---|---|
 | **1** | Everything above: adapter capability, Discovery manager, commands, card, config knob | nothing — ships on stock matterjs-server |
 | **1b** | `commission_on_network`: enter the 8-digit PIN only, no QR/11-digit code | Phase 1 |
+| **1c** | Pi-side BLE discovery: one-line `handleDiscovery` patch surfaces factory-fresh devices **in range of the Pi's radio**, no proxy (§6 Decision 4) | Phase 1 + a pegged matterjs-server patch |
 | **2** | Patch matterjs-server to return all discovered nodes; simplify the merge | fork/upstream decision |
-| **3** | BLE discovery for factory-fresh WiFi/Thread devices | BLE proxy project |
+| **3** | BLE discovery for devices **out of range** of the Pi (via phone/ESP proxy) | BLE proxy project |
 
 ---
 
@@ -356,6 +406,26 @@ i18n keys go in `en.json` **only** — `es.json` is machine-generated.
    Constraint #2 caps this at roughly one newly-surfaced device per minute.
    Acceptable for a home, and §3.5's accumulation hides it.
 
+   **Second symptom of the same stale cache (observed 2026-07-24):** a device you
+   just *commissioned* keeps being returned as `CM=1` commissionable, because the
+   chip cache is never cleared. Rather than patch the middleware (a fork burden
+   `converge_matterjs()` would revert), this is handled entirely in **our** code, two
+   layers deep:
+   - **IP suppression (proactive).** `Matter.discoverCommissionable` drops any advert
+     whose IP matches a fabric node's IP. `get_nodes` carries no IP, but
+     `get_node_ip_addresses` does; the fabric-IP set is built from
+     `DeviceService.getAllNodes()` + one capped `get_node_ip_addresses` per node, and
+     cached on a 5-minute TTL. Zone suffixes (`%wlan0`) are stripped so link-local
+     addresses compare too. Matter-specific, so it lives in `Matter.js`, not the
+     agnostic manager.
+   - **Sticky dismiss (backstop).** For the rare case where the device's IP changed
+     (DHCP) after commissioning so the advert no longer matches, a dismissal is
+     sticky — it survives continuous re-returns and clears only on a true
+     disappear→return (Discovery.js `_scan`).
+
+   Patching the middleware to clear stale discoveries stays an OPTION but is no longer
+   needed for this symptom.
+
    Before deciding to patch: the installed middleware is **1.2.6**, upstream
    stable is **1.3.0**. Re-read `ControllerCommandHandler.handleDiscovery()`
    after upgrading — the `result[result.length - 1]` truncation may already be
@@ -377,6 +447,79 @@ i18n keys go in `en.json` **only** — `es.json` is machine-generated.
    ("Add" vs "Accept share" — final wording at build time). The one case still
    needing suppression is a `CM=2` window **we** opened ourselves, which §3.6
    already handles.
+
+4. **Pi-side BLE discovery — a one-line patch, distinct from the proxy.**
+   OPEN (recommend for Phase 1c). Verified end-to-end in the matterjs-server and
+   matter.js source, not inferred:
+
+   **Why upstream leaves it off (so this isn't re-litigated as "it's broken").**
+   It is *not* unimplemented and it was *not* deliberately disabled:
+   - **Browse-all is a first-class, intentional path in matter.js.** An empty
+     `findBy` maps to a `"*"` wildcard in `#buildCommissionableQueryIdentifier`,
+     which drives a real `startScanning()` and returns every `CM 1||2` device,
+     woken by a dedicated `"*"` record-waiter. The capability is fully built.
+   - **It was never turned on, not turned off.** The `{ onIpNetwork: true }` in
+     `handleDiscovery` traces to the initial import; no commit ever removed BLE.
+     It simply mirrors matter.js's own library-wide default —
+     `collectScanners(discoveryCapabilities = { onIpNetwork: true })`.
+   - **IP-only is the correct default for the feature.** Discovery's real jobs —
+     already-networked devices and `CM=2` shares — are inherently mDNS events; a
+     BLE-only device is by definition not-yet-networked and always `CM=1`.
+   - **The design reason is radio contention.** A BLE browse does
+     `startScanning()`/`stopScanning()` on the single HCI adapter that
+     commissioning also needs; an mDNS browse is cheap and non-exclusive. For a
+     long-running middleware that commissions on demand, IP-only avoids ever
+     tying up the radio when a commission arrives.
+   - **Honest caveat:** BLE discovery is *untested in this fork* (only proxy GATT
+     plumbing is tested, not commissionable browse), and `instanceId`/`deviceType`
+     identifiers are explicitly unsupported over BLE. So the library path is real
+     and deliberate, but enabling it here still needs hardware validation.
+
+   Discovery is IP-only *purely* because `handleDiscovery()`
+   ([ControllerCommandHandler.ts](../../matterjs-server/packages/ws-controller/src/controller/ControllerCommandHandler.ts))
+   passes `{ onIpNetwork: true }` to `discoverCommissionableDevices()`. The
+   underlying `collectScanners(discoveryCapabilities)` includes the BLE scanner
+   **iff `discoveryCapabilities.ble` is true**, and that scanner is already in
+   the `ScannerSet` at startup whenever `--bluetooth-adapter 0` is set (the
+   `@matter/nodejs-ble` import in `loadBleSupport`). The commissioning path
+   already passes `ble: this.bleEnabled` and works — proof the scanner is live.
+
+   **The change is one line:** `{ onIpNetwork: true, ble: this.bleEnabled }`.
+   No BLE init, no new command, no scanner code, no change to the response type.
+   The existing result-mapping is already crash-safe for BLE results — a BLE
+   `deviceData` always carries a non-empty `addresses: [{ type: "ble", … }]`,
+   `ServerAddress.isIp()` returns false so `.port` is never read, and the absent
+   `DT`/`DN`/`T` fields are all `??`/`?.`-guarded.
+
+   This is **not** the proxy. It surfaces factory-fresh devices **only within
+   Bluetooth range of the Pi** — which is exactly the range already accepted for
+   code commissioning today, so it adds **no new constraint**. The phone proxy
+   (Phase 3) remains the answer for *out-of-range* devices.
+
+   Caveats, all read from the BLE scanner source
+   ([@matter/protocol/src/common/BleScanner.ts](../../matterjs-server/node_modules/@matter/protocol/src/common/BleScanner.ts)),
+   to reflect on the card:
+   - **Thinner metadata.** A BLE `deviceData` carries `D` (discriminator), `SD`,
+     `VP` (vendor+product) and a BLE address — but **not** `DT` (device type),
+     `DN` (name), or `PH`/`PI` (pairing hint). So a BLE card resolves brand +
+     product via `get_vendor_names`, but `type_name` takes the fallback and there
+     is no pairing instruction. `display_name`'s fallback chain (§3.3) already
+     covers this.
+   - **`CM` is hardcoded to `1`** over BLE by construction, so BLE discovery only
+     ever shows uncommissioned devices — never the `CM=2` "shared" case, which is
+     inherently an mDNS (already-networked) event. The two transports are
+     complementary, not overlapping.
+   - **`deviceIdentifier` is the BLE MAC**, which can rotate; a rotating device
+     may briefly appear under two `discovery_id`s despite the scanner's own
+     stale-entry de-dup.
+   - **Radio contention.** Do not run a BLE discovery scan during an active
+     commission (shared adapter) — the manager's existing "skip while
+     `_commissioning`" guard (§3.2) covers it.
+   - **In `--ble-proxy` mode** this same flag routes discovery through the phone
+     scanner, so it needs the phone connected (same as commissioning).
+   - The `result[result.length - 1]` truncation (Decision 2) still applies and
+     now picks from a *mixed* mDNS+BLE list — raising the value of that patch if
+     reliable multi-device surfacing is wanted.
 
 ---
 

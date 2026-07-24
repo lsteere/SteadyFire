@@ -59,6 +59,11 @@
         "poll_seconds": 900
     },
 
+    "discovery": {
+        "enabled": true,
+        "poll_seconds": 60
+    },
+
     "offline_recheck": {
         "enabled": true,
         "interval_seconds": 300

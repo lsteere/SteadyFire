@@ -81,6 +81,7 @@ import { UserService }       from './classes/managers/UserService.js';
 import { HealthMonitor }      from './classes/managers/HealthMonitor.js';
 import { Maintenance }        from './classes/managers/Maintenance.js';
 import { TelemetryPoller }    from './classes/managers/TelemetryPoller.js';
+import { Discovery }          from './classes/managers/Discovery.js';
 import { FavoriteService }   from './classes/managers/FavoriteService.js';
 import { Authz }             from './classes/managers/Authz.js';
 import { Notification }      from './classes/notification/Notification.js';
@@ -229,6 +230,7 @@ class AutoServer {
         this.Health          = null;
         this.Maintenance     = null;
         this.TelemetryPoller = null;
+        this.Discovery       = null;
 
         // Client classes;
         this.Client          = null;   // ClientConnector instance
@@ -444,6 +446,12 @@ class AutoServer {
             // the device never pushes — see TelemetryPoller).
             this.TelemetryPoller = new TelemetryPoller(this);
             this.TelemetryPoller.start();
+
+            // Watch for devices advertising themselves as commissionable and
+            // surface them as "waiting to be added" (protocol-agnostic; the scan
+            // itself lives in each adapter). No-op when no adapter can discover.
+            this.Discovery = new Discovery(this);
+            this.Discovery.start();
 
             this.log('INFO', 'Server', 'Initialization complete');
 

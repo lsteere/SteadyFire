@@ -511,6 +511,12 @@ export default function App() {
         toastTimerRef.current = setTimeout(() => setToastVisible(false), 4500);
     }
 
+    // ---- Discovery (commissionable devices "waiting to be added") ----------
+    // Single source held here, shared by Home + Devices. DISCOVERY_CHANGED bumps
+    // the tick; the effect below (after send exists) refetches discovery.list.
+    const [discovered,    setDiscovered]    = useState([]);
+    const [discoveryTick, setDiscoveryTick] = useState(0);
+
     // ---- WebSocket ---------------------------------------------------------
 
     const handleEvent = useCallback((event, data) => {
@@ -716,6 +722,9 @@ export default function App() {
             );
         } else if (event === EVENTS.ADAPTER_INFO_UPDATED) {
             setAdapterInfo(data);
+        } else if (event === EVENTS.DISCOVERY_CHANGED) {
+            // Commissionable set changed — refetch (effect keys on the tick).
+            setDiscoveryTick(t => t + 1);
         } else if (event === EVENTS.CLUSTER_STATE_CHANGE) {
             // Update card display values and detail screens simultaneously
             const parsed = parseId(data.attribute_cid);
@@ -849,6 +858,20 @@ export default function App() {
         onEvent: handleEvent,
         onStatus: setConnStatus,
     });
+
+    // Load the commissionable set on (re)connect and whenever DISCOVERY_CHANGED
+    // bumps the tick. Gated on the command's own capability, so a user who can't
+    // manage devices never issues a request that would just fail closed.
+    useEffect(() => {
+        if (!connected || !canRun(user, COMMANDS.DISCOVERY_LIST)) { setDiscovered([]); return; }
+        send(COMMANDS.DISCOVERY_LIST, {})
+            .then(r => setDiscovered(r?.devices || []))
+            .catch(() => {});
+    }, [connected, discoveryTick, user, send]);
+
+    const dismissDiscovered = useCallback((discovery_id) => {
+        send(COMMANDS.DISCOVERY_DISMISS, { discovery_id }).catch(() => {});
+    }, [send]);
 
     // ---- Login -------------------------------------------------------------
 
@@ -1221,6 +1244,9 @@ export default function App() {
                         onOpenNotification={navigateToCid}
                         onOpenSubsystem={openSubsystem}
                         user={user}
+                        discovered={discovered}
+                        onAddDiscovered={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined}
+                        onDismissDiscovered={dismissDiscovered}
                     />
                 );
 
@@ -1243,6 +1269,9 @@ export default function App() {
                         onNewGroup={canRun(user, COMMANDS.GROUP_CREATE) ? handleNewGroup : undefined}
                         onNewKit={canRun(user, COMMANDS.KIT_CREATE) ? handleNewKit : undefined}
                         showToast={showToast}
+                        discovered={discovered}
+                        onAddDiscovered={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined}
+                        onDismissDiscovered={dismissDiscovered}
                     />
                 );
 

@@ -147,6 +147,11 @@ export class Config {
             reloaded.push('telemetry');
         }
 
+        if (patch.discovery) {
+            this.App.Discovery?.reload();
+            reloaded.push('discovery');
+        }
+
         if (patch.offline_recheck) {
             this.App.SyncService?.reloadOfflineRecheck();
             reloaded.push('offline_recheck');
