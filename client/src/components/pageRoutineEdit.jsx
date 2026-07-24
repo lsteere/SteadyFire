@@ -174,6 +174,11 @@ export default function RoutineEditPage({
     // Opens the watch editor — a "Run by" row is a watch, so tapping it edits
     // that watch (not the service the watch happens to listen to).
     onOpenWatchEdit,
+    // Saving a "Run by" change edits the WATCHES that run this routine (their
+    // routine_cids), so push the refreshed watch list back to App — the
+    // behaviors page derives its Controls lens from that shared state and would
+    // otherwise stay stale until a full reload.
+    onWatchesChange,
 }) {
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
@@ -350,6 +355,14 @@ export default function RoutineEditPage({
                     } catch {}
                 }
                 setOrigWatchCids(selectedWatchCids);
+                // The watches' routine_cids changed on the server; refresh App's
+                // shared watch state so the behaviors page's Controls lens reflects
+                // the added/removed "Run by" without a full page reload.
+                if (added.length || removed.length) {
+                    send(COMMANDS.WATCH_GET_ALL)
+                        .then(r => onWatchesChange?.(r.watches || []))
+                        .catch(() => {});
+                }
             }
         } catch {}
         if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard

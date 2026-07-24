@@ -1404,6 +1404,7 @@ export default function App() {
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
                         onSaved={upsertRoutine}
+                        onWatchesChange={setWatches}
                         onClose={popPage}
                         onDeleted={removeRoutine}
                         navGuardRef={navGuardRef}
