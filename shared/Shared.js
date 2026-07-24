@@ -62,6 +62,7 @@ export const COMMANDS = {
     DEVICE_IDENTIFY:        'device.identify',
     DEVICE_GET_EVENTS:      'device.getEvents',
     DEVICE_SYNC_STATE:      'device.syncState',
+    DEVICE_ACK_OFFLINE:     'device.ackOffline',
 
     // Node control surface (commands + writable attrs for device control page)
     NODE_GET_CONTROL:       'node.getControl',

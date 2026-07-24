@@ -594,6 +594,14 @@ export default function App() {
                 send(COMMANDS.WATCH_GET_ALL)
                     .then(result => setWatches(result.watches || []))
                     .catch(() => {});
+            } else if (data.offline_acked !== undefined) {
+                // An offline issue was acknowledged (or cleared) — patch the flag
+                // in place, keyed on node_cid like the offline-status patch above.
+                // Drives the home page's Current Issues filter; the card/page,
+                // which read status, are unaffected and keep showing offline.
+                setDevices(prev => prev.map(d =>
+                    d.node_cid === data.node_cid ? { ...d, offline_acked: data.offline_acked } : d
+                ));
             } else if (data.device_cid) {
                 // When a service is updated (service_image, etc.), Kits that contain that
                 // service need to be rebuilt since they're constructed dynamically from the

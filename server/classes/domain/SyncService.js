@@ -830,6 +830,11 @@ export class SyncService {
 
         try {
             await NodeDef.setStatus(this.App.Database, node_cid, 1);
+            // Clear any offline acknowledgement — this outage is over. Not needed
+            // for correctness (a future outage stamps a new offline_since the old
+            // ack can't match), but it keeps the row clean.
+            await this.App.Database.run(
+                `UPDATE node SET offline_acked_since = NULL WHERE node_cid = ?`, [node_cid]);
         } catch (error) {
             log(this.App, 'ERROR', 'SyncService._handleNodeRestored', `Failed to set node ONLINE: ${node_cid}`, error);
         }

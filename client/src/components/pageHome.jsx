@@ -208,6 +208,14 @@ export default function HomePage({
         send(COMMANDS.NOTIFICATION_ACK_ALL, {}).catch(() => {});
     }
 
+    // Acknowledge a device's current offline episode. The server stamps the node
+    // and broadcasts DEVICE_UPDATED { offline_acked: true }, which App patches into
+    // the shared devices list — re-running the issue grouping without this device.
+    // No local device state to update optimistically; the broadcast is the update.
+    function ackOffline(node_cid) {
+        send(COMMANDS.DEVICE_ACK_OFFLINE, { node_cid }).catch(() => {});
+    }
+
     async function handleTimerCancel(timer_cid) {
         try {
             await send(COMMANDS.TIMER_CANCEL, { timer_cid });
@@ -352,7 +360,11 @@ export default function HomePage({
         const brokenAutos    = (routines || []).filter(r => r.is_broken === 1 || r.actions?.some(ac => ac.is_broken));
 
         const devicesByNode  = new Map((devices || []).filter(d => !d.is_group && !d.is_kit).map(d => [d.node_cid, d]));
-        const offlineDevices = (devices || []).filter(d => d.status !== 1 && !d.is_group && !d.is_kit && d.offline_tier !== 'benign');
+        // An acknowledged offline episode drops off Current Issues (the device
+        // card/page still show offline). It's excluded here — cause AND effect —
+        // so the routines/watches it broke also leave the list, since with the
+        // outage acknowledged there is no issue header to nest them under.
+        const offlineDevices = (devices || []).filter(d => d.status !== 1 && !d.is_group && !d.is_kit && d.offline_tier !== 'benign' && !d.offline_acked);
 
         // Per device: watches (each with the broken routines it runs nested
         // beneath it) and loose routines (broken, but run by no affected watch).
@@ -360,10 +372,16 @@ export default function HomePage({
         const otherRoutines = [];
         const otherWatches = [];
 
+        // An acked offline device is treated like a benign one: its breakage is
+        // silenced too, so the routines/watches it broke don't resurface in "Other
+        // Issues" after the outage was dismissed. This also keeps the invariant
+        // that every 'grouped' node has an entry in `groups` (built from the same
+        // non-benign, non-acked offlineDevices set).
         const classify = nc => {
             const d = devicesByNode.get(nc);
-            if (d && d.status !== 1 && d.offline_tier !== 'benign') return 'grouped';
-            if (d && d.status !== 1 && d.offline_tier === 'benign') return 'benign';
+            const silent = d && (d.offline_tier === 'benign' || d.offline_acked);
+            if (d && d.status !== 1 && !silent) return 'grouped';
+            if (d && d.status !== 1 &&  silent) return 'benign';
             return 'other';
         };
         // Cause cids → { nodes:Set of offline non-benign node_cids, other:bool }.
@@ -549,7 +567,19 @@ export default function HomePage({
                                         {where   && <span className="font-sm dim">{where}</span>}
                                         {offline && <span className="font-sm dim">{offline}</span>}
                                     </div>
-                                    <ForwardIcon />
+                                    {/* Ack dismisses THIS outage from Current Issues;
+                                        the card/page keep showing offline until it
+                                        recovers. stopPropagation so it doesn't also
+                                        open the device. */}
+                                    <div className="row-inline gap-sm shrink-0">
+                                        <button
+                                            className="btn btn-secondary font-sm py-xs px-md"
+                                            onClick={(e) => { e.stopPropagation(); ackOffline(device.node_cid); }}
+                                        >
+                                            {t('home.ack')}
+                                        </button>
+                                        <ForwardIcon />
+                                    </div>
                                 </div>
                                 {(watches.length > 0 || looseRoutines.length > 0) && (
                                     <>

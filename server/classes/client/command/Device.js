@@ -37,13 +37,15 @@ export function deviceHandlers(app) {
         // sync). offline_since is the timestamp of the last offline transition,
         // read from the node_status event log (last_seen is not reliable).
         const node_row    = await app.Database.get(
-            `SELECT offline_tier, date_commissioned FROM node WHERE node_cid = ?`, [dev.node_cid]);
+            `SELECT offline_tier, date_commissioned, offline_acked_since FROM node WHERE node_cid = ?`, [dev.node_cid]);
         const offline_since = (node?.status !== 1)
             ? (await app.Database.get(
                 `SELECT MAX(timestamp) AS ts FROM event_log
                   WHERE event_type = 'node_status' AND new_value = 'offline' AND target_cid = ?`,
                 [dev.node_cid]))?.ts ?? null
             : null;
+        // Acked iff the stored ack matches this offline episode (see migration 0007).
+        const offline_acked = offline_since != null && node_row?.offline_acked_since === offline_since;
 
         // Shared builder — keeps this single-device shape identical to Device.getAll().
         const services = ordered_rows.map(s => app.Device.buildServicePojo(s, allClusters, attrDict));
@@ -78,6 +80,7 @@ export function deviceHandlers(app) {
             is_bridge:            (node?.is_bridge && dev.bridge_cid == null) ? 1 : 0,
             offline_tier:         node_row?.offline_tier ?? 'non_critical',
             offline_since,
+            offline_acked,
             wifi_rssi:            node ? app.DeviceService.getWifiRssi(dev.node_cid, node?.protocol) : null,
             is_thread:            node ? app.DeviceService.isThread(dev.node_cid, node?.protocol) : false,
             repeater_role:        node ? app.DeviceService.threadRepeaterRole(dev.node_cid, node?.protocol) : null,
@@ -149,6 +152,38 @@ export function deviceHandlers(app) {
             if (!dev) throw new CommandError(ERRORS.NOT_FOUND, `Device not found: ${device_cid}`);
 
             return { device: await _assembleDevice(dev) };
+        },
+
+        // Acknowledge a device's CURRENT offline episode. Stamps the node with the
+        // episode's offline_since so the home page's Current Issues drops it; the
+        // device card and detail page keep showing offline (they read status, not
+        // this flag) until it actually recovers. Global by design — like the twin
+        // notification-inbox ack, dismissing clears the banner for everyone.
+        [COMMANDS.DEVICE_ACK_OFFLINE]: async (params, _user) => {
+            requireParams(params, ['node_cid']);
+
+            const node = await app.Database.get(
+                `SELECT status FROM node WHERE node_cid = ?`, [params.node_cid]);
+            if (!node) throw new CommandError(ERRORS.NOT_FOUND, `Node not found: ${params.node_cid}`);
+            // An online node has no live issue to acknowledge — nothing to stamp.
+            if (node.status === 1) return { ok: false };
+
+            // The current episode's offline_since — the same value the device list
+            // derives and compares against, so the ack lines up exactly.
+            const offline_since = (await app.Database.get(
+                `SELECT MAX(timestamp) AS ts FROM event_log
+                  WHERE event_type = 'node_status' AND new_value = 'offline' AND target_cid = ?`,
+                [params.node_cid]))?.ts ?? null;
+            if (!offline_since) return { ok: false };
+
+            await app.Database.run(
+                `UPDATE node SET offline_acked_since = ? WHERE node_cid = ?`,
+                [offline_since, params.node_cid]
+            );
+            // Keyed on node_cid, matching the offline-status broadcast the client
+            // already patches by node_cid.
+            app.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid: params.node_cid, offline_acked: true });
+            return { ok: true };
         },
 
         // Patch the device name and/or location_id; broadcasts via Device.setName

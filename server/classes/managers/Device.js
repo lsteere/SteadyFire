@@ -728,9 +728,13 @@ export class Device {
         // in-memory node is built from protocol data, which carries no commission
         // date for protocols whose nodes simply appear (YoLink). Batch-loaded so
         // the list stays one query, not one per node.
-        const node_rows      = await this.App.Database.all(`SELECT node_cid, offline_tier, date_commissioned FROM node`);
+        const node_rows      = await this.App.Database.all(`SELECT node_cid, offline_tier, date_commissioned, offline_acked_since FROM node`);
         const tierByNode     = new Map(node_rows.map(r => [r.node_cid, r.offline_tier ?? 'non_critical']));
         const firstSeenByNode = new Map(node_rows.map(r => [r.node_cid, r.date_commissioned ?? null]));
+        // The offline_since a user acknowledged (see migration 0007). An issue is
+        // "acked" only while this equals the live offline_since, so a fresh outage
+        // (new offline_since) re-surfaces on its own.
+        const ackedSinceByNode = new Map(node_rows.map(r => [r.node_cid, r.offline_acked_since ?? null]));
 
         const servicesByDevice = new Map();
         for (const r of service_rows) {
@@ -820,6 +824,11 @@ export class Device {
         }
         for (const dev of devices) {
             dev.offline_since = dev.status !== 1 ? (sinceByNode.get(dev.node_cid) ?? null) : null;
+            // Acknowledged iff the stored ack matches THIS episode's offline_since.
+            // Online devices, and offline ones whose ack predates the current
+            // outage, are not acked — so a re-offline always re-surfaces.
+            dev.offline_acked = dev.offline_since != null
+                && ackedSinceByNode.get(dev.node_cid) === dev.offline_since;
         }
 
         return devices;
