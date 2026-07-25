@@ -4,8 +4,10 @@
 // ============================================================================
 // MAINTENANCE
 // ============================================================================
-// Self-maintaining housekeeping. Periodically purges old rows from the log
-// tables according to the retention_policy table. Mounted on App.Maintenance.
+// Self-maintaining housekeeping, mounted on App.Maintenance. Each sweep:
+//   - rolls raw telemetry up into hourly buckets
+//   - repairs rows pointing at cids that no longer exist (see CidReferences)
+//   - purges old rows from the log tables per the retention_policy table
 //
 // Rather than scattering a prune onto each table, all retention lives here and
 // is driven by data (retention_policy), so windows are tunable without code
@@ -30,6 +32,7 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
+import { sweepCidReferences } from '../storage/CidReferences.js';
 
 // SQL identifiers (table/column names) come from retention_policy and are
 // interpolated, not parameterized — Postgres can't bind identifiers. The data
@@ -98,6 +101,16 @@ export class Maintenance {
         // Downsample raw telemetry into hourly rollups BEFORE pruning, so raw is
         // always preserved in aggregate before retention ages it out.
         await this._rollupTelemetry();
+
+        // Referential integrity: drop rows pointing at cids that no longer exist.
+        // Removal cleans up as it goes, so this normally finds nothing — it is the
+        // net for debris left by a crash mid-removal, or by a version that predates
+        // the reference registry. Same cadence as retention, one housekeeping pass.
+        try {
+            await sweepCidReferences(this.App, { reason: 'maintenance sweep' });
+        } catch (error) {
+            log(this.App, 'ERROR', 'Maintenance', 'Reference sweep failed', error);
+        }
 
         let rules;
         try {

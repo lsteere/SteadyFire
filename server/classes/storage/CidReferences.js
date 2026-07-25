@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// CID REFERENCE REGISTRY
+// ============================================================================
+// Cids link records across the whole schema, but they are plain text — not
+// foreign keys — so the database cannot enforce that a stored cid still points
+// at something. When a node is removed, every row anywhere that names one of
+// its endpoints or clusters is silently left behind.
+//
+// That used to be handled by listing tables by hand inside removeNode(). Each
+// feature that added a cid-storing table (groups, kits, favorites, timers,
+// service settings) added a new leak, because nobody remembered to go back and
+// extend that list. The symptom was invisible: the UI resolves a member cid to
+// a live service and skips what it cannot resolve, so a dead group member shows
+// nowhere — until a routine fans a command out to it and fails.
+//
+// So the list is declared ONCE, here, and walked by one sweep:
+//
+//   CID_REFERENCES     every column in the schema that stores a cid, and what
+//                      to do when the cid it holds no longer resolves
+//   AUTHORITIES        for each kind of cid, the one table that decides whether
+//                      it still exists
+//   sweepCidReferences repairs every row the registry says is orphaned
+//   auditCidCoverage   boot check — warns about any cid column the schema has
+//                      and the registry does not, so the next such column
+//                      cannot leak unnoticed
+//
+// Policies:
+//   delete    the row is meaningless without its target (a group member, a
+//             favorite, a pending timer) — drop it
+//   null_out  the row survives, the pointer does not (a bridge link, an
+//             optional indicator) — clear the column
+//   flag      the row is user-authored logic that must NOT be deleted — mark it
+//             broken so the engine skips it and the user can re-point it.
+//             Set-only, never cleared: is_broken also means "target offline"
+//             (SyncService._flagBrokenRecords), and clearing that is the job of
+//             the restore path, not of a referential sweep.
+//   keep      the sweep must NOT touch it. It is history, or another owner
+//             already deletes it. The `note` says which — a "keep" entry is a
+//             decision on record, not an omission.
+//
+// Safety rule: an authority table that is entirely empty is read as "unknown",
+// never as "everything is gone". A protocol that failed to start or a partly
+// restored database must not be able to trigger a mass purge.
+// ============================================================================
+
+import { log } from '../../../shared/Utils.js';
+import { parseId, isProtocolCid, ENTITY } from '../../../shared/cid.js';
+import { EVENTS } from '../../../shared/Shared.js';
+
+// ============================================================================
+// AUTHORITIES — who decides whether a cid still exists
+// ============================================================================
+
+const AUTHORITIES = Object.freeze({
+    endpoint: { table: 'device_service', column: 'endpoint_cid'      },
+    device:   { table: 'device',         column: 'device_cid'        },
+    node:     { table: 'node',           column: 'node_cid'          },
+    group:    { table: 'cluster_group',  column: 'cluster_group_cid' },
+    kit:      { table: 'kit',            column: 'kit_cid'           },
+    routine:  { table: 'routine',        column: 'routine_cid'       },
+    curve:    { table: 'curve',          column: 'curve_cid'         },
+    mode:     { table: 'mode',           column: 'mode_cid'          },
+});
+
+// Entity cid prefix → authority. Prefixes absent here name records nothing
+// references by cid (or nothing worth policing), and resolve to "untracked".
+const _AUTHORITY_BY_PREFIX = Object.freeze({
+    [ENTITY.DEVICE]:  'device',
+    [ENTITY.GROUP]:   'group',
+    [ENTITY.KIT]:     'kit',
+    [ENTITY.ROUTINE]: 'routine',
+    [ENTITY.CURVE]:   'curve',
+    [ENTITY.MODE]:    'mode',
+});
+
+/**
+ * Resolve any cid to the authority that backs it, plus the key to look up there.
+ *
+ * A protocol cid resolves at ENDPOINT depth on purpose: clusters and attributes
+ * live only in memory, so "does this cluster exist" is really "does its endpoint
+ * still exist", and device_service is the persistent record of that. Note this
+ * keeps OFFLINE nodes intact — their device_service rows survive, so nothing
+ * belonging to a node that is merely unreachable is ever treated as orphaned.
+ *
+ * @param {string} cid
+ * @returns {{authority: string, key: string}|null} null = not a cid we track
+ */
+export function referenceOf(cid) {
+    if (typeof cid !== 'string' || cid === '') return null;
+
+    if (isProtocolCid(cid)) {
+        const { endpoint_cid, node_cid } = parseId(cid);
+        if (endpoint_cid) return { authority: 'endpoint', key: endpoint_cid };
+        if (node_cid)     return { authority: 'node',     key: node_cid };
+        return null;                    // fabric cid — nothing below it to orphan
+    }
+
+    const authority = _AUTHORITY_BY_PREFIX[cid.split('.', 1)[0]];
+    return authority ? { authority, key: cid } : null;
+}
+
+// ============================================================================
+// THE REGISTRY
+// ============================================================================
+// Order matters: entries cascade. Deleting a node's device rows orphans its
+// device_service rows, which in turn orphans group members — so authorities are
+// re-read for every entry and the owners are declared before the dependents.
+//
+// `accepts` lists the authorities a column may legitimately point at. A value
+// resolving to anything else is left alone, which is what makes polymorphic
+// columns (user_favorites.cid) safe to sweep.
+
+export const CID_REFERENCES = Object.freeze([
+
+    // ---- devices and services --------------------------------------------
+    { table: 'device',         column: 'node_cid',    keys: ['device_cid'],
+      policy: 'delete',   accepts: ['node'],
+      note: 'device on a removed node' },
+
+    { table: 'device_service', column: 'device_cid',  keys: ['endpoint_cid'],
+      policy: 'delete',   accepts: ['device'],
+      note: 'service on a removed device' },
+
+    { table: 'device_service', column: 'endpoint_cid',
+      policy: 'keep',
+      note: 'AUTHORITY — device_service is the record that a service exists' },
+
+    { table: 'device',         column: 'bridge_cid',  keys: ['device_cid'],
+      policy: 'null_out', accepts: ['device'],
+      note: 'link to a removed bridge' },
+
+    { table: 'service_settings', column: 'endpoint_cid', keys: ['endpoint_cid'],
+      policy: 'delete',   accepts: ['endpoint'],
+      note: 'settings for a removed service' },
+
+    { table: 'service_settings', column: 'override_indicator_cid', keys: ['endpoint_cid'],
+      policy: 'null_out', accepts: ['endpoint'],
+      note: 'override indicator on a removed service' },
+
+    { table: 'service_settings', column: 'level_curve_cid', keys: ['endpoint_cid'],
+      policy: 'null_out', accepts: ['curve'],
+      note: 'reference to a removed curve' },
+
+    // ---- containers -------------------------------------------------------
+    { table: 'cluster_group_member', column: 'cluster_cid',
+      keys: ['cluster_group_cid', 'cluster_cid'],
+      policy: 'delete',   accepts: ['endpoint'],
+      note: 'group member whose service is gone' },
+
+    { table: 'cluster_group_member', column: 'cluster_group_cid',
+      keys: ['cluster_group_cid', 'cluster_cid'],
+      policy: 'delete',   accepts: ['group'],
+      note: 'membership of a removed group' },
+
+    { table: 'kit_member', column: 'endpoint_cid',
+      keys: ['kit_cid', 'endpoint_cid'],
+      policy: 'delete',   accepts: ['endpoint'],
+      note: 'kit member whose service is gone' },
+
+    { table: 'kit_member', column: 'kit_cid',
+      keys: ['kit_cid', 'endpoint_cid'],
+      policy: 'delete',   accepts: ['kit'],
+      note: 'membership of a removed kit' },
+
+    // ---- user state -------------------------------------------------------
+    { table: 'user_favorites', column: 'cid', keys: ['user_id', 'cid'],
+      policy: 'delete',   accepts: ['device', 'group', 'kit', 'routine'],
+      note: 'favorite pointing at something removed' },
+
+    // ---- runtime ----------------------------------------------------------
+    // Only PENDING timers are dropped — a timer that already fired or was
+    // cancelled is history and reads as such in the timer log.
+    { table: 'timer', column: 'target_cid', keys: ['timer_cid'],
+      where: "status = 'active'",
+      policy: 'delete',   accepts: ['endpoint', 'group'],
+      note: 'pending timer aimed at something removed' },
+
+    // ---- user-authored logic: FLAGGED, never deleted ----------------------
+    // A watch or routine the user wrote outlives the device it named, so it can
+    // be re-pointed instead of silently vanishing. Routine.flagActionsBrokenByNode
+    // and Watch.flagBrokenByNode set is_broken at the moment of removal; these
+    // entries are what catches a row that missed that moment (or was written
+    // afterwards) — an action aimed at nothing must never quietly try to run.
+    { table: 'routine_action', column: 'target_cid',
+      keys: ['routine_cid', 'execution_order'],
+      policy: 'flag', accepts: ['endpoint', 'group', 'mode'],
+      flag_column: 'is_broken', broken_column: 'broken_cid',
+      note: 'action aimed at something removed' },
+
+    { table: 'routine_action', column: 'target_routine_cid',
+      keys: ['routine_cid', 'execution_order'],
+      policy: 'flag', accepts: ['routine'],
+      flag_column: 'is_broken', broken_column: 'broken_cid',
+      note: 'action running a removed routine' },
+
+    // ---- already owned by another record: nothing for the sweep to do -----
+    { table: 'routine_action', column: 'broken_cid',
+      policy: 'keep', note: 'records WHAT broke — deliberately outlives its target' },
+    { table: 'routine_action', column: 'routine_cid',
+      policy: 'keep', note: 'owned — deleted with its routine' },
+    { table: 'watch',          column: 'broken_cid',
+      policy: 'keep', note: 'records WHAT broke — deliberately outlives its target' },
+    { table: 'watch_source',   column: 'target_cid',
+      policy: 'keep', note: 'flagged is_broken on the owning watch' },
+    { table: 'watch_source',   column: 'source_cid',
+      policy: 'keep', note: 'identity of the source row itself' },
+    { table: 'watch_source',   column: 'watch_cid',
+      policy: 'keep', note: 'owned — deleted with its watch' },
+    { table: 'watch_mod',      column: 'watch_cid',
+      policy: 'keep', note: 'owned — deleted with its watch' },
+    { table: 'schedule_segment', column: 'schedule_cid',
+      policy: 'keep', note: 'owned — deleted with its schedule' },
+    { table: 'action',         column: 'owner_cid',
+      policy: 'keep', note: 'owned — deleted with its watch / source' },
+    { table: 'action',         column: 'action_cid',
+      policy: 'keep', note: 'the routine or alert it runs — deleted with that record' },
+
+    // ---- history: never touched ------------------------------------------
+    // Scrubbing a cid out of the log would rewrite what happened. Age these out
+    // through retention_policy (Maintenance), not referential integrity.
+    { table: 'event_log',        column: 'target_cid', policy: 'keep', note: 'history' },
+    { table: 'telemetry',        column: 'target_cid', policy: 'keep', note: 'history' },
+    { table: 'telemetry_rollup', column: 'target_cid', policy: 'keep', note: 'history' },
+    { table: 'notification_log', column: 'target_cid', policy: 'keep', note: 'history' },
+]);
+
+// ============================================================================
+// EXISTENCE CHECK
+// ============================================================================
+
+/**
+ * Does the record this cid names still exist?
+ *
+ * The single-row twin of the sweep, reading the same AUTHORITIES. A cid that no
+ * authority backs (a mode step, a free-form target) answers true — this reports
+ * "known to be gone", never "not recognised".
+ *
+ * @param {AutoServer} App
+ * @param {string}     cid
+ * @returns {Promise<boolean>}
+ */
+export async function cidExists(App, cid) {
+    const ref = referenceOf(cid);
+    if (!ref) return true;
+
+    const authority = AUTHORITIES[ref.authority];
+    const row = await App.Database.get(
+        `SELECT 1 AS present FROM ${authority.table} WHERE ${authority.column} = ?`,
+        [ref.key]
+    );
+    return !!row;
+}
+
+// ============================================================================
+// SWEEP
+// ============================================================================
+
+/**
+ * Walk the registry and repair every row whose cid no longer resolves.
+ *
+ * Idempotent and safe to run at any time: it asks only "does the target still
+ * exist", so running it twice changes nothing the first run did not, and it
+ * heals debris left by crashes and by versions that predate this registry.
+ *
+ * @param {AutoServer} App
+ * @param {object}     [options]
+ * @param {string[]}   [options.tables] - restrict to these tables
+ * @param {string}     [options.reason] - what triggered the sweep (logged)
+ * @returns {Promise<Map<string, number>>} table → rows repaired
+ */
+export async function sweepCidReferences(App, { tables = null, reason = 'sweep' } = {}) {
+    const summary = new Map();
+
+    for (const Reference of CID_REFERENCES) {
+        if (Reference.policy === 'keep') continue;
+        if (tables && !tables.includes(Reference.table)) continue;
+
+        try {
+            const repaired = await _repairReference(App, Reference);
+            if (repaired > 0) {
+                summary.set(Reference.table, (summary.get(Reference.table) ?? 0) + repaired);
+            }
+        } catch (error) {
+            log(App, 'ERROR', 'CidReferences',
+                `Sweep failed on ${Reference.table}.${Reference.column}`, error);
+        }
+    }
+
+    if (summary.size > 0) {
+        const detail = [...summary].map(([table, n]) => `${table} -${n}`).join(', ');
+        log(App, 'INFO', 'CidReferences', `Repaired orphaned references (${reason}): ${detail}`);
+        await _refreshMemory(App, summary);
+    }
+
+    return summary;
+}
+
+/**
+ * Repair one registry entry. Candidate values are filtered in JS rather than
+ * joined in SQL — a cluster cid has to be shortened to its endpoint before it
+ * can be compared, the volumes here are tiny, and it keeps the statements plain
+ * enough to run unchanged on every database.
+ */
+async function _repairReference(App, Reference) {
+    const columns = [...new Set([...(Reference.keys ?? []), Reference.column])];
+    const where   = Reference.where ? ` WHERE ${Reference.where}` : '';
+
+    const rows = await App.Database.all(
+        `SELECT ${columns.join(', ')} FROM ${Reference.table}${where}`
+    );
+    if (rows.length === 0) return 0;
+
+    // Bucket the values this column owns by the authority that can vouch for them.
+    const Candidates  = [];
+    const keysByAuthority = new Map();
+
+    for (const row of rows) {
+        const value = row[Reference.column];
+        if (value == null) continue;
+
+        const ref = referenceOf(value);
+        if (!ref || !Reference.accepts.includes(ref.authority)) continue;
+
+        Candidates.push({ row, ...ref });
+        if (!keysByAuthority.has(ref.authority)) keysByAuthority.set(ref.authority, new Set());
+        keysByAuthority.get(ref.authority).add(ref.key);
+    }
+    if (Candidates.length === 0) return 0;
+
+    // Ask each authority what still exists. An empty authority table means we
+    // cannot tell — treat every key it governs as present rather than purge on
+    // a database that is mid-restore or a protocol that never came up.
+    const Live = new Map();
+    for (const authority of keysByAuthority.keys()) {
+        const source = AUTHORITIES[authority];
+        const all = await App.Database.all(
+            `SELECT ${source.column} AS existing_key FROM ${source.table}`
+        );
+        Live.set(authority, all.length === 0 ? null : new Set(all.map(r => r.existing_key)));
+    }
+
+    let repaired = 0;
+    for (const Candidate of Candidates) {
+        const existing = Live.get(Candidate.authority);
+        if (existing === null || existing.has(Candidate.key)) continue;
+        repaired += await _applyPolicy(App, Reference, Candidate.row);
+    }
+    return repaired;
+}
+
+/** Delete the row, clear the pointer, or flag it broken — per the entry's policy. */
+async function _applyPolicy(App, Reference, row) {
+    const where     = Reference.keys.map(key => `${key} = ?`).join(' AND ');
+    const keyParams = Reference.keys.map(key => row[key]);
+
+    let sql;
+    let params = keyParams;
+    let verb;
+
+    switch (Reference.policy) {
+        case 'delete':
+            sql  = `DELETE FROM ${Reference.table} WHERE ${where}`;
+            verb = 'Removed';
+            break;
+
+        case 'null_out':
+            sql  = `UPDATE ${Reference.table} SET ${Reference.column} = NULL WHERE ${where}`;
+            verb = 'Cleared';
+            break;
+
+        case 'flag':
+            // Only flag a row that isn't already flagged, so the count reports
+            // what actually changed and a repeat sweep stays a true no-op.
+            sql = `UPDATE ${Reference.table}
+                      SET ${Reference.flag_column} = 1, ${Reference.broken_column} = ?
+                    WHERE ${where} AND ${Reference.flag_column} = 0`;
+            params = [row[Reference.column], ...keyParams];
+            verb   = 'Flagged broken';
+            break;
+
+        default:
+            return 0;
+    }
+
+    const result  = await App.Database.run(sql, params);
+    const changes = result?.changes ?? 0;
+    if (changes === 0) return 0;
+
+    // WARN, not INFO: every row repaired here is a row something else should
+    // have cleaned up. Silence is what let this go unnoticed the first time.
+    log(App, 'WARN', 'CidReferences',
+        `${verb} ${Reference.note} — ${Reference.table}.${Reference.column} = ${row[Reference.column]}`);
+
+    return changes;
+}
+
+/**
+ * Group and kit membership is read into memory once at startup, so a sweep that
+ * removes a member has to refresh those indexes or the engine keeps commanding
+ * a member that is no longer in the table — the exact split this fixes.
+ */
+async function _refreshMemory(App, summary) {
+    const DEVICE_FACING = ['device', 'device_service', 'cluster_group_member', 'kit_member', 'user_favorites'];
+
+    try {
+        if (summary.has('cluster_group_member')) await App.Group?.loadGroups();
+        if (summary.has('kit_member'))           await App.Kit?.loadKits();
+
+        if (DEVICE_FACING.some(table => summary.has(table))) {
+            App.broadcastEvent?.(EVENTS.DEVICE_LIST_CHANGED, {});
+        }
+    } catch (error) {
+        log(App, 'ERROR', 'CidReferences', 'Failed to refresh in-memory indexes after sweep', error);
+    }
+}
+
+// ============================================================================
+// COVERAGE AUDIT
+// ============================================================================
+
+/**
+ * Warn about cid columns the schema has and the registry does not.
+ *
+ * This is what keeps the fix from decaying: adding a cid column and forgetting
+ * to declare it is exactly how the group-member leak happened, and it is
+ * invisible until a routine fails months later. Now it says so at boot.
+ *
+ * A column named "<table>_cid" is that table's own identity, not a reference,
+ * so it is exempt unless the registry declares it anyway (an explicit entry
+ * always wins — action.action_cid looks like an identity but is a reference).
+ *
+ * @param {AutoServer} App
+ * @param {object}     [db] - database handle (defaults to App.Database)
+ * @returns {Promise<string[]>} undeclared "table.column" names
+ */
+export async function auditCidCoverage(App, db = App.Database) {
+    if (typeof db?.listCidColumns !== 'function') return [];
+
+    let columns;
+    try {
+        columns = await db.listCidColumns();
+    } catch (error) {
+        log(App, 'WARN', 'CidReferences', 'Could not enumerate cid columns', error);
+        return [];
+    }
+
+    const declared = new Set(CID_REFERENCES.map(r => `${r.table}.${r.column}`));
+
+    const undeclared = columns
+        .filter(({ table, column }) =>
+            !declared.has(`${table}.${column}`) &&
+            column !== `${table}_cid` &&
+            !table.endsWith('_dict'))
+        .map(({ table, column }) => `${table}.${column}`);
+
+    if (undeclared.length > 0) {
+        log(App, 'WARN', 'CidReferences',
+            `${undeclared.length} cid column(s) not declared in CID_REFERENCES — nothing ` +
+            `cleans them when their target is removed. Add an entry (policy delete, ` +
+            `null_out, or keep) in server/classes/storage/CidReferences.js: ${undeclared.join(', ')}`);
+    } else {
+        log(App, 'INFO', 'CidReferences',
+            `Cid reference audit clean — ${columns.length} cid column(s), all accounted for`);
+    }
+
+    return undeclared;
+}

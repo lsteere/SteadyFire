@@ -50,6 +50,7 @@ import { EVENTS }                   from '../../../shared/Shared.js';
 import { Node as NodeDef }          from './Node.js';
 import { Endpoint as EndpointDef }  from './Endpoint.js';
 import { Cluster as ClusterDef }    from './Cluster.js';
+import { sweepCidReferences }       from '../storage/CidReferences.js';
 
 // Startup verification: number of ping attempts before declaring a node offline.
 // Interval between attempts gives slow-booting devices time to come up.
@@ -627,17 +628,25 @@ export class SyncService {
     /**
      * Hard-delete a node from the database and all related records.
      *
-     * Steps (all DB writes run in a single transaction):
+     * Steps:
      *   1. Flag action records for all clusters on this node.
      *   2. Flag direct cluster watch records for all clusters on this node.
      *   3. Flag group watch records for groups that contain this node's clusters.
      *   4. Cascade-delete the node's device / device_service rows (endpoint
      *      type persistence rides on device_service — no `endpoint` table).
      *   5. Hard-delete the node record.
-     *   6. Remove from DeviceService indexes.
+     *   6. Sweep every remaining reference to the node's cids (group and kit
+     *      membership, favorites, pending timers, service settings, bridge
+     *      links) — see CidReferences.
+     *   7. Remove from DeviceService indexes.
      *
-     * Flagging uses LIKE on node_cid prefix because cluster_cids and
+     * Steps 1-3 flag using LIKE on the node_cid prefix, because cluster_cids and
      * endpoint_cids all start with the node_cid (e.g. "matter.fabric.1.0.6").
+     *
+     * Step 6 deliberately does NOT list tables here. Every attempt to keep such
+     * a list current has fallen behind the schema — a group member for a removed
+     * node survived, invisible in the UI, until a routine commanded it. The
+     * registry is the list, and its boot audit catches the next column added.
      *
      * @param {ProtocolAdapter} Adapter
      * @param {number}          node_id
@@ -677,6 +686,14 @@ export class SyncService {
             log(this.App, 'INFO', 'SyncService.removeNode', `Deleted node record: ${node_cid}`);
         } catch (error) {
             log(this.App, 'ERROR', 'SyncService.removeNode', `Failed to delete node record: ${node_cid}`, error);
+        }
+
+        // Runs last: the sweep asks "does the target still exist", so it can only
+        // find this node's leftovers once the rows above are actually gone.
+        try {
+            await sweepCidReferences(this.App, { reason: `node removed ${node_cid}` });
+        } catch (error) {
+            log(this.App, 'ERROR', 'SyncService.removeNode', `Reference sweep failed: ${node_cid}`, error);
         }
 
         // Always purge from DeviceService flat indexes regardless of DB errors

@@ -40,6 +40,7 @@ import crypto  from 'crypto';
 import { fileURLToPath } from 'url';
 import { log } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { auditCidCoverage } from './CidReferences.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -101,6 +102,7 @@ export class Migrator {
         await this._runMigrations();
         this.schemaVersion = await this._head();
         await this.auditEntityPrefixes();
+        await auditCidCoverage(this.app, this.db);
         return this.schemaVersion;
     }
 

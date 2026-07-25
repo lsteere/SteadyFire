@@ -68,6 +68,23 @@ export function isEntityPrefix(prefix) {
 }
 
 /**
+ * True when `cid` is protocol-rooted ("Matter.<fabric>.<node>…") rather than an
+ * entity cid ("Wtch.019f…").
+ *
+ * The two namespaces are told apart by their first segment, and only here: an
+ * entity cid always leads with a prefix ENTITY declares (or once declared —
+ * retired prefixes are still entity cids, just not mintable).
+ *
+ * @param {string} cid
+ * @returns {boolean}
+ */
+export function isProtocolCid(cid) {
+    if (typeof cid !== 'string' || !cid.includes('.')) return false;
+    const prefix = cid.split('.', 1)[0];
+    return !_ENTITY_PREFIXES.has(prefix) && !RETIRED_ENTITY_PREFIXES.includes(prefix);
+}
+
+/**
  * Build a composite dot-separated ID from parts.
  *
  * Examples:

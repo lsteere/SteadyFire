@@ -258,6 +258,31 @@ export class Database {
         return !!result;
     }
 
+    /**
+     * Every column in the schema that stores a cid — named "cid" or "*_cid".
+     * Read by the CidReferences coverage audit, which compares the schema
+     * against what the registry declares. Introspection is per-database, so it
+     * lives in the adapter; the contract is [{ table, column }, ...].
+     */
+    async listCidColumns() {
+        const tables = await this.all(
+            `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
+        );
+
+        const columns = [];
+        for (const { name } of tables) {
+            // Table names come from sqlite_master, so they are trusted identifiers;
+            // PRAGMA cannot take a bound parameter anyway.
+            const info = await this.all(`PRAGMA table_info(${name})`);
+            for (const column of info) {
+                if (column.name === 'cid' || column.name.endsWith('_cid')) {
+                    columns.push({ table: name, column: column.name });
+                }
+            }
+        }
+        return columns;
+    }
+
     // ========================================================================
     // DIALECT HELPERS
     // ========================================================================

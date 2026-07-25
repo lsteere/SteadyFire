@@ -27,6 +27,7 @@
 import { log, buildCid } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
+import { sweepCidReferences } from '../storage/CidReferences.js';
 
 // Matter global metadata attributes (FeatureMap, AttributeList, …) live at the
 // top of the id space and are noise in a service payload — exclude at this floor.
@@ -295,13 +296,12 @@ export class Device {
         // Drop authored settings for services that no longer exist. service_settings
         // is keyed by endpoint_cid and is never rewritten by the rebuild, so a
         // removed endpoint leaves an orphan that only this reconcile can clear.
-        const purged = await this.App.Database.run(
-            `DELETE FROM service_settings
-             WHERE endpoint_cid NOT IN (SELECT endpoint_cid FROM device_service WHERE endpoint_cid IS NOT NULL)`
-        );
-        if (purged?.changes) {
-            log(this.App, 'INFO', 'Device', `Purged ${purged.changes} orphaned service_settings row(s)`);
-        }
+        // The rule itself is declared once in CID_REFERENCES — this is the prompt
+        // to apply it now rather than waiting for the next maintenance sweep.
+        await sweepCidReferences(this.App, {
+            tables: ['service_settings'],
+            reason: `endpoint rebuild ${node.node_cid}`,
+        });
     }
 
     // ========================================================================
@@ -874,7 +874,15 @@ export class Device {
         for (const cluster_cid of (group.members || [])) {
             const { endpoint_cid } = parseId(cluster_cid);
             const found = byEndpoint.get(endpoint_cid);
-            if (!found) continue;
+            if (!found) {
+                // Say so. Skipping quietly is what hid a dead member from the UI
+                // while the routine engine kept commanding it — the group looked
+                // fine and only a failed routine ever revealed the difference.
+                // The reference sweep (CidReferences) should have removed it.
+                log(this.App, 'WARN', 'Device',
+                    `Group "${group.name}" has an unresolvable member — ${cluster_cid}`);
+                continue;
+            }
             const { svc, dev } = found;
             if (dev.status === 1) anyOnline = true;
 
@@ -948,7 +956,12 @@ export class Device {
 
         for (const endpoint_cid of (kit.members || [])) {
             const found = byEndpoint.get(endpoint_cid);
-            if (!found) continue;
+            if (!found) {
+                // Same reasoning as buildGroupDevice — never skip in silence.
+                log(this.App, 'WARN', 'Device',
+                    `Kit "${kit.name}" has an unresolvable member — ${endpoint_cid}`);
+                continue;
+            }
             const { svc, dev } = found;
             if (dev.status === 1) anyOnline = true;
 

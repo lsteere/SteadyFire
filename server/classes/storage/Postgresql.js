@@ -274,6 +274,23 @@ export class Database {
         return !!result;
     }
 
+    /**
+     * Every column in the schema that stores a cid — named "cid" or "*_cid".
+     * Mirror of the SQLite adapter's listCidColumns (same contract). Read by the
+     * CidReferences coverage audit. The underscore in "_cid" is escaped so it is
+     * matched literally rather than as a LIKE single-character wildcard.
+     */
+    async listCidColumns() {
+        const rows = await this.all(
+            `SELECT table_name AS tbl, column_name AS col
+               FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND (column_name = 'cid' OR column_name LIKE '%\\_cid')
+              ORDER BY table_name, column_name`
+        );
+        return rows.map(r => ({ table: r.tbl, column: r.col }));
+    }
+
     // ========================================================================
     // DIALECT HELPERS
     // ========================================================================
