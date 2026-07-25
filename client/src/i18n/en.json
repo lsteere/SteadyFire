@@ -715,6 +715,13 @@
   "timespec.after": "after",
   "timespec.before": "before",
 
+  "duration.hours": "hours",
+  "duration.minutes": "min",
+  "duration.seconds": "sec",
+  "duration.aria_hours": "Hours",
+  "duration.aria_minutes": "Minutes",
+  "duration.aria_seconds": "Seconds",
+
   "modeedit.title_new": "New Mode",
   "modeedit.title_edit": "Edit Mode",
   "modeedit.name_label": "Mode name",

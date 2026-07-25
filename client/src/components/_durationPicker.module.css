@@ -1,0 +1,95 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Larry Steere */
+
+/* ============================================================================
+   _durationPicker.module.css — the three HH:MM:SS scroll wheels.
+
+   Geometry is driven by two local variables so the whole control resizes from
+   one place: --wheel-row (one row's height) and --wheel-rows (how many rows are
+   visible). Everything else — the spacer padding, the centre band offset, the
+   wheel height — is derived from them, so a row lands dead centre at
+   scrollTop = index * --wheel-row. _durationPicker.jsx relies on that identity.
+   ============================================================================ */
+
+.picker {
+    --wheel-row:  var(--space-2xl);   /* one row */
+    --wheel-rows: 5;                  /* rows visible at once (must be odd) */
+    /* Half the wheel minus half a row — the spacer that lets the first and last
+       rows reach the centre, and the offset of the centre band itself. */
+    --wheel-pad:  calc(var(--wheel-row) * (var(--wheel-rows) - 1) / 2);
+
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: var(--space-sm);
+}
+
+/* The selection band — a fixed rule across the centre row of every column.
+   Purely decorative: it must never intercept the scroll gesture. */
+.band {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: var(--wheel-pad);
+    height: var(--wheel-row);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    pointer-events: none;
+}
+
+.column {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-xs);
+}
+
+/* One wheel — a real scroll container, so touch momentum and the desktop mouse
+   wheel come for free and snap does the landing. */
+.wheel {
+    height: calc(var(--wheel-row) * var(--wheel-rows));
+    width: var(--space-3xl);
+    padding-block: var(--wheel-pad);
+    overflow-y: auto;
+    overscroll-behavior: contain;     /* never chain the flick to the page/sheet */
+    scroll-snap-type: y mandatory;
+    scrollbar-width: none;
+    /* Fade the off-centre rows out. A mask (rather than gradient overlays in the
+       surface colour) keeps this correct on any background and in either theme. */
+    -webkit-mask-image: linear-gradient(to bottom, transparent, black 35%, black 65%, transparent);
+            mask-image: linear-gradient(to bottom, transparent, black 35%, black 65%, transparent);
+}
+
+.wheel::-webkit-scrollbar { display: none; }
+
+.wheel:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+}
+
+.row {
+    height: var(--wheel-row);
+    line-height: var(--wheel-row);
+    scroll-snap-align: center;
+    text-align: center;
+    font-size: var(--font-size-xl);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: color var(--t);
+}
+
+.rowSelected {
+    color: var(--text-bright);
+    font-weight: var(--font-weight-semibold);
+}
+
+/* The ":" between wheels — full wheel height so it centres on the band. */
+.separator {
+    display: flex;
+    align-items: center;
+    height: calc(var(--wheel-row) * var(--wheel-rows));
+    font-weight: var(--font-weight-semibold);
+}
