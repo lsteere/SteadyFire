@@ -73,13 +73,16 @@ import {
 } from '../utils/helpers.js';
 import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
-import BottomSheet   from './_bottomSheet.jsx';
+import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import CurvePicker   from './_curvePicker.jsx';
 import OverrideCard  from './_overrideCard.jsx';
 import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, RunIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useUser }   from '../context/UserContext.js';
+
+// Sentinel for the "＋ New schedule…" row in the add-to-schedule picker.
+const ADD_SCHEDULE = '__add_schedule__';
 
 export default function ServiceBehaviorsPage({
     open, send, service, group = null, node_cid, devices, onClose,
@@ -126,6 +129,11 @@ export default function ServiceBehaviorsPage({
     // group (affects every behavior using it) — decision #16.
     const [groupChoice, setGroupChoice] = useState(null); // the chosen watch
     const [controlAddOpen, setControlAddOpen] = useState(false);
+    // The "which existing program?" sheet, opened when "On a schedule" is picked
+    // and programs already exist — pick one to add this service to, or
+    // "＋ New schedule…" to author a fresh one (mirrors the Watches card's
+    // "add to existing").
+    const [scheduleAddOpen, setScheduleAddOpen] = useState(false);
     // The curve selection sheet, opened from the ＋ picklist (assign / change /
     // clear all live there — the row itself only links, like every other row).
     const [curveSheetOpen, setCurveSheetOpen] = useState(false);
@@ -213,6 +221,15 @@ export default function ServiceBehaviorsPage({
     // NOT already part of — "add to existing" grows their inline source set.
     const addExistingCandidates = watches.filter(tg =>
         watchFireMode(tg) !== 'schedule' && !seenWhen.has(tg.watch_cid));
+
+    // The control-side twin of addExistingCandidates: existing PROGRAMS
+    // (schedule-fired watches) that don't already control this service, offered
+    // when "On a schedule" is picked so a new light can join "Evening Lights"
+    // instead of forcing a brand-new program every time. A program already
+    // driving this service runs a routine that hits it (subjectRoutinesOf
+    // non-empty), so those are excluded — you'd edit it from the Controls list.
+    const scheduleAddCandidates = watches.filter(tg =>
+        watchFireMode(tg) === 'schedule' && subjectRoutinesOf(watchRoutineCids(tg)).length === 0);
 
     // ── "Control this" — routine-rooted hierarchy (invoker(s) → routine) ────
     // Pivot on the ROUTINE (it's what actually touches the service) so several
@@ -573,11 +590,36 @@ export default function ServiceBehaviorsPage({
                 onSelect={kind => {
                     setControlAddOpen(false);
                     if      (kind === 'curve')    setCurveSheetOpen(true);
-                    else if (kind === 'schedule') onOpenWatchEdit({ watch: null, presetSource, intent: 'program', controlTarget });
+                    // Offer existing programs to add this service to (list + New),
+                    // unless there are none — then go straight to a new one.
+                    else if (kind === 'schedule') {
+                        if (scheduleAddCandidates.length > 0) setScheduleAddOpen(true);
+                        else onOpenWatchEdit({ watch: null, presetSource, intent: 'program', controlTarget });
+                    }
                     else if (kind === 'routine')  onOpenRoutineEdit?.(null, { presetTarget: controlTarget });
                     else                          onOpenWatchEdit({ watch: null, intent: 'condition', controlTarget });
                 }}
                 onClose={() => setControlAddOpen(false)}
+            />
+
+            {/* Add-to-existing program: pick a schedule this service isn't on yet
+                (or ＋ New schedule…) → open that program seeded to this service,
+                its Run picklist already scoped to routines that control it, so the
+                user decides what happens when it fires. Mirrors the Watches card's
+                "add to existing". */}
+            <BottomSheet
+                open={scheduleAddOpen}
+                title={t('behaviors.add_to_schedule')}
+                options={[
+                    ...scheduleAddCandidates.map(tg => ({ value: tg.watch_cid, label: tg.name })),
+                    ...newItemOption(ADD_SCHEDULE, t('noun.schedule')),
+                ]}
+                onSelect={cid => {
+                    setScheduleAddOpen(false);
+                    const watch = cid === ADD_SCHEDULE ? null : (watches.find(w => w.watch_cid === cid) ?? null);
+                    onOpenWatchEdit({ watch, presetSource, intent: 'program', controlTarget });
+                }}
+                onClose={() => setScheduleAddOpen(false)}
             />
         </Page>
     );

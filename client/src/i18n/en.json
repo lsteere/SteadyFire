@@ -459,6 +459,7 @@
   "behaviors.add_control": "Add Control",
   "behaviors.when_none": "Nothing watches this yet.",
   "behaviors.add_to_existing": "Add to an existing watch…",
+  "behaviors.add_to_schedule": "Add to a schedule",
   "behaviors.control_none": "Nothing controls this yet.",
   "behaviors.none_capable": "This service has no behaviors.",
   "behaviors.add_how": "Add this service",
