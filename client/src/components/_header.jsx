@@ -47,6 +47,7 @@ export default function Header({ title, onClose, actions, onAdd }) {
                 <h1 className="font-xl">RapidFyer</h1>
             </div>
             <button className="btn btn-icon" onClick={onNotes} title={t('menu.notes')}><NotesIcon/></button>
+            {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('devices.add_device')}><AddIcon/></button>}
             <MenuHamburger />
         </header>
     );

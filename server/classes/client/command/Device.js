@@ -186,6 +186,28 @@ export function deviceHandlers(app) {
             return { ok: true };
         },
 
+        // Acknowledge a newly-commissioned device (migration 0010): stamp the node
+        // so it leaves the home page's "Newly Commissioned Devices" setup queue.
+        // Global by design — like the offline ack, dismissing clears it for
+        // everyone. One-way (no re-surface): re-pairing a factory-reset device
+        // makes a fresh node row (NULL ack) that surfaces on its own.
+        [COMMANDS.DEVICE_ACK_COMMISSION]: async (params, _user) => {
+            requireParams(params, ['node_cid']);
+
+            const node = await app.Database.get(
+                `SELECT node_cid FROM node WHERE node_cid = ?`, [params.node_cid]);
+            if (!node) throw new CommandError(ERRORS.NOT_FOUND, `Node not found: ${params.node_cid}`);
+
+            await app.Database.run(
+                `UPDATE node SET commission_acked_at = ? WHERE node_cid = ?`,
+                [new Date().toISOString(), params.node_cid]
+            );
+            // Keyed on node_cid, matching the offline-ack broadcast the client
+            // already patches by node_cid.
+            app.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid: params.node_cid, is_new: false });
+            return { ok: true };
+        },
+
         // Patch the device name and/or location_id; broadcasts via Device.setName
         // (name) or directly (location_id).
         [COMMANDS.DEVICE_UPDATE]: async (params, user) => {

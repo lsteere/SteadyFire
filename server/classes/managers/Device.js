@@ -728,13 +728,17 @@ export class Device {
         // in-memory node is built from protocol data, which carries no commission
         // date for protocols whose nodes simply appear (YoLink). Batch-loaded so
         // the list stays one query, not one per node.
-        const node_rows      = await this.App.Database.all(`SELECT node_cid, offline_tier, date_commissioned, offline_acked_since FROM node`);
+        const node_rows      = await this.App.Database.all(`SELECT node_cid, offline_tier, date_commissioned, offline_acked_since, commission_acked_at FROM node`);
         const tierByNode     = new Map(node_rows.map(r => [r.node_cid, r.offline_tier ?? 'non_critical']));
         const firstSeenByNode = new Map(node_rows.map(r => [r.node_cid, r.date_commissioned ?? null]));
         // The offline_since a user acknowledged (see migration 0007). An issue is
         // "acked" only while this equals the live offline_since, so a fresh outage
         // (new offline_since) re-surfaces on its own.
         const ackedSinceByNode = new Map(node_rows.map(r => [r.node_cid, r.offline_acked_since ?? null]));
+        // Newly-commissioned-and-not-yet-acknowledged (see migration 0010): drives
+        // the home page's "Newly Commissioned Devices" setup queue. NULL = new;
+        // stamped once the user acks. Existing nodes were backfilled non-null.
+        const isNewByNode    = new Map(node_rows.map(r => [r.node_cid, r.commission_acked_at == null]));
 
         const servicesByDevice = new Map();
         for (const r of service_rows) {
@@ -782,6 +786,8 @@ export class Device {
                 status,
                 is_bridge,
                 offline_tier:         tierByNode.get(dev.node_cid) ?? 'non_critical',
+                is_new:               isNewByNode.get(dev.node_cid) ?? false,
+                date_commissioned:    firstSeenByNode.get(dev.node_cid) ?? null,
                 wifi_rssi,
                 is_thread,
                 repeater_role,

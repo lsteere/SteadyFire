@@ -6,10 +6,9 @@
 // ============================================================================
 // Handles both QR scanning and manual code entry for Matter commissioning.
 //
-// After a successful commission, a setup panel always offers optional service
-// names and a device location. Services whose label would collide with a
-// same-type twin (a sibling on this device, or an existing service that would
-// share the same location) carry an amber nudge urging a name.
+// On success it shows a brief confirmation and closes. Naming and location are
+// no longer collected here — the device surfaces in the home page's "Newly
+// Commissioned Devices" section, where the user configures it at their leisure.
 //
 // Camera strategy:
 //   • Enumerates rear-facing cameras on open, scores them to prefer main lens.
@@ -19,10 +18,8 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import jsQR from 'jsqr';
-import { extractSetupCode, OFFLINE_TIERS, serviceLabel, locationPathParts, locationPathFull } from '../utils/helpers.js';
-import { COMMANDS } from '../../../shared/Shared.js';
+import { extractSetupCode } from '../utils/helpers.js';
 
-import BottomSheet, { locationOptions } from './_bottomSheet.jsx';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import styles from './_modalCommission.module.css';
 import { useT } from '../context/I18nContext.jsx';
@@ -70,7 +67,7 @@ const CAMERA_AVAILABLE =
     window.isSecureContext &&
     !!navigator.mediaDevices?.getUserMedia;
 
-export default function Commission({ open, onClose, onCommission, onCommissionTarget, target = null, newlyCommissionedDevice, send, devices = [], locations = [] }) {
+export default function Commission({ open, onClose, onCommission, onCommissionTarget, target = null }) {
     const { t } = useT();
     useBodyScrollLock(open);
 
@@ -96,21 +93,10 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
 
     const pinValid = /^\d{8}$/.test(pinCode);
 
-    // Post-commission state — drives the service setup panel (names + location).
+    // Success flips this to swap the entry UI for a brief confirmation. Naming
+    // and location happen later from the home page's "Newly Commissioned
+    // Devices" section, not here.
     const [commissioned, setCommissioned] = useState(false);
-    const [nameInputs,   setNameInputs]   = useState({});    // endpoint_cid → input string
-    const [locationId,   setLocationId]   = useState(null);  // buffered — saved with the names
-    const [locSheetOpen, setLocSheetOpen] = useState(false);
-    const [savingNames,  setSavingNames]  = useState(false);
-    const [tier,         setTier]         = useState('non_critical');  // offline_tier picker
-
-    // Set the offline tier on the freshly-commissioned device. Optional and
-    // non-blocking — the device already defaults to non_critical server-side.
-    function pickTier(next) {
-        setTier(next);
-        const cid = newlyCommissionedDevice?.device_cid;
-        if (cid) send(COMMANDS.DEVICE_UPDATE, { device_cid: cid, offline_tier: next }).catch(() => {});
-    }
 
     const videoRef    = useRef(null);
     const canvasRef   = useRef(null);
@@ -283,79 +269,13 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
             stopScanner();
             setCommissioned(true);
             setBusy(false);
-            // Stay open — the parent will set newlyCommissionedDevice once the
-            // device list refresh completes. If no same-type group is found
-            // there, the user can press Done.
+            // Stay open on a success confirmation; the user presses Done to close.
+            // The device then appears in the home page's "Newly Commissioned
+            // Devices" section for naming and location.
         } catch (err) {
             setStatusMsg(t('commission.failed', { error: err.message }));
             setStatusType('error');
             setBusy(false);
-        }
-    }
-
-    // ── Post-commission setup panel ────────────────────────────────────────
-    // Every service on the new device gets an optional name input, plus one
-    // shared location pick for the device. A service is flagged as a twin when
-    // the label resolver would have to fall back to a bare ordinal to tell it
-    // apart: a sibling on this device shares its base label (power-strip case),
-    // or an existing service elsewhere has the same base label AND the same
-    // location path. Recomputed against the buffered location pick, so choosing
-    // a distinct room clears the nudge live.
-    const newServices = (() => {
-        if (!commissioned || !newlyCommissionedDevice?.services) return [];
-        const myPath = locationPathParts(locationId, locations).join(' › ');
-
-        // Peer universe — mirrors LabelContext's svcEntries: real devices only,
-        // excluding the new device itself.
-        const peers = [];
-        for (const d of (devices || [])) {
-            if (d.is_group || d.is_kit || d.device_cid === newlyCommissionedDevice.device_cid) continue;
-            for (const s of (d.services || [])) {
-                if (!s.endpoint_cid) continue;
-                peers.push({
-                    baseLabel: serviceLabel(s),
-                    path:      locationPathParts(s.location_id ?? d.location_id ?? null, locations).join(' › '),
-                });
-            }
-        }
-
-        const services = newlyCommissionedDevice.services.filter(s => s.endpoint_cid);
-        const typeCounts = new Map();
-        for (const s of services) {
-            const label = serviceLabel(s);
-            typeCounts.set(label, (typeCounts.get(label) || 0) + 1);
-        }
-        return services.map(s => {
-            const label = serviceLabel(s);
-            return {
-                endpoint_cid: s.endpoint_cid,
-                type_name:    label,
-                sibling_twin: typeCounts.get(label) > 1,
-                peer_twin:    peers.some(p => p.baseLabel === label && p.path === myPath),
-            };
-        });
-    })();
-
-    async function saveSetup() {
-        setSavingNames(true);
-        try {
-            for (const s of newServices) {
-                const value = (nameInputs[s.endpoint_cid] || '').trim();
-                if (!value) continue;
-                await send(COMMANDS.ENDPOINT_RENAME, {
-                    endpoint_cid: s.endpoint_cid,
-                    name:         value,
-                });
-            }
-            if (locationId != null && newlyCommissionedDevice?.device_cid) {
-                await send(COMMANDS.DEVICE_UPDATE, {
-                    device_cid:  newlyCommissionedDevice.device_cid,
-                    location_id: locationId,
-                });
-            }
-        } finally {
-            setSavingNames(false);
-            handleClose();
         }
     }
 
@@ -369,9 +289,6 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         camerasRef.current = [];
         camIndexRef.current = 0;
         setCommissioned(false);
-        setNameInputs({});
-        setLocationId(null);
-        setLocSheetOpen(false);
         onClose();
     }
 
@@ -387,10 +304,6 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setPinCode('');
         setBusy(false);
         setCommissioned(false);
-        setNameInputs({});
-        setLocationId(null);
-        setLocSheetOpen(false);
-        setTier('non_critical');
         // Small delay to allow the video element to mount. Only autostart the
         // camera when the scanner is the landing tab (not in targeted PIN mode).
         const t = defaultTab === 'scan' ? setTimeout(startScanner, 50) : null;
@@ -507,73 +420,14 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     {statusMsg}
                 </div>
 
-                {/* Service setup panel (post-commission) — optional names and a
-                    device location, always offered. The amber nudge appears on a
-                    service that a same-type twin would otherwise reduce to a bare
-                    ordinal, and clears once a name is typed (or a location pick
-                    resolves the collision). */}
-                {commissioned && newServices.length > 0 && (
-                    <div className={styles.namingPanel}>
-                        <h3 className="font-md">{t('commission.name_services')}</h3>
-                        <label className={`field ${styles.nameRow}`}>
-                            <span className={styles.nameRowLabel}>{t('detail.location')}</span>
-                            <button type="button" className="btn btn-secondary" onClick={() => setLocSheetOpen(true)}>
-                                {locationId != null ? locationPathFull(locationId, locations) : t('detail.no_location')}
-                            </button>
-                        </label>
-                        {newServices.map(s => (
-                            <label key={s.endpoint_cid} className={`field ${styles.nameRow}`}>
-                                <span className={styles.nameRowLabel}>{s.type_name}</span>
-                                <input
-                                    type="text"
-                                    placeholder={t('commission.optional_name')}
-                                    value={nameInputs[s.endpoint_cid] ?? ''}
-                                    onChange={e => setNameInputs(prev => ({
-                                        ...prev,
-                                        [s.endpoint_cid]: e.target.value,
-                                    }))}
-                                />
-                                {(s.sibling_twin || s.peer_twin) && !(nameInputs[s.endpoint_cid] || '').trim() && (
-                                    <span className={styles.twinNudge}>
-                                        ⚠ {s.sibling_twin
-                                            ? t('commission.twin_sibling', { type: s.type_name })
-                                            : (locationId != null
-                                                ? t('commission.twin_in_location', { type: s.type_name, location: locationPathFull(locationId, locations) })
-                                                : t('commission.twin_no_location', { type: s.type_name }))}
-                                    </span>
-                                )}
-                            </label>
-                        ))}
-                    </div>
-                )}
-
-                {/* Optional offline-tier picker (post-commission). Defaults to
-                    Non-Critical; the admin can downgrade a bulb to Benign or
-                    promote something important to Critical right here. */}
-                {commissioned && newlyCommissionedDevice?.device_cid && (
-                    <div className={styles.namingPanel}>
-                        <h3 className="font-md">{t('commission.offline_heading')}</h3>
-                        <div className="row">
-                            {OFFLINE_TIERS.map(tr => (
-                                <button
-                                    key={tr.key}
-                                    className={`btn ${tr.key === tier ? 'btn-primary' : 'btn-secondary'}`}
-                                    style={{ flex: 1 }}
-                                    onClick={() => pickTier(tr.key)}
-                                >
-                                    {t(tr.labelKey)}
-                                </button>
-                            ))}
-                        </div>
-                        <div className="font-sm dim mt-sm">
-                            {t((OFFLINE_TIERS.find(x => x.key === tier) ?? OFFLINE_TIERS[1]).descKey)}
-                        </div>
-                    </div>
+                {/* Post-commission hint — where to configure the new device. */}
+                {commissioned && (
+                    <p className="font-sm dim">{t('commission.setup_hint')}</p>
                 )}
 
                 {/* Buttons */}
                 <div className="modal-buttons">
-                    {!commissioned && (
+                    {!commissioned ? (
                         <>
                             <button
                                 className="btn btn-secondary"
@@ -592,26 +446,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                                 </button>
                             )}
                         </>
-                    )}
-                    {commissioned && newServices.length > 0 && (
-                        <>
-                            <button
-                                className="btn btn-secondary"
-                                onClick={handleClose}
-                                disabled={savingNames}
-                            >
-                                {t('commission.skip')}
-                            </button>
-                            <button
-                                className="btn btn-primary"
-                                onClick={saveSetup}
-                                disabled={savingNames}
-                            >
-                                {savingNames ? t('common.saving') : t('common.save')}
-                            </button>
-                        </>
-                    )}
-                    {commissioned && newServices.length === 0 && (
+                    ) : (
                         <button
                             className="btn btn-primary"
                             onClick={handleClose}
@@ -621,16 +456,6 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     )}
                 </div>
             </div>
-
-            <BottomSheet
-                open={locSheetOpen}
-                title={t('detail.location')}
-                options={locationOptions(locations, t)}
-                value={locationId}
-                onSelect={v => setLocationId(v)}
-                onClose={() => setLocSheetOpen(false)}
-                searchable showCancel scrollToActive
-            />
         </div>
     );
 }

@@ -42,18 +42,3 @@
 .statusMsg         { text-align: center; min-height: 1.2em; color: var(--text-muted); }
 .statusMsg.error   { color: var(--offline); }
 .statusMsg.success { color: var(--online); }
-
-.namingPanel { display: flex; flex-direction: column; gap: var(--space-md); }
-.nameRowLabel { color: var(--text-muted); font-size: 0.85em; }
-.nameRow input { width: 100%; }
-
-/* Ambiguity nudge under a name input — amber callout paired with the ⚠ glyph
-   and explicit text (never colour alone). */
-.twinNudge {
-    font-size: 0.85em;
-    color: var(--palette-amber);
-    background: var(--palette-amber-bg);
-    border: 1px solid var(--palette-amber-border);
-    border-radius: var(--radius-md);
-    padding: var(--space-xs) var(--space-sm);
-}

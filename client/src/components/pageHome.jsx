@@ -150,6 +150,7 @@ export default function HomePage({
     discovered,
     onAddDiscovered,
     onDismissDiscovered,
+    onAckCommission,
 }) {
     const { settings } = useUser();
     const { t } = useT();
@@ -459,7 +460,19 @@ export default function HomePage({
         || issueGroups.otherWatches.length > 0;
 
     const hasDiscovered = (discovered?.length ?? 0) > 0;
-    const hasAny = favDevices.length > 0 || favRoutines.length > 0 || hasIssues || hasDiscovered;
+
+    // Newly-commissioned devices awaiting setup (server-set is_new flag, cleared
+    // by Ack). Real devices only — groups/kits aren't commissioned. Sorted newest
+    // first by date_commissioned so the most recent add sits on top.
+    const newlyCommissioned = useMemo(() =>
+        (devices || [])
+            .filter(d => d.is_new && !d.is_group && !d.is_kit)
+            .sort((a, b) => String(b.date_commissioned ?? '').localeCompare(String(a.date_commissioned ?? ''))),
+        [devices]
+    );
+    const hasNewlyCommissioned = newlyCommissioned.length > 0;
+
+    const hasAny = favDevices.length > 0 || favRoutines.length > 0 || hasIssues || hasDiscovered || hasNewlyCommissioned;
 
     // ── Routine update/delete helpers ─────────────────────────────────────────
     function handleAutoUpdate(updated) {
@@ -613,7 +626,49 @@ export default function HomePage({
                 </>
             )}
 
-            {/* ── New Devices ──
+            {/* ── Newly Commissioned Devices ──
+                Devices just added to the fabric that haven't been acknowledged
+                yet. Same cards the Devices page uses (tap to name / set location),
+                plus an Ack button that clears the device from this setup queue.
+                Sits under Current Issues (breakage first) and above the discovery
+                section. Renders nothing once every new device is acknowledged. */}
+            {hasNewlyCommissioned && (
+                <>
+                    <div className="grid-section-header font-lg row">
+                        <span>{t('home.newly_commissioned')}</span>
+                        <span className="font-md dim">({newlyCommissioned.length})</span>
+                    </div>
+                    {newlyCommissioned.map(device => (
+                        <div key={device.device_cid} className="card" data-status={deviceCardStatus(device)}>
+                            <DeviceSummary
+                                device={device}
+                                send={send}
+                                locations={locations}
+                                onControl={() => onControl(device.node_cid)}
+                                onProperties={() => onProperties(device.node_cid)}
+                                onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
+                                favorites={favorites}
+                                onToggleFavorite={onToggleFavorite}
+                            />
+                            {onAckCommission && (
+                                <>
+                                    <div className="drawer-divider" />
+                                    <div className="row">
+                                        <button
+                                            className="btn btn-secondary font-sm py-xs px-md ml-auto"
+                                            onClick={() => onAckCommission(device.node_cid)}
+                                        >
+                                            {t('home.ack')}
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    ))}
+                </>
+            )}
+
+            {/* ── Newly Discovered Devices ──
                 Devices waiting to be added. Its own section, below Current
                 Issues (breakage outranks opportunity) and above favourites
                 (design/Discovery_Design.md §4.1). Renders null when empty. */}

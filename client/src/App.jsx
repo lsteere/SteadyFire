@@ -328,11 +328,6 @@ export default function App() {
     const [connStatus, setConnStatus] = useState('connecting');
     const [adapterInfo, setAdapterInfo] = useState(null);
 
-    // Newly-commissioned device (detected by diffing the device list after
-    // DEVICE_LIST_CHANGED fires post-commission). Drives the optional naming
-    // panel in modalCommission. Cleared by the modal when closed.
-    const [newlyCommissionedDevice, setNewlyCommissionedDevice] = useState(null);
-
     // ---- Domain data -------------------------------------------------------
     const [endpoints,     setEndpoints]     = useState(() => readCache('endpoints', []));
     const [devices,       setDevices]       = useState(() => readCache('devices',   []));
@@ -526,25 +521,11 @@ export default function App() {
             event === EVENTS.DEVICE_LIST_CHANGED
         ) {
             // Re-fetch the device list and endpoint list on structural changes.
-            // DEVICE_ADDED fires immediately after matter.js returns from
-            // commissioning — before SyncService has written the device row.
-            // DEVICE_LIST_CHANGED fires after sync completes, so this second
-            // refetch is what actually picks up the new device.
+            // A freshly-commissioned device is surfaced by its server-set is_new
+            // flag (the home page's "Newly Commissioned Devices" section), so no
+            // client-side diffing is needed here — just take the fresh list.
             send(COMMANDS.DEVICE_GET_ALL)
-                .then(result => {
-                    const next = result.devices || [];
-                    // Detect a newly-added device by diffing against current list.
-                    if (event === EVENTS.DEVICE_LIST_CHANGED) {
-                        setDevices(prev => {
-                            const prevCids = new Set(prev.map(d => d.device_cid));
-                            const added = next.find(d => !prevCids.has(d.device_cid));
-                            if (added) setNewlyCommissionedDevice(added);
-                            return next;
-                        });
-                    } else {
-                        setDevices(next);
-                    }
-                })
+                .then(result => setDevices(result.devices || []))
                 .catch(() => {});
             send(COMMANDS.ENDPOINT_GET_ALL)
                 .then(result => setEndpoints(result.endpoints || []))
@@ -607,6 +588,13 @@ export default function App() {
                 // which read status, are unaffected and keep showing offline.
                 setDevices(prev => prev.map(d =>
                     d.node_cid === data.node_cid ? { ...d, offline_acked: data.offline_acked } : d
+                ));
+            } else if (data.is_new !== undefined) {
+                // A newly-commissioned device was acknowledged — patch the flag in
+                // place, keyed on node_cid, so it leaves the home page's "Newly
+                // Commissioned Devices" section without a full refetch.
+                setDevices(prev => prev.map(d =>
+                    d.node_cid === data.node_cid ? { ...d, is_new: data.is_new } : d
                 ));
             } else if (data.device_cid) {
                 // When a service is updated (service_image, etc.), Kits that contain that
@@ -1255,6 +1243,7 @@ export default function App() {
                         discovered={discovered}
                         onAddDiscovered={canRun(user, COMMANDS.DISCOVERY_COMMISSION) ? (device) => pushPage({ page: 'commission', target: { discovery_id: device.discovery_id, display_name: device.display_name } }) : undefined}
                         onDismissDiscovered={dismissDiscovered}
+                        onAckCommission={canRun(user, COMMANDS.DEVICE_ACK_COMMISSION) ? (node_cid) => send(COMMANDS.DEVICE_ACK_COMMISSION, { node_cid }).catch(() => {}) : undefined}
                     />
                 );
 
@@ -1287,14 +1276,10 @@ export default function App() {
                 return (
                     <ModalCommission
                         open
-                        onClose={() => { setNewlyCommissionedDevice(null); popPage(); }}
+                        onClose={popPage}
                         onCommission={handleCommission}
                         onCommissionTarget={handleCommissionTarget}
                         target={d.target ?? null}
-                        newlyCommissionedDevice={newlyCommissionedDevice}
-                        send={send}
-                        devices={devices}
-                        locations={locations}
                     />
                 );
 
@@ -1755,7 +1740,7 @@ export default function App() {
         <NotesEventsContext.Provider value={subscribeNotesEvents}>
         <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
         <LabelProvider devices={devices} locations={locations}>
-            <Header />
+            <Header onAdd={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined} />
 
             <ConnectionNotice status={connStatus} />
 

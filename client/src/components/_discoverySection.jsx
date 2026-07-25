@@ -4,7 +4,7 @@
 // ============================================================================
 // _discoverySection.jsx
 // ============================================================================
-// The "New Devices" section — devices advertising themselves as commissionable
+// The "Newly Discovered Devices" section — devices advertising themselves as commissionable
 // ("waiting to be added"). ONE reusable component consumed by BOTH pageHome and
 // pageDevices, so the two surfaces can never drift; both render the same
 // seen-set from the single discovery.list fetch held in App.jsx. Returns null
