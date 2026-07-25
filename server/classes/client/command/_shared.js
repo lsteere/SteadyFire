@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// COMMAND SHARED
+// COMMAND SHARED 
 // ============================================================================
 // Cross-cutting scaffolding used by the domain command handlers and the router:
 // the CommandError type, param/manifest validation, the public-command set, and
