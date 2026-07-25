@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="232 78 116 166"
+   width="116"
+   height="166"
+   version="1.1"
+   id="svg12"
+   sodipodi:docname="ColorLight-cold.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview12"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="4.8072289"
+     inkscape:cx="58.037594"
+     inkscape:cy="83"
+     inkscape:window-width="1341"
+     inkscape:window-height="1080"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="0"
+     inkscape:current-layer="svg12" />
+  <defs
+     id="defs1">
+    <mask
+       id="bulbMask">
+      <path
+         d="M 290 82 C 322 82,344 106,344 138 C 344 160,330 176,320 186 L 320 202 L 260 202 L 260 186 C 250 176,236 160,236 138 C 236 106,258 82,290 82 Z"
+         fill="white"
+         id="path1" />
+    </mask>
+  </defs>
+  <g
+     mask="url(#bulbMask)"
+     id="g8">
+    <path
+       d="M 245.0 162.0 A 52 52 0 1 1 335.0 162.0"
+       fill="none"
+       stroke="#e03030"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path2"
+       style="stroke:#c9daff;stroke-opacity:1" />
+    <path
+       d="m 247.6,160.5 c -9.4379,-16.29281 -8.30504,-34.63186 -0.11445,-48.92312 0.30067,-0.52463 0.61085,-1.04379 0.93037,-1.5572 C 256.844,96.477215 271.76847,86.93969 290,86.93969 c 37.75117,0 61.32303,40.89315 42.4,73.56031"
+       fill="none"
+       stroke="#f07820"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path3"
+       style="stroke:#fffaf4;stroke-opacity:1"
+       sodipodi:nodetypes="csssc" />
+    <path
+       d="M 250.2 159.0 A 46 46 0 1 1 329.8 159.0"
+       fill="none"
+       stroke="#e8d020"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path4"
+       style="stroke:#fff2e7;stroke-opacity:1" />
+    <path
+       d="M 252.8 157.5 A 43 43 0 1 1 327.2 157.5"
+       fill="none"
+       stroke="#30a830"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path5"
+       style="stroke:#ffebd9;stroke-opacity:1" />
+    <path
+       d="M 255.4 156.0 A 40 40 0 1 1 324.6 156.0"
+       fill="none"
+       stroke="#3070d0"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path6"
+       style="stroke:#ffdbba;stroke-opacity:1" />
+    <path
+       d="M 258.0 154.5 A 37 37 0 1 1 322.0 154.5"
+       fill="none"
+       stroke="#5030a0"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path7"
+       style="stroke:#ffc58f;stroke-opacity:1" />
+    <path
+       d="M 260.6 153.0 A 34 34 0 1 1 319.4 153.0"
+       fill="none"
+       stroke="#8030c0"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path8"
+       style="stroke:#ffac59;stroke-opacity:1" />
+  </g>
+  <path
+     d="m 290,82 c 32,0 54,24 54,56 0,22 -14,38 -24,48 v 16 h -60 v -16 c -10,-10 -24,-26 -24,-48 0,-1.52834 0.0502,-3.03843 0.14924,-4.52853 C 238.12428,103.76223 259.52834,82 290,82 Z"
+     fill="none"
+     stroke="#5dc6b2"
+     stroke-width="2.5"
+     stroke-linejoin="round"
+     id="path9"
+     sodipodi:nodetypes="ssccccsss" />
+  <g
+     fill="none"
+     stroke="#5dc6b2"
+     stroke-width="2.5"
+     stroke-linecap="round"
+     id="g10">
+    <path
+       d="M 270 160 Q 290 134 310 160"
+       id="path10" />
+    <line
+       x1="290"
+       y1="160"
+       x2="290"
+       y2="178"
+       id="line10" />
+  </g>
+  <g
+     stroke="#5dc6b2"
+     stroke-width="2.5"
+     fill="none"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     id="g12">
+    <rect
+       x="260"
+       y="202"
+       width="60"
+       height="6"
+       rx="1"
+       id="rect10" />
+    <rect
+       x="264"
+       y="212"
+       width="52"
+       height="4"
+       rx="1"
+       id="rect11" />
+    <rect
+       x="268"
+       y="220"
+       width="44"
+       height="4"
+       rx="1"
+       id="rect12" />
+    <path
+       d="M 272 228 L 308 228 L 300 240 L 280 240 Z"
+       id="path12" />
+  </g>
+</svg>

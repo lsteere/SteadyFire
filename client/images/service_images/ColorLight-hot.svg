@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="232 78 116 166"
+   width="116"
+   height="166"
+   version="1.1"
+   id="svg12"
+   sodipodi:docname="ColorLight-hot.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview12"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="4.8072289"
+     inkscape:cx="58.037594"
+     inkscape:cy="83"
+     inkscape:window-width="1341"
+     inkscape:window-height="1080"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="0"
+     inkscape:current-layer="svg12" />
+  <defs
+     id="defs1">
+    <mask
+       id="bulbMask">
+      <path
+         d="M 290 82 C 322 82,344 106,344 138 C 344 160,330 176,320 186 L 320 202 L 260 202 L 260 186 C 250 176,236 160,236 138 C 236 106,258 82,290 82 Z"
+         fill="white"
+         id="path1" />
+    </mask>
+    <radialGradient
+       id="bulbG"
+       cx="0.5"
+       cy="0.5"
+       r="0.5">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.55"
+         id="stop2" />
+      <stop
+         offset="60%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.12"
+         id="stop3" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop4" />
+    </radialGradient>
+    <radialGradient
+       id="bulbG-9"
+       cx="0.5"
+       cy="0.5"
+       r="0.5">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.55"
+         id="stop2-1" />
+      <stop
+         offset="60%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.12"
+         id="stop3-2" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop4-7" />
+    </radialGradient>
+    <filter
+       id="glow"
+       x="-0.1875"
+       y="-0.24193548"
+       width="1.375"
+       height="1.483871">
+      <feGaussianBlur
+         stdDeviation="2.5"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
+    </filter>
+    <radialGradient
+       inkscape:collect="always"
+       xlink:href="#bulbG-3"
+       id="radialGradient13"
+       cx="273.41461"
+       cy="159.09903"
+       r="50.91169"
+       gradientTransform="matrix(1.0606602,0,0,0.94280904,-0.36842205,5.8320804)"
+       fx="273.41461"
+       fy="159.09903"
+       gradientUnits="userSpaceOnUse" />
+    <radialGradient
+       id="bulbG-3"
+       cx="0.5"
+       cy="0.5"
+       r="0.5">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.55"
+         id="stop2-6" />
+      <stop
+         offset="60%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.12"
+         id="stop3-0" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop4-6" />
+    </radialGradient>
+    <mask
+       id="bulbMask-6">
+      <path
+         d="m 290,82 c 32,0 54,24 54,56 0,22 -14,38 -24,48 v 16 h -60 v -16 c -10,-10 -24,-26 -24,-48 0,-32 22,-56 54,-56 z"
+         fill="#ffffff"
+         id="path1-1" />
+    </mask>
+  </defs>
+  <path
+     d="m 290,82 c 32,0 54,24 54,56 0,22 -14,38 -24,48 v 16 h -60 v -16 c -10,-10 -24,-26 -24,-48 0,-1.52834 0.0502,-3.03843 0.14924,-4.52853 C 238.12428,103.76223 259.52834,82 290,82 Z"
+     fill="none"
+     stroke="#5dc6b2"
+     stroke-width="2.5"
+     stroke-linejoin="round"
+     id="path9"
+     sodipodi:nodetypes="ssccccsss"
+     style="fill:#b3f9ce;fill-opacity:1" />
+  <g
+     mask="url(#bulbMask-6)"
+     id="g8"
+     transform="translate(-0.23662995,0.341417)">
+    <path
+       d="m 245,162 a 52,52 0 1 1 90,0"
+       fill="none"
+       stroke="#e03030"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path2"
+       style="stroke:#c9daff;stroke-opacity:1" />
+    <path
+       d="m 247.6,160.5 c -9.4379,-16.29281 -8.30504,-34.63186 -0.11445,-48.92312 0.30067,-0.52463 0.61085,-1.04379 0.93037,-1.5572 C 256.844,96.477215 271.76847,86.93969 290,86.93969 c 37.75117,0 61.32303,40.89315 42.4,73.56031"
+       fill="none"
+       stroke="#f07820"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path3"
+       style="stroke:#fffaf4;stroke-opacity:1"
+       sodipodi:nodetypes="csssc" />
+    <path
+       d="m 250.2,159 a 46,46 0 1 1 79.6,0"
+       fill="none"
+       stroke="#e8d020"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path4"
+       style="stroke:#fff2e7;stroke-opacity:1" />
+    <path
+       d="m 252.8,157.5 a 43,43 0 1 1 74.4,0"
+       fill="none"
+       stroke="#30a830"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path5"
+       style="stroke:#ffebd9;stroke-opacity:1" />
+    <path
+       d="m 255.4,156 a 40,40 0 1 1 69.2,0"
+       fill="none"
+       stroke="#3070d0"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path6"
+       style="stroke:#ffdbba;stroke-opacity:1" />
+    <path
+       d="m 258,154.5 a 37,37 0 1 1 64,0"
+       fill="none"
+       stroke="#5030a0"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path7"
+       style="stroke:#ffc58f;stroke-opacity:1" />
+    <path
+       d="m 260.6,153 a 34,34 0 1 1 58.8,0"
+       fill="none"
+       stroke="#8030c0"
+       stroke-width="3"
+       stroke-linecap="butt"
+       id="path8"
+       style="stroke:#ffac59;stroke-opacity:1" />
+  </g>
+  <g
+     fill="none"
+     stroke="#ef5a4a"
+     stroke-width="3"
+     stroke-linecap="round"
+     filter="url(#glow)"
+     id="g10-7"
+     transform="translate(0.5,-0.45989965)">
+    <path
+       d="m 270,160 q 20,-26 40,0"
+       id="path10-5"
+       style="stroke:#ef5a4a;stroke-opacity:1" />
+    <line
+       x1="290"
+       y1="160"
+       x2="290"
+       y2="178"
+       id="line10-3"
+       style="stroke:#ef5a4a;stroke-opacity:1" />
+  </g>
+  <g
+     stroke="#5dc6b2"
+     stroke-width="2.5"
+     fill="none"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     id="g12">
+    <rect
+       x="260"
+       y="202"
+       width="60"
+       height="6"
+       rx="1"
+       id="rect10" />
+    <rect
+       x="264"
+       y="212"
+       width="52"
+       height="4"
+       rx="1"
+       id="rect11" />
+    <rect
+       x="268"
+       y="220"
+       width="44"
+       height="4"
+       rx="1"
+       id="rect12" />
+    <path
+       d="M 272 228 L 308 228 L 300 240 L 280 240 Z"
+       id="path12" />
+  </g>
+  <ellipse
+     cx="289.63184"
+     cy="155.83209"
+     rx="54"
+     ry="48"
+     fill="url(#bulbG)"
+     id="ellipse10"
+     style="fill:url(#radialGradient13)" />
+</svg>
