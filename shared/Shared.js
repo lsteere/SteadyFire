@@ -44,6 +44,7 @@ export const COMMANDS = {
     // Discovery (protocol-agnostic — devices "waiting to be added")
     DISCOVERY_LIST:         'discovery.list',
     DISCOVERY_DISMISS:      'discovery.dismiss',
+    DISCOVERY_COMMISSION:   'discovery.commission',
 
     // Nodes (protocol-agnostic)
     NODE_GET_ALL:           'node.getAll',

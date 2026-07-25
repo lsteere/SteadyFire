@@ -177,4 +177,32 @@ export class Discovery {
         this._broadcast();
         return true;
     }
+
+    // Commission a currently-waiting device by id. Protocol-agnostic: we route to
+    // the adapter that surfaced it (matched by protocol) and hand back its own
+    // opaque protocol_ref, which only that adapter understands. The user's secret
+    // rides in opts (e.g. { passcode }); discovery adds targeting, never the code.
+    //
+    // On success the entry is dropped immediately so the "waiting" card clears
+    // without waiting for IP-suppression to catch it on the next scan.
+    async commissionDiscovered(discovery_id, opts) {
+        const entry = this._SEEN.get(discovery_id);
+        if (!entry) {
+            const err = new Error('This device is no longer waiting to be added.');
+            err.code = 'DISCOVERY_GONE';
+            throw err;
+        }
+        const adapter = this._sources().find(a => a.protocol === entry.device.protocol);
+        if (!adapter) {
+            throw new Error(`No adapter available for protocol ${entry.device.protocol}`);
+        }
+
+        const result = await adapter.commissionDiscovered(entry.device.protocol_ref, opts);
+
+        // Paired now — stop advertising it as waiting.
+        this._SEEN.delete(discovery_id);
+        this._DISMISSED.delete(discovery_id);
+        this._broadcast();
+        return result;
+    }
 }

@@ -1118,6 +1118,14 @@ export default function App() {
         // Device list will refresh via the device.added server event
     }
 
+    // Phase 1b: pair a specific discovered device by id. The server resolves the
+    // targeting (long discriminator) from its stored protocol_ref — the client
+    // only supplies the id and the 8-digit setup PIN.
+    async function handleCommissionTarget(discovery_id, setup_pin_code) {
+        await send(COMMANDS.DISCOVERY_COMMISSION, { discovery_id, setup_pin_code });
+        // Device list will refresh via the device.added server event
+    }
+
     // Open the Group Editor for a brand-new group. Creation is DEFERRED: nothing
     // is written to the server until the user saves on back-out, so backing out
     // without keeping anything leaves the grid untouched (no placeholder flash).
@@ -1245,7 +1253,7 @@ export default function App() {
                         onOpenSubsystem={openSubsystem}
                         user={user}
                         discovered={discovered}
-                        onAddDiscovered={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined}
+                        onAddDiscovered={canRun(user, COMMANDS.DISCOVERY_COMMISSION) ? (device) => pushPage({ page: 'commission', target: { discovery_id: device.discovery_id, display_name: device.display_name } }) : undefined}
                         onDismissDiscovered={dismissDiscovered}
                     />
                 );
@@ -1270,7 +1278,7 @@ export default function App() {
                         onNewKit={canRun(user, COMMANDS.KIT_CREATE) ? handleNewKit : undefined}
                         showToast={showToast}
                         discovered={discovered}
-                        onAddDiscovered={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined}
+                        onAddDiscovered={canRun(user, COMMANDS.DISCOVERY_COMMISSION) ? (device) => pushPage({ page: 'commission', target: { discovery_id: device.discovery_id, display_name: device.display_name } }) : undefined}
                         onDismissDiscovered={dismissDiscovered}
                     />
                 );
@@ -1281,6 +1289,8 @@ export default function App() {
                         open
                         onClose={() => { setNewlyCommissionedDevice(null); popPage(); }}
                         onCommission={handleCommission}
+                        onCommissionTarget={handleCommissionTarget}
+                        target={d.target ?? null}
                         newlyCommissionedDevice={newlyCommissionedDevice}
                         send={send}
                         devices={devices}

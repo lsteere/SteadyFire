@@ -224,6 +224,8 @@ function advancedFromConfig(c) {
         maintenance_run_on_start:   c?.maintenance?.run_on_start ?? true,
         notif_repeat_suppress_seconds:
             String(c?.notification_defaults?.repeat_suppress_seconds ?? 300),
+        discovery_enabled:          c?.discovery?.enabled !== false,   // default ON
+        discovery_poll_seconds:     String(c?.discovery?.poll_seconds ?? 60),
     };
 }
 
@@ -700,6 +702,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     repeat_suppress_seconds:
                         Math.max(0, parseInt(d.notif_repeat_suppress_seconds, 10) || 0),
                 },
+                discovery: {
+                    enabled:      !!d.discovery_enabled,
+                    // Floor at 10s: the mDNS browse is a ~3s one-shot, so polling
+                    // faster would stack overlapping scans.
+                    poll_seconds: Math.max(10, parseInt(d.discovery_poll_seconds, 10) || 60),
+                },
             };
             await send(COMMANDS.SYSTEM_CONFIG_SET, { patch });
             setConfigRef(prev => ({
@@ -711,6 +719,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 telemetry:                     { ...prev.telemetry, ...patch.telemetry },
                 maintenance:                   { ...prev.maintenance, ...patch.maintenance },
                 notification_defaults:         { ...prev.notification_defaults, ...patch.notification_defaults },
+                discovery:                     { ...prev.discovery, ...patch.discovery },
             }));
         } catch (e) { setAdvancedError(e.message || t('common.save_failed')); }
         finally { setAdvancedSaving(false); }
@@ -1639,6 +1648,25 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <input type="number" min={0} value={advancedDraft.notif_repeat_suppress_seconds}
                             onChange={e => setAdvancedDraft(p => ({ ...p, notif_repeat_suppress_seconds: e.target.value }))} />
                     </div>
+
+                    {/* Device discovery */}
+                    <div className="drawer-divider" />
+                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_discovery')}</div>
+                    <label className="drawer-item drawer-item--spread">
+                        <FieldInfo labelKey="serverconfig.adv_discovery_enabled" descKey="serverconfig.help_discovery_enabled" className="" />
+                        <span className="toggle-switch">
+                            <input type="checkbox" checked={!!advancedDraft.discovery_enabled}
+                                onChange={e => setAdvancedDraft(p => ({ ...p, discovery_enabled: e.target.checked }))} />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+                    {advancedDraft.discovery_enabled && (
+                        <div className="drawer-item drawer-item--stack">
+                            <FieldInfo labelKey="serverconfig.adv_discovery_poll" descKey="serverconfig.help_discovery_poll" />
+                            <input type="number" min={10} value={advancedDraft.discovery_poll_seconds}
+                                onChange={e => setAdvancedDraft(p => ({ ...p, discovery_poll_seconds: e.target.value }))} />
+                        </div>
+                    )}
 
                     <div className="py-md px-lg">
                         <SectionError msg={advancedError} />

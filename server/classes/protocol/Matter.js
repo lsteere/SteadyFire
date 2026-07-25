@@ -1314,6 +1314,41 @@ export class Matter extends ProtocolAdapter {
         }
     }
 
+    /**
+     * Targeted commission of a device already surfaced by discovery. The passcode
+     * (the SPAKE2+ secret) still comes from the user — discovery can never remove
+     * it. What discovery adds is TARGETING PRECISION: we supply the 12-bit long
+     * discriminator from the advertisement so the intended unit is paired even
+     * when several same-model devices are in pairing mode at once (a typed
+     * 11-digit manual code carries only a 4-bit short discriminator — 16 values).
+     *
+     * `protocol_ref` is the opaque Matter blob that discoverCommissionable()
+     * stashed on the discovery entry; only this file reads it, keeping
+     * long_discriminator out of the agnostic manager, commands, and client.
+     *
+     * @param {object} protocol_ref  { long_discriminator, ... }
+     * @param {{ passcode:number }} opts  8-digit setup PIN as a number
+     */
+    async commissionDiscovered(protocol_ref, { passcode }) {
+        const long_discriminator = protocol_ref?.long_discriminator;
+        log(this.app, 'INFO', 'Matter.commissionDiscovered',
+            `Commissioning discovered device (D=${long_discriminator ?? '?'})`);
+        this._commissioning = 1;
+        try {
+            // filter_type 2 = long discriminator (matterjs-server
+            // #handleCommissionOnNetwork). If we somehow lack the discriminator,
+            // omit the filter so the middleware falls back to "any commissionable".
+            const args = { setup_pin_code: passcode };
+            if (Number.isInteger(long_discriminator)) {
+                args.filter_type = 2;
+                args.filter      = long_discriminator;
+            }
+            return await this.sendCommand('commission_on_network', args);
+        } finally {
+            this._commissioning = 0;
+        }
+    }
+
     // ========================================================================
     // COMMISSIONABLE DISCOVERY (mDNS browse — Phase 1)
     // ========================================================================

@@ -171,6 +171,25 @@ export class ProtocolAdapter {
         return [];
     }
 
+    /**
+     * Pair a device this adapter surfaced via discoverCommissionable(). Unlike
+     * the browse above, this is a mandatory-IF-you-discover action: an adapter
+     * that returns anything from discoverCommissionable() MUST implement this so
+     * App.Discovery can complete the add. It therefore throws by default (a real
+     * integration gap), rather than no-op'ing like the browse.
+     *
+     * `protocol_ref` is the adapter's own opaque blob from the Discovered_Device
+     * — the adapter alone knows how to interpret it. `opts` carries the user's
+     * secret (e.g. { passcode }); discovery only adds targeting, never the code.
+     *
+     * @param {object} protocol_ref  opaque, adapter-defined
+     * @param {object} opts          { passcode, ... }
+     * @returns {Promise<object>} commissioning result ({ node_id, ... })
+     */
+    async commissionDiscovered(protocol_ref, opts) {
+        throw new Error(`${this.constructor.name}.commissionDiscovered() not implemented`);
+    }
+
     // ========================================================================
     // LIFECYCLE
     // ========================================================================

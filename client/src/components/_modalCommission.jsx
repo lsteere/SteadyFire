@@ -70,17 +70,31 @@ const CAMERA_AVAILABLE =
     window.isSecureContext &&
     !!navigator.mediaDevices?.getUserMedia;
 
-export default function Commission({ open, onClose, onCommission, newlyCommissionedDevice, send, devices = [], locations = [] }) {
+export default function Commission({ open, onClose, onCommission, onCommissionTarget, target = null, newlyCommissionedDevice, send, devices = [], locations = [] }) {
     const { t } = useT();
     useBodyScrollLock(open);
 
-    const [activeTab,    setActiveTab]    = useState(CAMERA_AVAILABLE ? 'scan' : 'manual');
+    // Targeted mode (Phase 1b): opened from a specific discovered device's "Add".
+    // The precise paths are the 8-digit PIN (server targets it by long
+    // discriminator) and a QR scan (already carries the long discriminator). The
+    // imprecise 11-digit manual entry is dropped here so a targeted add can't
+    // silently pair the wrong same-model unit.
+    const targeted   = !!target;
+    const defaultTab = targeted ? 'pin' : (CAMERA_AVAILABLE ? 'scan' : 'manual');
+    const tabList    = targeted
+        ? ['pin', ...(CAMERA_AVAILABLE ? ['scan'] : [])]
+        : [...(CAMERA_AVAILABLE ? ['scan'] : []), 'manual'];
+
+    const [activeTab,    setActiveTab]    = useState(defaultTab);
     const [statusMsg,    setStatusMsg]    = useState('');
     const [statusType,   setStatusType]   = useState('');   // '' | 'error' | 'success'
     const [scannedCode,  setScannedCode]  = useState(null); // code ready to commission
     const [manualCode,   setManualCode]   = useState('');
+    const [pinCode,      setPinCode]      = useState('');   // 8-digit setup PIN (targeted)
     const [busy,         setBusy]         = useState(false);
     const [multipleCams, setMultipleCams] = useState(false);
+
+    const pinValid = /^\d{8}$/.test(pinCode);
 
     // Post-commission state — drives the service setup panel (names + location).
     const [commissioned, setCommissioned] = useState(false);
@@ -105,8 +119,14 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
     const camerasRef  = useRef([]);
     const camIndexRef = useRef(0);
 
-    // Derived: which code is ready to commission (scan or manual tab)
-    const pendingCode = activeTab === 'scan' ? scannedCode : (manualCode.trim() || null);
+    // Derived: which code is ready to commission (scan or manual tab). The PIN
+    // tab is a separate targeted path, gated by pinValid rather than pendingCode.
+    const pendingCode = activeTab === 'scan'
+        ? scannedCode
+        : activeTab === 'manual'
+            ? (manualCode.trim() || null)
+            : null;
+    const canCommit = activeTab === 'pin' ? pinValid : !!pendingCode;
 
     // ---- Scanner start/stop ------------------------------------------------
 
@@ -245,12 +265,19 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
     // ---- Commission --------------------------------------------------------
 
     async function handleCommission() {
-        if (!pendingCode) return;
+        if (!canCommit) return;
         setBusy(true);
         setStatusMsg(t('commission.in_progress'));
         setStatusType('');
         try {
-            await onCommission(pendingCode);
+            // Targeted PIN path hands the discovery id + PIN to the server, which
+            // resolves the long discriminator; every other path commissions by the
+            // scanned/typed code as before.
+            if (activeTab === 'pin') {
+                await onCommissionTarget(target.discovery_id, Number(pinCode));
+            } else {
+                await onCommission(pendingCode);
+            }
             setStatusMsg(t('commission.success'));
             setStatusType('success');
             stopScanner();
@@ -352,19 +379,21 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
     useEffect(() => {
         if (!open) return;
         // Reset state on each open
-        setActiveTab(CAMERA_AVAILABLE ? 'scan' : 'manual');
+        setActiveTab(defaultTab);
         setStatusMsg('');
         setStatusType('');
         setScannedCode(null);
         setManualCode('');
+        setPinCode('');
         setBusy(false);
         setCommissioned(false);
         setNameInputs({});
         setLocationId(null);
         setLocSheetOpen(false);
         setTier('non_critical');
-        // Small delay to allow the video element to mount
-        const t = CAMERA_AVAILABLE ? setTimeout(startScanner, 50) : null;
+        // Small delay to allow the video element to mount. Only autostart the
+        // camera when the scanner is the landing tab (not in targeted PIN mode).
+        const t = defaultTab === 'scan' ? setTimeout(startScanner, 50) : null;
         return () => {
             clearTimeout(t);
             stopScanner();
@@ -380,16 +409,26 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
             <div className="modal">
                 <h2 className="font-xl">{t('devices.add_device')}</h2>
 
-                {/* Tab bar — the Scan tab only exists in a secure context (camera). */}
-                {CAMERA_AVAILABLE && (
+                {/* Targeted add: name the device being paired. */}
+                {targeted && !commissioned && (
+                    <p className="font-md dim my-0">
+                        {t('commission.adding', { name: target.display_name })}
+                    </p>
+                )}
+
+                {/* Tab bar — hidden when only one entry path applies (e.g. no
+                    camera, or a PIN-only targeted add). */}
+                {!commissioned && tabList.length > 1 && (
                     <div className={styles.tabBar}>
-                        {['scan', 'manual'].map(tab => (
+                        {tabList.map(tab => (
                             <div
                                 key={tab}
                                 className={`${styles.tab} ${activeTab === tab ? ' ' + styles.active : ''}`}
                                 onClick={() => !busy && switchTab(tab)}
                             >
-                                {tab === 'scan' ? t('commission.tab_scan') : t('commission.tab_manual')}
+                                {tab === 'scan'   ? t('commission.tab_scan')
+                                    : tab === 'pin' ? t('commission.tab_pin')
+                                        : t('commission.tab_manual')}
                             </div>
                         ))}
                     </div>
@@ -440,6 +479,26 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                                 {t('commission.scan_unavailable_hint')}
                             </p>
                         )}
+                    </div>
+                )}
+
+                {/* PIN tab (targeted add) — 8-digit setup PIN only; the server
+                    targets the exact device by its advertised discriminator. */}
+                {!commissioned && activeTab === 'pin' && (
+                    <div className={`${styles.tabPanel} ${styles.active}`}>
+                        <input
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            maxLength={8}
+                            placeholder={t('commission.pin_placeholder')}
+                            value={pinCode}
+                            onChange={e => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                            onKeyDown={e => { if (e.key === 'Enter' && pinValid && !busy) handleCommission(); }}
+                        />
+                        <p className={`${styles.scanHint}`}>
+                            {t('commission.pin_hint')}
+                        </p>
                     </div>
                 )}
 
@@ -523,7 +582,7 @@ export default function Commission({ open, onClose, onCommission, newlyCommissio
                             >
                                 {t('common.cancel')}
                             </button>
-                            {pendingCode && (
+                            {canCommit && (
                                 <button
                                     className="btn btn-primary"
                                     onClick={handleCommission}

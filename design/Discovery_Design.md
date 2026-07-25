@@ -351,16 +351,29 @@ Grep for an existing class before adding any CSS — `.card`, `.drawer-item`,
 `.drawer-item--spread`, `.grid-section-header`, `.font-lg`/`.font-md` cover this
 layout as-is, per the Current Issues section it mirrors.
 
-### 4.3 Add flow (Phase 1)
+### 4.3 Add flow (Phase 1 + 1b — BUILT)
 
 **Add** opens the existing commission modal
-([_modalCommission.jsx](../client/src/components/_modalCommission.jsx)) exactly
-as the ＋ entry does today, passing the discovered device through so the modal
-can show *which* device is being added and validate the entered code's
-discriminator against `protocol_ref` before firing.
+([_modalCommission.jsx](../client/src/components/_modalCommission.jsx)), now
+passed the discovered device as `target = { discovery_id, display_name }` so it
+shows *which* device is being added ("Adding &lt;name&gt;").
 
-`MATTER_COMMISSION` and `commissionWithCode()` are **unchanged**. The new
-surface is two read-ish commands and a card. See §6 for the alternative.
+In this targeted mode the modal offers the **8-digit setup PIN** path (Phase 1b)
+plus a QR scan; the imprecise 11-digit manual entry is dropped so a targeted add
+can't silently pair the wrong same-model unit. The PIN path calls the new
+protocol-agnostic **`discovery.commission`** command with
+`{ discovery_id, setup_pin_code }`. The client never sees `protocol_ref`: the
+server resolves it from `App.Discovery`, and `Matter.commissionDiscovered()`
+supplies the 12-bit **long discriminator** to `commission_on_network`
+(`filter_type: 2`) for exact targeting. A QR scan still routes through the
+unchanged `MATTER_COMMISSION` (a QR already carries the long discriminator, so it
+is precise on its own).
+
+`MATTER_COMMISSION` and `commissionWithCode()` are **unchanged**; the targeted
+path is additive. `discovery.commission` is gated at `device.manage`
+(migration 0009), the same capability as the other discovery commands. On a
+successful pair, `App.Discovery` drops the entry so the "waiting" card clears
+immediately rather than waiting for IP-suppression on the next scan.
 
 ### 4.4 Live updates
 
@@ -375,7 +388,7 @@ i18n keys go in `en.json` **only** — `es.json` is machine-generated.
 | Phase | Scope | Depends on |
 |---|---|---|
 | **1** | Everything above: adapter capability, Discovery manager, commands, card, config knob | nothing — ships on stock matterjs-server |
-| **1b** | `commission_on_network`: enter the 8-digit PIN only, no QR/11-digit code | Phase 1 |
+| **1b** | **BUILT** — targeted `commission_on_network`: enter the 8-digit PIN, paired by long discriminator; `discovery.commission` command; "which device" hint in the modal; Advanced-card config toggle | Phase 1 |
 | **1c** | Pi-side BLE discovery: one-line `handleDiscovery` patch surfaces factory-fresh devices **in range of the Pi's radio**, no proxy (§6 Decision 4) | Phase 1 + a pegged matterjs-server patch |
 | **2** | Patch matterjs-server to return all discovered nodes; simplify the merge | fork/upstream decision |
 | **3** | BLE discovery for devices **out of range** of the Pi (via phone/ESP proxy) | BLE proxy project |

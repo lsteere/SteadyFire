@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { COMMANDS } from '../../../../shared/Shared.js';
+import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
+import { CommandError, requireParams } from './_shared.js';
 
 // ============================================================================
 // DISCOVERY HANDLERS — commissionable devices "waiting to be added"
@@ -40,6 +41,32 @@ export function discoveryHandlers(app) {
                 return { dismissed: false };
             }
             return { dismissed: app.Discovery?.dismiss(discovery_id) ?? false };
+        },
+
+        // Pair a waiting device by id (Phase 1b). Protocol-agnostic surface: the
+        // manager routes to the adapter that surfaced it and applies the targeting
+        // precision (e.g. Matter's long discriminator) from the stored
+        // protocol_ref, which never crosses this boundary. setup_pin_code is the
+        // user's 8-digit setup PIN — discovery supplies the target, never the
+        // secret. Broadcasts DEVICE_ADDED exactly like MATTER_COMMISSION so the
+        // client's device-list refresh + post-commission naming panel are reused.
+        [COMMANDS.DISCOVERY_COMMISSION]: async (params, _user, _token, onProgress) => {
+            requireParams(params, ['discovery_id', 'setup_pin_code']);
+            const setup_pin_code = params.setup_pin_code;
+            if (!Number.isInteger(setup_pin_code)) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'setup_pin_code must be a number');
+            }
+            if (!app.Discovery) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Discovery is not available');
+            }
+            onProgress?.('Commissioning device...');
+            const result  = await app.Discovery.commissionDiscovered(
+                params.discovery_id, { passcode: setup_pin_code });
+            const node_id = result.node_id;
+            // matterjs-server fires node_added itself; broadcasting here mirrors
+            // MATTER_COMMISSION and drives the immediate list refresh.
+            app.broadcastEvent(EVENTS.DEVICE_ADDED, { node_id, result });
+            return { node_id, result };
         },
 
     };
