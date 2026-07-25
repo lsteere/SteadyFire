@@ -129,12 +129,12 @@ export class Config {
             reloaded.push('location');
         }
 
-        if (Object.prototype.hasOwnProperty.call(patch, 'region')) {
-            // Regional holiday set changed — drop the computed cache so the new
-            // region's dates resolve, then re-arm holiday-relative schedule fires.
+        if (Object.prototype.hasOwnProperty.call(patch, 'holiday_sets')) {
+            // Enabled holiday sets changed — drop the computed cache so the new
+            // union resolves, then re-arm holiday-relative schedule fires.
             await this.App.Calendar?.reload();
             await this.App.ScheduleEngine?.reloadAll();
-            reloaded.push('region');
+            reloaded.push('holiday_sets');
         }
 
         if (patch.health) {

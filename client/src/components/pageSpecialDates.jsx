@@ -4,11 +4,15 @@
 // ============================================================================
 // pageSpecialDates.jsx
 // ============================================================================
-// Admin for the Calendar's named dates: the region that drives the computed
-// holiday set (App.Calendar), plus the user's own custom dates (birthdays,
+// Admin for the Calendar's named dates: the holiday sets that drive the
+// computed dates (App.Calendar), plus the user's own custom dates (birthdays,
 // anniversaries) that appear alongside holidays in the schedule editor's
-// "Special date" picker. Region writes via SYSTEM_CONFIG_SET (hot-reloaded
+// "Special date" picker. Sets write via SYSTEM_CONFIG_SET (hot-reloaded
 // server-side); custom dates via the CALENDAR_* commands.
+//
+// Sets are opt-in and freely combinable, and the catalog comes from the server
+// (Calendar.listSets) — there is deliberately no copy of it here, so adding a
+// set stays a one-file change on the server.
 
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -18,17 +22,13 @@ import SwipeRow from './_swipeRow.jsx';
 import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-// Regions with a built-in computed holiday set (must match Calendar.js REGIONS).
-const REGIONS = [
-    { value: 'US', label: 'United States' },
-];
-
 export default function SpecialDatesPage({ open, onClose, send }) {
     const { t } = useT();
-    const [region,    setRegion]    = useState(null);
+    const [sets,      setSets]      = useState([]);   // catalog: [{ code, label }]
+    const [enabled,   setEnabled]   = useState([]);   // enabled codes
     const [custom,    setCustom]    = useState([]);
     const [holidays,  setHolidays]  = useState([]);
-    const [regionSheet, setRegionSheet] = useState(false);
+    const [setsSheet, setSetsSheet] = useState(false);
     const [error,     setError]     = useState(null);
 
     // The open add/edit drawer form (When-editor pattern). null = nothing open.
@@ -41,18 +41,24 @@ export default function SpecialDatesPage({ open, onClose, send }) {
         setError(null);
         try {
             const res = await send(COMMANDS.CALENDAR_GET_ALL, {});
-            setRegion(res.region ?? null);
+            setSets(res.sets || []);
+            setEnabled(res.holiday_sets || []);
             setCustom(res.custom || []);
-            setHolidays((res.dates || []).filter(d => d.source === 'region'));
+            setHolidays((res.dates || []).filter(d => d.source === 'set'));
         } catch (e) { setError(e.message); }
     }
 
-    async function chooseRegion(value) {
-        setRegionSheet(false);
+    // Sheet stays open across taps (multi-select) — each tap flips one set and
+    // saves, so the holiday list below reflects the change immediately.
+    async function toggleSet(code) {
+        const next = enabled.includes(code)
+            ? enabled.filter(c => c !== code)
+            : [...enabled, code];
+        setEnabled(next);                                  // optimistic
         try {
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { region: value });
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { holiday_sets: next } });
             await load();
-        } catch (e) { setError(e.message); }
+        } catch (e) { setError(e.message); await load(); }
     }
 
     function openAdd()  { setFormError(null); setForm({ mode: 'add', holiday_id: null, name: '', month: '', day: '', year: '' }); }
@@ -92,8 +98,15 @@ export default function SpecialDatesPage({ open, onClose, send }) {
         } catch (e) { setError(e.message); }
     }
 
-    const regionLabel = REGIONS.find(r => r.value === region)?.label ?? (region || t('specialdates.none_region'));
-    const dateLabel   = c => `${c.month}/${c.day}${c.year ? `/${c.year}` : ''}`;
+    // One set reads better by name than as a count; past that a count is the
+    // only thing that fits the trigger.
+    const setsLabel = enabled.length === 0
+        ? t('specialdates.no_sets')
+        : enabled.length === 1
+            ? (sets.find(s => s.code === enabled[0])?.label ?? enabled[0])
+            : t('specialdates.sets_selected', { count: enabled.length });
+
+    const dateLabel = c => `${c.month}/${c.day}${c.year ? `/${c.year}` : ''}`;
 
     function setFormField(patch) { setForm(f => ({ ...f, ...patch })); }
 
@@ -132,15 +145,15 @@ export default function SpecialDatesPage({ open, onClose, send }) {
             <main className="card-grid">
                 <div className="editor-content">
 
-                    {/* Region → computed holiday set */}
+                    {/* Holiday sets → computed dates */}
                     <div className="separator-line">
                         <div className="field">
-                            <label className="font-lg dim">{t('specialdates.region')}</label>
+                            <label className="font-lg dim">{t('specialdates.sets')}</label>
                             <p className="font-sm dim mt-xs mx-0 mb-sm">
-                                {t('specialdates.region_hint')}
+                                {t('specialdates.sets_hint')}
                             </p>
-                            <button className="sheet-trigger" onClick={() => setRegionSheet(true)}>
-                                <span>{regionLabel}</span>
+                            <button className="sheet-trigger" onClick={() => setSetsSheet(true)}>
+                                <span>{setsLabel}</span>
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
                         </div>
@@ -188,11 +201,16 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                     {/* Computed holidays (read-only reference) */}
                     {holidays.length > 0 && (
                         <div className="separator-line">
-                            <label className="font-lg dim">{t('specialdates.region_holidays', { region: regionLabel })}</label>
+                            <label className="font-lg dim">{t('specialdates.set_holidays')}</label>
                             <div className="mt-sm">
                                 {holidays.map(h => (
                                     <div key={h.name} className="font-sm py-xs px-0">
                                         {h.name} <span className="dim">— {new Date(h.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+                                        {/* Which set contributed it — only meaningful once
+                                            more than one is on. */}
+                                        {enabled.length > 1 && (
+                                            <span className="dim"> · {sets.find(s => s.code === h.set_code)?.label ?? h.set_code}</span>
+                                        )}
                                     </div>
                                 ))}
                             </div>
@@ -203,8 +221,16 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                 </div>
             </main>
 
-            <BottomSheet open={regionSheet} title={t('specialdates.region')} options={REGIONS}
-                value={region ?? ''} onSelect={chooseRegion} onClose={() => setRegionSheet(false)} />
+            <BottomSheet
+                open={setsSheet}
+                title={t('specialdates.sets')}
+                multiSelect
+                options={sets.map(s => ({ value: s.code, label: s.label }))}
+                values={enabled}
+                onSelect={toggleSet}
+                onClose={() => setSetsSheet(false)}
+                showCancel={false}
+            />
         </Page>
     );
 }

@@ -1445,14 +1445,28 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <SectionError msg={locationError} />
                         <SaveRow dirty={locationDirty} saving={locationSaving} onSave={saveLocation} />
                     </div>
+                </CollapseCard>
 
-                    {onOpenSpecialDates && (
-                        <div className="drawer-item">
-                            <button className="btn btn-secondary" onClick={onOpenSpecialDates}>
-                                {t('serverconfig.special_dates_link')}
-                            </button>
+                {/* ── Scheduling ───────────────────────────────────────────── */}
+                {/* Sibling of Home Location, not a row inside it: both feed the
+                    scheduler, but coordinates answer "when is sunset here" while
+                    special dates answer "what does this household observe" —
+                    which is not a question a latitude can answer. */}
+                <CollapseCard title={t('serverconfig.scheduling')} persistKey="serverconfig.scheduling">
+
+                    <div className="drawer-item font-md ws-normal dim">
+                        {t('serverconfig.scheduling_hint')}
+                    </div>
+
+                    <Gate run={COMMANDS.CALENDAR_GET_ALL}>
+                        <div
+                            className="drawer-item drawer-item--spread"
+                            onClick={onOpenSpecialDates}
+                        >
+                            <span>{t('serverconfig.special_dates')}</span>
+                            <span className="font-lg dim">›</span>
                         </div>
-                    )}
+                    </Gate>
                 </CollapseCard>
 
                 {/* ── Invites & Links ──────────────────────────────────────── */}

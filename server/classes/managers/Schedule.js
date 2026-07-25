@@ -240,27 +240,16 @@ export class Schedule {
         switch (recurrence.type) {
             case 'weekly': {
                 if (!(recurrence.days & _DAY_BITS[day.getDay()])) return false;
-                const rule = recurrence.holidays || 'ignore';
-                if (rule === 'ignore') return true;
-                const isHoliday = Boolean(this.App.Calendar?.isHoliday(day));
-                return rule === 'only' ? isHoliday : !isHoliday;   // else 'skip'
+                return this.App.Calendar?.passesHolidayRule(day, recurrence.holidays) ?? true;
             }
             case 'date':
                 if ((day.getMonth() + 1) !== recurrence.month) return false;
                 if (day.getDate() !== recurrence.day)          return false;
                 return recurrence.year == null || recurrence.year === day.getFullYear();
 
-            case 'holiday': {
-                const offset = recurrence.offset_days || 0;
-                // Check neighbouring years too — an offset can push the effective
-                // date across a year boundary (e.g. New Year's Day - 1 day).
-                for (const year of [day.getFullYear() - 1, day.getFullYear(), day.getFullYear() + 1]) {
-                    const base = this.App.Calendar?.getHolidayDate(recurrence.name, year);
-                    if (!base) continue;
-                    if (this._sameDay(this._addDays(base, offset), day)) return true;
-                }
-                return false;
-            }
+            case 'holiday':
+                return this.App.Calendar?.matchesHolidayAnchor(
+                    day, recurrence.name, recurrence.offset_days) ?? false;
             default:
                 return false;
         }
@@ -343,11 +332,5 @@ export class Schedule {
     _addDays(d, n) {
         return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n,
                         d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds());
-    }
-
-    _sameDay(a, b) {
-        return a.getFullYear() === b.getFullYear()
-            && a.getMonth()    === b.getMonth()
-            && a.getDate()     === b.getDate();
     }
 }

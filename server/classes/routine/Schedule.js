@@ -7,7 +7,8 @@
 // Arms the clock-driven SOURCES of watches (watch_source.fire_mode='schedule').
 // A schedule source fires on an inline clock moment (target_type='moment',
 // time_spec=<TimeSpec JSON> — a fixed time / sunrise / sunset ± offset, optionally
-// gated to certain weekdays). This engine computes the next edge, arms a generic
+// gated to certain weekdays, to a holiday rule, or anchored to a named special
+// date). This engine computes the next edge, arms a generic
 // Timer countdown for it, and on fire hands off to Watch.fireScheduleSource()
 // (which evaluates modifiers and runs the source's run-list) before re-arming for
 // the following edge.
@@ -28,7 +29,7 @@
 //
 // Mounted on App.ScheduleEngine. Commands.js calls rearm(watch_cid) after any
 // save/toggle/delete of a watch; Config calls reloadAll() when the home location
-// or region changes (sun/holiday-relative edges shift). The per-watch ARMED
+// or holiday sets change (sun/holiday-relative edges shift). The per-watch ARMED
 // index lets rearm/cancel work by watch_cid even though arming is per source
 // (a watch's sources are deleted+reinserted with fresh source_cids on update).
 // ============================================================================
@@ -200,8 +201,17 @@ export class Schedule {
 
     /**
      * Next occurrence of an inline moment after `after`. The moment is a TimeSpec
-     * (fixed / sunrise / sunset ± offset) with an optional `days` array (0=Sun)
-     * gating which weekdays it fires on; absent = every day.
+     * (fixed / sunrise / sunset ± offset) whose TIME-of-day is resolved by Sun;
+     * which DAYS it may land on is gated one of two ways:
+     *
+     *   special_date: { name, offset_days }  — fires only on that named date,
+     *       shifted by the offset. The date IS the anchor, so `days`/`holidays`
+     *       do not apply.
+     *   days: [0..6] (0=Sun), absent = every day — optionally narrowed by
+     *       `holidays` ('ignore' | 'skip' | 'only').
+     *
+     * Both questions are answered by App.Calendar, the same one "Allow" spans
+     * ask, so a holiday means the same thing in both substrates.
      *
      * @param {object} spec   parsed time_spec
      * @param {Date}   after
@@ -209,12 +219,21 @@ export class Schedule {
      */
     _nextMomentEdge(spec, after) {
         if (!spec) return null;
-        const days = Array.isArray(spec.days) ? spec.days : null;
-        const base = this._startOfDay(after);
+        const days    = Array.isArray(spec.days) ? spec.days : null;
+        const special = spec.special_date?.name ? spec.special_date : null;
+        const base    = this._startOfDay(after);
 
         for (let d = 0; d <= _LOOKAHEAD_DAYS; d++) {
             const day = this._addDays(base, d);
-            if (days && !days.includes(day.getDay())) continue;
+
+            if (special) {
+                if (!this.app.Calendar?.matchesHolidayAnchor(
+                    day, special.name, special.offset_days)) continue;
+            } else {
+                if (days && !days.includes(day.getDay())) continue;
+                if (!(this.app.Calendar?.passesHolidayRule(day, spec.holidays) ?? true)) continue;
+            }
+
             const at = this.app.Sun.resolveSpecToDate(spec, day);
             if (at && at > after) return { at, kind: 'on' };
         }

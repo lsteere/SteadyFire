@@ -21,6 +21,19 @@ import { useT } from '../context/I18nContext.jsx';
 // i18n keys (bit order matches DAYS; Sunday = bit 0). Resolve with t() at use.
 export const DAY_LABELS = ['weekday.su', 'weekday.mo', 'weekday.tu', 'weekday.we', 'weekday.th', 'weekday.fr', 'weekday.sa'];
 
+// How a day-of-week rule treats holidays. Shared by both scheduler substrates —
+// "Allow" spans (pageScheduleEdit) and "Do" programs (_programGrid) — so the
+// wording and the stored values stay identical on both sides of the wire.
+// Mirrors Calendar.passesHolidayRule on the server.
+export const HOLIDAY_RULES = [
+    { value: 'ignore', labelKey: 'schededit.holiday_ignore' },
+    { value: 'skip',   labelKey: 'schededit.holiday_skip' },
+    { value: 'only',   labelKey: 'schededit.holiday_only' },
+];
+
+export const holidayRuleLabel = (v, t) =>
+    t(HOLIDAY_RULES.find(r => r.value === v)?.labelKey ?? 'schededit.holiday_ignore');
+
 export function normalizeSpec(spec) {
     if (!spec) return null;
     return typeof spec === 'string' ? { type: 'fixed', time: spec } : spec;

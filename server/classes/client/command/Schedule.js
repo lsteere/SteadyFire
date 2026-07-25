@@ -116,12 +116,18 @@ export function scheduleHandlers(app) {
             return { curve_cid: params.curve_cid };
         },
 
-        // ---- Calendar: regional holidays (computed) + user special dates ----
+        // ---- Calendar: holiday sets (computed) + user special dates ----
 
         [COMMANDS.CALENDAR_GET_ALL]: async (params, _user) => {
             const year = params.year ?? new Date().getFullYear();
+            // Calendar publishes the set catalog so the client never keeps a
+            // second copy of it — adding a set stays a one-file change.
+            const { sets, enabled } = app.Calendar
+                ? app.Calendar.listSets()
+                : { sets: [], enabled: [] };
             return {
-                region: app.config?.region ?? null,
+                sets,
+                holiday_sets: enabled,
                 dates:  app.Calendar ? app.Calendar.listDates(year) : [],
                 custom: app.Calendar ? app.Calendar.getCustom()     : [],
             };

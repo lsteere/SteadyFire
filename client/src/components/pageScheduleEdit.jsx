@@ -27,17 +27,11 @@ import ModalConfirm from './_modalConfirm.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import SwipeRow from './_swipeRow.jsx';
-import { DAY_LABELS, normalizeSpec, specValid, specLabel, TimeSpecField, DayChips } from './_timeSpec.jsx';
+import { DAY_LABELS, normalizeSpec, specValid, specLabel, TimeSpecField, DayChips,
+         HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.jsx';
 import { useUser }   from '../context/UserContext.js';
 import { formatClock } from '../utils/helpers.js';
 import { useT }      from '../context/I18nContext.jsx';
-
-const HOLIDAY_RULES = [
-    { value: 'ignore', labelKey: 'schededit.holiday_ignore' },
-    { value: 'skip',   labelKey: 'schededit.holiday_skip' },
-    { value: 'only',   labelKey: 'schededit.holiday_only' },
-];
-const holidayRuleLabel = (v, t) => t(HOLIDAY_RULES.find(r => r.value === v)?.labelKey ?? 'schededit.holiday_ignore');
 
 const ADD_SPECIFIC = '__specific_date__';
 const emptyFrame   = () => ({ start: null, end: null });

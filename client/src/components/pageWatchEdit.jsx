@@ -60,6 +60,7 @@ const ADD_MODE = '__add_mode__';
 // Serialize a program row for the dirty signature (time + days + run identity).
 function rowSig(r) {
     return [JSON.stringify(r.spec ?? null), r.days || 0,
+            r.holidays || 'ignore', JSON.stringify(r.special_date ?? null),
             (r.run || []).map(a => [a.kind ?? 'routine', a.kind === 'alert' ? a.alert_id : a.routine_cid])];
 }
 
@@ -102,9 +103,11 @@ function _parseSpec(time_spec) {
 }
 // Strip the `days` key (the row tracks it separately as a bitmask) so it can't
 // leak back into the TimeSpec passed to TimeSpecField.
+// The day-gate fields ride on the row, not on the time spec — strip them so a
+// round-trip through the editor can't smuggle a stale copy back into the spec.
 function _specOnly(spec) {
     if (!spec) return { type: 'fixed', time: '' };
-    const { days, ...rest } = spec;
+    const { days, holidays, special_date, ...rest } = spec;
     return rest;
 }
 function _runItemToLinked(a) {
@@ -125,6 +128,10 @@ function scheduleSourcesToRows(sources, watchDefaultRun, keyOf) {
             _key:         keyOf(),
             spec:         _specOnly(spec),
             days:         spec?.days ? daysToMask(spec.days) : 0,
+            holidays:     spec?.holidays ?? 'ignore',
+            special_date: spec?.special_date?.name
+                ? { name: spec.special_date.name, offset_days: spec.special_date.offset_days ?? 0 }
+                : null,
             run:          own ?? (sched.length === 1 ? (watchDefaultRun || []) : []),
         };
     });
@@ -255,6 +262,7 @@ export default function WatchEditPage({
     // Program rows (one per schedule source). Seeded from the summary for the
     // pre-load view; the full-detail load effect re-seeds with per-row runs.
     const [programRows, setProgramRows] = useState(() => scheduleSourcesToRows(watch.sources, [], nextRowKey));
+    const [holidayNames, setHolidayNames] = useState([]);   // for the program special-date picker
 
     // Run picklist scoping (ask #3): when a program is authored against a device
     // service (controlTarget), restrict its Run picklist to routines that act on
@@ -401,6 +409,14 @@ export default function WatchEditPage({
         if (!open) return;
         (async () => {
             send(COMMANDS.GROUP_GET_ALL).then(r => setGroups(r.groups || [])).catch(() => {});
+
+            // Named dates a program row can anchor to (same list the Allow editor
+            // offers). Failure just leaves the picker with "None" — a program can
+            // always fall back to weekdays.
+            send(COMMANDS.CALENDAR_GET_ALL, {})
+                .then(cal => setHolidayNames([...new Set((cal.dates || []).map(d => d.name))]))
+                .catch(() => {});
+
             if (!isNew && watch.watch_cid) {
                 try {
                     const result = await send(COMMANDS.WATCH_GET, { watch_cid: watch.watch_cid });
@@ -1141,9 +1157,21 @@ export default function WatchEditPage({
                 if (!(r.run?.length))   { setSaveError(t('program.need_run'));  return; }
             }
             sources = programRows.map((r, i) => {
+                // A special date anchors the row outright — the weekday gate and
+                // its holiday rule don't apply, so they're left off the spec
+                // entirely rather than stored as dead fields.
+                const special = r.special_date?.name
+                    ? { name: r.special_date.name, offset_days: r.special_date.offset_days || 0 }
+                    : null;
                 const mask = r.days || 0;
-                const days = (mask && mask !== 0x7F) ? maskToDays(mask) : undefined;
-                const spec = { ...r.spec, ...(days ? { days } : {}) };
+                const days = (!special && mask && mask !== 0x7F) ? maskToDays(mask) : undefined;
+                const rule = (!special && r.holidays && r.holidays !== 'ignore') ? r.holidays : undefined;
+                const spec = {
+                    ...r.spec,
+                    ...(days    ? { days }                  : {}),
+                    ...(rule    ? { holidays: rule }        : {}),
+                    ...(special ? { special_date: special } : {}),
+                };
                 return {
                     fire_mode:     'schedule',
                     target_type:   'moment',
@@ -1562,6 +1590,7 @@ export default function WatchEditPage({
                             rows={programRows}
                             onChange={setProgramRows}
                             active={active}
+                            holidayNames={holidayNames}
                             routines={gridRoutines}
                             alerts={alerts}
                             onCreateRoutine={onCreateRoutine}
