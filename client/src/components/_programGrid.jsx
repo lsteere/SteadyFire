@@ -55,6 +55,8 @@ export default function ProgramGrid({
     rows, onChange, active,
     routines = [], alerts = [],
     onCreateRoutine, onCreateAlert, newRoutineId, newAlertId, onConsumeNewRoutine, onConsumeNewAlert,
+    // One-tap quick actions for the program's target service (see RoutineList).
+    quickActions = [], onQuickAction,
 }) {
     const { t } = useT();
     const { settings } = useUser();
@@ -144,6 +146,8 @@ export default function ProgramGrid({
                                             newAlertId={newAlertId}
                                             onConsumeNewRoutine={onConsumeNewRoutine}
                                             onConsumeNewAlert={onConsumeNewAlert}
+                                            quickActions={quickActions}
+                                            onQuickAction={onQuickAction}
                                         />
                                     </div>
                                 )}

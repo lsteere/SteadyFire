@@ -170,6 +170,25 @@ export function routineControlsGroup(routine, cluster_group_cid) {
     return (routine?.actions || []).some(a => a.target_cid === cluster_group_cid);
 }
 
+// An "atomic command" routine does exactly ONE thing: fire `command` on
+// `cluster_cid` with no arguments — the shape the run-picker's quick actions
+// ("Lamp — On" / "Lamp — Off") create and then REUSE, so a service's turn-on /
+// turn-off lives in exactly one routine instead of a fresh duplicate each time.
+// Returns the matching routine (with its .actions) or null.
+//   routines — the full routine list, each carrying its .actions
+export function findAtomicCommandRoutine(routines, cluster_cid, command) {
+    const noParams = (p) => p == null || p === '' || p === '{}';
+    return (routines || []).find(r => {
+        const acts = r.actions || [];
+        if (acts.length !== 1) return false;
+        const a = acts[0];
+        return a.action_type === 'command'
+            && a.target_cid === cluster_cid
+            && a.command === command
+            && noParams(a.params);
+    }) ?? null;
+}
+
 // True if any routine in `routineCids` acts on `epCids` (see routineControlsEndpoint).
 //   routineMap — Map(routine_cid → routine{actions})
 export function routinesControlEndpoint(routineCids, epCids, routineMap, groups) {

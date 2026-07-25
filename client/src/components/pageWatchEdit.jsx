@@ -35,7 +35,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId }         from '../../../shared/cid.js';
-import { nodeCidOf, watchFireMode, routinesControlEndpoint, qualifyLabel } from '../utils/helpers.js';
+import { nodeCidOf, watchFireMode, routinesControlEndpoint, qualifyLabel, findAtomicCommandRoutine } from '../utils/helpers.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
@@ -161,6 +161,9 @@ export default function WatchEditPage({
     send,
     devices = [], endpoints = [], locations = [], modes = [], routines = [], alerts = [],
     onSaved,
+    // Add a quick-action-created routine into App's shared list so it is reusable
+    // and appears everywhere (the run picker's "Lamp — On" one-tap flow).
+    onRoutinesChange,
     onClose,
     onDeleted,
     navGuardRef,
@@ -265,6 +268,65 @@ export default function WatchEditPage({
             routinesControlEndpoint([r.routine_cid], [controlTarget], _routineMap, groups));
     }, [routines, controlTarget, _routineMap, groups]);
     const gridRoutines = (controlTarget && !showAllRuns) ? deviceRoutines : routines;
+
+    // ── One-tap quick actions for the target service ─────────────────────────
+    // A freshly commissioned device has no routine yet, so the Run picklist would
+    // offer only "New routine…". Instead we surface the service's own
+    // parameterless commands (On / Off / Toggle) as one-tap rows that
+    // find-or-create a tiny "Lamp — On" routine on demand and reuse it thereafter.
+    // Scoped to an endpoint target (a group uses the intersection API; not wired
+    // here). The command catalog already knows what a service can do — no routine
+    // has to exist for us to offer its capabilities.
+    const [endpointActions, setEndpointActions] = useState([]);
+    useEffect(() => {
+        // Only when controlling a concrete service (endpoint cid has a 4th segment).
+        const isEndpoint = controlTarget && parseId(controlTarget).endpoint_id != null;
+        if (!isEndpoint) { setEndpointActions([]); return; }
+        let cancelled = false;
+        send(COMMANDS.ROUTINE_GET_ENDPOINT_ACTIONS, { endpoint_cid: controlTarget })
+            .then(res => { if (!cancelled) setEndpointActions(res.actions || []); })
+            .catch(() => { if (!cancelled) setEndpointActions([]); });
+        return () => { cancelled = true; };
+    }, [controlTarget]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Parameterless commands that DON'T already have a materialized atomic routine
+    // (once created, one shows up as a normal routine row instead — never both).
+    const targetQualified = controlTarget ? fromCid(controlTarget)?.qualified ?? '' : '';
+    const quickActions = useMemo(() => {
+        if (!controlTarget) return [];
+        return endpointActions
+            .filter(a => a.kind === 'command' && !a.has_args)
+            .filter(a => !findAtomicCommandRoutine(routines, a.cluster_cid, a.action_name))
+            .map(a => ({
+                cluster_cid: a.cluster_cid,
+                command:     a.action_name,
+                // Name + label share one string, matching the routine editor's
+                // auto-derived "Device — Command" form, so what you pick is what
+                // it is called.
+                name:  `${targetQualified} — ${formatPascalCase(a.action_name)}`,
+                label: `${targetQualified} — ${formatPascalCase(a.action_name)}`,
+            }));
+    }, [endpointActions, routines, controlTarget, targetQualified]);
+
+    // Find-or-create the atomic routine behind a quick action, add it to the
+    // shared routine list (so it is reusable and shows everywhere), and return it
+    // for the run picker to link. Reuse keeps a service's On/Off in ONE routine.
+    async function ensureQuickRoutine(qa) {
+        const existing = findAtomicCommandRoutine(routines, qa.cluster_cid, qa.command);
+        if (existing) return { routine_cid: existing.routine_cid, name: existing.name };
+        const action = { action_type: 'command', target_cid: qa.cluster_cid, command: qa.command, params: null };
+        const res = await send(COMMANDS.ROUTINE_CREATE, {
+            name: qa.name, auto_derived_name: 1, auto_derived_description: 1, actions: [action],
+        });
+        if (!res?.routine_cid) return null;
+        const routine = {
+            routine_cid: res.routine_cid, name: qa.name, enabled: 1,
+            auto_derived_name: 1, auto_derived_description: 1,
+            actions: [{ ...action, routine_cid: res.routine_cid, execution_order: 1 }],
+        };
+        onRoutinesChange?.([...routines, routine]);
+        return { routine_cid: res.routine_cid, name: qa.name };
+    }
 
     // Per-source fire mode + hold fields live in the source FORM now (a watch can
     // hold several sources independently): 'change' fires on the rising edge,
@@ -1508,6 +1570,8 @@ export default function WatchEditPage({
                             newAlertId={newAlertId}
                             onConsumeNewRoutine={onConsumeNewRoutine}
                             onConsumeNewAlert={onConsumeNewAlert}
+                            quickActions={quickActions}
+                            onQuickAction={ensureQuickRoutine}
                         />
                         </>
                     )}
@@ -1618,6 +1682,8 @@ export default function WatchEditPage({
                             newAlertId={newAlertId}
                             onConsumeNewRoutine={onConsumeNewRoutine}
                             onConsumeNewAlert={onConsumeNewAlert}
+                            quickActions={quickActions}
+                            onQuickAction={ensureQuickRoutine}
                         />
                     )}
 

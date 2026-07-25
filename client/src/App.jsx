@@ -1483,6 +1483,7 @@ export default function App() {
                         locations={locations}
                         modes={modes}
                         routines={routines}
+                        onRoutinesChange={setRoutines}
                         alerts={alerts}
                         active={active}
                         {...actionPickerProps}

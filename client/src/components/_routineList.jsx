@@ -38,6 +38,8 @@ const encodeItem = (item) => (itemKind(item) === 'alert' ? `a:${itemId(item)}` :
 // Sentinel option values for the "create a new …" rows in the add sheet.
 const ADD_ROUTINE = '__add_routine__';
 const ADD_ALERT   = '__add_alert__';
+// Quick-action rows encode their index into `quickActions` ("q:0", "q:1", …).
+const QUICK_PREFIX = 'q:';
 
 export default function RoutineList({
     routines, alerts = [], linked, label, onChange,
@@ -57,6 +59,13 @@ export default function RoutineList({
     // "＋ New …" flow (optional — rows appear only when the callback is given):
     active, onCreateRoutine, onCreateAlert,
     newRoutineId, newAlertId, onConsumeNewRoutine, onConsumeNewAlert,
+    // One-tap quick actions for a targeted service (optional). Each is
+    // { cluster_cid, command, name, label } — a parameterless command the run can
+    // fire (On/Off/Toggle). Picking one calls onQuickAction to find-or-create the
+    // backing routine, then links it. Only commands with NO materialized routine
+    // yet appear here (once created they show as a normal routine row), so the
+    // list never duplicates an existing routine.
+    quickActions = [], onQuickAction,
 }) {
     const { t } = useT();
     const [sheetOpen, setSheetOpen] = useState(false);
@@ -114,7 +123,21 @@ export default function RoutineList({
     function handlePick(value) {
         if (value === ADD_ROUTINE) { arm('routine', newRoutineId, onCreateRoutine); return; }
         if (value === ADD_ALERT)   { arm('alert',   newAlertId,   onCreateAlert);   return; }
+        if (value.startsWith(QUICK_PREFIX)) { pickQuick(quickActions[Number(value.slice(QUICK_PREFIX.length))]); return; }
         setPending(prev => prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]);
+    }
+
+    // Quick action: find-or-create the backing routine, then link it. Like the
+    // "＋ New …" rows this is a decisive one-tap — it leaves the buffered sheet
+    // (setSheetOpen(false) alone doesn't run commitSheet, so any pending toggles
+    // are abandoned, same as tapping "New routine…") and appends the result.
+    async function pickQuick(qa) {
+        if (!qa) return;
+        setSheetOpen(false);
+        const res = await onQuickAction?.(qa);
+        if (!res?.routine_cid) return;
+        if (linked.some(it => itemKind(it) === 'routine' && itemId(it) === res.routine_cid)) return;
+        appendItem({ kind: 'routine', routine_cid: res.routine_cid, name: res.name });
     }
 
     // `pending` is the full desired selection (seeded from linked, then toggled).
@@ -186,6 +209,12 @@ export default function RoutineList({
     }
 
     const options = [
+        // One-tap quick actions first (hoisted): "Lamp — On" / "Lamp — Off".
+        // action:true so a tap fires immediately (find-or-create + link) instead
+        // of toggling into the buffered multi-select.
+        ...quickActions.map((qa, i) => ({
+            value: `${QUICK_PREFIX}${i}`, label: qa.label, icon: <ActionIcon />, action: true, atTop: true,
+        })),
         ...(routines || [])
             .map(r => ({ value: `r:${r.routine_cid}`, label: r.name || r.routine_cid, icon: <ActionIcon /> })),
         ...(alerts || [])

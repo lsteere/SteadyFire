@@ -108,6 +108,20 @@ export function routineHandlers(app) {
 
             if (epClusters.length === 0) return { actions: [] };
 
+            // Which (cluster_id, command_id) pairs take arguments — so the client
+            // can tell a one-tap command (On/Off/Toggle) from one that needs a
+            // value (MoveToLevel). One query for the whole endpoint; a command
+            // with no arg rows is parameterless. cluster_command_arg_dict is a
+            // large, on-demand table (queried live here, like COMMAND_GET_ARG_SCHEMA),
+            // not one of the in-memory dictionaries.
+            const clusterIds = [...new Set(epClusters.map(cl => cl.cluster_id))];
+            const argRows    = await app.Database.all(
+                `SELECT DISTINCT cluster_id, command_id FROM cluster_command_arg_dict
+                 WHERE protocol = ? AND cluster_id IN (${clusterIds.map(() => '?').join(',')})`,
+                [protocol, ...clusterIds]
+            );
+            const hasArgs = new Set(argRows.map(r => `${r.cluster_id}.${r.command_id}`));
+
             // ── Command entries ───────────────────────────────────────────────
             const commandActions = [];
             for (const cl of epClusters) {
@@ -126,6 +140,7 @@ export function routineHandlers(app) {
                         command_id:  cmd.command_id,
                         action_name: cmd.name,
                         description: cmd.description ?? null,
+                        has_args:    hasArgs.has(`${cl.cluster_id}.${cmd.command_id}`),
                     });
                 }
             }
