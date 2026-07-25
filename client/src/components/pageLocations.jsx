@@ -113,34 +113,33 @@ export default function LocationManagerPage({
                     <p className="status-loading">{t('locations.none')}</p>
                 )}
 
+                {/* CardLocation owns its .card wrapper — the whole card face is
+                    the drawer's tap target, which only it can wire up. */}
                 {rootLocations.map(loc => (
-                    <div key={loc.location_id} className="card">
-                        <CardLocation
-                            loc={loc}
-                            locations={locations}
-                            subLocationCounts={subLocationCounts}
-                            onCreate={onCreate}
-                            onUpdate={onUpdate}
-                            onDelete={onDelete}
-                            onMoveRequest={setMovingId}
-                            onDevicesRequest={setDevicesForLocId}
-                        />
-                    </div>
+                    <CardLocation
+                        key={loc.location_id}
+                        loc={loc}
+                        locations={locations}
+                        subLocationCounts={subLocationCounts}
+                        onCreate={onCreate}
+                        onUpdate={onUpdate}
+                        onDelete={onDelete}
+                        onMoveRequest={setMovingId}
+                        onDevicesRequest={setDevicesForLocId}
+                    />
                 ))}
 
                 {isAddingRoot && (
-                    <div className="card">
-                        <CardLocation
-                            loc={{ location_id: null, name: '', parent_id: null }}
-                            locations={locations}
-                            onCreate={onCreate}
-                            onUpdate={onUpdate}
-                            onDelete={onDelete}
-                            onMoveRequest={setMovingId}
-                            onDevicesRequest={setDevicesForLocId}
-                            onDismiss={() => setIsAddingRoot(false)}
-                        />
-                    </div>
+                    <CardLocation
+                        loc={{ location_id: null, name: '', parent_id: null }}
+                        locations={locations}
+                        onCreate={onCreate}
+                        onUpdate={onUpdate}
+                        onDelete={onDelete}
+                        onMoveRequest={setMovingId}
+                        onDevicesRequest={setDevicesForLocId}
+                        onDismiss={() => setIsAddingRoot(false)}
+                    />
                 )}
             </main>
 

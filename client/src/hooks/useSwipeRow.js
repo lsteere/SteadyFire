@@ -65,6 +65,12 @@ export function useSwipeRow(
     const baseRef       = useRef(restAt); // resting offset captured at gesture start
     const draggingRef   = useRef(false);
     const timerRef      = useRef(null);   // pending-undo timeout handle
+    // True once the current gesture locked to a horizontal swipe. The pointer
+    // capture taken below retargets pointerup to the row, so the browser fires a
+    // click ON THE ROW when the swipe ends — a row-level onClick would treat the
+    // swipe as a tap. Stays set until the next pointerdown, which is exactly the
+    // window that stray click lands in.
+    const swipedRef     = useRef(false);
 
     const allowLeft  = !!onDismiss || !!onBlockedLeft;
     const allowRight = !!onSwipeRight || !!onBlockedRight;
@@ -110,6 +116,7 @@ export function useSwipeRow(
         startRef.current = { x: e.clientX, y: e.clientY };
         axisRef.current  = null;
         baseRef.current  = restAt;
+        swipedRef.current = false;
         // No pointer capture here — let a plain tap focus the row's input.
     }, [restAt]);
 
@@ -127,6 +134,7 @@ export function useSwipeRow(
             if (axisRef.current === 'x') {
                 e.currentTarget.setPointerCapture?.(e.pointerId);
                 draggingRef.current = true;
+                swipedRef.current   = true;
                 setDragging(true);
             }
         }
@@ -220,6 +228,7 @@ export function useSwipeRow(
         undoMs,                   // the configured grace window (for rendering a countdown)
         cancel,                   // abort a pending swipe
         reset,                    // snap back to rest and drop any in-flight gesture
+        wasSwipe: () => swipedRef.current,   // "the click you just got was a swipe ending"
         onPointerDown,
         onPointerMove,
         onPointerUp:     end,

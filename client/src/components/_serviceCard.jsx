@@ -29,7 +29,7 @@
 //   <ServiceCard … standalone={{ label, locationName, protocol, isThread,
 //       wifiRssi, battery, offlineSince, dragHandle }} />
 
-import { formatElapsedSince, serviceLabel, offlineWarns, cardStatusFor, serviceTimestampLabel } from '../utils/helpers.js';
+import { formatElapsedSince, serviceLabel, offlineWarns, cardStatusFor, serviceTimestampLabel, cardActivate } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton } from '../utils/Icons.jsx';
@@ -70,12 +70,15 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     const cardStatus = sa ? cardStatusFor(online, sa.tier) : undefined;
 
     return (
-        <div className="card-layout" data-status={cardStatus} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={onOpen ? () => onOpen(svc) : undefined}>
+        <div className="card-layout" data-status={cardStatus} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
 
+            {/* Icon column. A plain endpoint icon is just artwork, so it opens
+                the card like the rest of the row; only a live CustomControl
+                owns its own touches and opts out. */}
             <div
                 className="card-right"
                 style={{ position: 'relative', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', width: 60 }}
-                onClick={e => e.stopPropagation()}
+                data-no-activate={CustomControl ? '' : undefined}
             >
                 {CustomControl
                     ? <CustomControl service={svc} online={online} iconHeight={45} send={send} />

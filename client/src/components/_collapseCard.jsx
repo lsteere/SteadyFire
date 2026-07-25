@@ -30,6 +30,7 @@
 import { useState, useEffect } from 'react';
 import { ChevyRightIcon } from '../utils/Icons.jsx';
 import { loadFlag, saveFlag } from '../utils/localPrefs.js';
+import { cardActivate } from '../utils/helpers.js';
 import { useFocusTarget } from '../hooks/useFocusTarget.js';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -101,7 +102,7 @@ export default function CollapseCard({ title, summary, expanded, defaultExpanded
     return (
         <div ref={focusRef} className={focusClass ? `card ${focusClass}` : 'card'}>
             <div className="card-header--sticky row pointer"
-                 onClick={toggle}>
+                 onClick={cardActivate(toggle)}>
                 {headerLeft}
                 <CollapseChevron open={open} onToggle={toggle} />
                 <span className="font-lg dim">{title}</span>

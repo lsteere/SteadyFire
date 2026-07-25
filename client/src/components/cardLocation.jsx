@@ -4,8 +4,11 @@
 // ============================================================================
 // cardLocation.jsx
 // ============================================================================
-// Root location card content with inline drill-down editor.
-// Renders card content only — the .card wrapper belongs to the caller.
+// Root location card with inline drill-down editor.
+//
+// Unlike the other card components this one owns its own .card wrapper: the
+// whole card face opens/closes the drawer, and a wrapper supplied by the caller
+// couldn't carry that (the open state lives here).
 //
 // Props:
 //   loc                          — root location (location_id null = new)
@@ -25,16 +28,22 @@ import ModalConfirm from './_modalConfirm.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import NameInput from './_nameInput.jsx';
 import { useLongPress } from '../hooks/useLongPress.js';
+import { cardActivate } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 
 // Location name span: tap drills/toggles, long-press renames (established
 // pattern, replaces the old per-row Edit icon). One place so root and the
 // child/grandchild rows behave identically.
+//
+// The name owns its own tap because useLongPress suppresses the native click on
+// touch (it preventDefaults touchstart to kill the context menu), so a tap on
+// the text would never reach the row. data-no-activate keeps the row's own
+// handler off this span — otherwise a mouse tap would fire both and cancel out.
 function LocName({ name, count = 0, showArrow, arrowOpen = false, onTap, onRename, className, style }) {
     const { t } = useT();
     const longPress = useLongPress(onRename, { onTap });
     return (
-        <span className={className} style={{ display: 'inline-flex', alignItems: 'center', ...style }} title={t('location.long_press_rename')} {...longPress}>
+        <span className={className} data-no-activate="" style={{ display: 'inline-flex', alignItems: 'center', ...style }} title={t('location.long_press_rename')} {...longPress}>
             {name}
             {count > 0 && <span className="count-badge ml-sm">{count}</span>}
             {showArrow && (
@@ -295,15 +304,27 @@ export default function CardLocation({
 
     // ── Render ────────────────────────────────────────────────────────────────
 
+    const rowLive = !editingName && !isNew;
+
     return (
         <>
+        {/* The CARD is the hit target, not the row inside it: a bare row leaves
+            the card's padding ring dead, which on a one-row card is most of what
+            the thumb aims at. The row keeps its own (swipe-guarded) handler and
+            stops there, so a swipe-to-delete can't read as a tap. The confirm
+            modal stays OUTSIDE this div — a portal still bubbles its events
+            through the React tree, so inside it every backdrop click would
+            collapse the card. */}
+        <div className={`card${rowLive ? ' pointer' : ''}`}
+             onClick={cardActivate(rowLive ? toggleDrawer : null)}>
             {/* Summary row — always visible */}
             <SwipeRow
                 className="card-layout"
                 disabled={isNew || editingName}
                 onDelete={() => handleDelete(loc.location_id, loc.name)}
+                onClick={cardActivate(rowLive ? (e) => { e.stopPropagation(); toggleDrawer(); } : null)}
             >
-                <div className="card-left pointer">
+                <div className="card-left">
                     <div className="name font-lg">
                         {editingName
                             ? <NameInput value={nameValue} onChange={setNameValue} autoFocus
@@ -338,8 +359,11 @@ export default function CardLocation({
                 )}
             </SwipeRow>
 
-            {/* Expandable editor drawer */}
-            <div className={`drawer--inline ${styles.editorDrawer}${isOpen ? ' open' : ''}`}>
+            {/* Expandable editor drawer. Its contents are a world of their own
+                (drill rows, breadcrumb, add form), so the drawer is where the
+                card-level tap stops — nothing inside it collapses the card. */}
+            <div className={`drawer--inline ${styles.editorDrawer}${isOpen ? ' open' : ''}`}
+                 onClick={e => e.stopPropagation()}>
                 {isOpen && (
                     <div className={styles.editorContent} style={!isNew ? { borderTop: '1px solid var(--border)' } : undefined}>
                         {error && <div className={styles.error}>{error}</div>}
@@ -386,10 +410,11 @@ export default function CardLocation({
                                     <div key={item.location_id} className={styles.node}>
                                         {/* Item row */}
                                         <SwipeRow
-                                            className={styles.row}
+                                            className={`${styles.row}${editingId === item.location_id ? '' : ' pointer'}`}
                                             style={editingId === item.location_id ? { borderBottom: 'none' } : undefined}
                                             disabled={editingId === item.location_id}
                                             onDelete={() => handleDelete(item.location_id, item.name)}
+                                            onClick={cardActivate(editingId === item.location_id ? null : () => handleItemClick(item))}
                                         >
                                             {editingId === item.location_id ? (
                                                 <input className="row-name-input" style={{ flex: 1, width: 'auto' }} value={editChildName}
@@ -425,10 +450,11 @@ export default function CardLocation({
                                                 {children.map(child => (
                                                     <div key={child.location_id}>
                                                         <SwipeRow
-                                                            className={`${styles.row} ${styles.rowChild}`}
+                                                            className={`${styles.row} ${styles.rowChild}${editingId === child.location_id ? '' : ' pointer'}`}
                                                             style={editingId === child.location_id ? { borderBottom: 'none' } : undefined}
                                                             disabled={editingId === child.location_id}
                                                             onDelete={() => handleDelete(child.location_id, child.name)}
+                                                            onClick={cardActivate(editingId === child.location_id ? null : () => handleChildClick(item.location_id, child))}
                                                         >
                                                             {editingId === child.location_id ? (
                                                                 <input className="row-name-input" style={{ flex: 1, width: 'auto' }} value={editChildName}
@@ -471,8 +497,9 @@ export default function CardLocation({
                     </div>
                 )}
             </div>
+        </div>
 
-            {pendingDelete != null && createPortal(
+        {pendingDelete != null && createPortal(
                 <ModalConfirm
                     open={true}
                     title={t('location.delete_title')}

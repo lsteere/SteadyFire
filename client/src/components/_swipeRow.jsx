@@ -52,6 +52,13 @@ export default function SwipeRow({
         onClose:    onEnable,
     });
 
+    // A row that is tappable as a whole (onClick passed through rowProps) must
+    // not fire that tap when the user was swiping: the gesture's pointer capture
+    // makes the browser aim the closing click at this very row.
+    const onClick = rowProps.onClick
+        ? (e) => { if (!swipe.wasSwipe()) rowProps.onClick(e); }
+        : undefined;
+
     // If the row is disabled mid-gesture — e.g. a long-press opens the inline
     // editor while a small offset already exists — the pointerup that would snap
     // it back never reaches us. Reset so it doesn't return offset once re-enabled.
@@ -119,6 +126,7 @@ export default function SwipeRow({
                 onPointerUp={swipe.onPointerUp}
                 onPointerCancel={swipe.onPointerCancel}
                 {...rowProps}
+                onClick={onClick}
             >
                 {children}
             </div>

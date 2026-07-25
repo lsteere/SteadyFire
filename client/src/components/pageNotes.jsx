@@ -44,7 +44,7 @@ import {
 } from '../utils/Icons.jsx';
 import styles from './pageNotes.module.css';
 import { useUser }       from '../context/UserContext.js';
-import { formatDate }    from '../utils/helpers.js';
+import { formatDate, cardActivate } from '../utils/helpers.js';
 import { useT }          from '../context/I18nContext.jsx';
 
 // localStorage keys for the notes view preferences (see utils/localPrefs.js).
@@ -295,7 +295,12 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
             {swipe.swiping && swipe.dx < 0 && canDelete  && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
             {swipe.swiping && swipe.dx > 0 && canArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
             <div className="card" {...swipeProps}>
-            <div className={`card-header--sticky ${styles.noteHeader}`}>
+            {/* The whole header collapses the card — the chevron is the visible
+                affordance, not the only target. cardActivate keeps the flag /
+                add / share buttons, the drag handle and the rename editor on
+                their own clicks. */}
+            <div className={`card-header--sticky pointer ${styles.noteHeader}`}
+                 onClick={cardActivate(editing ? null : onToggleCollapsed)}>
                 {/* Standalone collapse chevron (ICON_SIZE) leads every header. To-do
                     cards also show the silver count pill beside it. */}
                 <CollapseChevron open={!collapsed} onToggle={onToggleCollapsed} />
@@ -325,7 +330,7 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
                         }}
                     />
                 ) : (
-                    <span className={`font-lg dim ${styles.noteTitle}`} title={t('location.long_press_rename')} {...longPress}>
+                    <span className={`font-lg dim ${styles.noteTitle}`} data-no-activate="" title={t('location.long_press_rename')} {...longPress}>
                         {card.title}
                     </span>
                 )}

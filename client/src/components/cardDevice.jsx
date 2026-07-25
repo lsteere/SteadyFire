@@ -13,7 +13,7 @@
 //   service = { endpoint_cid, endpoint_type_id, endpoint_type_name, icon_name,
 //               name, sort, primary_attrs: [...] }
 
-import { deviceLabel, serviceLabel, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, formatElapsedSince, locationPathFull, offlineWarns } from '../utils/helpers.js';
+import { deviceLabel, serviceLabel, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, formatElapsedSince, locationPathFull, offlineWarns, cardActivate } from '../utils/helpers.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.jsx';
 import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
@@ -98,11 +98,10 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                 {/* Container header — the physical device / group identity.
                     Mirrors the settings (CollapseCard) header: dim title text and
                     breathing room below before the member list. */}
-                <div className="card-header--sticky" style={{ display: 'flex', flexDirection: 'row', gap: 'var(--space-sm)', alignItems: 'flex-start', paddingBottom: 'var(--space-sm)' }}>
-                    <div
-                        style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', cursor: onControl ? 'pointer' : 'default' }}
-                        onClick={onControl ? e => { e.stopPropagation(); onControl(); } : undefined}
-                    >
+                <div className="card-header--sticky"
+                     style={{ display: 'flex', flexDirection: 'row', gap: 'var(--space-sm)', alignItems: 'flex-start', paddingBottom: 'var(--space-sm)', cursor: onControl ? 'pointer' : 'default' }}
+                     onClick={cardActivate(onControl ? e => { e.stopPropagation(); onControl(); } : null)}>
+                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                         <div className="name font-lg dim">
                             {!online && offlineWarns(device.offline_tier) && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
                             {device.is_group && <GroupIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-xs)' }} />}
@@ -224,34 +223,38 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     return (
         <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
 
-            {/* Primary row — icon column left, name/location/status right */}
-            <div className="card-layout">
+            {/* Primary row — icon column left, name/location/status right. The
+                whole row opens the device (cardActivate lets the power button,
+                favorite and drag handle keep their own clicks). */}
+            <div className="card-layout"
+                 style={(onControl || onProperties) ? { cursor: 'pointer' } : undefined}
+                 onClick={cardActivate(
+                     onControl ? e => { e.stopPropagation(); onControl(); }
+                         : (onProperties ? e => { e.stopPropagation(); onProperties(); } : null)
+                 )}>
 
                 <div
                     className="card-right"
                     style={{ position: 'relative', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', width: 60 }}
-                    onClick={e => e.stopPropagation()}
                 >
                     {services
                         .filter(({ svc }) => !device.is_bridge || svc.icon_name === 'Aggregator')
                         .slice(0, 1)
                         .map(({ svc, primaryAttr }) => {
                             const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
+                            // A plain icon is artwork and opens the device with the
+                            // rest of the row; a live control owns its own touches.
                             return CustomControl
-                                ? <CustomControl key={svc.endpoint_cid} service={svc} online={online} iconHeight={45} />
-                                : <EndpointIcon  key={svc.endpoint_cid} svc={svc} primaryAttr={primaryAttr} online={online} />;
+                                ? <span key={svc.endpoint_cid} data-no-activate="" style={{ display: 'inline-flex' }}>
+                                      <CustomControl service={svc} online={online} iconHeight={45} />
+                                  </span>
+                                : <EndpointIcon key={svc.endpoint_cid} svc={svc} primaryAttr={primaryAttr} online={online} />;
                         })}
                 </div>
 
                 <div className="card-left" style={{ flexDirection: 'row', gap: 'var(--space-sm)', alignItems: 'stretch' }}>
 
-                    <div
-                        style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', ...((onControl || onProperties) ? { cursor: 'pointer' } : {}) }}
-                        onClick={
-                            onControl ? e => { e.stopPropagation(); onControl(); }
-                                : (onProperties ? e => { e.stopPropagation(); onProperties(); } : undefined)
-                        }
-                    >
+                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                         <div className="name font-lg">
                             {!online && offlineWarns(device.offline_tier) && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
                             {deviceLabel(device)}

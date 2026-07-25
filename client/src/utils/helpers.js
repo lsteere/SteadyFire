@@ -62,6 +62,26 @@ export function deviceCardStatus(device) {
     return cardStatusFor(device.status === 1, device.offline_tier);
 }
 
+// ── Card activation ─────────────────────────────────────────────────────────
+// A tappable card is tapped AS A WHOLE: the hit target is the entire row, not
+// just its text. That only works if the row-level handler ignores clicks that
+// belong to a nested control, so this is the one definition of "this click
+// isn't mine" — wrap a card/header handler in it instead of hanging the
+// handler off an inner text node or making every child stopPropagation.
+// Anything else that must not activate its card opts out with data-no-activate
+// (e.g. an icon column hosting a live control).
+const _CONTROL_SELECTOR = 'button, input, textarea, select, a, .drag-handle, [data-no-activate]';
+
+export function cardActivate(handler) {
+    if (!handler) return undefined;
+    return (e) => {
+        // SVG/text targets still answer closest(); the guard is a no-op when
+        // the click landed on plain card content.
+        if (e.target?.closest?.(_CONTROL_SELECTOR)) return;
+        handler(e);
+    };
+}
+
 // Compact elapsed-since label ("just now" / "5m" / "2h" / "3d") for an
 // offline_since timestamp. Returns null when no timestamp.
 export function formatElapsedSince(since) {

@@ -177,6 +177,9 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
         <div
             className={showText ? 'endpoint-text-wrap' : 'endpoint-icon-wrap'}
             onClick={toggleable ? onToggle : undefined}
+            // An inert icon opens its card with the rest of the row; only a
+            // toggleable one owns its click (see cardActivate).
+            data-no-activate={toggleable ? '' : undefined}
             style={{
                 ...(toggleable ? { cursor: 'pointer' } : {}),
                 ...(custom && !showText ? { height: iconHeight + 16 } : {}),

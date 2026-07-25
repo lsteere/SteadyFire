@@ -2,7 +2,9 @@
 /* Copyright (C) 2026 Larry Steere */
 
 /* ── Expandable editor drawer ── */
-.editorDrawer { margin-top: calc(-1 * var(--space-sm)); }
+/* cursor: the card face is tappable (it toggles this drawer) and would pass its
+   pointer down to everything inside; the drawer's own rows re-declare theirs. */
+.editorDrawer { margin-top: calc(-1 * var(--space-sm)); cursor: default; }
 
 .editorContent {
     display: flex;
