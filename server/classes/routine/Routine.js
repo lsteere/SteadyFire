@@ -223,8 +223,15 @@ export class Routine {
                     log(this.app, 'ERROR', 'Routine', `Alert ${row.action_cid} failed: ${err.message}`));
             } else {
                 // Routine: skip if disabled or missing (routine_enabled is NULL
-                // when the routine row no longer exists).
-                if (!row.routine_enabled) continue;
+                // when the routine row no longer exists). Both look healthy from
+                // the owner's side, so leave a trace — otherwise disabling a
+                // shared routine silently mutes every watch pointing at it.
+                if (!row.routine_enabled) {
+                    log(this.app, 'WARN', 'Routine',
+                        `Skipping ${row.action_cid} linked to ${owner_cid} — routine is ` +
+                        `${row.routine_enabled == null ? 'missing' : 'disabled'}`);
+                    continue;
+                }
                 await this.executeRoutine(row.action_cid, { ...context, event_id: buildCid(ENTITY.EVENT) });
             }
             dispatched++;
