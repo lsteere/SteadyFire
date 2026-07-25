@@ -1682,6 +1682,7 @@ input[type="text"],
 input[type="email"],
 select,
 textarea,
+.message-input,
 .sheet-trigger {
     background: var(--surface2);
     border: 1px solid var(--border);
@@ -1700,6 +1701,62 @@ input[type="text"]:focus,
 input[type="email"]:focus,
 select:focus,
 textarea:focus { border-color: var(--accent); }
+/* The message field's caret lives in a child, so it highlights on focus-within. */
+.message-input:focus-within { border-color: var(--accent); }
+
+/* ── Message template field (_messageInput.jsx) ──
+   A bordered box wrapping a contentEditable, not a textarea: it grows to fit
+   its content (no inner scrollbar) and its text wraps around the floated token
+   button — neither of which a textarea can do. Same arrangement as the Notes
+   to-do rows. It borrows the block-input chrome above; only the layout that
+   makes the box behave like a field lives here. */
+.message-input {
+    position: relative;
+    cursor: text;
+}
+/* Contain the floated button so the box grows to include it even when the
+   text is shorter than the button is tall. */
+.message-input::after {
+    content: '';
+    display: block;
+    clear: both;
+}
+
+/* Placeholder over the empty editable (contentEditable has no native one).
+   Bounded clear of the floated button so a long placeholder wraps instead of
+   sliding underneath it. */
+.message-input-placeholder {
+    position: absolute;
+    top: var(--space-sm);
+    left: var(--space-md);
+    right: calc(var(--space-md) + var(--icon-size) + var(--space-sm));
+    color: var(--text-muted);
+    pointer-events: none;
+}
+
+/* Token picker, floated to the top-right so the text below wraps around it. */
+.message-input-token {
+    float: right;
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0 0 var(--space-xs) var(--space-sm);
+    line-height: 0;
+    cursor: pointer;
+}
+
+/* The editable itself — text only; the button is a sibling, not a child. */
+.message-input-editable {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: inherit;
+    font-size: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: text;
+}
 
 /* ── Item name / description (shared across list screens) ── */
 .name {

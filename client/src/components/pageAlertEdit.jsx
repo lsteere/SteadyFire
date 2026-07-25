@@ -32,6 +32,7 @@ import ModalConfirm from './_modalConfirm.jsx';
 import EditorFooter from './_editorFooter.jsx';
 import DisabledBanner from './_disabledBanner.jsx';
 import MessageInput from './_messageInput.jsx';
+import AutoTextarea from './_autoTextarea.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -430,8 +431,12 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                             <NameInput value={nameValue} onChange={setNameValue} placeholder={t('alertedit.name_placeholder')} autoFocus={isNew} />
                         </div>
                         <div className="field">
-                            <label className="dim">{t('alertedit.description')}</label>
-                            <MessageInput value={descValue} onChange={setDescValue} placeholder={t('alertedit.desc_placeholder')} rows={1} />
+                            {/* Plain prose, not a template — no token picker, so it uses
+                                the same AutoTextarea the watch/routine editors do. */}
+                            <label className="font-sm dim">{t('alertedit.description')}</label>
+                            <AutoTextarea value={descValue}
+                                onChange={e => setDescValue(e.target.value)}
+                                placeholder={t('alertedit.desc_placeholder')} minRows={1} />
                         </div>
                     </div>
 
