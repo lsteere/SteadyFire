@@ -35,7 +35,7 @@ import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import IconPicker   from './_iconPicker.jsx';
 import RoutineList  from './_routineList.jsx';
-import ModalConfirm from './_modalConfirm.jsx';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
 export default function ModeEditPage({
@@ -164,39 +164,19 @@ export default function ModeEditPage({
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
     const currentSig = sigOf(nameValue, descValue, iconValue, selectActions, deselectActions);
     const isDirty = open && loaded && !!nameValue.trim() && currentSig !== loadedSig.current;
-    const isDirtyRef = useRef(false);
-    useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
 
-    const [discardOpen, setDiscardOpen] = useState(false);
 
     // Holds the navigation continuation (`proceed`) while the discard modal is
     // open, so confirm can complete a Home/hamburger jump instead of just
     // popping back once.
-    const pendingNavRef = useRef(null);
 
-    // Gated on `active` (top page), not just `open`: when a sub-editor (e.g.
-    // "＋ New …") is pushed on top, this page stays mounted but must release the
-    // shared guard so the sub-editor's own back/close works.
-    useEffect(() => {
-        if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = (proceed) => {
-            if (!isDirtyRef.current) return true;
-            pendingNavRef.current = proceed ?? null;
-            setDiscardOpen(true);
-            return false;
-        };
-        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
-    }, [open, active]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
+    // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, isDirty, onClose,
+        bodyKey: 'modeedit.discard_body',
+    });
 
-    function confirmDiscard() {
-        setDiscardOpen(false);
-        if (navGuardRef) navGuardRef.current = null;
-        const proceed = pendingNavRef.current;
-        pendingNavRef.current = null;
-        if (proceed) proceed(); else onClose();
-    }
 
     if (!open) return null;
 
@@ -248,15 +228,7 @@ export default function ModeEditPage({
                 </div>
             </main>
 
-            <ModalConfirm
-                open={discardOpen}
-                title={t('common.discard_title')}
-                body={t('modeedit.discard_body')}
-                confirmLabel={t('common.discard')}
-                danger
-                onConfirm={confirmDiscard}
-                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
-            />
+            {dirtyModal}
         </Page>
     );
 }

@@ -51,6 +51,7 @@ import SwipeRow       from './_swipeRow.jsx';
 import DurationPicker      from './_durationPicker.jsx';
 import SchedulePicker      from './_schedulePicker.jsx';
 import ProgramGrid, { maskToDays, daysToMask } from './_programGrid.jsx';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }            from '../context/I18nContext.jsx';
 import { useLabel }        from '../context/LabelContext.jsx';
 
@@ -1277,55 +1278,18 @@ export default function WatchEditPage({
     // device page a new watch auto-opens a seeded form that saveEditor commits,
     // so Save must enable before the user taps the inner ✓.
     const isDirty = open && loaded && (currentSig !== loadedSig.current || (!!sourceForm && canSaveSource));
-    const isDirtyRef = useRef(false);
-    useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
 
-    const [discardOpen, setDiscardOpen] = useState(false);
     // When the guard blocks an attempted navigation it stashes how to complete it
     // here, so confirming discard performs the SAME move the user made — a plain
     // back-pop, or a full "go Home" — instead of always popping one level.
-    const pendingNavRef = useRef(null);
 
-    // While this is the ACTIVE (top) page, register a nav guard so ANY navigation
-    // away — the back arrow, browser/hardware back, or the Home button — prompts
-    // before discarding unsaved edits. Returning false blocks the move; the guard
-    // is handed a `proceed` callback that re-runs it after the user confirms.
-    // Gated on `active`, not just `open`: when a sub-editor (e.g. "＋ New
-    // schedule…") is pushed on top, this page stays mounted but must release the
-    // shared guard so the sub-editor's own back/close works — otherwise this
-    // page's stale dirty-guard blocks every pop above it.
-    useEffect(() => {
-        if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = (proceed) => {
-            if (!isDirtyRef.current) return true;
-            pendingNavRef.current = proceed ?? null;
-            setDiscardOpen(true);
-            return false;
-        };
-        // Reload / tab-close / PWA swipe-away can't be caught by the in-app modal
-        // (browsers only allow a native "Leave site?" prompt), but this still
-        // stops a full page unload from silently dropping unsaved edits.
-        const onBeforeUnload = (e) => {
-            if (!isDirtyRef.current) return;
-            e.preventDefault();
-            e.returnValue = '';
-        };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        return () => {
-            navGuardRef.current = null;
-            window.removeEventListener('beforeunload', onBeforeUnload);
-        };
-    }, [open, active]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
+    // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, isDirty, onClose,
+        bodyKey: 'watchedit.discard_body',
+    });
 
-    function confirmDiscard() {
-        setDiscardOpen(false);
-        if (navGuardRef) navGuardRef.current = null;
-        const proceed = pendingNavRef.current;
-        pendingNavRef.current = null;
-        // proceed re-runs the guarded navigation (now unblocked); with none
-        // recorded (plain back-pop) just close this page.
-        if (proceed) proceed(); else onClose();
-    }
 
     // ── Source form renderer ─────────────────────────────────────────────────
     function renderSourceForm() {
@@ -1787,15 +1751,7 @@ export default function WatchEditPage({
             </main>
 
             {/* Discard unsaved changes */}
-            <ModalConfirm
-                open={discardOpen}
-                title={t('common.discard_title')}
-                body={t('watchedit.discard_body')}
-                confirmLabel={t('common.discard')}
-                danger={true}
-                onConfirm={confirmDiscard}
-                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
-            />
+            {dirtyModal}
 
             {/* Source delete confirmation */}
             {pendingSourceDeleteIdx != null && (() => {

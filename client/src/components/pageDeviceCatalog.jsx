@@ -29,8 +29,8 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { SaveIcon } from '../utils/Icons.jsx';
 import Page               from './_page.jsx';
 import CollapseCard       from './_collapseCard.jsx';
-import ModalConfirm       from './_modalConfirm.jsx';
 import ServiceImagePicker from './_serviceImagePicker.jsx';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }           from '../context/I18nContext.jsx';
 // Shared tab-strip styles (same reuse as pageDevices).
 import tabStyles          from './pageServiceDetail.module.css';
@@ -216,32 +216,15 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
 
     // ── Dirty tracking + unsaved-changes guard (shared editor pattern) ────────
     const isDirty = open && loaded && sigOf(etState, attrState) !== loadedSig.current;
-    const isDirtyRef = useRef(false);
-    useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
 
-    const [discardOpen, setDiscardOpen] = useState(false);
-    const pendingNavRef = useRef(null);
 
-    useEffect(() => {
-        if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = (proceed) => {
-            if (!isDirtyRef.current) return true;
-            pendingNavRef.current = proceed ?? null;
-            setDiscardOpen(true);
-            return false;
-        };
-        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
-    }, [open, active]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
+    // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, isDirty, onClose,
+        bodyKey: 'devicecatalog.discard_body',
+    });
 
-    function confirmDiscard() {
-        setDiscardOpen(false);
-        if (navGuardRef) navGuardRef.current = null;
-        const proceed = pendingNavRef.current;
-        pendingNavRef.current = null;
-        if (proceed) proceed(); else onClose();
-    }
 
     // ── Edit helpers ──────────────────────────────────────────────────────────
     const patchET   = (k, patch) => setEtState(prev => ({ ...prev, [k]: { ...prev[k], ...patch } }));
@@ -430,15 +413,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 onClose={() => setImageSheetKey(null)}
             />
 
-            <ModalConfirm
-                open={discardOpen}
-                title={t('common.discard_title')}
-                body={t('devicecatalog.discard_body')}
-                confirmLabel={t('common.discard')}
-                danger
-                onConfirm={confirmDiscard}
-                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
-            />
+            {dirtyModal}
         </Page>
     );
 }

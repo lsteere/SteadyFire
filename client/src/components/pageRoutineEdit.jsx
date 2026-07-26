@@ -32,10 +32,10 @@ import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import AutoTextarea from './_autoTextarea.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
-import ModalConfirm  from './_modalConfirm.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
 import SwipeRow from './_swipeRow.jsx';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 
@@ -1249,42 +1249,19 @@ export default function RoutineEditPage({
         || !sameSet(selectedWatchCids, origWatchCids)
         || !!actionForm?.dirty
     );
-    const isDirtyRef = useRef(false);
-    useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
 
-    const [discardOpen, setDiscardOpen] = useState(false);
 
     // Holds the navigation continuation (`proceed`) while the discard modal is
     // open, so confirm can complete a Home/hamburger jump instead of just
     // popping back once.
-    const pendingNavRef = useRef(null);
 
-    // While this is the ACTIVE (top) page, register a nav guard so the back arrow
-    // / browser-back / Home logo / hamburger prompt before discarding unsaved
-    // edits. Returning false blocks the navigation; the stashed `proceed` runs it
-    // after confirm. Gated on `active`, not just `open`: when a sub-editor
-    // (e.g. "＋ New …") is pushed on top, this page stays mounted but must
-    // release the shared guard so the sub-editor's own back/close works.
-    useEffect(() => {
-        if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = (proceed) => {
-            if (!isDirtyRef.current) return true;
-            pendingNavRef.current = proceed ?? null;
-            setDiscardOpen(true);
-            return false;
-        };
-        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
-    }, [open, active, navGuardRef]);
+    // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
+    // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, isDirty, onClose,
+        bodyKey: 'routineedit.discard_body',
+    });
 
-    function confirmDiscard() {
-        setDiscardOpen(false);
-        if (navGuardRef) navGuardRef.current = null;
-        const proceed = pendingNavRef.current;
-        pendingNavRef.current = null;
-        if (proceed) proceed(); else onClose();
-    }
 
     // ── Render ────────────────────────────────────────────────────────────────
     // Closed (or no routine yet): render nothing. All hooks above run every
@@ -1464,15 +1441,7 @@ export default function RoutineEditPage({
             </main>
 
             {/* Discard unsaved changes */}
-            <ModalConfirm
-                open={discardOpen}
-                title={t('common.discard_title')}
-                body={t('routineedit.discard_body')}
-                confirmLabel={t('common.discard')}
-                danger={true}
-                onConfirm={confirmDiscard}
-                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
-            />
+            {dirtyModal}
 
             {/* Action delete confirm */}
             {pendingDeleteIdx != null && (() => {

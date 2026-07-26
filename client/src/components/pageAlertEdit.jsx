@@ -34,6 +34,7 @@ import DisabledBanner from './_disabledBanner.jsx';
 import MessageInput from './_messageInput.jsx';
 import AutoTextarea from './_autoTextarea.jsx';
 import SwipeRow from './_swipeRow.jsx';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -123,7 +124,6 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     const [audioDeviceSheetOpen, setAudioDeviceSheetOpen] = useState(false);
     const [soundTypeSheetOpen,   setSoundTypeSheetOpen]   = useState(false);
 
-    const [discardOpen, setDiscardOpen] = useState(false);
     const loadedSig = useRef('');
 
     // ── Load context + the alert's actions on open ─────────────────────────────
@@ -369,39 +369,18 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
     const currentSig = `${nameValue.trim()}|${descValue.trim()}|${messageTemplate.trim()}|${priority}|${actionsSig(editActions)}`;
     const isDirty = open && (currentSig !== loadedSig.current || !!actionForm);
-    const isDirtyRef = useRef(false);
-    useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
 
     // Holds the navigation continuation (`proceed`) while the discard modal is
     // open, so confirm can complete a Home/hamburger jump instead of just
     // popping back once.
-    const pendingNavRef = useRef(null);
 
-    // While this is the ACTIVE (top) page, register a nav guard so the back arrow
-    // / browser-back / Home logo / hamburger prompt before discarding unsaved
-    // edits. Returning false blocks the navigation; the stashed `proceed` runs it
-    // after confirm. Gated on `active`, not just `open`: if a sub-editor is
-    // pushed on top, this page stays mounted but must release the shared guard.
-    useEffect(() => {
-        if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = (proceed) => {
-            if (!isDirtyRef.current) return true;
-            pendingNavRef.current = proceed ?? null;
-            setDiscardOpen(true);
-            return false;
-        };
-        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
-    }, [open, active, navGuardRef]);
+    // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
+    // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, isDirty, onClose,
+        bodyKey: 'alertedit.discard_body',
+    });
 
-    function confirmDiscard() {
-        setDiscardOpen(false);
-        if (navGuardRef) navGuardRef.current = null;
-        const proceed = pendingNavRef.current;
-        pendingNavRef.current = null;
-        if (proceed) proceed(); else onClose();
-    }
 
     // ── Render ────────────────────────────────────────────────────────────────
     if (!open) return null;
@@ -547,15 +526,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
             </main>
 
             {/* Discard unsaved changes */}
-            <ModalConfirm
-                open={discardOpen}
-                title={t('common.discard_title')}
-                body={t('alertedit.discard_body')}
-                confirmLabel={t('common.discard')}
-                danger={true}
-                onConfirm={confirmDiscard}
-                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
-            />
+            {dirtyModal}
 
             {/* Action delete confirm */}
             <ModalConfirm

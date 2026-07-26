@@ -36,6 +36,7 @@ import CollapseCard from './_collapseCard.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import NameInput    from './_nameInput.jsx';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
 const _ROLE_NAME_RE = /^[a-z][a-z0-9_]*$/;
@@ -131,32 +132,15 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
 
     // ── Dirty tracking + unsaved-changes guard (shared editor pattern) ────────
     const isDirty = open && loaded && sigOf(roles, grants, cmds) !== loadedSig.current;
-    const isDirtyRef = useRef(false);
-    useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
 
-    const [discardOpen, setDiscardOpen] = useState(false);
-    const pendingNavRef = useRef(null);
 
-    useEffect(() => {
-        if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = (proceed) => {
-            if (!isDirtyRef.current) return true;
-            pendingNavRef.current = proceed ?? null;
-            setDiscardOpen(true);
-            return false;
-        };
-        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
-    }, [open, active]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
+    // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, isDirty, onClose,
+        bodyKey: 'securitypolicy.discard_body',
+    });
 
-    function confirmDiscard() {
-        setDiscardOpen(false);
-        if (navGuardRef) navGuardRef.current = null;
-        const proceed = pendingNavRef.current;
-        pendingNavRef.current = null;
-        if (proceed) proceed(); else onClose();
-    }
 
     // ── Role edits ────────────────────────────────────────────────────────────
     const patchRole = (name, patch) =>
@@ -365,15 +349,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                 onCancel={() => setDeleteRoleName(null)}
             />
 
-            <ModalConfirm
-                open={discardOpen}
-                title={t('common.discard_title')}
-                body={t('securitypolicy.discard_body')}
-                confirmLabel={t('common.discard')}
-                danger
-                onConfirm={confirmDiscard}
-                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
-            />
+            {dirtyModal}
         </Page>
     );
 }

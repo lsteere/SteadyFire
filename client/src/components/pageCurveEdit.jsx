@@ -17,9 +17,9 @@ import { SaveIcon } from '../utils/Icons.jsx';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import CurveEditor  from './_curveEditor.jsx';
-import ModalConfirm from './_modalConfirm.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import { specValid } from './_timeSpec.jsx';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }    from '../context/I18nContext.jsx';
 
 // Signature of the editable state, for dirty detection. Rows reduce to their
@@ -43,41 +43,19 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     // signature is captured once at mount.
     const loadedSig = useRef(curveSig(initialCurve?.name, initialCurve?.rows));
     const isDirty = open && curveSig(nameValue, rows) !== loadedSig.current;
-    const isDirtyRef = useRef(false);
-    useEffect(() => { isDirtyRef.current = isDirty; }, [isDirty]);
 
-    const [discardOpen, setDiscardOpen] = useState(false);
 
     // Holds the navigation continuation (`proceed`) while the discard modal is
     // open, so confirm can complete a Home/hamburger jump instead of just
     // popping back once.
-    const pendingNavRef = useRef(null);
 
-    // While this is the ACTIVE (top) page, register a nav guard so the back arrow
-    // / browser-back / Home logo / hamburger prompt before discarding unsaved
-    // edits. Returning false blocks the navigation; the stashed `proceed` runs it
-    // after confirm. Gated on `active`, not just `open`: if a sub-editor is
-    // pushed on top, this page stays mounted but must release the shared guard.
-    useEffect(() => {
-        if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = (proceed) => {
-            if (!isDirtyRef.current) return true;
-            pendingNavRef.current = proceed ?? null;
-            setDiscardOpen(true);
-            return false;
-        };
-        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
-    }, [open, active, navGuardRef]);
+    // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
+    // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, isDirty, onClose,
+        bodyKey: 'curveedit.discard_body',
+    });
 
-    function confirmDiscard() {
-        setDiscardOpen(false);
-        if (navGuardRef) navGuardRef.current = null;
-        const proceed = pendingNavRef.current;
-        pendingNavRef.current = null;
-        if (proceed) proceed(); else onClose();
-    }
 
     async function handleSave() {
         if (!nameValue.trim()) { setSaveError(t('curveedit.need_name')); return; }
@@ -160,15 +138,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
             </main>
 
             {/* Discard unsaved changes */}
-            <ModalConfirm
-                open={discardOpen}
-                title={t('common.discard_title')}
-                body={t('curveedit.discard_body')}
-                confirmLabel={t('common.discard')}
-                danger={true}
-                onConfirm={confirmDiscard}
-                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
-            />
+            {dirtyModal}
         </Page>
     );
 }
