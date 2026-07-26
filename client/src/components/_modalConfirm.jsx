@@ -16,8 +16,9 @@
 //   onConfirm()   — called when confirmed (may be async)
 //   onCancel()    — called when cancelled
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
+import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function ModalConfirm({
@@ -31,7 +32,10 @@ export default function ModalConfirm({
     onCancel,
 }) {
     const { t } = useT();
+    const overlayRef = useRef(null);
     useBodyScrollLock(open);
+    // Don't let a drag on the modal reach the viewport behind it.
+    useTouchScrollContain(overlayRef, open);
     const [busy, setBusy] = useState(false);
 
     if (!open) return null;
@@ -43,7 +47,7 @@ export default function ModalConfirm({
     }
 
     return (
-        <div className="modal-overlay">
+        <div className="modal-overlay" ref={overlayRef}>
             <div className="modal">
                 {title && <h2 className="font-xl">{title}</h2>}
                 {body && <div className="font-md mb-lg">{body}</div>}

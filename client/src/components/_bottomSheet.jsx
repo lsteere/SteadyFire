@@ -42,6 +42,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { flushSync, createPortal } from 'react-dom';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
+import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
 import { useT } from '../context/I18nContext.jsx';
 import { locationPathFull } from '../utils/helpers.js';
 
@@ -96,7 +97,8 @@ export default function BottomSheet({ open, title, options = [], value, values, 
     const [show,     setShow]     = useState(false);
     const [animOpen, setAnimOpen] = useState(false);
     const [search,   setSearch]   = useState('');
-    const bodyRef = useRef(null);
+    const bodyRef    = useRef(null);
+    const overlayRef = useRef(null);
 
     // Hold the body scroll lock while mounted (like every other overlay). The
     // sheet is a portaled position:fixed layer; without the lock, a scroll that
@@ -104,20 +106,12 @@ export default function BottomSheet({ open, title, options = [], value, values, 
     // drags the fixed sheet away from the bottom edge on mobile.
     useBodyScrollLock(show);
 
-    // Prevent scroll events from escaping the bottom sheet, which would cause
-    // the sheet to appear to "peel away" from the bottom edge on mobile.
-    function handleWheel(e) {
-        if (bodyRef.current) {
-            const { scrollTop, scrollHeight, clientHeight } = bodyRef.current;
-            const atTop = scrollTop === 0;
-            const atBottom = scrollTop + clientHeight >= scrollHeight - 1;
-
-            // If scrolling up at top or down at bottom, prevent default to stop chaining
-            if ((e.deltaY < 0 && atTop) || (e.deltaY > 0 && atBottom)) {
-                e.preventDefault();
-            }
-        }
-    }
+    // Keep wheel and touch gestures from escaping the sheet — chaining out makes
+    // it appear to "peel away" from the bottom edge, and on browsers that hide
+    // their address bar on a drag (Samsung Internet, DuckDuckGo) it shifts the
+    // page behind the sheet. Must be a native non-passive listener: React
+    // registers onWheel/onTouchMove passive, where preventDefault is a no-op.
+    useTouchScrollContain(overlayRef, show);
 
     useEffect(() => {
         if (open) {
@@ -179,6 +173,7 @@ export default function BottomSheet({ open, title, options = [], value, values, 
     // can't become the containing block for our position:fixed overlay and trap it.
     return createPortal(
         <div
+            ref={overlayRef}
             className={`bottom-sheet-overlay${animOpen ? ' open' : ''}`}
             onClick={dismiss}
         >
@@ -205,7 +200,7 @@ export default function BottomSheet({ open, title, options = [], value, values, 
                         />
                     </div>
                 )}
-                <div className="bottom-sheet-body" ref={bodyRef} onWheel={handleWheel}>
+                <div className="bottom-sheet-body" ref={bodyRef}>
                     {children ?? visibleOptions.map((opt, i) => {
                         if (opt.header) {
                             return <div key={`header-${opt.label}-${i}`} className="filter-category">{optLabel(opt)}</div>;

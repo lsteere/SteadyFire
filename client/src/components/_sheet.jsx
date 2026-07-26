@@ -14,18 +14,24 @@
 //   onClose    — called when the overlay/backdrop is dismissed
 //   children   — sheet body content
 
-import { useState, useEffect } from 'react';
-import { flushSync }           from 'react-dom';
-import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
-import { useT }                from '../context/I18nContext.jsx';
+import { useState, useEffect, useRef }    from 'react';
+import { flushSync, createPortal }        from 'react-dom';
+import { useBodyScrollLock }              from '../hooks/useBodyScrollLock.js';
+import { useTouchScrollContain }          from '../hooks/useTouchScrollContain.js';
+import { useT }                           from '../context/I18nContext.jsx';
 
 export default function Sheet({ open, title, onClose, children, keyboardAware = false }) {
     const { t } = useT();
     const [show,     setShow]     = useState(false);
     const [animOpen, setAnimOpen] = useState(false);
     const [kbInset,  setKbInset]  = useState(0);
+    const overlayRef = useRef(null);
 
     useBodyScrollLock(open);
+
+    // Swallow drags the sheet's own scrollers don't consume, so they can't move
+    // the viewport (and with it the browser's address bar) behind the sheet.
+    useTouchScrollContain(overlayRef, show);
 
     useEffect(() => {
         if (open) {
@@ -61,8 +67,15 @@ export default function Sheet({ open, title, onClose, children, keyboardAware = 
         if (!animOpen) setShow(false);
     }
 
-    return (
+    // Portal to <body> (as _bottomSheet.jsx does) for two reasons: a CSS
+    // transform on any ancestor — the nav pane's slide animation — would
+    // otherwise become the containing block for our position:fixed overlay and
+    // trap it, and rendering inline leaves the overlay a descendant of the
+    // page's own scroll container, which hands a drag a second route into the
+    // page below.
+    return createPortal(
         <div
+            ref={overlayRef}
             className={`bottom-sheet-overlay${animOpen ? ' open' : ''}`}
             style={kbInset ? { paddingBottom: kbInset } : undefined}
             onClick={onClose}
@@ -82,6 +95,7 @@ export default function Sheet({ open, title, onClose, children, keyboardAware = 
                     {children}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

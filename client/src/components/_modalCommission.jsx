@@ -21,6 +21,7 @@ import jsQR from 'jsqr';
 import { extractSetupCode } from '../utils/helpers.js';
 
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
+import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
 import styles from './_modalCommission.module.css';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -69,7 +70,10 @@ const CAMERA_AVAILABLE =
 
 export default function Commission({ open, onClose, onCommission, onCommissionTarget, target = null }) {
     const { t } = useT();
+    const overlayRef = useRef(null);
     useBodyScrollLock(open);
+    // Don't let a drag on the modal reach the viewport behind it.
+    useTouchScrollContain(overlayRef, open);
 
     // Targeted mode (Phase 1b): opened from a specific discovered device's "Add".
     // The precise paths are the 8-digit PIN (server targets it by long
@@ -318,7 +322,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     const confirmLabel = busy ? t('commission.commissioning') : t('commission.commission');
 
     return (
-        <div className="modal-overlay">
+        <div className="modal-overlay" ref={overlayRef}>
             <div className="modal">
                 <h2 className="font-xl">{t('devices.add_device')}</h2>
 
