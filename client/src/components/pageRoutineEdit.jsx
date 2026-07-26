@@ -838,7 +838,7 @@ export default function RoutineEditPage({
             params:                null,
             delay_ms:              null,
             target_routine_cid:    null,
-            is_broken:             0,
+            is_dangling:           0,
         };
 
         switch (draft.action_type) {
@@ -1334,7 +1334,7 @@ export default function RoutineEditPage({
                                     return (
                                         <div key={action._key ?? index}>
                                             <div data-action-row={index} style={getActionRowStyle(index)}>
-                                                <SwipeRow className={`item-row${action.is_broken ? ` ${styles.actionBroken}` : ''}`}
+                                                <SwipeRow className={`item-row${action.is_dangling ? ` ${styles.actionBroken}` : ''}`}
                                                     disabled={!!actionForm}
                                                     onDelete={() => setPendingDeleteIdx(index)}
                                                     onDisable={action.enabled !== 0 ? () => setActionEnabled(index, false) : undefined}
@@ -1353,8 +1353,8 @@ export default function RoutineEditPage({
                                                         </div>
                                                     </div>
                                                     <div className="pl-xs">
-                                                        {action.is_broken
-                                                            ? <span className={styles.broken}>{t('routinelist.broken_missing', { refs: action.broken_cid || t('routinelist.unknown_ref') })}</span>
+                                                        {action.is_dangling
+                                                            ? <span className={styles.broken}>{t('routinelist.broken_missing', { refs: action.dangling_cid || t('routinelist.unknown_ref') })}</span>
                                                             : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, alertList, modes, { labelFor: fromCid }, t)}</span>
                                                         }
                                                         {action.on_error === 'abort' && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}

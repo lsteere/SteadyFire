@@ -280,7 +280,7 @@ export default function HomePage({
 
     const favRoutines = useMemo(() =>
         (routines || [])
-            .filter(r => favorites?.has(r.routine_cid) && r.is_broken !== 1 && !r.actions?.some(ac => ac.is_broken))
+            .filter(r => favorites?.has(r.routine_cid) && brokenCauseCids(r).length === 0)
             .sort((a, b) => (favOrder.get(a.routine_cid) ?? 999) - (favOrder.get(b.routine_cid) ?? 999)),
         [routines, favorites, favOrder]
     );
@@ -364,7 +364,11 @@ export default function HomePage({
     // it is never lost.
     const issueGroups = useMemo(() => {
         const routineByCid   = new Map((routines || []).map(r => [r.routine_cid, r]));
-        const brokenAutos    = (routines || []).filter(r => r.is_broken === 1 || r.actions?.some(ac => ac.is_broken));
+        // Impaired for EITHER reason — a target that was deleted or one that is
+        // merely offline. Both belong in Current Issues; the grouping below is
+        // what tells them apart, by whether the cause resolves to a device that
+        // is currently down.
+        const brokenAutos    = (routines || []).filter(r => brokenCauseCids(r).length > 0);
 
         const devicesByNode  = new Map((devices || []).filter(d => !d.is_group && !d.is_kit).map(d => [d.node_cid, d]));
         // An acknowledged offline episode drops off Current Issues (the device
@@ -419,12 +423,16 @@ export default function HomePage({
             const runBroken = (t.routine_cids || [])
                 .map(rc => routineByCid.get(rc))
                 .filter(r => r && routineNodes.get(r.routine_cid)?.size);
-            const affected = t.is_broken === 1 || (t.routine_cids || []).some(rc =>
+            // Own causes only — the routines it runs are folded in separately
+            // just below, and counting them twice would nest a watch under a
+            // device its own sources never mention.
+            const ownCauses = brokenCauseCids(t);
+            const affected  = ownCauses.length > 0 || (t.routine_cids || []).some(rc =>
                 routineNodes.has(rc));
             if (!affected) continue;
 
-            const direct    = t.is_broken === 1
-                ? resolve(t.broken_cid ? [t.broken_cid] : [])
+            const direct    = ownCauses.length > 0
+                ? resolve(ownCauses)
                 : { nodes: new Set(), other: false };
             const watchNodes = new Set(direct.nodes);
             for (const r of runBroken) for (const nc of routineNodes.get(r.routine_cid)) watchNodes.add(nc);

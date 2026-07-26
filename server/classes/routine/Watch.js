@@ -27,6 +27,7 @@
 import { log, buildCid }        from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { formatDurationHMS } from '../../../shared/Shared.js';
+import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 
 export class Watch {
     constructor(app) {
@@ -323,7 +324,7 @@ export class Watch {
         const placeholders = cidList.map(() => '?').join(', ');
 
         const rows = await this.app.Database.all(
-            `SELECT t.watch_cid, t.name, t.enabled, t.is_broken, t.source_logic,
+            `SELECT t.watch_cid, t.name, t.enabled, t.is_dangling, t.source_logic,
                     ts.source_cid          AS src_source_cid,
                     ts.target_cid          AS src_target_cid,
                     ts.target_type         AS src_target_type,
@@ -340,7 +341,7 @@ export class Watch {
              JOIN watch_source ts ON ts.watch_cid = t.watch_cid
              WHERE t.watch_cid IN (${placeholders})
                AND t.enabled   = 1
-               AND t.is_broken = 0
+               AND t.is_dangling = 0
                AND ts.enabled  = 1
              ORDER BY t.watch_cid, ts.evaluation_order`,
             cidList
@@ -355,7 +356,7 @@ export class Watch {
                         watch_cid:  row.watch_cid,
                         name:         row.name,
                         enabled:      row.enabled,
-                        is_broken:    row.is_broken,
+                        is_dangling:  row.is_dangling,
                         source_logic: row.source_logic ?? 'or',
                     },
                     sources: [],
@@ -489,38 +490,16 @@ export class Watch {
      * @returns {boolean}
      */
     _checkCondition(source, value) {
-        if (value === null || value === undefined) return false;
-
         const op = source.comparison_operator ?? 'eq';
-
-        if (op === 'eq') {
-            return String(value) === String(source.internal_value);
+        if (!COMPARISON_OPERATORS.has(op)) {
+            log(this.app, 'WARN', 'Watch',
+                `Unknown comparison_operator "${op}" on source ${source.target_cid} — returning false`);
+            return false;
         }
-
-        const v  = parseFloat(value);
-        const lo = parseFloat(source.internal_value);
-
-        switch (op) {
-            case 'gt':  return v > lo;
-            case 'gte': return v >= lo;
-            case 'lt':  return v < lo;
-            case 'lte': return v <= lo;
-
-            case 'between': {
-                const hi = parseFloat(source.threshold_value);
-                return v >= lo && v <= hi;
-            }
-
-            case 'outside': {
-                const hi = parseFloat(source.threshold_value);
-                return v < lo || v > hi;
-            }
-
-            default:
-                log(this.app, 'WARN', 'Watch',
-                    `Unknown comparison_operator "${op}" on source ${source.target_cid} — returning false`);
-                return false;
-        }
+        // The comparison itself lives in shared/Severity.js because condition
+        // rules ask the identical question of the identical column names. Two
+        // copies would be two chances to disagree about what `between` includes.
+        return matchesCondition(source, value);
     }
 
     /**
@@ -901,20 +880,24 @@ export class Watch {
     }
 
     // ========================================================================
-    // BROKEN FLAG MANAGEMENT
+    // DANGLING FLAG MANAGEMENT
     // ========================================================================
+    // Only REMOVAL writes these — see the matching note on Routine. There is no
+    // clear-by-node counterpart any more: it matched on the cid column alone,
+    // so an unrelated node coming back online could reset a watch that was
+    // dangling for an entirely different reason.
 
     /**
-     * Set is_broken = 1 on all watch records that reference clusters or groups
-     * belonging to the given node.
+     * Flag every watch that references clusters or groups belonging to a node
+     * that has been REMOVED.
      *
      * @param {object} db       - Database or transaction object
      * @param {string} node_cid
      */
-    async flagBrokenByNode(db, node_cid) {
+    async flagDanglingByNode(db, node_cid) {
         await db.run(
             `UPDATE watch
-             SET is_broken = 1, broken_cid = ts.target_cid
+             SET is_dangling = 1, dangling_cid = ts.target_cid
              FROM watch_source ts
              WHERE ts.watch_cid = watch.watch_cid
                AND ts.target_cid LIKE ?
@@ -924,27 +907,12 @@ export class Watch {
 
         await db.run(
             `UPDATE watch
-             SET is_broken = 1, broken_cid = cgm.cluster_cid
+             SET is_dangling = 1, dangling_cid = cgm.cluster_cid
              FROM watch_source ts
              INNER JOIN cluster_group_member cgm ON cgm.cluster_group_cid = ts.target_cid
              WHERE ts.watch_cid = watch.watch_cid
                AND ts.target_type = 'group'
                AND cgm.cluster_cid LIKE ?`,
-            [`${node_cid}.%`]
-        );
-    }
-
-    /**
-     * Clear is_broken on all watch records that were flagged due to this node.
-     *
-     * @param {object} db       - Database or transaction object
-     * @param {string} node_cid
-     */
-    async clearBrokenByNode(db, node_cid) {
-        await db.run(
-            `UPDATE watch
-             SET is_broken = 0, broken_cid = NULL
-             WHERE broken_cid LIKE ?`,
             [`${node_cid}.%`]
         );
     }

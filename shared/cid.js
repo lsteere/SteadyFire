@@ -141,3 +141,20 @@ export function parseId(cid) {
         attribute_cid:  parts.length >= 6 ? parts.slice(0, 6).join('.') : undefined,
     };
 }
+
+/**
+ * The node_cid (Protocol.fabric.node) embedded in any deeper cid, or null for
+ * anything that isn't a protocol cid (a Group / Routine / Mode cid has no node).
+ *
+ * Shared rather than client-local because both sides now answer "is what this
+ * record points at reachable?" by resolving a target cid to its node and reading
+ * that node's status — the server against DeviceService's in-memory index, the
+ * client against its devices list. One parse, one answer.
+ *
+ * @param {string} cid
+ * @returns {string|null}
+ */
+export function nodeCidOf(cid) {
+    if (!cid || !isProtocolCid(cid)) return null;
+    return parseId(cid).node_cid ?? null;
+}

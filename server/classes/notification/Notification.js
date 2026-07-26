@@ -338,6 +338,45 @@ export class Notification {
     }
 
     /**
+     * Fire the alert for a CONDITION — the world is wrong (leak, smoke, CO,
+     * freeze) rather than the system struggling.
+     *
+     * Routes through the same severity → config.severity_routing path as
+     * fireOffline, for the same reason: how loudly to speak is one question
+     * asked in one place, whatever raised it. What differs is only the ceiling —
+     * conditions are the only situations the matrix lets reach level 3.
+     *
+     * system_key is the situation_key (see migration 0016), so there is no
+     * mapping table between detecting something and announcing it.
+     *
+     * @param {string} situation_key  a CONDITION_SITUATIONS value
+     * @param {string} importance     the reporting node's importance
+     * @param {object} context        template tokens (source_device_name, ...)
+     */
+    async fireCondition(situation_key, importance, context = {}) {
+        const { level } = this.App.Severity.resolve([situation_key], importance);
+        if (!level) return;
+
+        const routing = normalizeSeverityRouting(this.App.config?.severity_routing
+                                              ?? this.App.config?.offline_policy);
+        // Conditions reuse the `offline` channel set: it is the "something is
+        // wrong now" column, and splitting a third phase off it would ask the
+        // user to configure the same decision twice.
+        const pol     = routing[level]?.offline ?? {};
+        const allowed = new Set();
+        if (pol.email) allowed.add('email');
+        if (pol.audio) allowed.add('audio');
+        if (allowed.size === 0) return;
+        allowed.add('app_notification');
+
+        await this.fireSystem(situation_key, {
+            ...context,
+            allowed_channels:   allowed,
+            bypass_suppression: !!routing[level]?.bypass_quiet_hours,
+        });
+    }
+
+    /**
      * Send a test through the given channel.
      *
      * Email:

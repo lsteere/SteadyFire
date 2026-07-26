@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueOptions } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueOptions, unavailableCids } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid } from '../../../../shared/Utils.js';
@@ -39,27 +39,31 @@ async function _watchesRunningRoutine(app, routine_cid) {
 }
 
 /**
- * Work out whether an action is broken — i.e. whether what it aims at still
+ * Work out whether an action DANGLES — i.e. whether what it aims at still
  * exists — for the row about to be written.
  *
- * is_broken is DERIVED, not stored state that survives on its own. It used to be
- * treated as sticky: node removal set it, and saving the routine cleared it,
+ * is_dangling is DERIVED, not stored state that survives on its own. It used to
+ * be treated as sticky: node removal set it, and saving the routine cleared it,
  * because an update deletes the action rows and re-inserts them without the
  * flag. A routine could therefore un-break itself just by being opened and
  * saved, and would then fire at a device that had been gone for weeks. Deriving
  * it at every write means the flag cannot drift from the truth.
  *
+ * Note this asks only whether the target EXISTS. Whether it is currently
+ * reachable is a different question with a different lifetime, and is derived
+ * from live node status at read time rather than stored here (migration 0015).
+ *
  * @param {AutoServer} app
  * @param {object}     action - { target_cid?, target_routine_cid? }
- * @returns {Promise<{is_broken: number, broken_cid: string|null}>}
+ * @returns {Promise<{is_dangling: number, dangling_cid: string|null}>}
  */
-async function _brokenFields(app, action) {
+async function _danglingFields(app, action) {
     const target = action.target_cid ?? action.target_routine_cid ?? null;
-    if (!target) return { is_broken: 0, broken_cid: null };
+    if (!target) return { is_dangling: 0, dangling_cid: null };
 
     return await cidExists(app, target)
-        ? { is_broken: 0, broken_cid: null }
-        : { is_broken: 1, broken_cid: target };
+        ? { is_dangling: 0, dangling_cid: null }
+        : { is_dangling: 1, dangling_cid: target };
 }
 
 export function routineHandlers(app) {
@@ -81,6 +85,8 @@ export function routineHandlers(app) {
                      ORDER BY execution_order`,
                     [routine.routine_cid]
                 );
+                routine.unavailable_cids = await unavailableCids(
+                    app, routine.actions.map(a => a.target_cid));
             }
 
             return { routines };
@@ -104,6 +110,8 @@ export function routineHandlers(app) {
                  ORDER BY execution_order`,
                 [params.routine_cid]
             );
+            routine.unavailable_cids = await unavailableCids(
+                app, routine.actions.map(a => a.target_cid));
 
             return { routine };
         },
@@ -351,20 +359,20 @@ export function routineHandlers(app) {
                 );
                 for (let i = 0; i < (params.actions?.length ?? 0); i++) {
                     const a = params.actions[i];
-                    const broken = await _brokenFields(app, a);
+                    const dangling = await _danglingFields(app, a);
                     await tx.run(
                         `INSERT INTO routine_action
                              (routine_cid, execution_order, action_type, target_cid,
                               command, params, delay_ms,
                               target_routine_cid, on_error, enabled,
-                              is_broken, broken_cid)
+                              is_dangling, dangling_cid)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                         [routine_cid, i + 1, a.action_type,
                          a.target_cid ?? null, a.command ?? null, a.params ?? null,
                          a.delay_ms ?? null,
                          a.target_routine_cid ?? null, a.on_error ?? 'continue',
                          a.enabled === 0 ? 0 : 1,
-                         broken.is_broken, broken.broken_cid]
+                         dangling.is_dangling, dangling.dangling_cid]
                     );
                 }
             });
@@ -407,20 +415,20 @@ export function routineHandlers(app) {
                         const a = params.actions[i];
                         // Re-derived, not carried over: this DELETE + INSERT is
                         // precisely where the old flag used to be lost.
-                        const broken = await _brokenFields(app, a);
+                        const dangling = await _danglingFields(app, a);
                         await tx.run(
                             `INSERT INTO routine_action
                                  (routine_cid, execution_order, action_type, target_cid,
                                   command, params, delay_ms,
                                   target_routine_cid, on_error, enabled,
-                                  is_broken, broken_cid)
+                                  is_dangling, dangling_cid)
                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                             [params.routine_cid, i + 1, a.action_type,
                              a.target_cid ?? null, a.command ?? null, a.params ?? null,
                              a.delay_ms ?? null,
                              a.target_routine_cid ?? null, a.on_error ?? 'continue',
                              a.enabled === 0 ? 0 : 1,
-                             broken.is_broken, broken.broken_cid]
+                             dangling.is_dangling, dangling.dangling_cid]
                         );
                     }
                 }
@@ -456,7 +464,7 @@ export function routineHandlers(app) {
                 };
             }
 
-            await app.Routine.flagActionsBrokenByRoutine(app.Database, params.routine_cid);
+            await app.Routine.flagActionsDanglingByRoutine(app.Database, params.routine_cid);
             await app.Database.run(`DELETE FROM routine_action  WHERE routine_cid = ?`, [params.routine_cid]);
             await app.Database.run(`DELETE FROM action          WHERE action_cid = ?`, [params.routine_cid]);
             await app.Database.run(`DELETE FROM routine         WHERE routine_cid = ?`, [params.routine_cid]);
@@ -471,14 +479,14 @@ export function routineHandlers(app) {
         [COMMANDS.ROUTINE_ACTION_UPSERT]: async (params, user) => {
             requireParams(params, ['routine_cid', 'execution_order', 'action_type']);
 
-            const broken = await _brokenFields(app, params);
+            const dangling = await _danglingFields(app, params);
 
             await app.Database.run(
                 `INSERT INTO routine_action
                      (routine_cid, execution_order, action_type, target_cid,
                       command, params, delay_ms,
                       target_routine_cid, on_error,
-                      is_broken, broken_cid)
+                      is_dangling, dangling_cid)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (routine_cid, execution_order) DO UPDATE SET
                      action_type        = excluded.action_type,
@@ -488,8 +496,8 @@ export function routineHandlers(app) {
                      delay_ms           = excluded.delay_ms,
                      target_routine_cid = excluded.target_routine_cid,
                      on_error           = excluded.on_error,
-                     is_broken          = excluded.is_broken,
-                     broken_cid         = excluded.broken_cid`,
+                     is_dangling        = excluded.is_dangling,
+                     dangling_cid       = excluded.dangling_cid`,
                 [
                     params.routine_cid,
                     params.execution_order,
@@ -500,8 +508,8 @@ export function routineHandlers(app) {
                     params.delay_ms              ?? null,
                     params.target_routine_cid    ?? null,
                     params.on_error              ?? 'continue',
-                    broken.is_broken,
-                    broken.broken_cid
+                    dangling.is_dangling,
+                    dangling.dangling_cid
                 ]
             );
 

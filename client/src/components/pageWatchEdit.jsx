@@ -35,7 +35,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId }         from '../../../shared/cid.js';
-import { nodeCidOf, watchFireMode, routinesControlEndpoint, qualifyLabel, findAtomicCommandRoutine } from '../utils/helpers.js';
+import { nodeCidOf, brokenCauseCids, watchFireMode, routinesControlEndpoint, qualifyLabel, findAtomicCommandRoutine } from '../utils/helpers.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
@@ -190,10 +190,12 @@ export default function WatchEditPage({
     const watch = initialWatch || {};
     const isNew   = !watch.watch_cid;
 
-    // Node the broken cascade blamed (offline device) — used to flag the
-    // source(s) that reference it, the way the routine editor flags actions.
-    const brokenSourceNode = watch.is_broken === 1 && watch.broken_cid
-        ? nodeCidOf(watch.broken_cid) : null;
+    // Nodes behind this watch's impairment — used to flag the source(s) that
+    // reference them, the way the routine editor flags actions. Both causes
+    // count: a source is worth marking whether its device was deleted or is
+    // merely offline, and the card's own reason line says which.
+    const brokenSourceNodes = new Set(
+        brokenCauseCids(watch).map(nodeCidOf).filter(Boolean));
 
     // Source device is locked to the current device/group on the device page.
     const presetGroupCid = presetSource?.cluster_group_cid ?? null;
@@ -1257,7 +1259,7 @@ export default function WatchEditPage({
                 source_logic: sourceLogic,
                 sources,
                 enabled:      enabled ? 1 : 0,
-                is_broken:    watch.is_broken ?? 0,
+                is_dangling:  watch.is_dangling ?? 0,
             });
             if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
             onClose();
@@ -1598,11 +1600,11 @@ export default function WatchEditPage({
                             const isClosingS = closingSourceIndex === index;
                             const drawerOpen = isEditing && !isClosingS;
                             const showForm   = isEditing || isClosingS;
-                            // A source is broken when the watch is flagged broken and
-                            // this source references the offending (offline) node —
-                            // mirrors how the routine editor flags a broken action.
-                            const srcBroken  = brokenSourceNode && source.target_cid
-                                && nodeCidOf(source.target_cid) === brokenSourceNode;
+                            // A source is broken when it references one of the nodes
+                            // behind this watch's impairment — mirrors how the routine
+                            // editor flags a broken action.
+                            const srcBroken  = !!source.target_cid
+                                && brokenSourceNodes.has(nodeCidOf(source.target_cid));
 
                             return (
                                 <div key={source._key ?? index}>

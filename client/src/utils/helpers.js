@@ -7,7 +7,7 @@
 // Non-UI constants and pure utility functions shared across components.
 
 import { formatPascalCase } from '../../../shared/Shared.js';
-import { parseId } from '../../../shared/cid.js';
+import { parseId, nodeCidOf } from '../../../shared/cid.js';
 import { SITUATIONS, DEFAULT_IMPORTANCE, inheritImportance } from '../../../shared/Severity.js';
 
 // i18n key per node status — resolve with t() at the usage site
@@ -78,10 +78,10 @@ export function formatElapsedSince(since) {
     return `${Math.floor(h / 24)}d`;
 }
 
-// The node_cid (Protocol.fabric.node) embedded in any deeper cid.
-export function nodeCidOf(cid) {
-    return cid ? parseId(cid).node_cid ?? null : null;
-}
+// nodeCidOf moved to shared/cid.js once the SERVER needed it too (resolving a
+// record's targets to their nodes). Re-exported here so components keep
+// importing cid helpers from one place rather than reaching past this module.
+export { nodeCidOf };
 
 // The endpoint_cid of a real device's first service — the landing target when a
 // device is opened without a specific service (device header tap, deep link).
@@ -250,31 +250,55 @@ export function modeControlsEndpoint(mode, epCids, routineMap, groups) {
     return routinesControlEndpoint(mode?.routine_cids, epCids, routineMap, groups);
 }
 
-// The cids that caused a routine/watch to be flagged broken (its broken_cid
-// references), resolving to the offending device(s).
-//   Routine — its own broken_cid plus any broken action's broken_cid.
-//   Watch — its own broken_cid PLUS, transitively, the causes of any broken
-//             routine it runs. A watch isn't flagged in the DB when only a
-//             routine it executes is broken (it still fires, the routine just
-//             skips the dead action), so we surface that dependency here.
-//             Pass `routines` (array or Map by routine_cid) to enable this.
+// The cids that impair a routine/watch, from BOTH causes, deduped.
+//
+//   dangling    — the stored dangling_cid references. The target is gone.
+//   unavailable — record.unavailable_cids, computed fresh by the server on every
+//                 read (see _shared.unavailableCids). The target exists but its
+//                 node is offline right now.
+//
+// Transitivity is the same for both: a watch surfaces the causes of any routine
+// it runs, because the watch isn't itself flagged when only a routine it
+// executes is impaired (it still fires — the routine just skips the dead step).
+// Pass `routines` (array or Map by routine_cid) to enable that.
 export function brokenCauseCids(record, routines) {
-    if (record.watch_cid) {
-        const cids = record.broken_cid ? [record.broken_cid] : [];
-        if (routines && Array.isArray(record.routine_cids)) {
-            const byCid = routines instanceof Map
-                ? routines
-                : new Map((routines || []).map(r => [r.routine_cid, r]));
-            for (const rc of record.routine_cids) {
-                const r = byCid.get(rc);
-                if (r) cids.push(...brokenCauseCids(r));
-            }
+    return [...new Set([
+        ...danglingCauseCids(record, routines),
+        ...unavailableCauseCids(record, routines),
+    ])];
+}
+
+// Walk a record and its transitively-run routines, collecting cids with `pick`.
+// One traversal shared by both causes so they can never disagree about which
+// records are in scope — only about which cids each contributes.
+function _collectCauseCids(record, routines, pick) {
+    const cids = [...pick(record)];
+    if (record.watch_cid && routines && Array.isArray(record.routine_cids)) {
+        const byCid = routines instanceof Map
+            ? routines
+            : new Map((routines || []).map(r => [r.routine_cid, r]));
+        for (const rc of record.routine_cids) {
+            const r = byCid.get(rc);
+            if (r) cids.push(..._collectCauseCids(r, routines, pick));
         }
-        return [...new Set(cids)];
     }
-    const cids = (record.actions || []).filter(a => a.is_broken && a.broken_cid).map(a => a.broken_cid);
-    if (record.is_broken === 1 && record.broken_cid) cids.push(record.broken_cid);
-    return [...new Set(cids)];
+    return cids;
+}
+
+// Targets that no longer exist. PERMANENT — needs a human edit.
+export function danglingCauseCids(record, routines) {
+    return [...new Set(_collectCauseCids(record, routines, r => {
+        const cids = (r.actions || [])
+            .filter(a => a.is_dangling && a.dangling_cid)
+            .map(a => a.dangling_cid);
+        if (r.is_dangling === 1 && r.dangling_cid) cids.push(r.dangling_cid);
+        return cids;
+    }))];
+}
+
+// Targets that exist but are offline. TRANSIENT — self-heals.
+export function unavailableCauseCids(record, routines) {
+    return [...new Set(_collectCauseCids(record, routines, r => r.unavailable_cids || []))];
 }
 
 // Which SITUATIONS a broken routine/watch is in, and the importance it
@@ -295,23 +319,16 @@ export function brokenCauseCids(record, routines) {
 //
 // Importance is INHERITED from the offending devices, not from the record: a
 // watch guarding a critical valve is loud even when the sensor that broke it is
-// tagged benign. Only causes we can resolve contribute — a record whose payload
-// carries no resolvable cids falls back to the default importance, which is the
-// honest answer rather than a guess.
+// tagged benign. Only causes we can resolve contribute — a dangling cid names
+// something already deleted, so it has no device left to inherit from and falls
+// back to the default importance, which is the honest answer rather than a guess.
 //
 // @returns {{situations: string[], importance: string}}
 export function brokenSituations(record, devices, routines) {
-    const cids = brokenCauseCids(record, routines);
-    // A watch can be "affected" purely transitively (runs a broken routine)
-    // without its own is_broken flag, so affected = any resolved cause OR a
-    // direct flag. A direct flag with no resolvable cause still needs attention,
-    // and with nothing to point at it can only be dangling.
-    const directlyBroken = record.is_broken === 1 || (record.actions || []).some(a => a.is_broken);
-    if (cids.length === 0) {
-        return {
-            situations: directlyBroken ? [SITUATIONS.RECORD_DANGLING] : [],
-            importance: DEFAULT_IMPORTANCE,
-        };
+    const dangling    = danglingCauseCids(record, routines);
+    const unavailable = unavailableCauseCids(record, routines);
+    if (dangling.length === 0 && unavailable.length === 0) {
+        return { situations: [], importance: DEFAULT_IMPORTANCE };
     }
 
     const byNode = devices instanceof Map
@@ -320,17 +337,20 @@ export function brokenSituations(record, devices, routines) {
 
     const situations  = new Set();
     const importances = [];
-    for (const cid of cids) {
+
+    // Each cause is now decided by WHICH LIST the cid came from, not by probing
+    // the device it resolves to. That probe was the old conflation surfacing in
+    // the UI: one column meant both things, so the client had to guess which by
+    // re-deriving it, and a deleted target that still had a device row read as
+    // the wrong one.
+    if (dangling.length > 0) situations.add(SITUATIONS.RECORD_DANGLING);
+
+    for (const cid of unavailable) {
+        situations.add(SITUATIONS.TARGET_UNAVAILABLE);
         const d = byNode.get(nodeCidOf(cid));
-        if (d) {
-            importances.push(d.importance);
-            situations.add(d.status !== 1
-                ? SITUATIONS.TARGET_UNAVAILABLE   // offline: blind, transient
-                : SITUATIONS.RECORD_DANGLING);    // resolvable but flagged: stale reference
-        } else {
-            situations.add(SITUATIONS.RECORD_DANGLING);   // gone entirely
-        }
+        if (d) importances.push(d.importance);
     }
+
     return { situations: [...situations], importance: inheritImportance(importances) };
 }
 

@@ -27,7 +27,7 @@
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
-import { ENTITY, parseId } from '../../../shared/cid.js';
+import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 
 const MAX_DEPTH = 10;
@@ -139,10 +139,20 @@ export class Routine {
                     actionsSkipped++;
                     continue;
                 }
-                if (action.is_broken) {
+                // Two different reasons to skip, kept apart because they need
+                // different words: one is permanent and the user must fix it,
+                // the other clears itself when the device comes back.
+                if (action.is_dangling) {
                     log(this.app, 'WARN', 'Routine',
-                        `Skipping broken action [order ${action.execution_order}] ` +
-                        `in ${routine_cid} (broken_cid: ${action.broken_cid})`);
+                        `Skipping dangling action [order ${action.execution_order}] ` +
+                        `in ${routine_cid} (dangling_cid: ${action.dangling_cid})`);
+                    actionsSkipped++;
+                    continue;
+                }
+                if (this._targetUnavailable(action)) {
+                    log(this.app, 'WARN', 'Routine',
+                        `Skipping action [order ${action.execution_order}] in ${routine_cid} — ` +
+                        `target is offline (${action.target_cid})`);
                     actionsSkipped++;
                     continue;
                 }
@@ -712,73 +722,70 @@ export class Routine {
     }
 
 
+    /**
+     * True when an action aims at a device that is currently OFFLINE.
+     *
+     * Derived on the spot rather than read from a column. It is an O(1) lookup
+     * against the in-memory node index, and the moment it was stored it became
+     * something an unrelated node's recovery could clear (see migration 0015).
+     *
+     * A node the index does not know is NOT treated as offline. The boot sync
+     * empties and rebuilds the index, so "absent" genuinely means "don't know
+     * yet" during that window, and guessing offline there would silently skip
+     * actions on a healthy house. A target that is absent because it was deleted
+     * is already caught by is_dangling. Group and routine targets return false:
+     * a group is partly reachable by nature, and a nested routine checks its own
+     * actions when it runs.
+     *
+     * @param {object} action - { target_cid? }
+     * @returns {boolean}
+     */
+    _targetUnavailable(action) {
+        const node_cid = nodeCidOf(action.target_cid);
+        if (!node_cid) return false;
+
+        const Node = this.app.DeviceService?.getNode(node_cid);
+        return Node ? Node.status !== 1 : false;
+    }
+
     // ========================================================================
-    // BROKEN FLAG MANAGEMENT
+    // DANGLING FLAG MANAGEMENT
     // ========================================================================
+    // Only REMOVAL writes these. A node merely going offline no longer touches
+    // any row: "target unavailable" is derived from live node status at read
+    // time (see migration 0015). That is what keeps a transient outage from
+    // overwriting — and then clearing — a genuine dangling reference.
 
     /**
-     * Set is_broken = 1 on all routine_action records whose target_cid
-     * references a cluster belonging to this node.
+     * Flag every routine_action whose target_cid references a cluster belonging
+     * to a node that has been REMOVED.
      * Group targets (target_cid starting with "Group.") are not affected —
-     * a group is only broken if the group record itself is deleted.
+     * a group dangles only if the group record itself is deleted.
      *
      * @param {object} db       - Database or transaction object
      * @param {string} node_cid
      */
-    async flagActionsBrokenByNode(db, node_cid) {
+    async flagActionsDanglingByNode(db, node_cid) {
         await db.run(
             `UPDATE routine_action
-             SET is_broken = 1, broken_cid = target_cid
+             SET is_dangling = 1, dangling_cid = target_cid
              WHERE target_cid LIKE ?`,
             [`${node_cid}.%`]
         );
     }
 
     /**
-     * Clear is_broken on all routine_action records that were flagged
-     * because a node's cluster appeared in target_cid and the node was offline/removed.
-     *
-     * @param {object} db       - Database or transaction object
-     * @param {string} node_cid
-     */
-    async clearActionsBrokenByNode(db, node_cid) {
-        await db.run(
-            `UPDATE routine_action
-             SET is_broken = 0, broken_cid = NULL
-             WHERE broken_cid LIKE ?`,
-            [`${node_cid}.%`]
-        );
-    }
-
-    /**
-     * Set is_broken = 1 on all routine_action records whose
-     * target_routine_cid references the given routine.
-     * Called when a routine is deleted.
+     * Flag every routine_action whose target_routine_cid references the given
+     * routine. Called when a routine is deleted.
      *
      * @param {object} db           - Database or transaction object
      * @param {string} routine_cid  - The deleted routine
      */
-    async flagActionsBrokenByRoutine(db, routine_cid) {
+    async flagActionsDanglingByRoutine(db, routine_cid) {
         await db.run(
             `UPDATE routine_action
-             SET is_broken = 1, broken_cid = target_routine_cid
+             SET is_dangling = 1, dangling_cid = target_routine_cid
              WHERE target_routine_cid = ?`,
-            [routine_cid]
-        );
-    }
-
-    /**
-     * Clear is_broken on all routine_action records that were flagged
-     * due to a missing target routine (e.g. after the routine is restored).
-     *
-     * @param {object} db           - Database or transaction object
-     * @param {string} routine_cid
-     */
-    async clearActionsBrokenByRoutine(db, routine_cid) {
-        await db.run(
-            `UPDATE routine_action
-             SET is_broken = 0, broken_cid = NULL
-             WHERE broken_cid = ?`,
             [routine_cid]
         );
     }

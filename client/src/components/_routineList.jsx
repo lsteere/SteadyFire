@@ -203,8 +203,8 @@ export default function RoutineList({
         if (itemKind(item) !== 'routine') return null;
         const full = routineByCid.get(itemId(item));
         if (!full) return null;
-        const refs = (full.actions || []).filter(a => a.is_broken && a.broken_cid).map(a => a.broken_cid);
-        if (full.is_broken !== 1 && refs.length === 0) return null;
+        const refs = (full.actions || []).filter(a => a.is_dangling && a.dangling_cid).map(a => a.dangling_cid);
+        if (full.is_dangling !== 1 && refs.length === 0) return null;
         return refs.length > 0 ? refs.join(', ') : t('routinelist.unknown_ref');
     }
 

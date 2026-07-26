@@ -76,8 +76,11 @@ export const DEFAULT_IMPORTANCE = IMPORTANCE.NON_CRITICAL;
 // DATA CONTRACT (they are the primary key of severity_policy), so they are
 // declared exactly once — here — and never written as string literals elsewhere.
 //
-// Condition situations (leak, fire, intrusion) arrive with their detection
-// rules. They are deliberately absent rather than declared-and-undetectable.
+// A situation is declared here only once it can actually be DETECTED — a
+// declared-but-undetectable key is a policy row nothing will ever match and a
+// promise the UI cannot keep. The condition keys below each ship with a seeded
+// row in `condition_rule` (migration 0016) that says which attribute value
+// raises them; adding another means adding its rule in the same migration.
 export const SITUATIONS = Object.freeze({
     // Device
     NODE_OFFLINE:             'node.offline',
@@ -92,7 +95,22 @@ export const SITUATIONS = Object.freeze({
     SUBSYSTEM_DEGRADED:       'subsystem.degraded',
     SUBSYSTEM_DOWN:           'subsystem.down',
     SUBSYSTEM_NOT_CONFIGURED: 'subsystem.not_configured',
+
+    // Condition — the WORLD is wrong, not the system. The only kind that may
+    // reach level 3.
+    CONDITION_LEAK:           'condition.leak',
+    CONDITION_SMOKE:          'condition.smoke',
+    CONDITION_CO:             'condition.co',
+    CONDITION_FREEZE:         'condition.freeze',
 });
+
+/** The situations whose kind is `condition` — the only ones allowed to reach 3. */
+export const CONDITION_SITUATIONS = Object.freeze([
+    SITUATIONS.CONDITION_LEAK,
+    SITUATIONS.CONDITION_SMOKE,
+    SITUATIONS.CONDITION_CO,
+    SITUATIONS.CONDITION_FREEZE,
+]);
 
 // ── Situation detection ─────────────────────────────────────────────────────
 
@@ -115,6 +133,154 @@ export function situationsForNode(node) {
     const situations = [];
     if (node && node.status !== 1) situations.push(SITUATIONS.NODE_OFFLINE);
     return situations;
+}
+
+/**
+ * Situations true of a user-authored record (a watch or a routine), from the two
+ * causes that can impair one. They are computed from DIFFERENT INPUTS on purpose
+ * — that separation is the whole point, and it is why they can no longer erase
+ * each other (see migration 0015).
+ *
+ *   RECORD_DANGLING     from the STORED is_dangling flag. Deciding it needs
+ *                       authority-table lookups, and it changes only when a
+ *                       record is written or a target is removed, so it is
+ *                       derived once at write time and persisted.
+ *   TARGET_UNAVAILABLE  from the record's LIVE targets. It is an O(1) node-status
+ *                       lookup, so it is recomputed on every read and never
+ *                       stored. There is no flag for it to leave stale, and no
+ *                       clear path for an unrelated node's recovery to trip over.
+ *
+ * A record can be in both at once and now reports both, which the single column
+ * could not express.
+ *
+ * `nodesOf` is supplied by the caller because the two sides reach nodes
+ * differently — the server through DeviceService's in-memory index, the client
+ * through its devices list — while the CLASSIFICATION lives here so they cannot
+ * disagree about what the same facts mean. It must expand a group cid to its
+ * members' nodes and return [] for anything it cannot resolve.
+ *
+ * @param {object}   record  - { is_dangling?, dangling_cid? }
+ * @param {string[]} targets - the record's live target cids (sources / actions)
+ * @param {(cid: string) => {status?: number, importance?: string}[]} nodesOf
+ * @returns {{situations: string[], importance: string}}
+ */
+export function situationsForRecord(record, targets, nodesOf) {
+    const situations  = new Set();
+    const importances = [];
+
+    if (record?.is_dangling === 1) situations.add(SITUATIONS.RECORD_DANGLING);
+
+    for (const cid of targets || []) {
+        for (const node of nodesOf?.(cid) || []) {
+            if (node?.status === 1) continue;
+            situations.add(SITUATIONS.TARGET_UNAVAILABLE);
+            importances.push(node?.importance);
+        }
+    }
+
+    return { situations: [...situations], importance: inheritImportance(importances) };
+}
+
+// ── Condition detection ─────────────────────────────────────────────────────
+// A condition is "this attribute of this kind of device currently reads this
+// way". Which readings count is DATA (`condition_rule`), not code: a leak
+// detector and a door sensor both report cluster 69 / attribute 0, so the rule
+// is keyed by endpoint_type_id as well — without it, opening a door would raise
+// a flood emergency.
+//
+// Like every other situation, the result is DERIVED and never stored. There is
+// no "in alarm" column to set and later fail to clear: the condition is true for
+// exactly as long as the attribute reads that way, so a sensor that clears
+// clears the situation with it, and a server restart re-derives the same answer
+// from the same state.
+
+/**
+ * The one comparison vocabulary, shared by watch sources and condition rules.
+ * Mirrored by the CHECK constraint on condition_rule.comparison_operator.
+ */
+export const COMPARISON_OPERATORS = new Set([
+    'eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'outside',
+]);
+
+/**
+ * Compare one value against a rule's condition.
+ *
+ * Deliberately the same operator vocabulary as watch_source, because a user who
+ * has learned what `gte` means on a watch must not meet a second, subtly
+ * different comparison language here.
+ *
+ * @param {{comparison_operator?:string, internal_value?:*, threshold_value?:*}} rule
+ * @param {*} value
+ * @returns {boolean}
+ */
+export function matchesCondition(rule, value) {
+    if (value === null || value === undefined) return false;
+
+    const op = rule.comparison_operator ?? 'eq';
+    if (op === 'eq') return String(value) === String(rule.internal_value);
+    if (op === 'ne') return String(value) !== String(rule.internal_value);
+
+    const v  = parseFloat(value);
+    const lo = parseFloat(rule.internal_value);
+    if (Number.isNaN(v) || Number.isNaN(lo)) return false;
+
+    switch (op) {
+        case 'gt':  return v >  lo;
+        case 'gte': return v >= lo;
+        case 'lt':  return v <  lo;
+        case 'lte': return v <= lo;
+        case 'between': {
+            const hi = parseFloat(rule.threshold_value);
+            return v >= lo && v <= hi;
+        }
+        case 'outside': {
+            const hi = parseFloat(rule.threshold_value);
+            return v < lo || v > hi;
+        }
+        default: return false;   // unknown operator matches nothing, never everything
+    }
+}
+
+/**
+ * Condition situations currently true for one endpoint.
+ *
+ * @param {object} rules_by_type - { [endpoint_type_id]: rule[] } (see indexConditionRules)
+ * @param {object} endpoint      - { endpoint_type_id, protocol? }
+ * @param {(cluster_id:number, attribute_id:number) => *} readValue
+ * @param {string|null} mode_cid - active mode; a rule with a mode_cid applies only in it
+ * @returns {string[]}
+ */
+export function conditionSituations(rules_by_type, endpoint, readValue, mode_cid = null) {
+    const rules = rules_by_type?.[endpoint?.endpoint_type_id];
+    if (!rules?.length) return [];
+
+    const situations = new Set();
+    for (const rule of rules) {
+        if (rule.enabled === 0) continue;
+        if (rule.protocol && endpoint.protocol && rule.protocol !== endpoint.protocol) continue;
+        // A rule scoped to a mode is silent in every other mode — that is what
+        // makes "an open door is an intrusion, but only while we're Away"
+        // expressible without a second vocabulary.
+        if (rule.mode_cid && rule.mode_cid !== mode_cid) continue;
+
+        if (matchesCondition(rule, readValue(rule.cluster_id, rule.attribute_id))) {
+            situations.add(rule.situation_key);
+        }
+    }
+    return [...situations];
+}
+
+/**
+ * Index condition_rule rows by endpoint_type_id for O(1) lookup per endpoint.
+ * Both sides index identically, for the same reason indexPolicy does.
+ *
+ * @param {object[]} rows
+ * @returns {object} { [endpoint_type_id]: rule[] }
+ */
+export function indexConditionRules(rows) {
+    const index = {};
+    for (const row of rows || []) (index[row.endpoint_type_id] ??= []).push(row);
+    return index;
 }
 
 // ── Policy index ────────────────────────────────────────────────────────────

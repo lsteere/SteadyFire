@@ -179,9 +179,8 @@ class AutoServer {
         // ====================================================================
         // Local variables
         // ====================================================================
-        this._shuttingDown        = false;
-        this._pidFile             = path.join(__dirname, '..', 'auto-server.pid');
-        this._reconciliationTimer = null;
+        this._shuttingDown = false;
+        this._pidFile      = path.join(__dirname, '..', 'auto-server.pid');
 
         // ====================================================================
         // Classes
@@ -315,9 +314,9 @@ class AutoServer {
             // Runtime accessor for config.json / .env — no initialize() needed.
             this.Config = new Config(this);
 
-            // Initialize watch and routine engines before connecting to
-            // any protocol adapter — the startup sync may immediately detect
-            // offline nodes and call _flagBrokenRecords(), which needs both.
+            // Initialize watch and routine engines before connecting to any
+            // protocol adapter — the startup sync may immediately detect node
+            // removals and flag dangling references, which needs both.
             this.Watch  = new Watch(this);
             this.Routine  = new Routine(this);
             this.Timer    = new Timer(this);
@@ -428,14 +427,6 @@ class AutoServer {
                 certDir: path.join(__dirname, '..', 'certs'),
             });
             await this.Pwa.start();
-
-            // Run reconciliation once at startup (catches anything that failed
-            // before a previous shutdown), then on a periodic interval.
-            await this.SyncService.reconcilePendingNodes();
-            this._reconciliationTimer = setInterval(
-                () => this.SyncService.reconcilePendingNodes(),
-                5 * 60 * 1000
-            );
 
             // Re-ping nodes marked offline so a device that comes back on its
             // own is restored without a restart — the only other restore path
@@ -627,11 +618,6 @@ class AutoServer {
         this._shuttingDown = true;
 
         this.log('INFO', 'Server', 'Shutting down...');
-
-        if (this._reconciliationTimer) {
-            clearInterval(this._reconciliationTimer);
-            this._reconciliationTimer = null;
-        }
 
         this.Health?.stop();
         this.Maintenance?.stop();

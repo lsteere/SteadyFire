@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, _buildWatchAttrs } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, _buildWatchAttrs, unavailableCids } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid } from '../../../../shared/Utils.js';
@@ -210,7 +210,7 @@ export function watchHandlers(app) {
                             OR a.owner_cid IN (SELECT source_cid FROM watch_source
                                                WHERE watch_cid = t.watch_cid))) AS enabled_routine_count
                  FROM watch t
-                 ORDER BY t.is_broken ASC, t.name ASC`
+                 ORDER BY t.is_dangling ASC, t.name ASC`
             );
 
             const allModes = app.Mode ? await app.Mode.getAllModes() : [];
@@ -226,6 +226,8 @@ export function watchHandlers(app) {
                 );
                 watch.sources = await projectSources(sourceRows);
                 await attachSourceRuns(watch);
+                watch.unavailable_cids = await unavailableCids(
+                    app, watch.sources.map(s => s.target_cid));
 
                 const routineRows = await app.Database.all(
                     `SELECT a.action_cid AS routine_cid
@@ -302,6 +304,8 @@ export function watchHandlers(app) {
             );
             watch.sources = await projectSources(sourceRows);
             await attachSourceRuns(watch);
+            watch.unavailable_cids = await unavailableCids(
+                app, watch.sources.map(s => s.target_cid));
 
             watch.active_holds = app.Timer?.getActiveHolds?.(watch.watch_cid) ?? [];
 
@@ -398,7 +402,7 @@ export function watchHandlers(app) {
                     // A watch is name + enabled + source_logic + modifiers. Fire
                     // semantics (change/hold/schedule) live per source, not here.
                     await tx.run(
-                        `INSERT INTO watch (watch_cid, name, description, enabled, created_at, is_broken, source_logic,
+                        `INSERT INTO watch (watch_cid, name, description, enabled, created_at, is_dangling, source_logic,
                                               auto_derived_name, auto_derived_description)
                          VALUES (?, ?, ?, 1, ?, 0, ?, ?, ?)`,
                         [

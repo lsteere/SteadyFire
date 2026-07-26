@@ -30,11 +30,14 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
+import { parseId } from '../../../shared/cid.js';
 import {
     indexPolicy,
     severityOf,
     resolveImportance,
     situationsForNode,
+    conditionSituations,
+    indexConditionRules,
     auditPolicy,
 } from '../../../shared/Severity.js';
 
@@ -43,6 +46,8 @@ export class Severity {
         this.App = App;
         // situation_key -> importance -> { level, kind }
         this.POLICY = {};
+        // endpoint_type_id -> condition_rule[]
+        this.CONDITION_RULES = {};
     }
 
     // ========================================================================
@@ -86,6 +91,50 @@ export class Severity {
 
         log(this.App, 'INFO', 'Severity',
             `Loaded severity policy: ${rows.length} rows, ${Object.keys(this.POLICY).length} situations`);
+
+        await this._loadConditionRules();
+    }
+
+    /**
+     * Load condition_rule into memory alongside the matrix. Same contract as the
+     * policy: read once at startup, serve from memory, reload on write — the
+     * attribute-change path runs on every device report and must never query.
+     */
+    async _loadConditionRules() {
+        let rows;
+        try {
+            rows = await this.App.Database.all(
+                `SELECT condition_rule_id, protocol, endpoint_type_id, cluster_id, attribute_id,
+                        comparison_operator, internal_value, threshold_value,
+                        situation_key, mode_cid, enabled
+                   FROM condition_rule`
+            );
+        } catch (e) {
+            // Created by migration 0016. An empty rule set means no condition is
+            // ever detected — the system reverts to health-only, which is what it
+            // did before 0016 rather than anything newly broken.
+            log(this.App, 'WARN', 'Severity',
+                `condition_rule not available (${e.message}); no conditions will be detected`);
+            this.CONDITION_RULES = {};
+            return;
+        }
+
+        this.CONDITION_RULES = indexConditionRules(rows);
+
+        // A rule naming a situation the policy has no row for would match at
+        // runtime and then resolve to nothing — the same silent gap auditPolicy
+        // catches from the other direction.
+        const orphans = rows
+            .filter(r => !this.POLICY[r.situation_key])
+            .map(r => `rule ${r.condition_rule_id} -> ${r.situation_key}`);
+        if (orphans.length) {
+            log(this.App, 'ERROR', 'Severity',
+                `${orphans.length} condition rule(s) name a situation with no policy row`, orphans);
+        }
+
+        log(this.App, 'INFO', 'Severity',
+            `Loaded condition rules: ${rows.length} rows, ` +
+            `${Object.keys(this.CONDITION_RULES).length} endpoint type(s)`);
     }
 
     // ========================================================================
@@ -140,5 +189,46 @@ export class Severity {
      */
     forNode(node) {
         return this.resolve(situationsForNode(node), this.importanceOf(node));
+    }
+
+    /**
+     * Condition situations currently true for an endpoint, read from live
+     * cluster state.
+     *
+     * Derived, never stored — see the note in shared/Severity.js. Reading state
+     * through DeviceService here (rather than trusting whatever value triggered
+     * the call) means a condition is true whenever the device SAYS it is true,
+     * not only in the instant the report arrived: a re-check after a restart, or
+     * from a different code path, gets the same answer.
+     *
+     * Async only because a MODE-SCOPED rule needs to know the active mode, which
+     * lives in the database. That read is skipped entirely unless such a rule
+     * exists for this endpoint type — no rule ships mode-scoped today, so this
+     * runs without touching the DB on the attribute-change path.
+     *
+     * @param {string} endpoint_cid
+     * @returns {Promise<string[]>}
+     */
+    async conditionsForEndpoint(endpoint_cid) {
+        const Ep = this.App.DeviceService?.getEndpoint(endpoint_cid);
+        if (!Ep) return [];
+
+        const rules = this.CONDITION_RULES[Ep.endpoint_type_id];
+        if (!rules?.length) return [];
+
+        let mode_cid = null;
+        if (rules.some(r => r.mode_cid && r.enabled !== 0)) {
+            mode_cid = (await this.App.Mode?.getActiveMode())?.mode_cid ?? null;
+        }
+
+        return conditionSituations(
+            this.CONDITION_RULES,
+            { endpoint_type_id: Ep.endpoint_type_id, protocol: parseId(endpoint_cid).protocol },
+            (cluster_id, attribute_id) =>
+                this.App.DeviceService
+                    .getCluster(`${endpoint_cid}.${cluster_id}`)
+                    ?.getAttribute(attribute_id),
+            mode_cid,
+        );
     }
 }

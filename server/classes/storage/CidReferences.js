@@ -33,10 +33,13 @@
 //   null_out  the row survives, the pointer does not (a bridge link, an
 //             optional indicator) — clear the column
 //   flag      the row is user-authored logic that must NOT be deleted — mark it
-//             broken so the engine skips it and the user can re-point it.
-//             Set-only, never cleared: is_broken also means "target offline"
-//             (SyncService._flagBrokenRecords), and clearing that is the job of
-//             the restore path, not of a referential sweep.
+//             dangling so the engine skips it and the user can re-point it.
+//             Set-only by design, and now safely so: the flag means exactly one
+//             thing (the target is GONE), which only a deletion can cause and
+//             only a re-point can fix. It used to double as "target offline",
+//             which is why a transient outage could set it and an unrelated
+//             recovery could clear it; that meaning is derived from live node
+//             status now and owns no column (migration 0015).
 //   keep      the sweep must NOT touch it. It is history, or another owner
 //             already deletes it. The `note` says which — a "keep" entry is a
 //             decision on record, not an omission.
@@ -180,31 +183,31 @@ export const CID_REFERENCES = Object.freeze([
 
     // ---- user-authored logic: FLAGGED, never deleted ----------------------
     // A watch or routine the user wrote outlives the device it named, so it can
-    // be re-pointed instead of silently vanishing. Routine.flagActionsBrokenByNode
-    // and Watch.flagBrokenByNode set is_broken at the moment of removal; these
+    // be re-pointed instead of silently vanishing. Routine.flagActionsDanglingByNode
+    // and Watch.flagDanglingByNode set is_dangling at the moment of removal; these
     // entries are what catches a row that missed that moment (or was written
     // afterwards) — an action aimed at nothing must never quietly try to run.
     { table: 'routine_action', column: 'target_cid',
       keys: ['routine_cid', 'execution_order'],
       policy: 'flag', accepts: ['endpoint', 'group', 'mode'],
-      flag_column: 'is_broken', broken_column: 'broken_cid',
+      flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'action aimed at something removed' },
 
     { table: 'routine_action', column: 'target_routine_cid',
       keys: ['routine_cid', 'execution_order'],
       policy: 'flag', accepts: ['routine'],
-      flag_column: 'is_broken', broken_column: 'broken_cid',
+      flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'action running a removed routine' },
 
     // ---- already owned by another record: nothing for the sweep to do -----
-    { table: 'routine_action', column: 'broken_cid',
+    { table: 'routine_action', column: 'dangling_cid',
       policy: 'keep', note: 'records WHAT broke — deliberately outlives its target' },
     { table: 'routine_action', column: 'routine_cid',
       policy: 'keep', note: 'owned — deleted with its routine' },
-    { table: 'watch',          column: 'broken_cid',
+    { table: 'watch',          column: 'dangling_cid',
       policy: 'keep', note: 'records WHAT broke — deliberately outlives its target' },
     { table: 'watch_source',   column: 'target_cid',
-      policy: 'keep', note: 'flagged is_broken on the owning watch' },
+      policy: 'keep', note: 'flagged is_dangling on the owning watch' },
     { table: 'watch_source',   column: 'source_cid',
       policy: 'keep', note: 'identity of the source row itself' },
     { table: 'watch_source',   column: 'watch_cid',

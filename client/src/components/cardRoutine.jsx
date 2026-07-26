@@ -34,14 +34,14 @@ import { useT }     from '../context/I18nContext.jsx';
 export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
     const { t } = useT();
     const severity = useSeverity();
-    const hasBroken    = auto.actions?.some(a => a.is_broken);
+    const hasBroken    = auto.actions?.some(a => a.is_dangling);
     const actionCount  = auto.actions?.length ?? auto.action_count ?? 0;
     const watchCount = watches.filter(t => (t.routine_cids || []).includes(auto.routine_cid)).length;
 
     // Plain-language reason when this routine is broken (does nothing / dangling
     // device). Same health resolver the watch card uses; devices/routines aren't
     // threaded here because a routine has no transitive breakage and a direct
-    // is_broken flag resolves without them. Suppressed for unsaved drafts.
+    // is_dangling flag resolves without them. Suppressed for unsaved drafts.
     // The reason line takes its tone from the LEVEL, so an inert routine reads
     // as quietly as the importance of what it touches says it should.
     const { reasonKey, level } = auto.routine_cid
@@ -77,7 +77,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
             actions:     full.actions || [],
             action_count: (full.actions || []).length,
             enabled:     1,
-            is_broken:   0,
+            is_dangling: 0,
         });
     }
 

@@ -69,10 +69,6 @@ export class SyncService {
     constructor(App) {
         this.App = App;
 
-        // node_cids whose broken-flag DB writes failed and need a retry.
-        // Memory only — cleared on successful reconciliation or server restart.
-        this._pendingReconciliation = new Set();
-
         // Startup verification state.
         // Maps node_cid -> { node_id, Adapter, attempts }
         // Nodes that failed the first ping are retried up to VERIFY_MAX_ATTEMPTS
@@ -659,14 +655,14 @@ export class SyncService {
         const db = this.App.Database;
 
         try {
-            await this.App.Routine.flagActionsBrokenByNode(db, node_cid);
+            await this.App.Routine.flagActionsDanglingByNode(db, node_cid);
             log(this.App, 'INFO', 'SyncService.removeNode', `Flagged routine actions for node ${node_cid}`);
         } catch (error) {
             log(this.App, 'ERROR', 'SyncService.removeNode', `Failed to flag routine actions: ${node_cid}`, error);
         }
 
         try {
-            await this.App.Watch.flagBrokenByNode(db, node_cid);
+            await this.App.Watch.flagDanglingByNode(db, node_cid);
             log(this.App, 'INFO', 'SyncService.removeNode', `Flagged watches for node ${node_cid}`);
         } catch (error) {
             log(this.App, 'ERROR', 'SyncService.removeNode', `Failed to flag watches: ${node_cid}`, error);
@@ -707,16 +703,6 @@ export class SyncService {
     // AVAILABILITY MANAGEMENT
     // ========================================================================
 
-    /**
-     * Mark a node as OFFLINE and flag all dependent routine and watch
-     * records as broken.
-     *
-     * Each statement runs independently — partial success is better than
-     * rolling everything back and leaving stale data. Any failure sets
-     * needs_reconciliation = 1 so the next reconciliation pass retries.
-     *
-     * @param {string} node_cid
-     */
     /**
      * Load endpoints for an offline node from the database and index them
      * so that endpoint type names remain visible in the UI while offline.
@@ -789,16 +775,10 @@ export class SyncService {
             log(this.App, 'ERROR', 'SyncService._handleNodeOffline', `Failed to set node OFFLINE: ${node_cid}`, error);
         }
 
-        const flagsFailed = await this._flagBrokenRecords(node_cid);
-
         this.App.DeviceService.removeClustersByNode(node_cid);
 
         const Node = this.App.DeviceService.getNode(node_cid);
-        if (Node) {
-            Node.status = 2;
-            Node.needs_reconciliation = flagsFailed;
-        }
-        if (flagsFailed) this._pendingReconciliation.add(node_cid);
+        if (Node) Node.status = 2;
 
         this.App.EventLog.record({
             event_type:   'node_status',
@@ -827,11 +807,13 @@ export class SyncService {
 
     /**
      * Restore a node that has come back ONLINE after being OFFLINE.
-     * Clears broken flags on all dependent routine and watch records,
-     * then sets node status to ONLINE.
      *
-     * Must be called BEFORE _syncNode() re-syncs the device data — this clears
-     * the broken state first; the normal sync path then refreshes all values.
+     * Nothing here has to un-flag dependent routines and watches any more:
+     * "target unavailable" is derived from live node status at read time rather
+     * than written to a column, so setting the status below IS the restore (see
+     * migration 0015). What used to live here was a pair of UPDATEs that matched
+     * on broken_cid alone and could wipe a genuine dangling flag set by an
+     * unrelated deletion.
      *
      * @param {string} node_cid
      */
@@ -842,8 +824,6 @@ export class SyncService {
         log(this.App, 'INFO', 'SyncService._handleNodeRestored', `Restoring node: ${node_cid}`);
 
         this._restoringNodes.add(node_cid);
-
-        const clearFailed = await this._clearBrokenRecords(node_cid);
 
         try {
             await NodeDef.setStatus(this.App.Database, node_cid, 1);
@@ -857,15 +837,7 @@ export class SyncService {
         }
 
         const Node = this.App.DeviceService.getNode(node_cid);
-        if (Node) {
-            Node.status = 1;
-            Node.needs_reconciliation = clearFailed;
-        }
-        if (clearFailed) {
-            this._pendingReconciliation.add(node_cid);
-        } else {
-            this._pendingReconciliation.delete(node_cid);
-        }
+        if (Node) Node.status = 1;
 
         this.App.EventLog.record({
             event_type:   'node_status',
@@ -892,104 +864,6 @@ export class SyncService {
             node_name: online_name,
             node_cid,
         });
-    }
-
-    /**
-     * Re-run broken-flag updates for any nodes that failed during a previous
-     * offline/restore cycle (needs_reconciliation = 1).
-     *
-     * Called at startup and on a periodic interval by Server.js.
-     */
-    async reconcilePendingNodes() {
-        if (this._pendingReconciliation.size === 0) return;
-
-        log(this.App, 'INFO', 'SyncService.reconcilePendingNodes',
-            `Reconciling ${this._pendingReconciliation.size} node(s)`);
-
-        for (const node_cid of this._pendingReconciliation) {
-            const Node = this.App.DeviceService.getNode(node_cid);
-            if (!Node) {
-                this._pendingReconciliation.delete(node_cid);
-                continue;
-            }
-
-            let failed;
-            if (Node.status === 2) {
-                failed = await this._flagBrokenRecords(node_cid);
-            } else if (Node.status === 1) {
-                failed = await this._clearBrokenRecords(node_cid);
-            } else {
-                log(this.App, 'WARN', 'SyncService.reconcilePendingNodes',
-                    `Node ${node_cid} has unexpected status ${Node.status} — skipping`);
-                continue;
-            }
-
-            if (!failed) {
-                Node.needs_reconciliation = false;
-                this._pendingReconciliation.delete(node_cid);
-                log(this.App, 'INFO', 'SyncService.reconcilePendingNodes', `Reconciled: ${node_cid}`);
-            }
-        }
-    }
-
-    // ========================================================================
-    // BROKEN FLAG HELPERS
-    // ========================================================================
-
-    /**
-     * Flag all action and watch records broken for this node.
-     * Each call runs independently — partial success is preserved.
-     * Returns true if any statement failed (caller sets needs_reconciliation).
-     *
-     * @param {string} node_cid
-     * @returns {Promise<boolean>} failed
-     */
-    async _flagBrokenRecords(node_cid) {
-        let failed = false;
-
-        try {
-            await this.App.Routine.flagActionsBrokenByNode(this.App.Database, node_cid);
-        } catch (error) {
-            log(this.App, 'ERROR', 'SyncService._flagBrokenRecords', `Failed to flag routine actions: ${node_cid}`, error);
-            failed = true;
-        }
-
-        try {
-            await this.App.Watch.flagBrokenByNode(this.App.Database, node_cid);
-        } catch (error) {
-            log(this.App, 'ERROR', 'SyncService._flagBrokenRecords', `Failed to flag watches: ${node_cid}`, error);
-            failed = true;
-        }
-
-        return failed;
-    }
-
-    /**
-     * Clear broken flags on all action and watch records for this node.
-     * Each call runs independently — partial success is preserved.
-     * Returns true if any statement failed (caller sets needs_reconciliation).
-     *
-     * @param {string} node_cid
-     * @returns {Promise<boolean>} failed
-     */
-    async _clearBrokenRecords(node_cid) {
-        let failed = false;
-
-        try {
-            await this.App.Routine.clearActionsBrokenByNode(this.App.Database, node_cid);
-        } catch (error) {
-            log(this.App, 'ERROR', 'SyncService._clearBrokenRecords', `Failed to clear routine action flags: ${node_cid}`, error);
-            failed = true;
-        }
-
-        try {
-            await this.App.Watch.clearBrokenByNode(this.App.Database, node_cid);
-        } catch (error) {
-            log(this.App, 'ERROR', 'SyncService._clearBrokenRecords', `Failed to clear watch flags: ${node_cid}`, error);
-            failed = true;
-        }
-
-        return failed;
     }
 
     // ========================================================================

@@ -50,11 +50,6 @@ export class Node {
         // Status: 1=ONLINE, 2=OFFLINE, 3=REMOVED, 4=PENDING
         this.status = Data.status ?? 4;
 
-        // Set when a broken-flag DB write failed — cleared by reconciliation.
-        // Memory only — not persisted. A server restart fires a full sync
-        // which naturally corrects any inconsistent state.
-        this.needs_reconciliation = false;
-
     }
 
     // ========================================================================

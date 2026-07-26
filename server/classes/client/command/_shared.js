@@ -13,6 +13,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { ERRORS, CAP } from '../../../../shared/Shared.js';
+import { isProtocolCid, nodeCidOf } from '../../../../shared/cid.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
@@ -403,4 +404,65 @@ export function _groupAttrValueOptions(rows) {
         }
     }
     return [...attrMap.values()];
+}
+
+// ============================================================================
+// TARGET REACHABILITY
+// ============================================================================
+
+/**
+ * Which of a record's targets are unreachable RIGHT NOW.
+ *
+ * This is a fact, not a severity: it says which cids point at an offline node,
+ * and the client turns that into a level through the shared matrix. Sending the
+ * fact rather than a stamped level is the same rule the rest of severity
+ * follows, and it is why a policy edit costs a re-render instead of a
+ * rebroadcast.
+ *
+ * Computed on every read and stored NOWHERE. It used to live in
+ * watch.is_broken / routine_action.is_broken, written when a node dropped and
+ * cleared when one came back — which meant an unrelated recovery could erase a
+ * genuine dangling flag sharing the column, and a node that dropped while the
+ * server was down was never flagged at all. Deriving it removes both failure
+ * modes: there is no write to lose and no clear to mistime.
+ *
+ * Group targets expand to their members, because a group is unreachable exactly
+ * when a member is. That expansion is why this lives on the server — the client
+ * has no membership table to consult.
+ *
+ * @param {AutoServer} app
+ * @param {(string|null|undefined)[]} target_cids
+ * @returns {Promise<string[]>} the offline subset, deduped
+ */
+export async function unavailableCids(app, target_cids) {
+    const targets = [...new Set((target_cids || []).filter(Boolean))];
+    if (targets.length === 0) return [];
+
+    const groupCids = targets.filter(cid => !isProtocolCid(cid));
+    const concrete  = new Set(targets.filter(isProtocolCid));
+
+    if (groupCids.length > 0) {
+        const ph   = groupCids.map(() => '?').join(', ');
+        const rows = await app.Database.all(
+            `SELECT cluster_cid FROM cluster_group_member
+             WHERE cluster_group_cid IN (${ph})`,
+            groupCids
+        );
+        for (const row of rows) concrete.add(row.cluster_cid);
+    }
+
+    // Report the MEMBER that is down rather than the group that named it. A group
+    // cid resolves to no node, so reporting it would cost the caller the device —
+    // and with it the importance the record inherits, and the name to show.
+    const unavailable = [];
+    for (const cid of concrete) {
+        const node_cid = nodeCidOf(cid);
+        if (!node_cid) continue;
+
+        // Absent from the index means "not known yet" (the boot sync empties and
+        // rebuilds it), never "offline" — see Routine._targetUnavailable.
+        const Node = app.DeviceService?.getNode(node_cid);
+        if (Node && Node.status !== 1) unavailable.push(cid);
+    }
+    return unavailable;
 }
