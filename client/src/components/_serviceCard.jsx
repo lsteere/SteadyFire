@@ -29,7 +29,8 @@
 //   <ServiceCard … standalone={{ label, locationName, protocol, isThread,
 //       wifiRssi, battery, offlineSince, dragHandle }} />
 
-import { formatElapsedSince, serviceLabel, offlineWarns, cardStatusFor, serviceTimestampLabel, cardActivate } from '../utils/helpers.js';
+import { formatElapsedSince, serviceLabel, serviceTimestampLabel, cardActivate } from '../utils/helpers.js';
+import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton } from '../utils/Icons.jsx';
@@ -40,6 +41,7 @@ import { useT } from '../context/I18nContext.jsx';
 export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelAttr = null, online = true, send, onOpen = null, standalone = null, favorite = null, dragHandle = null }) {
     const { settings } = useUser();
     const { t } = useT();
+    const { forDevice } = useSeverity();
 
     const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
     const isOn = onOffAttr?.is_active === true;
@@ -64,13 +66,19 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     const sa = standalone;
     const name = sa?.label ?? serviceLabel(svc);
 
-    // In STANDALONE mode the card is on its own, so it owns its offline tint
-    // (embedded leaves inherit the tint from their container instead). Same
-    // (online, tier) → data-status mapping as a device card wrapper.
-    const cardStatus = sa ? cardStatusFor(online, sa.tier) : undefined;
+    // In STANDALONE mode the card is on its own, so it owns its tint (embedded
+    // leaves inherit it from their container instead). Resolved through the same
+    // matrix a device card uses, from the same two facts.
+    const { level: sevLevel, kind: sevKind } = sa
+        ? forDevice({ status: online ? 1 : 2, importance: sa.tier })
+        : { level: 0, kind: null };
+    // One rule for the whole product: anything at level 1 or above is worth a
+    // glance, so it earns the badge. Replaces the old per-tier `warns` flag,
+    // which could disagree with the tint sitting right next to it.
+    const warns = sevLevel > 0;
 
     return (
-        <div className="card-layout" data-status={cardStatus} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
+        <div className="card-layout" data-severity={sevLevel || undefined} data-kind={sevLevel ? sevKind : undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
 
             {/* Icon column. A plain endpoint icon is just artwork, so it opens
                 the card like the rest of the row; only a live CustomControl
@@ -89,7 +97,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
 
                 <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                     <div className="name font-lg">
-                        {sa && !online && offlineWarns(sa.tier) && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
+                        {sa && !online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
                         {name}
                     </div>
 
@@ -97,9 +105,9 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
 
                     {sa && !online ? (
                         <div className="device-values-group mt-0">
-                            {/* Benign offline is normal — style it like the muted
-                                timestamp line. Only warning/critical tiers stand out. */}
-                            <span className={offlineWarns(sa.tier) ? 'primary-value font-lg' : 'dim font-md'}>
+                            {/* Offline that carries no severity is normal — style it
+                                like the muted timestamp line. Only level 1+ stands out. */}
+                            <span className={warns ? 'primary-value font-lg' : 'dim font-md'}>
                                 Offline{sa.offlineSince && <span> · {formatElapsedSince(sa.offlineSince)}</span>}
                             </span>
                         </div>

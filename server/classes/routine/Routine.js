@@ -28,6 +28,7 @@
 
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, parseId } from '../../../shared/cid.js';
+import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 
 const MAX_DEPTH = 10;
 
@@ -154,14 +155,16 @@ export class Routine {
                         actionsRun++;
                     }
                 } catch (error) {
-                    if (error.code === 'NODE_OFFLINE' && error.offline_tier === 'benign') {
-                        // Benign tier = offline is normal. Expected skip, no alert.
+                    if (this._isExpectedOfflineSkip(error)) {
+                        // Offline carries no severity at this device's importance,
+                        // so the target being unreachable is normal rather than a
+                        // failure. Expected skip, no alert.
                         log(this.app, 'WARN', 'Routine',
                             `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
-                            `skipped in "${routine.name}" — target offline (benign)`);
+                            `skipped in "${routine.name}" — target offline (no severity at its importance)`);
                     } else {
                         // Offline-caused failures already alerted at the device
-                        // layer (tier-gated) — suppress the duplicate here.
+                        // layer (severity-gated) — suppress the duplicate here.
                         log(this.app, 'ERROR', 'Routine',
                             `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
                             `failed in ${routine_cid}: ${error.message}`,
@@ -442,16 +445,37 @@ export class Routine {
     }
 
     /**
+     * Whether a rejection is an EXPECTED offline skip rather than a real failure.
+     *
+     * This used to test `importance === 'benign'` inline, in two places. The
+     * actual question is "does this node being offline carry any severity at its
+     * importance?", and the severity matrix is what answers it — so retuning
+     * node.offline there now moves routine behaviour with it, instead of leaving
+     * this branch silently disagreeing with what the cards show.
+     *
+     * A missing Severity manager returns false (treat as a real failure): losing
+     * the policy should make the system noisier, never quieter.
+     *
+     * @param {Error|object} error - a rejection, possibly tagged NODE_OFFLINE
+     * @returns {boolean}
+     */
+    _isExpectedOfflineSkip(error) {
+        if (error?.code !== 'NODE_OFFLINE') return false;
+        const severity = this.app.Severity?.resolve([SITUATIONS.NODE_OFFLINE], error.importance);
+        return severity?.level === LEVEL.NOMINAL;
+    }
+
+    /**
      * Tally a group fan-out's settled results, shared by the command and
      * write_attribute group paths.
      *
-     * Members that failed because their node is offline at the BENIGN tier are
-     * expected skips ("offline is normal" — a bulb behind a wall switch), not
-     * failures: they log WARN and don't fail the action. All other rejections
-     * count; if any exist an aggregate error is thrown, tagged NODE_OFFLINE
-     * when every real failure was an offline rejection — the offline tier
-     * alert already covered those, so the action-level catch can skip the
-     * generic system.error.
+     * Members that failed because their node is offline AND whose importance
+     * gives that no severity are expected skips ("offline is normal" — a bulb
+     * behind a wall switch), not failures: they log WARN and don't fail the
+     * action. All other rejections count; if any exist an aggregate error is
+     * thrown, tagged NODE_OFFLINE when every real failure was an offline
+     * rejection — the offline alert already covered those, so the action-level
+     * catch can skip the generic system.error.
      *
      * @param {Array}  results  Promise.allSettled results, parallel to group.members
      * @param {object} group
@@ -466,11 +490,11 @@ export class Routine {
             if (results[i].status !== 'rejected') continue;
             const reason = results[i].reason;
 
-            if (reason?.code === 'NODE_OFFLINE' && reason.offline_tier === 'benign') {
+            if (this._isExpectedOfflineSkip(reason)) {
                 benignSkips++;
                 log(this.app, 'WARN', 'Routine',
                     `${what} skipped on group member ${group.members[i]} — ` +
-                    `offline (benign, expected)`);
+                    `offline (no severity at its importance, expected)`);
                 continue;
             }
 

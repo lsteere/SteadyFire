@@ -12,6 +12,7 @@ import { COMMANDS, formatDurationHMS, userCan, canRun, CAP } from '../../../shar
 import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
 import { useUser }                     from '../context/UserContext.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
+import { useSeverity }                 from '../context/SeverityContext.jsx';
 import {
     formatAttributeValue,
     serviceTimestampLabel,
@@ -24,8 +25,8 @@ import {
     infoBadgeAttrs,
     primaryAttrText,
     supportsOnOffActions,
-    OFFLINE_TIERS,
-    deviceCardStatus,
+    IMPORTANCE_LEVELS,
+    importanceLevel,
     formatElapsedSince,
     telemetryChartLabel,
 } from '../utils/helpers.js';
@@ -309,6 +310,7 @@ export default function ServiceDetailPage({
     useBodyScrollLock(open);
     const { user, settings } = useUser();
     const { t } = useT();
+    const { forDevice } = useSeverity();
 
     const [device,        setDevice]        = useState(null);
     const [loading,       setLoading]       = useState(false);
@@ -465,13 +467,13 @@ export default function ServiceDetailPage({
     // How this device's offline (and recovery) events alert. Admin-only.
 
     async function setTier(tier) {
-        if (!device || tier === (device.offline_tier ?? 'non_critical')) return;
-        const prev = device.offline_tier ?? 'non_critical';
-        setDevice(p => p && { ...p, offline_tier: tier });
+        if (!device || tier === (device.importance ?? 'non_critical')) return;
+        const prev = device.importance ?? 'non_critical';
+        setDevice(p => p && { ...p, importance: tier });
         try {
-            await send(COMMANDS.DEVICE_UPDATE, { device_cid: device.device_cid, offline_tier: tier });
+            await send(COMMANDS.DEVICE_UPDATE, { device_cid: device.device_cid, importance: tier });
         } catch {
-            setDevice(p => p && { ...p, offline_tier: prev });
+            setDevice(p => p && { ...p, importance: prev });
         }
     }
 
@@ -758,10 +760,15 @@ export default function ServiceDetailPage({
 
     const heroLabel = targetService ? serviceLabel(targetService) : (device ? deviceLabel(device) : '');
 
+    // The page carries the same tint its card does, so opening a device doesn't
+    // lose the signal that something is wrong with it.
+    const { level: sevLevel, kind: sevKind } = forDevice(device);
+
     return (
         <div
             className="drawer-container--fullscreen"
-            data-status={device ? deviceCardStatus(device) : undefined}
+            data-severity={sevLevel || undefined}
+            data-kind={sevLevel ? sevKind : undefined}
         >
             <Header
                 title={headerType}
@@ -845,7 +852,7 @@ export default function ServiceDetailPage({
                 <BottomSheet
                     open={offlineSheetOpen}
                     title={t('detail.when_offline')}
-                    options={OFFLINE_TIERS.map(tr => ({
+                    options={IMPORTANCE_LEVELS.map(tr => ({
                         value: tr.key,
                         label: (
                             <span style={{ display: 'flex', flexDirection: 'column' }}>
@@ -854,7 +861,7 @@ export default function ServiceDetailPage({
                             </span>
                         ),
                     }))}
-                    value={device?.offline_tier ?? 'non_critical'}
+                    value={device?.importance ?? 'non_critical'}
                     onSelect={setTier}
                     onClose={() => setOfflineSheetOpen(false)}
                 />
@@ -1164,8 +1171,8 @@ export default function ServiceDetailPage({
                     there.) Admin-only; not shown for groups (no node, so no
                     offline tier). */}
                 {!isGroup && canRun(user, COMMANDS.DEVICE_UPDATE) && (() => {
-                    const tier        = device.offline_tier ?? 'non_critical';
-                    const activeTier  = OFFLINE_TIERS.find(x => x.key === tier) ?? OFFLINE_TIERS[1];
+                    const tier        = device.importance ?? 'non_critical';
+                    const activeTier  = importanceLevel(tier);
                     // State verification is offered per on/off service.
                     const onOffSvcs   = serviceRows.filter(r => r.onOffAttr).map(r => r.svc);
                     return (

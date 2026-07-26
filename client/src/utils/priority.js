@@ -21,9 +21,13 @@ export const PRIORITY_OPTIONS = [
     { value: 'emergency', labelKey: 'priority.emergency_full' },
 ];
 
+// Emergency IS severity level 3 — the alert that bypasses suppression is the
+// same statement as the only solid-red card in the product — so it draws from
+// the severity ramp rather than its own hardcoded hex pair. Normal carries no
+// severity at all, so it reads as a plain accent chip.
 export const PRIORITY_STYLE = {
-    normal:    { background: '#dbeafe', color: '#1e40af' },
-    emergency: { background: '#b91c1c', color: '#ffffff' },
+    normal:    { background: 'var(--accent-bg)',     color: 'var(--accent)' },
+    emergency: { background: 'var(--severity-3-bg)', color: 'var(--severity-3-ink)' },
 };
 
 // UI value → DB fields ({ priority, is_emergency }).

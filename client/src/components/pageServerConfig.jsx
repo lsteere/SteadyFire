@@ -15,10 +15,9 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, canRun }    from '../../../shared/Shared.js';
-import { OFFLINE_TIERS }       from '../utils/helpers.js';
+import { LEVEL, normalizeSeverityRouting } from '../../../shared/Severity.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from './_page.jsx';
-import ModalConfirm            from './_modalConfirm.jsx';
 import BottomSheet             from './_bottomSheet.jsx';
 import SwipeRow           from './_swipeRow.jsx';
 import CollapseCard            from './_collapseCard.jsx';
@@ -26,6 +25,7 @@ import Gate                    from './_gate.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import HelpButton, { HelpBody } from './_helpBody.jsx';
 import SubsystemStatusStrip    from './_subsystemStatusStrip.jsx';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
 // Browser geolocation is only exposed in a secure context (HTTPS or localhost).
@@ -192,20 +192,18 @@ function modelDisplayName(filePath) {
     return filename.replace(/\.onnx$/, '').replace(/[_-]/g, ' ').trim();
 }
 
-// Coerce a raw config.offline_policy into a fully-populated, editable shape so
-// the grid never reads through undefined. Tier keys come from OFFLINE_TIERS.
-function normalizePolicy(raw) {
-    const out = {};
-    for (const { key } of OFFLINE_TIERS) {
-        const t = raw?.[key] ?? {};
-        out[key] = {
-            offline:   { email: !!t.offline?.email,   audio: !!t.offline?.audio },
-            recovered: { email: !!t.recovered?.email, audio: !!t.recovered?.audio },
-        };
-        if (key === 'critical') out[key].bypass_quiet_hours = t.bypass_quiet_hours !== false;
-    }
-    return out;
-}
+// Routing is keyed by SEVERITY LEVEL, not by the device's importance — the
+// importance is already folded in by the matrix, so asking for it again here
+// was asking the same question twice. normalizeSeverityRouting is shared with
+// the server and accepts the retired tier-keyed shape, so an existing
+// config.json upgrades on first read rather than reverting to defaults.
+//
+// The rows a user actually edits (level 0 routes nothing, by construction).
+const ROUTING_LEVELS = [
+    { level: LEVEL.NOTICE,    labelKey: 'serverconfig.level_notice'    },
+    { level: LEVEL.SERIOUS,   labelKey: 'serverconfig.level_serious'   },
+    { level: LEVEL.EMERGENCY, labelKey: 'serverconfig.level_emergency' },
+];
 
 // Flatten the four "advanced" tuning groups into one editable draft. Numeric
 // fields are strings for the <input type=number> controls; booleans stay
@@ -231,7 +229,7 @@ function advancedFromConfig(c) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active }) {
+export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityPolicy, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active }) {
     const { user } = useUser();
     const { t } = useT();
 
@@ -407,7 +405,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     reset_expiry_hours: String(c.invite?.reset_expiry_hours ?? 24),
                 });
                 setPublicUrl(result.public_url_effective ?? '');
-                setPolicyDraft(normalizePolicy(c.offline_policy));
+                setPolicyDraft(normalizeSeverityRouting(c.severity_routing ?? c.offline_policy));
                 setAdvancedDraft(advancedFromConfig(c));
                 setLocationDraft({
                     latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
@@ -463,7 +461,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
 
     const policyDirty = configRef !== null && policyDraft !== null
-        && JSON.stringify(policyDraft) !== JSON.stringify(normalizePolicy(configRef.offline_policy));
+        && JSON.stringify(policyDraft) !== JSON.stringify(normalizeSeverityRouting(configRef.severity_routing ?? configRef.offline_policy));
 
     const advancedDirty = configRef !== null && advancedDraft !== null
         && JSON.stringify(advancedDraft) !== JSON.stringify(advancedFromConfig(configRef));
@@ -481,40 +479,13 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const anyDirty = dbDirty || emailDirty || ttsDirty || audioDirty
         || networkDirty || inviteDirty
         || policyDirty || locationDirty || advancedDirty;
-    const isDirtyRef = useRef(false);
-    useEffect(() => { isDirtyRef.current = anyDirty; }, [anyDirty]);
-
-    const [discardOpen, setDiscardOpen] = useState(false);
-
-    // Holds the navigation continuation (`proceed`) while the discard modal is
-    // open, so confirm can complete a Home/hamburger jump instead of just
-    // popping back once.
-    const pendingNavRef = useRef(null);
-
-    // While this is the ACTIVE (top) page, register a nav guard so the back arrow
-    // / browser-back / Home logo / hamburger prompt before discarding unsaved
-    // edits. Gated on `active`, not just `open`: the Matter/YoLink sub-pages push
-    // on top, and this page must release the shared guard while they're up.
-    useEffect(() => {
-        if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = (proceed) => {
-            if (!isDirtyRef.current) return true;
-            pendingNavRef.current = proceed ?? null;
-            setDiscardOpen(true);
-            return false;
-        };
-        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
-    }, [open, active, navGuardRef]);
-
-    function confirmDiscard() {
-        setDiscardOpen(false);
-        if (navGuardRef) navGuardRef.current = null;
-        const proceed = pendingNavRef.current;
-        pendingNavRef.current = null;
-        if (proceed) proceed(); else onClose();
-    }
+    // Unsaved-changes guard. Gated on `active`, not just `open`: the Matter/
+    // YoLink sub-pages push on top, and this page must release the shared guard
+    // while they're up — the hook takes `active` for exactly that.
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, isDirty: anyDirty, onClose,
+        bodyKey: 'serverconfig.discard_body',
+    });
 
     // ---- Save handlers ------------------------------------------------------
 
@@ -593,8 +564,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     async function savePolicy() {
         setPolicySaving(true); setPolicyError('');
         try {
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { offline_policy: policyDraft } });
-            setConfigRef(prev => ({ ...prev, offline_policy: JSON.parse(JSON.stringify(policyDraft)) }));
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { severity_routing: policyDraft } });
+            setConfigRef(prev => ({ ...prev, severity_routing: JSON.parse(JSON.stringify(policyDraft)) }));
         } catch (e) { setPolicyError(e.message || t('common.save_failed')); }
         finally { setPolicySaving(false); }
     }
@@ -664,11 +635,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         setCitySearch('');
     }
 
-    // Toggle one channel cell in the offline_policy grid.
-    function setPolicyCell(tier, phase, channel, val) {
+    // Toggle one channel cell in the severity-routing grid.
+    function setPolicyCell(level, phase, channel, val) {
         setPolicyDraft(prev => ({
             ...prev,
-            [tier]: { ...prev[tier], [phase]: { ...prev[tier][phase], [channel]: val } },
+            [level]: { ...prev[level], [phase]: { ...prev[level][phase], [channel]: val } },
         }));
     }
 
@@ -908,6 +879,15 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                 onClick={onOpenSecurityPolicy}
                             >
                                 <span>{t('serverconfig.security_policy')}</span>
+                                <span className="font-lg dim">›</span>
+                            </div>
+                        </Gate>
+                        <Gate run={COMMANDS.SEVERITY_POLICY_UPDATE}>
+                            <div
+                                className="drawer-item drawer-item--spread"
+                                onClick={onOpenSeverityPolicy}
+                            >
+                                <span>{t('serverconfig.severity_policy')}</span>
                                 <span className="font-lg dim">›</span>
                             </div>
                         </Gate>
@@ -1517,11 +1497,14 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         {t('serverconfig.offline_hint')}
                     </div>
 
-                    {OFFLINE_TIERS.map(tier => (
-                        <div key={tier.key}>
+                    {ROUTING_LEVELS.map(({ level, labelKey }) => (
+                        <div key={level}>
                             <div className="drawer-divider" />
                             <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 'var(--space-sm)' }}>
-                                <span className="font-md" style={{ color: tier.color }}>{t(tier.labelKey)}</span>
+                                <span className="row gap-sm font-md">
+                                    <span className="severity-chip" data-severity={level} />
+                                    {t(labelKey)}
+                                </span>
                                 {['offline', 'recovered'].map(phase => (
                                     <div key={phase} className="row gap-lg">
                                         <span className="dim font-sm" style={{ width: 90 }}>{t(`serverconfig.phase_${phase}`)}</span>
@@ -1529,30 +1512,33 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                             <label key={channel} className="row gap-sm">
                                                 <input
                                                     type="checkbox"
-                                                    checked={!!policyDraft[tier.key][phase][channel]}
-                                                    onChange={e => setPolicyCell(tier.key, phase, channel, e.target.checked)}
+                                                    checked={!!policyDraft[level][phase][channel]}
+                                                    onChange={e => setPolicyCell(level, phase, channel, e.target.checked)}
                                                 />
                                                 <span className="font-sm">{t(`serverconfig.ch_${channel}`)}</span>
                                             </label>
                                         ))}
                                     </div>
                                 ))}
-                                {tier.key === 'critical' && (
-                                    <label className="drawer-item drawer-item--spread p-0">
-                                        <span className="font-sm">{t('serverconfig.override_quiet')}</span>
-                                        <span className="toggle-switch">
-                                            <input
-                                                type="checkbox"
-                                                checked={!!policyDraft.critical.bypass_quiet_hours}
-                                                onChange={e => setPolicyDraft(prev => ({
-                                                    ...prev,
-                                                    critical: { ...prev.critical, bypass_quiet_hours: e.target.checked },
-                                                }))}
-                                            />
-                                            <span className="toggle-slider" />
-                                        </span>
-                                    </label>
-                                )}
+                                {/* Emergency always overrides suppression — that is
+                                    what emergency means — so the toggle is shown
+                                    locked on rather than hidden, which would leave
+                                    the behaviour unexplained. */}
+                                <label className="drawer-item drawer-item--spread p-0">
+                                    <span className="font-sm">{t('serverconfig.override_quiet')}</span>
+                                    <span className="toggle-switch">
+                                        <input
+                                            type="checkbox"
+                                            disabled={level === LEVEL.EMERGENCY}
+                                            checked={!!policyDraft[level].bypass_quiet_hours}
+                                            onChange={e => setPolicyDraft(prev => ({
+                                                ...prev,
+                                                [level]: { ...prev[level], bypass_quiet_hours: e.target.checked },
+                                            }))}
+                                        />
+                                        <span className="toggle-slider" />
+                                    </span>
+                                </label>
                             </div>
                         </div>
                     ))}
@@ -1729,16 +1715,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 showCancel
             />
 
-            {/* Discard unsaved changes */}
-            <ModalConfirm
-                open={discardOpen}
-                title={t('common.discard_title')}
-                body={t('serverconfig.discard_body')}
-                confirmLabel={t('common.discard')}
-                danger={true}
-                onConfirm={confirmDiscard}
-                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
-            />
+            {/* Discard unsaved changes — owned by useDirtyNavGuard */}
+            {dirtyModal}
         </Page>
     );
 }

@@ -5,6 +5,7 @@ import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
 import { log } from '../../../../shared/Utils.js';
+import { IMPORTANCE, DEFAULT_IMPORTANCE } from '../../../../shared/Severity.js';
 
 // ============================================================================
 // DEVICE HANDLERS — user-facing device list (one card per device)
@@ -33,11 +34,13 @@ export function deviceHandlers(app) {
         const allClusters = app.DeviceService.getAllClusters();
         const attrDict    = app.Dictionaries?.ATTRIBUTE_DICT;
 
-        // offline_tier is a persistent, admin-set node flag (not from protocol
-        // sync). offline_since is the timestamp of the last offline transition,
+        // importance is a persistent, admin-set node flag (not from protocol
+        // sync) — the second operand of every severity lookup, inherited by
+        // everything that references this device.
+        // offline_since is the timestamp of the last offline transition,
         // read from the node_status event log (last_seen is not reliable).
         const node_row    = await app.Database.get(
-            `SELECT offline_tier, date_commissioned, offline_acked_since FROM node WHERE node_cid = ?`, [dev.node_cid]);
+            `SELECT importance, date_commissioned, offline_acked_since FROM node WHERE node_cid = ?`, [dev.node_cid]);
         const offline_since = (node?.status !== 1)
             ? (await app.Database.get(
                 `SELECT MAX(timestamp) AS ts FROM event_log
@@ -78,7 +81,11 @@ export function deviceHandlers(app) {
             status:               node?.status     ?? 2,
             last_seen:            node?.last_seen  ?? null,
             is_bridge:            (node?.is_bridge && dev.bridge_cid == null) ? 1 : 0,
-            offline_tier:         node_row?.offline_tier ?? 'non_critical',
+            // One of the two operands of severity (the other is `status`, just
+            // above, from which situations are derived). Both go out as FACTS —
+            // the server never stamps a level, so a policy edit or a mode change
+            // costs a client re-render rather than a rebroadcast of every device.
+            importance:           node_row?.importance ?? DEFAULT_IMPORTANCE,
             offline_since,
             offline_acked,
             wifi_rssi:            node ? app.DeviceService.getWifiRssi(dev.node_cid, node?.protocol) : null,
@@ -355,19 +362,23 @@ export function deviceHandlers(app) {
                     service_image: image,
                 });
             }
-            // offline_tier lives on the node (offline alerts are a node concept).
-            if (params.offline_tier !== undefined) {
-                const VALID_TIERS = ['benign', 'non_critical', 'critical'];
-                if (!VALID_TIERS.includes(params.offline_tier)) {
-                    throw new CommandError(ERRORS.INVALID_REQUEST, `Invalid offline_tier: ${params.offline_tier}`);
+            // importance lives on the NODE, not the service: it says how much
+            // this physical device matters, and everything that references it —
+            // watches, routines, alerts — inherits that rather than declaring
+            // its own. Setting it from any one of a device's service pages
+            // therefore sets it for the whole device, which is why the UI names
+            // the device rather than the service.
+            if (params.importance !== undefined) {
+                if (!Object.values(IMPORTANCE).includes(params.importance)) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, `Invalid importance: ${params.importance}`);
                 }
                 await app.Database.run(
-                    `UPDATE node SET offline_tier = ? WHERE node_cid = ?`,
-                    [params.offline_tier, dev_check.node_cid ?? null]
+                    `UPDATE node SET importance = ? WHERE node_cid = ?`,
+                    [params.importance, dev_check.node_cid ?? null]
                 );
                 app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
                     device_cid:   params.device_cid,
-                    offline_tier: params.offline_tier,
+                    importance: params.importance,
                 });
             }
 

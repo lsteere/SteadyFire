@@ -21,6 +21,7 @@ import { TimerEventsContext } from './context/TimerEventsContext.js';
 import { NotesEventsContext } from './context/NotesEventsContext.js';
 import { NotificationEventsContext } from './context/NotificationEventsContext.js';
 import { LabelProvider } from './context/LabelContext.jsx';
+import { SeverityProvider } from './context/SeverityContext.jsx';
 import { useT } from './context/I18nContext.jsx';
 import { getStoredEmail, clearEmail } from './utils/userIdentity.js';
 import LoginPage          from './components/pageLogin.jsx';
@@ -60,6 +61,7 @@ const UserSettingsPage     = lazy(() => import('./components/pageUserSettings.js
 const AccountPage          = lazy(() => import('./components/pageAccount.jsx'));
 const ServerConfigPage     = lazy(() => import('./components/pageServerConfig.jsx'));
 const SecurityPolicyPage   = lazy(() => import('./components/pageSecurityPolicy.jsx'));
+const SeverityPolicyPage   = lazy(() => import('./components/pageSeverityPolicy.jsx'));
 const DeviceCatalogPage    = lazy(() => import('./components/pageDeviceCatalog.jsx'));
 const MatterConfigPage     = lazy(() => import('./components/pageMatterConfig.jsx'));
 const YoLinkConfigPage     = lazy(() => import('./components/pageYoLinkConfig.jsx'));
@@ -189,24 +191,6 @@ export default function App() {
             body.setProperty('--offline-badge-bg', '#ffebee');
             root.setProperty('--card-offline',     '#ffcdd2');
             body.setProperty('--card-offline',     '#ffcdd2');
-            // Benign offline — light shade of grey
-            root.setProperty('--card-benign-bg',          '#eeeeee');
-            body.setProperty('--card-benign-bg',          '#eeeeee');
-            root.setProperty('--card-benign-border',      '#d6d6d6');
-            body.setProperty('--card-benign-border',      '#d6d6d6');
-            root.setProperty('--card-benign-text',        '#555555');
-            body.setProperty('--card-benign-text',        '#555555');
-            root.setProperty('--card-benign-text-muted',  '#888888');
-            body.setProperty('--card-benign-text-muted',  '#888888');
-            // Non-critical offline — light shade of pink
-            root.setProperty('--card-noncrit-bg',         '#ffd2d7');
-            body.setProperty('--card-noncrit-bg',         '#ffd2d7');
-            root.setProperty('--card-noncrit-border',     '#f3aab0');
-            body.setProperty('--card-noncrit-border',     '#f3aab0');
-            root.setProperty('--card-noncrit-text',       '#7a2020');
-            body.setProperty('--card-noncrit-text',       '#7a2020');
-            root.setProperty('--card-noncrit-text-muted', '#a06666');
-            body.setProperty('--card-noncrit-text-muted', '#a06666');
             root.setProperty('--endpoint-border',  '#bbdefb');
             body.setProperty('--endpoint-border',  '#bbdefb');
             root.setProperty('--table-divider',    '#e0e0e0');
@@ -228,9 +212,7 @@ export default function App() {
             const props = ['--bg','--surface','--surface2','--border','--text','--text-bright',
                 '--text-muted','--online-badge-bg','--card-online','--offline-badge-bg',
                 '--card-offline','--endpoint-border','--table-divider','--primary-value',
-                '--wifi-bar-active','--toggle-track','--fab-shadow','--card-shadow','--svg-icon-filter',
-                '--card-benign-bg','--card-benign-border','--card-benign-text','--card-benign-text-muted',
-                '--card-noncrit-bg','--card-noncrit-border','--card-noncrit-text','--card-noncrit-text-muted'];
+                '--wifi-bar-active','--toggle-track','--fab-shadow','--card-shadow','--svg-icon-filter'];
             for (const p of props) { root.removeProperty(p); body.removeProperty(p); }
             // Drop the light override so the CSS `:root { color-scheme: dark }` default resumes.
             root.removeProperty('color-scheme');
@@ -339,6 +321,10 @@ export default function App() {
     const [routines,      setRoutines]      = useState(() => readCache('routines',  []));
     const [alerts,        setAlerts]        = useState(() => readCache('alerts',    []));
     const [watches,      setWatches]      = useState(() => readCache('watches',  []));
+    // The severity matrix. Cached like the rest of the domain data so a reload
+    // paints correctly before the socket answers — without it every card would
+    // resolve to level 0 for a beat and briefly look healthy.
+    const [severityPolicy, setSeverityPolicy] = useState(() => readCache('severityPolicy', []));
     // ids of the most recently created routine/alert/watch/mode, so a picker can
     // auto-link them on return from the corresponding editor.
     const [lastCreatedRoutineId, setLastCreatedRoutineId] = useState(null);
@@ -363,6 +349,7 @@ export default function App() {
     useEffect(() => { writeCache('favoritesOrder', favoritesOrder); }, [favoritesOrder]);
     useEffect(() => { writeCache('modes',          modes);          }, [modes]);
     useEffect(() => { writeCache('activeModeCid',  activeModeCid);  }, [activeModeCid]);
+    useEffect(() => { writeCache('severityPolicy', severityPolicy); }, [severityPolicy]);
 
     // ---- Page stack --------------------------------------------------------
     // Navigation stack + browser-history sync lives in useNavStack. The restore
@@ -515,6 +502,15 @@ export default function App() {
     // ---- WebSocket ---------------------------------------------------------
 
     const handleEvent = useCallback((event, data) => {
+        // The matrix was edited in dev tools. Refetching it is the ENTIRE update:
+        // severity is resolved client-side, so re-indexing the policy re-renders
+        // every card that depends on it. No entity has to be rebroadcast.
+        if (event === EVENTS.SEVERITY_POLICY_CHANGED) {
+            send(COMMANDS.SEVERITY_POLICY_GET)
+                .then(result => setSeverityPolicy(result.policy || []))
+                .catch(() => {});
+            return;
+        }
         if (
             event === EVENTS.DEVICE_ADDED ||
             event === EVENTS.DEVICE_REMOVED ||
@@ -607,7 +603,7 @@ export default function App() {
                     return;
                 }
 
-                // User-facing fields updated (name, location_id, offline_tier, service-level updates).
+                // User-facing fields updated (name, location_id, importance, service-level updates).
                 // Only overwrite keys actually present in the broadcast — partial
                 // updates must not clobber other fields.
                 setDevices(prev => prev.map(d => {
@@ -615,7 +611,7 @@ export default function App() {
                     const patch = {};
                     if (data.name         !== undefined) patch.name         = data.name;
                     if (data.location_id  !== undefined) patch.location_id  = data.location_id;
-                    if (data.offline_tier !== undefined) patch.offline_tier = data.offline_tier;
+                    if (data.importance !== undefined) patch.importance = data.importance;
 
                     // A rename targets the representative (lowest-sort) service; a
                     // reorder restamps sort. Rebuild the services array so it stays
@@ -763,6 +759,11 @@ export default function App() {
             .catch(() => {});
         send(COMMANDS.LOCATION_GET_ALL)
             .then(result => setLocations(result.locations || []))
+            .catch(() => {});
+        // The severity matrix. Without it nothing can colour, so it is fetched
+        // with the rest of the boot data rather than lazily.
+        send(COMMANDS.SEVERITY_POLICY_GET)
+            .then(result => setSeverityPolicy(result.policy || []))
             .catch(() => {});
         send(COMMANDS.ROUTINE_GET_ALL)
             .then(result => setRoutines(result.routines || []))
@@ -1646,6 +1647,7 @@ export default function App() {
                         onClose={popPage}
                         onOpenSpecialDates={openSpecialDates}
                         onOpenSecurityPolicy={() => pushPage({ page: 'security_policy' })}
+                        onOpenSeverityPolicy={() => pushPage({ page: 'severity_policy' })}
                         onOpenDeviceCatalog={() => pushPage({ page: 'device_catalog' })}
                         onOpenSubsystem={openSubsystem}
                         focus={d.focus ?? null}
@@ -1657,6 +1659,18 @@ export default function App() {
             case 'security_policy':
                 return (
                     <SecurityPolicyPage
+                        open
+                        send={send}
+                        onClose={popPage}
+                        navGuardRef={navGuardRef}
+                        active={active}
+                        showToast={showToast}
+                    />
+                );
+
+            case 'severity_policy':
+                return (
+                    <SeverityPolicyPage
                         open
                         send={send}
                         onClose={popPage}
@@ -1741,6 +1755,7 @@ export default function App() {
         <NotesEventsContext.Provider value={subscribeNotesEvents}>
         <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
         <LabelProvider devices={devices} locations={locations}>
+        <SeverityProvider policy={severityPolicy}>
             <Header onAdd={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined} />
 
             <ConnectionNotice status={connStatus} />
@@ -1752,6 +1767,7 @@ export default function App() {
 
                 <QuickCaptureFab send={send} connected={connected} />
             </>
+        </SeverityProvider>
         </LabelProvider>
         </NotificationEventsContext.Provider>
         </NotesEventsContext.Provider>

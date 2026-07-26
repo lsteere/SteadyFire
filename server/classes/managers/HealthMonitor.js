@@ -44,19 +44,26 @@ import { exec }            from 'child_process';
 import { promisify }       from 'util';
 import { promises as fsp } from 'fs';
 import { log }             from '../../../shared/Utils.js';
+import { SITUATIONS }     from '../../../shared/Severity.js';
 
 const execAsync = promisify(exec);
 
 export class HealthMonitor {
     // Ordered registry — also the display order of the status strip.
     // alerting=true subsystems fire Notification.fireSystem on transitions.
+    //
+    // `importance` is the second operand of the severity lookup, exactly as
+    // node.importance is for a device. Subsystems have no node row to carry it,
+    // so it is declared here. This is what puts infrastructure INTO the home
+    // rollup: without it a dead border router leaves every Thread device dark
+    // while the home badge still reads nominal.
     static SUBSYSTEMS = [
-        { key: 'network',       alerting: true  },
-        { key: 'database',      alerting: false },
-        { key: 'bluetooth',     alerting: false },
-        { key: 'matter',        alerting: false },
-        { key: 'border_router', alerting: true  },
-        { key: 'yolink',        alerting: false },
+        { key: 'network',       alerting: true,  importance: 'critical'     },
+        { key: 'database',      alerting: false, importance: 'critical'     },
+        { key: 'bluetooth',     alerting: false, importance: 'benign'       },
+        { key: 'matter',        alerting: false, importance: 'non_critical' },
+        { key: 'border_router', alerting: true,  importance: 'critical'     },
+        { key: 'yolink',        alerting: false, importance: 'non_critical' },
     ];
 
     constructor(app) {
@@ -186,15 +193,25 @@ export class HealthMonitor {
     // RSSI on WiFi). It is deliberately NOT folded into `state`: the pip means
     // reachability for every subsystem alike, so a weak-but-working link stays
     // `up` and its strength is carried by the icon instead.
+    // `state` stays the subsystem's own liveness word (up / degraded / down /
+    // not_configured) because that is genuinely what a pip reports — it is NOT a
+    // severity, which is why the old code could never rank it against a device.
+    // Alongside it now travel the two facts the severity matrix needs, so the
+    // client can resolve this subsystem onto the same 0-3 scale as everything
+    // else and roll it into the home badge.
+    //
+    // `detail` is optional per-subsystem identity the UI needs to draw the
+    // subsystem honestly — today only network carries it.
     getStatus() {
-        return HealthMonitor.SUBSYSTEMS.map(({ key }) => {
+        return HealthMonitor.SUBSYSTEMS.map(({ key, importance }) => {
             const s = this._status[key];
             let state;
-            if (!s.configured)       state = 'not_configured';
-            else if (s.down)         state = 'down';
-            else if (s.failures > 0) state = 'degraded';
-            else                     state = 'up';
-            const Row = { key, state };
+            let situation = null;
+            if (!s.configured)       { state = 'not_configured'; situation = SITUATIONS.SUBSYSTEM_NOT_CONFIGURED; }
+            else if (s.down)         { state = 'down';           situation = SITUATIONS.SUBSYSTEM_DOWN; }
+            else if (s.failures > 0) { state = 'degraded';       situation = SITUATIONS.SUBSYSTEM_DEGRADED; }
+            else                     { state = 'up'; }
+            const Row = { key, state, importance, situations: situation ? [situation] : [] };
             if (key === 'network' && this._Network_Link) Row.detail = this._Network_Link;
             return Row;
         });

@@ -1,0 +1,22 @@
+-- ---------------------------------------------------------------------------
+-- 0013 — node.offline_tier -> node.importance
+-- ---------------------------------------------------------------------------
+-- The column was named for the single question it used to answer ("how loudly
+-- should we complain when this device drops?"). With 0012 it becomes the second
+-- operand of every severity lookup in the product — it now modulates
+-- misconfiguration, dangling references and unreachable targets just as much as
+-- it modulates going offline. Left as offline_tier the name would be actively
+-- wrong at most of its call sites, and the near-certain outcome is somebody
+-- adding a second, parallel "importance" column beside it later.
+--
+-- Values are deliberately UNCHANGED (benign / non_critical / critical). They
+-- read correctly as importance levels, every existing row stays valid, and what
+-- users actually see are the i18n labels, which are relabelled separately.
+-- Renaming the values as well would be churn and risk for no user-visible gain.
+--
+-- RENAME COLUMN preserves data in place on both supported dialects (SQLite
+-- 3.25+, PostgreSQL), so no backfill is required and existing installs keep
+-- their per-device settings exactly as configured.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE node RENAME COLUMN offline_tier TO importance;

@@ -34,6 +34,7 @@ import nodemailer            from 'nodemailer';
 import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS }            from '../../../shared/Shared.js';
+import { SITUATIONS, LEVEL, normalizeSeverityRouting } from '../../../shared/Severity.js';
 
 // Alert/pref priority ladder for min_priority comparisons in _isSuppressed().
 const _PRIORITY_RANK = { low: 0, normal: 1, high: 2, urgent: 3 };
@@ -287,34 +288,40 @@ export class Notification {
     }
 
     /**
-     * Fire an offline / recovered alert for a node according to its tier and the
-     * house offline_policy in config.json. The policy — not hard-coded rules —
-     * decides which channels fire per tier and phase, so the admin owns it.
+     * Fire an offline / recovered alert for a node according to the SEVERITY of
+     * it being offline, and the house routing policy in config.json.
      *
-     *   benign        — never notifies (offline is normal).
-     *   non_critical  — defaults to an offline email; no recovery ping.
-     *   critical      — offline + recovery on email and audio, and (when
-     *                   bypass_quiet_hours is set) overrides suppression.
+     * The importance is resolved to a level through the severity matrix first,
+     * so this asks one question ("how urgent is this?") instead of the two the
+     * tier-keyed version conflated. A consequence worth knowing: retuning
+     * node.offline in the matrix moves notification behaviour with it, and an
+     * importance whose offline carries no severity stays silent automatically —
+     * the old hardcoded `if (tier === 'benign') return` is gone because the
+     * matrix already says so.
      *
-     * @param {string} tier    'benign' | 'non_critical' | 'critical'
-     * @param {string} phase   'offline' | 'recovered'
-     * @param {object} context template tokens (node_name, node_cid, ...)
+     * @param {string} importance node.importance
+     * @param {string} phase      'offline' | 'recovered'
+     * @param {object} context    template tokens (node_name, node_cid, ...)
      */
-    async fireOffline(tier, phase, context = {}) {
-        if (tier === 'benign') return;   // offline is normal — stay silent
+    async fireOffline(importance, phase, context = {}) {
+        const { level } = this.App.Severity.resolve([SITUATIONS.NODE_OFFLINE], importance);
+        if (!level) return;   // carries no severity at this importance — stay silent
 
-        const pol     = this.App.config?.offline_policy?.[tier]?.[phase] ?? {};
+        const routing = normalizeSeverityRouting(this.App.config?.severity_routing
+                                              ?? this.App.config?.offline_policy);
+        const pol     = routing[level]?.[phase] ?? {};
         const allowed = new Set();
         if (pol.email) allowed.add('email');
         if (pol.audio) allowed.add('audio');
-        if (allowed.size === 0) return;  // nothing enabled for this tier/phase
+        if (allowed.size === 0) return;  // nothing enabled at this level/phase
         allowed.add('app_notification'); // in-app record whenever we alert
 
-        const bypass = tier === 'critical'
-            && !!this.App.config?.offline_policy?.critical?.bypass_quiet_hours;
+        const bypass = !!routing[level]?.bypass_quiet_hours;
 
+        // The seeded alert rows still split on criticality, which is what their
+        // message templates are written for.
         const key = phase === 'offline'
-            ? (tier === 'critical' ? 'node.offline.critical' : 'node.offline')
+            ? (level >= LEVEL.SERIOUS ? 'node.offline.critical' : 'node.offline')
             : 'node.online';
 
         await this.fireSystem(key, {

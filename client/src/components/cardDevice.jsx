@@ -13,7 +13,8 @@
 //   service = { endpoint_cid, endpoint_type_id, endpoint_type_name, icon_name,
 //               name, sort, primary_attrs: [...] }
 
-import { deviceLabel, serviceLabel, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, formatElapsedSince, locationPathFull, offlineWarns, cardActivate } from '../utils/helpers.js';
+import { deviceLabel, serviceLabel, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, formatElapsedSince, locationPathFull, cardActivate } from '../utils/helpers.js';
+import { useSeverity } from '../context/SeverityContext.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.jsx';
 import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
@@ -24,7 +25,12 @@ import { useT } from '../context/I18nContext.jsx';
 export default function DeviceSummary({ device, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, dragHandle = null, serviceCid = null }) {
 
     const { t } = useT();
+    const { forDevice } = useSeverity();
     const online = device.status === 1;
+    // One rule for the whole product: level 1 or above is worth a glance, so it
+    // earns the ⚠ badge. Replaces the old per-tier `warns` flag, which was a
+    // second opinion that could disagree with the tint beside it.
+    const warns = forDevice(device).level > 0;
 
     const locationName = locationPathFull(device.location_id, locations) || null;
 
@@ -77,7 +83,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     wifiRssi: device.wifi_rssi,
                     battery: device.battery,
                     offlineSince: device.offline_since,
-                    tier: device.offline_tier,
+                    tier: device.importance,
                     dragHandle,
                 }}
             />
@@ -103,7 +109,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                      onClick={cardActivate(onControl ? e => { e.stopPropagation(); onControl(); } : null)}>
                     <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                         <div className="name font-lg dim">
-                            {!online && offlineWarns(device.offline_tier) && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
+                            {!online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
                             {device.is_group && <GroupIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-xs)' }} />}
                             {device.is_kit && <KitIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-xs)' }} />}
                             {deviceLabel(device)}
@@ -168,7 +174,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                     wifiRssi:     svc.wifi_rssi,
                                     battery:      svc.battery,
                                     offlineSince: svc.offline_since,
-                                    tier:         svc.offline_tier,
+                                    tier:         svc.importance,
                                 } : null}
                             />
                             </div>
@@ -210,7 +216,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     wifiRssi: device.wifi_rssi,
                     battery: device.battery,
                     offlineSince: device.offline_since,
-                    tier: device.offline_tier,
+                    tier: device.importance,
                     dragHandle,
                 }}
             />
@@ -256,7 +262,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
 
                     <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                         <div className="name font-lg">
-                            {!online && offlineWarns(device.offline_tier) && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
+                            {!online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
                             {deviceLabel(device)}
                         </div>
 

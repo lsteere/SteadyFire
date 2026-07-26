@@ -1,6 +1,5 @@
 {
   "app.tagline": "Sign in to continue",
-
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.confirm": "Confirm",
@@ -74,7 +73,6 @@
   "common.description_auto_placeholder": "Leave blank for auto-generated description",
   "common.send": "Send",
   "common.copy": "Copy",
-
   "picker.new_item": "＋ New {noun}…",
   "noun.routine": "routine",
   "noun.alert": "alert",
@@ -84,7 +82,6 @@
   "noun.location": "location",
   "noun.group": "group",
   "noun.list": "list",
-
   "groups.title": "Group Memberships",
   "groups.none": "Not in any group",
   "groups.manage": "Add to a group…",
@@ -94,7 +91,6 @@
   "groups.no_groupable": "This service can't be grouped",
   "groups.remove_title": "Remove from group?",
   "groups.remove_confirm": "Remove this service from “{name}”?",
-
   "nav.notes": "Notes",
   "nav.routines": "Routine Manager",
   "nav.watches": "Watch Manager",
@@ -103,7 +99,6 @@
   "nav.locations": "Location Manager",
   "nav.settings": "Settings",
   "nav.user_admin": "User Admin",
-
   "menu.notes": "Notes",
   "menu.devices": "Devices",
   "menu.routines": "Routines",
@@ -116,7 +111,6 @@
   "menu.settings": "Settings",
   "menu.user_admin": "User Admin",
   "menu.server_admin": "Server Admin",
-
   "account.title": "My Account",
   "account.identity": "Identity",
   "account.security": "Security",
@@ -128,11 +122,9 @@
   "account.new_password": "New password",
   "account.password_changed": "Password changed.",
   "account.change_failed": "Could not change password.",
-
   "conn.connecting": "Connecting to server…",
   "conn.no_network": "No network connection — check Wi-Fi or mobile data.",
   "conn.unreachable": "Can't reach the server. Make sure you're on your home Wi-Fi, or the server may be offline.",
-
   "login.email_placeholder": "you@example.com",
   "login.password_placeholder": "Password",
   "login.show_password": "Show password",
@@ -142,9 +134,7 @@
   "login.invalid_email": "Please enter a valid email address.",
   "login.missing_password": "Please enter your password.",
   "login.failed": "Could not sign in. Please try again.",
-
   "lang.label": "Language",
-
   "setpw.tagline": "Please set a password for your account to continue.",
   "setpw.confirm_placeholder": "Confirm Password",
   "setpw.submit": "Set Password",
@@ -153,7 +143,6 @@
   "setpw.too_short": "Password must be at least 8 characters.",
   "setpw.mismatch": "Passwords do not match.",
   "setpw.failed": "Could not set password. Please try again.",
-
   "disclaimer.title": "Before you continue",
   "disclaimer.intro": "RapidFyer connects to and controls real physical devices — locks, garage doors, water valves, sirens, lighting, and sensors. Please read the following before using it.",
   "disclaimer.section_warranty_title": "No warranty",
@@ -174,11 +163,9 @@
   "disclaimer.accepting": "Saving…",
   "disclaimer.decline": "Decline and sign out",
   "disclaimer.failed": "Could not save your acceptance. Please try again.",
-
   "user.never": "Never",
   "user.you": "(you)",
   "user.last_login": "Last login: {time}",
-
   "useradmin.load_failed": "Failed to load users",
   "useradmin.deleted": "Deleted {name}",
   "useradmin.delete_failed": "Delete failed",
@@ -187,7 +174,6 @@
   "useradmin.delete_body": "Permanently delete {name}? This cannot be undone.",
   "useradmin.fallback_user": "user",
   "useradmin.fallback_this_user": "this user",
-
   "useredit.title_new": "Invite User",
   "useredit.title_edit": "Edit User",
   "useredit.invalid_email": "Enter a valid email address.",
@@ -208,7 +194,6 @@
   "useredit.reset_title": "Send password reset?",
   "useredit.reset_body": "Email a reset link to {email} and sign them out of all devices? Their current password stops working until they set a new one.",
   "useredit.send_reset_confirm": "Send reset",
-
   "settings.sign_out": "Sign out",
   "settings.preferences": "Preferences",
   "settings.theme": "Theme",
@@ -229,20 +214,16 @@
   "settings.quiet_hours": "Quiet Hours",
   "settings.start": "Start",
   "settings.end": "End",
-
   "common.yes": "Yes",
   "common.no": "No",
-
   "status.online": "Online",
   "status.offline": "Offline",
   "status.removed": "Removed",
   "status.pending": "Pending",
-
   "device.service": "Service",
   "device.turn_on": "Turn on",
   "device.turn_off": "Turn off",
   "device.added_on": "Added {date}",
-
   "devices.title": "Device Manager",
   "devices.tab_devices": "Devices",
   "devices.tab_groups": "Groups",
@@ -284,7 +265,6 @@
   "devices.watches_break": "Watches that will break:",
   "devices.routines_break": "Routines that will break:",
   "devices.remove": "Remove",
-
   "commission.scanned": "Scanned: {code}",
   "commission.camera_denied": "Camera access denied. Use the Enter Code tab.",
   "commission.qr_unavailable": "QR library not loaded. Use the Enter Code tab.",
@@ -305,11 +285,9 @@
   "commission.pin_hint": "Enter the 8-digit setup PIN printed on this device to add it directly.",
   "commission.adding": "Adding {name}",
   "commission.setup_hint": "Find it under Newly Commissioned Devices on the home screen to name it and set its location.",
-
   "devicecontrol.title": "Device Control",
   "devicecontrol.run_command": "Run Command",
   "devicecontrol.properties": "Properties",
-
   "detail.no_location": "— No location —",
   "detail.countdown": "Countdown",
   "detail.load_candidates_failed": "Failed to load candidates",
@@ -387,7 +365,6 @@
   "detail.add_members": "Add Members",
   "detail.members": "Members",
   "detail.add_member": "Add Member",
-
   "watch.counting_down": "Counting down: {time}",
   "watch.new": "New Watch",
   "watch.duplicate_title": "Duplicate Watch?",
@@ -403,7 +380,6 @@
   "watch.broken_orphaned": "A device this watch uses is missing",
   "watch.inert_sources": "Every condition is disabled — this watch can't fire",
   "watch.inert_routines": "Everything this watch runs is disabled — it fires, but nothing happens",
-
   "routines.running": "Running…",
   "routines.running_dry": "Running dry run…",
   "routines.started": "Started",
@@ -418,37 +394,29 @@
   "cardroutine.broken_no_action": "No actions — this routine does nothing",
   "cardroutine.broken_orphaned": "A device this routine uses is missing",
   "cardroutine.inert_actions": "Every action is disabled — this routine does nothing",
-
   "editcard.broken": "Broken",
   "editcard.disable": "Disable",
   "editcard.enable": "Enable",
   "editcard.duplicate": "Duplicate",
   "editcard.disabled": "Disabled",
-
   "disabled.watch": "Disabled — this watch will not fire",
   "disabled.schedule": "Disabled — this schedule will not run",
   "disabled.routine": "Disabled — this routine will not run, even when something calls it",
   "disabled.alert": "Disabled — this alert will not notify anyone",
-
   "cardalert.system": "System",
   "cardalert.duplicate_title": "Duplicate Alert?",
   "cardalert.testing": "Testing…",
-
   "routines.none": "No routines configured.",
   "routines.delete_title": "Delete Action?",
   "routines.fired_by_watches": "Watches that fire this routine:",
   "routines.called_by": "Routines that call this as a sub-routine (steps will break):",
-
   "watches.none": "No watches configured.",
   "watches.delete_title": "Delete Watch?",
   "watches.routines_wont_fire": "These routines will no longer fire automatically:",
-
   "routinelist.unknown_ref": "unknown reference",
   "routinelist.nothing_linked": "Nothing linked.",
   "routinelist.broken_missing": "⚠ Broken — missing: {refs}",
   "routinelist.add_sheet_title": "Add — {label}",
-
-
   "behaviors.section_title": "Behaviors",
   "behaviors.edit_title": "Edit Behaviors",
   "behaviors.count_watches": "Watches",
@@ -479,12 +447,10 @@
   "behaviors.control_curve_desc": "Ramp brightness through the day on a clock — no watch or routine needed.",
   "behaviors.via_group": "(via {name})",
   "behaviors.manual": "(manual)",
-
   "alerts.none": "No alerts configured.",
   "alerts.delete_title": "Delete Alert?",
   "alerts.delete_q1": "Delete ",
   "alerts.delete_q2": " and all its actions? This cannot be undone.",
-
   "alertedit.title_new": "New Alert",
   "alertedit.title_edit": "Edit Alert",
   "alertedit.name_placeholder": "Alert Name",
@@ -534,7 +500,6 @@
   "alertedit.all_devices": "all devices",
   "alertedit.role_fallback": "role",
   "alertedit.user_fallback": "specific user",
-
   "routineedit.type_control": "Control a Device",
   "routineedit.type_delay": "Wait",
   "routineedit.type_run_routine": "Run Another Routine",
@@ -592,7 +557,6 @@
   "routineedit.no_value": "— No value —",
   "routineedit.on_true": "On / True",
   "routineedit.off_false": "Off / False",
-
   "watchedit.title_new": "New Watch",
   "watchedit.title_edit": "Edit Watch",
   "watchedit.name_fallback": "Watch",
@@ -674,7 +638,6 @@
   "watchedit.sheet_value": "Select Value",
   "watchedit.mode_sheet_title": "Only when mode is",
   "watchedit.logic_sheet_title": "Fire watch when",
-
   "schedule.time_frames": "{count} time frame",
   "schedule.time_frames_plural": "{count} time frames",
   "schedule.special_dates": "{count} special date",
@@ -682,7 +645,6 @@
   "schedule.no_times": "No times set",
   "schedule.duplicate_title": "Duplicate Schedule?",
   "schedule.duplicate_body": "Create a copy of \"{name}\"?",
-
   "schedules.none": "No schedules configured.",
   "schedules.do_header": "Do",
   "schedules.do_hint": "Make something happen at a time",
@@ -697,10 +659,8 @@
   "schedules.new_allow_desc": "A reusable time window that watches can require.",
   "schedules.delete_title": "Delete Schedule?",
   "schedules.used_by_watches": "Watches that use this schedule (they will lose it):",
-
   "schedpicker.default_label": "Only during schedule",
   "schedpicker.any_time": "— Any time —",
-
   "timespec.any_time": "Any time",
   "timespec.set_time": "Set time",
   "timespec.sunrise": "Sunrise",
@@ -714,14 +674,12 @@
   "timespec.offset_desc": "{n} min {dir} {kind}.",
   "timespec.after": "after",
   "timespec.before": "before",
-
   "duration.hours": "hours",
   "duration.minutes": "min",
   "duration.seconds": "sec",
   "duration.aria_hours": "Hours",
   "duration.aria_minutes": "Minutes",
   "duration.aria_seconds": "Seconds",
-
   "modeedit.title_new": "New Mode",
   "modeedit.title_edit": "Edit Mode",
   "modeedit.name_label": "Mode name",
@@ -729,11 +687,8 @@
   "modeedit.on_select": "On Select",
   "modeedit.on_deselect": "On Deselect",
   "modeedit.discard_body": "Your unsaved changes to this mode will be lost.",
-
   "iconpicker.default": "Default",
-
   "locations.none": "No locations configured.",
-
   "location.long_press_rename": "Long-press to rename",
   "location.devices_here": "Devices here",
   "location.move": "Move",
@@ -743,7 +698,6 @@
   "location.delete_title": "Delete Location?",
   "location.delete_devices_warn": "The following devices are assigned to this location and will be removed from it:",
   "location.delete_label": "Delete location:",
-
   "schededit.holiday_ignore": "Include holidays",
   "schededit.holiday_skip": "Skip holidays",
   "schededit.holiday_only": "Only on holidays",
@@ -784,7 +738,6 @@
   "schededit.until": "Until",
   "schededit.remove_frame": "Remove time frame",
   "schededit.add_frame": "＋ Add time frame",
-
   "specialdates.form_error": "Enter a name, month (1–12) and day (1–31).",
   "specialdates.no_sets": "— None —",
   "specialdates.add_date": "Add Date",
@@ -800,11 +753,8 @@
   "specialdates.add_date_title": "Add date",
   "specialdates.none": "No custom dates yet.",
   "specialdates.set_holidays": "Holidays from these sets",
-
   "msginput.insert_token": "Insert token",
-
   "notifemail.label": "Email Address",
-
   "notifprefs.title": "Notification Preferences",
   "notifprefs.coming_soon": "Coming soon",
   "notifprefs.channel_email": "Email",
@@ -816,7 +766,6 @@
   "notifprefs.reminder_desc": "Scheduled reminders and timer notifications.",
   "notifprefs.mode_change_label": "Mode Changes",
   "notifprefs.mode_change_desc": "Notifications when the active mode changes.",
-
   "fab.note_fallback": "Note",
   "fab.quick_capture": "Quick capture",
   "fab.new_note": "New note",
@@ -829,7 +778,6 @@
   "fab.add_item": "Add item",
   "fab.items_added": "{count} item added",
   "fab.items_added_plural": "{count} items added",
-
   "noteschat.send_failed": "Couldn't send: {error}",
   "noteschat.send_failed_generic": "Couldn't send — try again.",
   "noteschat.expand": "Expand chat",
@@ -839,7 +787,6 @@
   "noteschat.empty": "Flag a note or two, then post a message (e.g. “work on these”) to wake the agent.",
   "noteschat.placeholder": "Message the agent…",
   "noteschat.offline": "Offline",
-
   "notes.archiving": "Archiving…",
   "notes.deleting": "Deleting…",
   "notes.flag": "Flag for AI",
@@ -885,10 +832,8 @@
   "notes.type_text": "Text note",
   "notes.type_todo": "To-do list",
   "notes.share_with": "Share card with",
-
   "telemetry.no_data": "No data yet",
   "telemetry.sensor_history": "Sensor History",
-
   "matter.title": "Matter Protocol",
   "matter.restart_required": "Restart required",
   "matter.restarting": "Saved. Server is restarting…",
@@ -925,7 +870,6 @@
   "matter.set": "Set",
   "matter.wifi_hint": "Used when commissioning Wi-Fi-based Matter devices over BLE.",
   "matter.ssid_label": "Network Name (SSID)",
-
   "yolink.title": "YoLink",
   "yolink.load_failed": "Failed to load YoLink configuration",
   "yolink.enable_section": "Adapter",
@@ -947,7 +891,6 @@
   "yolink.token_url": "Token URL",
   "yolink.mqtt_url": "MQTT URL",
   "yolink.endpoints_hint": "Defaults work for most regions — change only if YoLink support directs you to.",
-
   "serverconfig.title": "Server Config",
   "serverconfig.subsystems_title": "Subsystem Monitor",
   "serverconfig.sub_thread": "Thread",
@@ -1061,8 +1004,11 @@
   "serverconfig.help_discovery_enabled": "Passively watch for nearby devices that are waiting to be added and surface them under New Devices. Turn off to stop scanning.",
   "serverconfig.adv_discovery_poll": "Scan interval (seconds)",
   "serverconfig.help_discovery_poll": "How often to scan for devices waiting to be added. Lower is more responsive but scans more often; minimum 10 seconds.",
-  "serverconfig.offline_alerts": "Offline Device Alerts",
-  "serverconfig.offline_hint": "Which channels fire when a device goes offline or recovers, by tier. Each device's tier is set on its own page. Benign devices never alert.",
+  "serverconfig.offline_alerts": "Alert Routing",
+  "serverconfig.offline_hint": "Which channels fire at each severity level. A device's level is worked out from what happened plus how important you marked that device, so this sets the response once instead of per device. Nothing routes when nothing is wrong.",
+  "serverconfig.level_notice": "Notice",
+  "serverconfig.level_serious": "Serious",
+  "serverconfig.level_emergency": "Emergency",
   "serverconfig.override_quiet": "Override quiet hours & per-user opt-outs",
   "serverconfig.select_voice_model": "Select Voice Model",
   "serverconfig.no_voice_models": "No voice models found in the voices directory",
@@ -1075,7 +1021,6 @@
   "serverconfig.security": "Security",
   "serverconfig.security_policy": "Security Policy",
   "serverconfig.device_catalog": "Device Catalog",
-
   "securitypolicy.title": "Security Policy",
   "securitypolicy.roles": "Roles",
   "securitypolicy.commands": "Commands",
@@ -1098,7 +1043,6 @@
   "securitypolicy.saved": "Security policy saved and applied",
   "securitypolicy.save_failed": "Failed to save the policy",
   "securitypolicy.load_failed": "Failed to load the policy",
-
   "devicecatalog.title": "Device Catalog",
   "devicecatalog.search": "Search device types…",
   "devicecatalog.service_image": "Service image",
@@ -1124,18 +1068,15 @@
   "devicecatalog.flag.user_interactive": "Treat device change as a user action",
   "devicecatalog.flag.is_telemetry": "Telemetry (chartable history)",
   "devicecatalog.flag.display_in_ui": "Show as info badge",
-
-  "tier.benign_label": "Benign",
-  "tier.benign_desc": "Going offline is normal (e.g. a bulb on a wall switch). No alerts, hidden from Current Issues.",
-  "tier.non_critical_label": "Non-Critical",
-  "tier.non_critical_desc": "Worth a heads-up.",
+  "tier.benign_label": "Low",
+  "tier.benign_desc": "Rarely matters. Problems with this device stay quiet and out of Current Issues — a lamp on a wall switch, say.",
+  "tier.non_critical_label": "Normal",
+  "tier.non_critical_desc": "The default. Worth a heads-up when something is wrong.",
   "tier.critical_label": "Critical",
-  "tier.critical_desc": "Very Important. By default alerts loudly and overrides quiet hours.",
-
+  "tier.critical_desc": "Important. Problems here are raised loudly, and anything that depends on this device inherits that importance.",
   "priority.normal": "Normal",
   "priority.emergency": "Emergency",
   "priority.emergency_full": "Emergency — bypasses notification suppression",
-
   "notefilter.hide_done": "Hide completed items",
   "notefilter.show_done": "Show completed items",
   "notefilter.flagged": "Flagged for AI only",
@@ -1143,7 +1084,6 @@
   "notefilter.type_header": "Type",
   "notefilter.type_todo": "To-Do lists",
   "notefilter.type_text": "Text notes",
-
   "weekday.su": "Su",
   "weekday.mo": "Mo",
   "weekday.tu": "Tu",
@@ -1151,7 +1091,6 @@
   "weekday.th": "Th",
   "weekday.fr": "Fr",
   "weekday.sa": "Sa",
-
   "home.firing": "Firing…",
   "home.offline": "offline {elapsed}",
   "home.timer_turns": "Turns {action} · {time}",
@@ -1181,7 +1120,6 @@
   "home.kind_routine": "Routine",
   "home.fav_routines": "Favorite Routines",
   "home.fav_devices": "Favorite Services",
-
   "modebar.label": "Mode",
   "modebar.add_mode": "Add mode",
   "modebar.edit_modes": "Edit modes",
@@ -1189,7 +1127,6 @@
   "modebar.delete_q1": "Delete ",
   "modebar.delete_q2": "? This cannot be undone.",
   "modebar.watches_suppressed": "Watches that will be permanently suppressed:",
-
   "deviceprops.title": "Device Properties",
   "deviceprops.available": "Available",
   "deviceprops.not_available": "Not Available",
@@ -1211,11 +1148,9 @@
   "deviceprops.commissioned": "Commissioned",
   "deviceprops.last_seen": "Last Seen",
   "deviceprops.load_failed": "Failed to load: {error}",
-
   "app.saved": "Saved",
   "app.load_devices_failed": "Failed to load devices",
   "app.move_device_failed": "Could not move device: {error}",
-
   "error.UNKNOWN_COMMAND": "Unknown command.",
   "error.NODE_NOT_FOUND": "That device could not be found.",
   "error.ENDPOINT_NOT_FOUND": "That service could not be found.",
@@ -1232,5 +1167,35 @@
   "error.INVALID_OPERATION": "That operation isn't allowed right now.",
   "error.MATTER_NOT_CONNECTED": "Not connected to the Matter network.",
   "error.COMMISSION_FAILED": "Commissioning failed. Please try again.",
-  "error.generic": "Something went wrong. Please try again."
+  "error.generic": "Something went wrong. Please try again.",
+  "severitypolicy.title": "Severity Policy",
+  "severitypolicy.hint": "How bad each situation is, scaled by how important the device is. Rows are what the system detects; columns are the importance you set on a device. Everything that references a device inherits its importance, so a watch guarding something critical is loud without being configured separately. Changes apply immediately.",
+  "severitypolicy.kind_health": "System",
+  "severitypolicy.kind_condition": "World",
+  "severitypolicy.level_0": "Nominal",
+  "severitypolicy.level_1": "Notice",
+  "severitypolicy.level_2": "Serious",
+  "severitypolicy.level_3": "Emergency",
+  "severitypolicy.saved": "Severity policy saved",
+  "severitypolicy.save_failed": "Could not save severity policy",
+  "severitypolicy.load_failed": "Could not load severity policy",
+  "situation.node.offline": "Device offline",
+  "situation.node.offline.desc": "The device is unreachable.",
+  "situation.target.unavailable": "Depends on something offline",
+  "situation.target.unavailable.desc": "A watch or routine references a device that is offline — the system is blind on it, so its other readings can't be trusted either.",
+  "situation.record.not_configured": "Does nothing",
+  "situation.record.not_configured.desc": "A watch with no sources or nothing to run, or a routine with no actions. Clears itself the moment content is added.",
+  "situation.record.inert": "Every part switched off",
+  "situation.record.inert.desc": "Enabled and complete, but each source, run or action was individually disabled — it reads as live while doing nothing.",
+  "situation.record.dangling": "Points at something deleted",
+  "situation.record.dangling.desc": "References a device, group or routine that no longer exists. Needs an edit; it will not fix itself.",
+  "situation.subsystem.degraded": "Subsystem unsteady",
+  "situation.subsystem.degraded.desc": "An infrastructure check is failing but hasn't been declared down yet.",
+  "situation.subsystem.down": "Subsystem down",
+  "situation.subsystem.down.desc": "Infrastructure is confirmed unreachable — network, database, Matter, Thread border router.",
+  "situation.subsystem.not_configured": "Subsystem not configured",
+  "situation.subsystem.not_configured.desc": "Not applicable on this install (for example, no YoLink account).",
+  "serverconfig.severity_policy": "Severity Policy",
+  "home.severity_blind": "system issue",
+  "severitypolicy.discard_body": "Your changes to the severity policy have not been saved."
 }

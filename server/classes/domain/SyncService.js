@@ -772,14 +772,14 @@ export class SyncService {
         // make sure the node is resolvable even mid-boot-sync.
         await this._ensureNodeIndexed(node_cid);
 
-        // The device's tier sets both how loudly we log and how (or whether) the
+        // The device's importance sets both how loudly we log and how (or whether) the
         // user is notified. benign = INFO (offline is normal), non_critical =
-        // WARN, critical = ERROR. The tier-driven offline alert fires below, so
+        // WARN, critical = ERROR. The importance-driven offline alert fires below, so
         // suppress the generic system.error here — the user isn't told twice.
-        const tier_row  = await this.App.Database.get(
-            `SELECT offline_tier FROM node WHERE node_cid = ?`, [node_cid]);
-        const tier      = tier_row?.offline_tier ?? 'non_critical';
-        const log_level = tier === 'critical' ? 'ERROR' : tier === 'benign' ? 'INFO' : 'WARN';
+        const importance_row  = await this.App.Database.get(
+            `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
+        const importance      = importance_row?.importance ?? 'non_critical';
+        const log_level = importance === 'critical' ? 'ERROR' : importance === 'benign' ? 'INFO' : 'WARN';
         log(this.App, log_level, 'SyncService._handleNodeOffline', `Node went offline: ${node_cid}`,
             null, { suppress_alert: true });
 
@@ -809,7 +809,7 @@ export class SyncService {
             new_value:    'offline',
         });
 
-        this.App.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, status: 2, offline_tier: tier });
+        this.App.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, status: 2, importance });
 
         // Derive the node's display label (service type + location) the same way
         // the UI and log scrubber do. device_service.name is NULL by design until
@@ -817,9 +817,9 @@ export class SyncService {
         // would print the raw cid — cidName resolves to a real name instead.
         const offline_name = await cidName(this.App, node_cid);
 
-        // Channels per tier come from the house offline_policy (config), not from
+        // Channels per importance come from the house offline_policy (config), not from
         // hard-coded rules. benign stays silent.
-        await this.App.Notification?.fireOffline(tier, 'offline', {
+        await this.App.Notification?.fireOffline(importance, 'offline', {
             node_name: offline_name,
             node_cid,
         });
@@ -876,19 +876,19 @@ export class SyncService {
             new_value:    'online',
         });
 
-        const tier_row = await this.App.Database.get(
-            `SELECT offline_tier FROM node WHERE node_cid = ?`, [node_cid]);
-        const tier     = tier_row?.offline_tier ?? 'non_critical';
+        const importance_row = await this.App.Database.get(
+            `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
+        const importance     = importance_row?.importance ?? 'non_critical';
 
-        this.App.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, status: 1, offline_tier: tier });
+        this.App.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, status: 1, importance });
 
         // Same derived-label resolution as the offline path (see _handleNodeOffline).
         const online_name = await cidName(this.App, node_cid);
 
-        // Recovery notification follows the same tier policy as offline. Most
-        // tiers stay quiet on recovery (no "back online" ping); critical
+        // Recovery notification follows the same importance policy as offline. Most
+        // levels stay quiet on recovery (no "back online" ping); critical
         // announces it by default.
-        await this.App.Notification?.fireOffline(tier, 'recovered', {
+        await this.App.Notification?.fireOffline(importance, 'recovered', {
             node_name: online_name,
             node_cid,
         });

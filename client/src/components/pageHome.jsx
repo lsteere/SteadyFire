@@ -10,7 +10,8 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import DeviceSummary    from './cardDevice.jsx';
 import CardRoutine from './cardRoutine.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { deviceLabel, offlineTier, deviceCardStatus, nodeCidOf, brokenCauseCids, formatElapsedSince, formatDateTime } from '../utils/helpers.js';
+import { deviceLabel, nodeCidOf, brokenCauseCids, formatElapsedSince, formatDateTime } from '../utils/helpers.js';
+import { useSeverity } from '../context/SeverityContext.jsx';
 import { ForwardIcon } from '../utils/Icons.jsx';
 import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
@@ -154,6 +155,7 @@ export default function HomePage({
 }) {
     const { settings } = useUser();
     const { t } = useT();
+    const { forDevice, forRecord, rollup, of: severityOf, policy } = useSeverity();
     const hideModes  = settings?.hide_modes === 1;
     const showHealth = settings?.show_subsystem_monitor === 1;
 
@@ -369,7 +371,7 @@ export default function HomePage({
         // card/page still show offline). It's excluded here — cause AND effect —
         // so the routines/watches it broke also leave the list, since with the
         // outage acknowledged there is no issue header to nest them under.
-        const offlineDevices = (devices || []).filter(d => d.status !== 1 && !d.is_group && !d.is_kit && d.offline_tier !== 'benign' && !d.offline_acked);
+        const offlineDevices = (devices || []).filter(d => d.status !== 1 && !d.is_group && !d.is_kit && d.importance !== 'benign' && !d.offline_acked);
 
         // Per device: watches (each with the broken routines it runs nested
         // beneath it) and loose routines (broken, but run by no affected watch).
@@ -384,7 +386,7 @@ export default function HomePage({
         // non-benign, non-acked offlineDevices set).
         const classify = nc => {
             const d = devicesByNode.get(nc);
-            const silent = d && (d.offline_tier === 'benign' || d.offline_acked);
+            const silent = d && (d.importance === 'benign' || d.offline_acked);
             if (d && d.status !== 1 && !silent) return 'grouped';
             if (d && d.status !== 1 &&  silent) return 'benign';
             return 'other';
@@ -511,11 +513,55 @@ export default function HomePage({
     // Its home is the Server Config page; showing it here is opt-in per user
     // (Settings → Preferences). SYSTEM_CONFIG_GET is the same command that gates
     // Server Config, so the Gate reuses "admin or above" with no new role logic.
+    // Polled HERE rather than inside the strip because the rollup needs it even
+    // when the strip is hidden: infrastructure is part of "how is the house",
+    // and a dead border router leaving every Thread device dark must not leave
+    // the home badge reading nominal. The strip receives the rows as a prop, so
+    // there is still only one poll.
+    const [subsystems, setSubsystems] = useState(null);
+    useEffect(() => {
+        if (!connected) return;
+        let alive = true;
+        const fetchStatus = () => {
+            send(COMMANDS.SYSTEM_STATUS)
+                .then(res => { if (alive) setSubsystems(res.subsystems || []); })
+                .catch(() => { /* keep last-known on a transient failure */ });
+        };
+        fetchStatus();
+        const id = setInterval(fetchStatus, 12000);
+        return () => { alive = false; clearInterval(id); };
+    }, [connected, send]);
+
     const healthStrip = !showHealth ? null : (
         <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
-            <SubsystemStatusStrip open={connected} send={send} onOpenSubsystem={onOpenSubsystem} />
+            <SubsystemStatusStrip open={connected} send={send} onOpenSubsystem={onOpenSubsystem} subsystems={subsystems} />
         </Gate>
     );
+
+    // ── Home severity rollup ──────────────────────────────────────────────────
+    // The whole house as one number: MAX over every device, every watch and
+    // routine, and every subsystem. This is what the numeric scale bought — no
+    // per-surface special-casing, just max().
+    //
+    // The kind of the WORST contributor rides along, because "level 2, and the
+    // system is blind" is a materially different statement from "level 2, and
+    // the system can see fine" — an understated rollup is exactly what a dead
+    // sensor produces.
+    const homeSeverity = useMemo(() => {
+        let worst = { level: 0, kind: null };
+        const consider = (s) => { if (s.level > worst.level) worst = { level: s.level, kind: s.kind }; };
+
+        for (const d of (devices || [])) {
+            if (d.is_group || d.is_kit) continue;   // synthetic — their members already counted
+            consider(forDevice(d));
+        }
+        for (const r of (routines || [])) consider(forRecord(r, devices, routines));
+        for (const w of (watches  || [])) consider(forRecord(w, devices, routines));
+        for (const s of (subsystems || [])) {
+            consider(severityOf(s.situations || [], s.importance, policy));
+        }
+        return worst;
+    }, [devices, routines, watches, subsystems, forDevice, forRecord, policy]);
 
     // ── Empty state ────────────────────────────────────────────────────────────
     // No "disconnected" message here — the ConnectionNotice under the header
@@ -565,17 +611,31 @@ export default function HomePage({
                 Benign devices are excluded; orphaned breakage falls to Other. */}
             {hasIssues && (
                 <>
-                    <div className="grid-section-header font-lg">{t('home.current_issues')}</div>
+                    <div className="grid-section-header font-lg row gap-sm">
+                        <span>{t('home.current_issues')}</span>
+                        {/* The whole house as one number. `kind` matters as much
+                            as the level: "serious, and blind" is not the same
+                            report as "serious, and looking right at it". */}
+                        {homeSeverity.level > 0 && (
+                            <span className="row gap-xs ml-auto font-sm severity-text" data-severity={homeSeverity.level}>
+                                <span className="severity-chip" data-severity={homeSeverity.level} />
+                                {t(`severitypolicy.level_${homeSeverity.level}`)}
+                                {homeSeverity.kind === 'health' && (
+                                    <span className="dim">· {t('home.severity_blind')}</span>
+                                )}
+                            </span>
+                        )}
+                    </div>
 
                     {issueGroups.devices.map(({ device, watches, looseRoutines }) => {
-                        const tier    = offlineTier(device.offline_tier);
+                        const sev     = forDevice(device);
                         // Location and offline duration each get their own line —
                         // the duration is the reason the card is here, so it reads
                         // as its own fact rather than a tail on the location.
                         const where   = locationName(device, locations);
                         const offline = formatOffline(device.offline_since, t);
                         return (
-                            <div key={device.device_cid} className="card" data-status={tier.cardStatus}>
+                            <div key={device.device_cid} className="card" data-severity={sev.level || undefined} data-kind={sev.level ? sev.kind : undefined}>
                                 <div
                                     className="drawer-item drawer-item--spread pointer p-0"
                                     onClick={() => onControl(device.node_cid)}
@@ -615,8 +675,14 @@ export default function HomePage({
                         );
                     })}
 
+                    {/* Rolls up to the worst thing inside it rather than asserting a
+                        level of its own — it used to be hardcoded red no matter
+                        what it held. */}
                     {(issueGroups.otherRoutines.length > 0 || issueGroups.otherWatches.length > 0) && (
-                        <div className="card" data-status="error">
+                        <div className="card" data-severity={rollup([
+                            ...issueGroups.otherRoutines.map(r => forRecord(r, devices, routines).level),
+                            ...issueGroups.otherWatches.map(w => forRecord(w, devices, routines).level),
+                        ]) || undefined}>
                             <span className="font-md">{t('home.other_issues')}</span>
                             <div className="drawer-divider" />
                             {issueGroups.otherRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} />)}
@@ -639,7 +705,7 @@ export default function HomePage({
                         <span className="font-md dim">({newlyCommissioned.length})</span>
                     </div>
                     {newlyCommissioned.map(device => (
-                        <div key={device.device_cid} className="card" data-status={deviceCardStatus(device)}>
+                        <div key={device.device_cid} className="card" data-severity={forDevice(device).level || undefined}>
                             <DeviceSummary
                                 device={device}
                                 send={send}
@@ -720,7 +786,7 @@ export default function HomePage({
                                 key={entry.favCid}
                                 data-fav-device-row={index}
                                 className="card"
-                                data-status={deviceCardStatus(device)}
+                                data-severity={forDevice(device).level || undefined}
                                 style={devicesDrag.getRowStyle(index)}
                             >
                                 <DeviceSummary

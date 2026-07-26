@@ -22,6 +22,8 @@ import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useT } from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
+import { useSeverity } from '../context/SeverityContext.jsx';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import {
     deviceLabel,
     serviceLabel,
@@ -29,7 +31,6 @@ import {
     pickToggleAttr,
     pickLevelAttr,
     applyClusterStateToDevices,
-    deviceCardStatus,
     locationPathFull,
     telemetryChartLabel,
 } from '../utils/helpers.js';
@@ -41,7 +42,6 @@ import SwipeRow from './_swipeRow.jsx';
 import BehaviorsSection from './_behaviorsSection.jsx';
 import { TelemetrySection } from './_telemetryChart.jsx';
 import EventLogSection from './_eventLogSection.jsx';
-import ModalConfirm from './_modalConfirm.jsx';
 import { AddIcon, DragIcon, SaveIcon, FavoriteButton } from '../utils/Icons.jsx';
 import { ServiceOptionIcon } from './_deviceComponents.jsx';
 
@@ -54,6 +54,7 @@ export default function ContainerDetailPage({
     useBodyScrollLock(open);
     const { t } = useT();
     const { service: labelService } = useLabel();
+    const { forDevice } = useSeverity();
 
     const [device,  setDevice]  = useState(null);
     const [loading, setLoading] = useState(false);
@@ -74,17 +75,14 @@ export default function ContainerDetailPage({
     // standard Cancel (stay) / Discard (leave) dialog, same as every editor.
     // Baseline snapshots (member ids + name at load, rebaselined on save)
     // drive both the dirty check and the save diff.
-    const [discardOpen, setDiscardOpen] = useState(false);
     const [saving,      setSaving]      = useState(false);
     const origMembersRef = useRef([]);    // member ids at load (order-significant)
     const origNameRef    = useRef('');    // label at load
-    const isDirtyRef     = useRef(false);
     const deviceRef      = useRef(null);  // latest device for guard closures
     const keptRef        = useRef(false); // deferred-new container saved at least once
     // Holds the navigation continuation (`proceed`) while the discard modal is
     // open, so confirm can complete a Home/hamburger jump instead of just
     // popping back once.
-    const pendingNavRef  = useRef(null);
 
     const isKit = device?.is_kit === true;
 
@@ -155,27 +153,20 @@ export default function ContainerDetailPage({
         || (device.name ?? '') !== origNameRef.current
     );
     useEffect(() => {
-        deviceRef.current  = device;
-        isDirtyRef.current = isDirty;
+        deviceRef.current = device;
     });
 
-    // While this is the ACTIVE (top) page, guard back-navigation: a clean exit
-    // on a never-saved container created this cycle silently deletes it
-    // (nothing was kept); a dirty exit prompts the standard Cancel (stay) /
-    // Discard (leave) dialog. Gated on `active` so a pushed sub-page (e.g. a
+    // Unsaved-changes guard. Gated on `active` so a pushed sub-page (e.g. a
     // member's service page) releases the shared guard.
-    useEffect(() => {
-        if (!open || !active || !navGuardRef) return;
-        navGuardRef.current = (proceed) => {
-            if (!isDirtyRef.current) { if (newGroup && !keptRef.current) fireDelete(); return true; }
-            pendingNavRef.current = proceed ?? null;
-            setDiscardOpen(true);
-            return false;
-        };
-        const onBeforeUnload = (e) => { if (isDirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
-        window.addEventListener('beforeunload', onBeforeUnload);
-        return () => { navGuardRef.current = null; window.removeEventListener('beforeunload', onBeforeUnload); };
-    }, [open, active, newGroup]); // eslint-disable-line react-hooks/exhaustive-deps
+    //
+    // onLeave runs on EITHER exit path — clean or discarded — because a
+    // never-saved container created this cycle must be deleted whichever way the
+    // user leaves (a failed mid-flush create can leave a partial one too).
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, isDirty, onClose,
+        bodyKey: 'detail.discard_body',
+        onLeave: () => { if (newGroup && !keptRef.current) fireDelete(); },
+    });
 
     // A new container has no Save/Cancel affordance (naming is part of creation),
     // so its name is live-bound to the buffered device on every keystroke; an
@@ -394,17 +385,6 @@ export default function ContainerDetailPage({
         }
     }
 
-    // Discard = leave and drop the buffer; a never-saved container created this
-    // cycle is deleted (a failed mid-flush create left a partial one — clean it
-    // up too). Completes the stashed navigation (Home/hamburger) when present.
-    function confirmDiscard() {
-        setDiscardOpen(false);
-        if (newGroup && !keptRef.current) fireDelete();
-        if (navGuardRef) navGuardRef.current = null;
-        const proceed = pendingNavRef.current;
-        pendingNavRef.current = null;
-        if (proceed) proceed(); else onClose();
-    }
 
     // Drag-to-reorder members — buffered: reorder device.services locally; the
     // final order is persisted on Save.
@@ -449,8 +429,16 @@ export default function ContainerDetailPage({
         }
     }
 
+    // The page carries the same tint its card does, so opening a device doesn't
+    // lose the signal that something is wrong with it.
+    const { level: sevLevel, kind: sevKind } = forDevice(device);
+
     return (
-        <div className="drawer-container--fullscreen" data-status={device ? deviceCardStatus(device) : undefined}>
+        <div
+            className="drawer-container--fullscreen"
+            data-severity={sevLevel || undefined}
+            data-kind={sevLevel ? sevKind : undefined}
+        >
             <Header
                 title={headerType}
                 onClose={onClose}
@@ -511,7 +499,7 @@ export default function ContainerDetailPage({
                                         wifiRssi:     svc.wifi_rssi,
                                         battery:      svc.battery,
                                         offlineSince: svc.offline_since,
-                                        tier:         svc.offline_tier,
+                                        tier:         svc.importance,
                                     }}
                                     dragHandle={(
                                         <span
@@ -597,16 +585,8 @@ export default function ContainerDetailPage({
                 onCancel={() => { setPendingMembers([]); setMemberSheet(false); }}
             />
 
-            {/* Discard unsaved changes — standard editor prompt. */}
-            <ModalConfirm
-                open={discardOpen}
-                title={t('common.discard_title')}
-                body={t('detail.discard_body')}
-                confirmLabel={t('common.discard')}
-                danger={true}
-                onConfirm={confirmDiscard}
-                onCancel={() => { pendingNavRef.current = null; setDiscardOpen(false); }}
-            />
+            {/* Discard unsaved changes — owned by useDirtyNavGuard */}
+            {dirtyModal}
         </div>
     );
 }

@@ -721,15 +721,16 @@ export class Device {
              LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid`
         );
 
-        // offline_tier is an admin-set node flag that drives offline alerting and
-        // card colour. date_commissioned ("first known to the system") is the
+        // importance is an admin-set node flag — the second operand of every
+        // severity lookup, inherited by every watch, routine and alert that
+        // references this device. date_commissioned ("first known to the system") is the
         // fallback timestamp a card shows ("Added <date>") when its primary
         // attribute has no recorded change yet. Both come from the DB — the
         // in-memory node is built from protocol data, which carries no commission
         // date for protocols whose nodes simply appear (YoLink). Batch-loaded so
         // the list stays one query, not one per node.
-        const node_rows      = await this.App.Database.all(`SELECT node_cid, offline_tier, date_commissioned, offline_acked_since, commission_acked_at FROM node`);
-        const tierByNode     = new Map(node_rows.map(r => [r.node_cid, r.offline_tier ?? 'non_critical']));
+        const node_rows      = await this.App.Database.all(`SELECT node_cid, importance, date_commissioned, offline_acked_since, commission_acked_at FROM node`);
+        const importanceByNode     = new Map(node_rows.map(r => [r.node_cid, r.importance ?? 'non_critical']));
         const firstSeenByNode = new Map(node_rows.map(r => [r.node_cid, r.date_commissioned ?? null]));
         // The offline_since a user acknowledged (see migration 0007). An issue is
         // "acked" only while this equals the live offline_since, so a fresh outage
@@ -785,7 +786,7 @@ export class Device {
                 protocol,
                 status,
                 is_bridge,
-                offline_tier:         tierByNode.get(dev.node_cid) ?? 'non_critical',
+                importance:         importanceByNode.get(dev.node_cid) ?? 'non_critical',
                 is_new:               isNewByNode.get(dev.node_cid) ?? false,
                 date_commissioned:    firstSeenByNode.get(dev.node_cid) ?? null,
                 wifi_rssi,
@@ -908,7 +909,7 @@ export class Device {
                 battery:            dev.battery ?? null,
                 wifi_rssi:          dev.wifi_rssi ?? null,
                 offline_since:      dev.offline_since ?? null,
-                offline_tier:       dev.offline_tier ?? 'non_critical',
+                importance:       dev.importance ?? 'non_critical',
             });
         }
 
@@ -979,7 +980,7 @@ export class Device {
                 battery:       dev.battery ?? null,
                 wifi_rssi:     dev.wifi_rssi ?? null,
                 offline_since: dev.offline_since ?? null,
-                offline_tier:  dev.offline_tier ?? 'non_critical',
+                importance:  dev.importance ?? 'non_critical',
             });
         }
 

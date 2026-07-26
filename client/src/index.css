@@ -99,6 +99,13 @@
     --palette-slate:        rgba( 90,  97, 105, 1);   /* #5a6169 */
     --palette-ink:          rgba( 16,  19,  22, 1);   /* #101316 — dark glyph on a light pip */
     --palette-ink-light:    rgba(207, 211, 214, 1);   /* #cfd3d6 — glyph on the slate pip */
+    /* Translucent forms of the two "bad" pip hues, for tinting a whole card
+       rather than a pip. Named for their role (wash = faint fill, edge =
+       border) following --palette-amber-wash above, never for their alpha. */
+    --palette-amber-vivid-wash: rgba(245, 165,  36, 0.12);
+    --palette-amber-vivid-edge: rgba(245, 165,  36, 0.55);
+    --palette-red-vivid-wash:   rgba(229,  72,  77, 0.14);
+    --palette-red-vivid-edge:   rgba(229,  72,  77, 0.55);
 
     /* Silver */
     --palette-silver:       rgba(204, 204, 204, 1);
@@ -153,17 +160,45 @@
     --status-ink-dark:  var(--palette-ink);        /* glyph on a light pip (up/degraded) */
     --status-ink-mut:   var(--palette-ink-light);  /* glyph on the slate (n/a) pip        */
 
-    /* ── Card tint — benign offline (muted grey, not an alarm) ── */
-    --card-benign-bg:          var(--palette-gray-800);
-    --card-benign-border:      var(--palette-gray-600);
-    --card-benign-text:        var(--palette-gray-400);
-    --card-benign-text-muted:  var(--palette-gray-500);
+    /* ── Severity scale (see shared/Severity.js) ──────────────────────────
+       ONE ramp for every surface that reports how bad something is: card
+       tints, pips, badges, text. Level drives COLOUR; kind drives the glyph.
+       Deliberately built from the locked pip palette above rather than a
+       second scheme, so the subsystem strip's existing sage/amber/red map
+       onto levels 0/1/2 unchanged.
 
-    /* ── Card tint — non-critical offline (muted red) ── */
-    --card-noncrit-bg:         var(--palette-red-mid);
-    --card-noncrit-border:     var(--palette-red-border);
-    --card-noncrit-text:       var(--palette-gray-200);
-    --card-noncrit-text-muted: var(--palette-gray-400);
+       Levels are separated by LIGHTNESS AND WEIGHT, not hue alone: 1 is a
+       faint amber wash, 2 a red wash, 3 the only SOLID fill in the product.
+       Hue is the redundant channel, never the load-bearing one.
+
+       Level 3 is reserved for 'condition' situations (leak, fire, intrusion).
+       Nothing offline, blind or misconfigured ever reaches it — that ceiling
+       is what keeps a solid red card meaningful. */
+    --severity-0-bg:     transparent;
+    --severity-0-border: var(--border);
+    --severity-0-pip:    var(--palette-sage);
+    --severity-0-ink:    var(--status-ink-dark);
+
+    --severity-1-bg:     var(--palette-amber-vivid-wash);
+    --severity-1-border: var(--palette-amber-vivid-edge);
+    --severity-1-pip:    var(--palette-amber-vivid);
+    --severity-1-ink:    var(--status-ink-dark);
+
+    --severity-2-bg:     var(--palette-red-vivid-wash);
+    --severity-2-border: var(--palette-red-vivid-edge);
+    --severity-2-pip:    var(--palette-red-vivid);
+    --severity-2-ink:    var(--text-on-accent);
+
+    --severity-3-bg:     var(--palette-red-vivid);
+    --severity-3-border: var(--palette-red-vivid);
+    --severity-3-pip:    var(--palette-red-vivid);
+    --severity-3-ink:    var(--text-on-accent);
+
+    /* Not applicable — outside the ramp entirely. "No severity applies" is a
+       different statement from "severity 0", and the two must stay visually
+       distinct (an unconfigured YoLink account is not a healthy one). */
+    --severity-na-pip:   var(--palette-slate);
+    --severity-na-ink:   var(--status-ink-mut);
 
     /* ── Accent (primary action color) ── */
     --accent:           var(--palette-blue-bright);
@@ -1096,46 +1131,68 @@ header h1 {
     -webkit-touch-callout: default;
 }
 
-/* ── Card status states — always dark regardless of theme ──
-   The fullscreen device page opts in too, so an offline device's page picks up
-   the same tier tint as its card. */
-.card[data-status="error"],
-.drawer-container--fullscreen[data-status="error"],
-.card-layout[data-status="error"] {
-    border-color: var(--palette-red-bright);
-    --card-bg:    var(--palette-red-error);
+/* ── Card severity states ──────────────────────────────────────────────────
+   ONE ramp, driven by the derived level (see shared/Severity.js). The fullscreen
+   device page opts in too, so opening a device keeps the tint its card had.
+
+   Level 0 is absent rather than styled: "nothing wrong" is the default card, and
+   emitting no attribute keeps it that way. Being offline at an importance that
+   carries no severity is therefore untinted — the card still says "Offline" in
+   its own text, which is the honest split between "not currently live" (a fact
+   about the device) and "something is wrong" (a judgement about it). The old
+   code conflated those into a grey tint.
+
+   1 and 2 are washes over the card's own background; 3 is the only SOLID fill
+   in the product, so emergency is separated from serious by weight and not by
+   hue alone. */
+.card[data-severity="1"],
+.drawer-container--fullscreen[data-severity="1"],
+.card-layout[data-severity="1"] {
+    border-color: var(--severity-1-border);
+    --card-bg:    var(--severity-1-bg);
     background:   var(--card-bg);
-    --text:       var(--palette-gray-200);
-    --text-bright: var(--palette-white);
-    --text-muted: var(--palette-gray-400);
-    --surface2:   var(--palette-gray-800);
-    --border:     var(--palette-gray-700);
-    color:        var(--palette-gray-200);
 }
 
-.card[data-status="warning"],
-.drawer-container--fullscreen[data-status="warning"],
-.card-layout[data-status="warning"] {
-    border-color:  var(--card-noncrit-border);
-    --card-bg:     var(--card-noncrit-bg);
+.card[data-severity="2"],
+.drawer-container--fullscreen[data-severity="2"],
+.card-layout[data-severity="2"] {
+    border-color: var(--severity-2-border);
+    --card-bg:    var(--severity-2-bg);
+    background:   var(--card-bg);
+}
+
+/* Emergency — solid, high contrast, and the only place this red appears on a
+   card. Reserved for 'condition' situations (leak, fire, intrusion); no health
+   situation can reach level 3, which is what keeps this meaningful. */
+.card[data-severity="3"],
+.drawer-container--fullscreen[data-severity="3"],
+.card-layout[data-severity="3"] {
+    border-color:  var(--severity-3-border);
+    --card-bg:     var(--severity-3-bg);
     background:    var(--card-bg);
-    --text:        var(--card-noncrit-text);
-    --text-bright: var(--card-noncrit-text);
-    --text-muted:  var(--card-noncrit-text-muted);
-    color:         var(--card-noncrit-text);
+    --text:        var(--severity-3-ink);
+    --text-bright: var(--severity-3-ink);
+    --text-muted:  var(--palette-gray-200);
+    color:         var(--severity-3-ink);
 }
 
-/* Benign-offline — greyed/muted, not an alarm. Offline is normal here. */
-.card[data-status="offline"],
-.drawer-container--fullscreen[data-status="offline"],
-.card-layout[data-status="offline"] {
-    border-color: var(--card-benign-border);
-    --card-bg:    var(--card-benign-bg);
-    background:   var(--card-bg);
-    --text:       var(--card-benign-text);
-    --text-muted: var(--card-benign-text-muted);
-    color:        var(--card-benign-text);
+/* Inline reason text ("No routine attached — this watch does nothing"), toned
+   by the same level so the sentence and the card never disagree. */
+.severity-text[data-severity="1"] { color: var(--severity-1-pip); }
+.severity-text[data-severity="2"] { color: var(--severity-2-pip); }
+.severity-text[data-severity="3"] { color: var(--severity-3-ink); font-weight: 600; }
+
+/* Small level swatch — names a level in config UI where there is no card to
+   tint. Size steps up with the level so the ramp is legible without relying on
+   hue, matching how the card fills gain weight. */
+.severity-chip {
+    display: inline-block;
+    border-radius: 50%;
+    flex: none;
 }
+.severity-chip[data-severity="1"] { width: 8px;  height: 8px;  background: var(--severity-1-pip); }
+.severity-chip[data-severity="2"] { width: 11px; height: 11px; background: var(--severity-2-pip); }
+.severity-chip[data-severity="3"] { width: 14px; height: 14px; background: var(--severity-3-pip); }
 
 .card-body {
     display: flex;
@@ -1826,6 +1883,9 @@ textarea:focus { border-color: var(--accent); }
     text-overflow: ellipsis;
 }
 
+/* Transient load/save failure messages — NOT entity severity. These say "this
+   request failed", which is request-scoped and unrelated to how bad a device or
+   watch is, so they stay off the severity ramp deliberately. */
 .status-loading,
 .status-error {
     text-align: center;
@@ -1833,6 +1893,8 @@ textarea:focus { border-color: var(--accent); }
     color: var(--text-muted);
 }
 
+/* Was a second, separate rule six lines below the block above, silently
+   overriding its colour. Folded in. */
 .status-error { color: var(--offline); }
 
 .attr-writable {

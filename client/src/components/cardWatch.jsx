@@ -32,7 +32,8 @@ import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { GroupIcon, ChevyRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useUser }      from '../context/UserContext.js';
-import { formatDateTime, watchFireMode, recordHealth, CARD_TAG_STYLE } from '../utils/helpers.js';
+import { formatDateTime, watchFireMode, CARD_TAG_STYLE } from '../utils/helpers.js';
+import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from './_editableCard.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -49,6 +50,7 @@ function formatHoldCountdown(fireMs, t) {
 export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, onNavigate = null, showMenu = true, tag = null, devices = null, routines = null, onDelete, onUpdate, onDuplicate }) {
     const { settings } = useUser();
     const { t } = useT();
+    const severity = useSeverity();
     const isNew = !watch.watch_cid;
 
     // ── Card actions ─────────────────────────────────────────────────────────
@@ -130,11 +132,13 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
         : null;
 
     // Plain-language reason when this watch is broken (does nothing / dangling
-    // device). The IssueCard wrapper already tints the card by the same health;
+    // device). The IssueCard wrapper tints the card from the same resolution;
     // this surfaces WHY inline. Suppressed for unsaved drafts still being built.
-    // The reason line takes its tone from the status, so an inert watch (amber,
-    // switched off a piece at a time) doesn't read as a red breakage.
-    const { reasonKey, status } = isNew ? { reasonKey: null } : recordHealth(watch, devices, routines);
+    // The reason line takes its tone from the LEVEL, so an inert watch on an
+    // unimportant device doesn't read as loudly as a dangling critical one.
+    const { reasonKey, level } = isNew
+        ? { reasonKey: null, level: 0 }
+        : severity.forRecord(watch, devices, routines);
 
     return (
         <EditableCard
@@ -167,7 +171,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                 </div>
             )}
             {reasonKey && (
-                <div className={`font-sm ${status === 'warning' ? 'text-warning' : 'text-danger'}`}>{t(reasonKey)}</div>
+                <div className="font-sm severity-text" data-severity={level}>{t(reasonKey)}</div>
             )}
             {viaGroup && (
                 <div className="font-sm dim row gap-xs">

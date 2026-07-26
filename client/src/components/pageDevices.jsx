@@ -21,7 +21,8 @@ import SwipeRow from './_swipeRow.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from './_bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
-import { deviceLabel, deviceCardStatus, nodeCidOf } from '../utils/helpers.js';
+import { deviceLabel, nodeCidOf } from '../utils/helpers.js';
+import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { useUser }            from '../context/UserContext.js';
 import { SortIcon } from '../utils/Icons.jsx';
@@ -52,6 +53,8 @@ const _GROUPS_SORT_KEY = 'auto_groups_sort';
 // the temperature sensor's telemetry fetch) on every device-list update.
 function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorite, onControl, onProperties, onRemove, showToast }) {
     const { t } = useT();
+    const { forDevice } = useSeverity();
+    const { level, kind } = forDevice(device);
     // For bridge children the properties screen still keys off the underlying
     // node + the specific bridged endpoint, so we forward both.
     const ep_filter = (device.bridge_cid || device.is_bridge)
@@ -63,7 +66,7 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
     // swiping one explains why instead of deleting.
     const isBridgedChild = !!device.bridge_cid && !device.is_bridge;
     return (
-        <div className="card" data-status={deviceCardStatus(device)}>
+        <div className="card" data-severity={level || undefined} data-kind={level ? kind : undefined}>
             <SwipeRow onDelete={isBridgedChild
                 ? () => showToast?.(t('devices.bridged_child_msg'))
                 : () => onRemove(device)}>

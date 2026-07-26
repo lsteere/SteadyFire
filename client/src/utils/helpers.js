@@ -8,6 +8,7 @@
 
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
+import { SITUATIONS, DEFAULT_IMPORTANCE, inheritImportance } from '../../../shared/Severity.js';
 
 // i18n key per node status — resolve with t() at the usage site
 // (helpers.js stays UI-framework-free, so it stores keys, not text).
@@ -18,48 +19,30 @@ export const STATUS_LABELS = {
     4: 'status.pending',
 };
 
-// Offline tiers — how a device's offline/recovery events alert.
-//   cardStatus — value for a card's data-status attr (tints the whole card);
-//                null for benign, which is never shown in Current Issues.
-//   color      — CSS var for inline TEXT (use this, not data-status, when the
-//                colour must not tint the surrounding card).
-// Per-tier notification channels are house policy set in Server Config.
-// Order is benign → non_critical → critical (least to most severe).
-// labelKey/descKey resolve with t() at the usage site (see note on STATUS_LABELS).
-//   warns      — whether an offline device of this tier flags the ⚠ badge in
-//                front of its name. Benign devices go offline as a matter of
-//                course (e.g. a bulb on a wall switch), so they don't warn.
-export const OFFLINE_TIERS = [
-    { key: 'benign',       labelKey: 'tier.benign_label',       cardStatus: 'offline', color: 'var(--text-muted)',          descKey: 'tier.benign_desc', warns: false },
-    { key: 'non_critical', labelKey: 'tier.non_critical_label', cardStatus: 'warning', color: 'var(--palette-amber-border)', descKey: 'tier.non_critical_desc', warns: true },
-    { key: 'critical',     labelKey: 'tier.critical_label',     cardStatus: 'error',   color: 'var(--palette-red-bright)',   descKey: 'tier.critical_desc', warns: true },
+// Importance levels — how much a physical device matters. The user's ONE
+// required piece of severity configuration, declared per device and INHERITED
+// by every watch, routine and alert that references it.
+//
+// This list is presentation only: the labels for the picker, in ascending
+// order. It deliberately carries no colour and no card status — those are
+// derived from the severity matrix now (see shared/Severity.js), not declared
+// per tier. Baking a colour in here is exactly how the product ended up with
+// six disagreeing status vocabularies.
+//
+// labelKey/descKey resolve with t() at the usage site (see STATUS_LABELS).
+export const IMPORTANCE_LEVELS = [
+    { key: 'benign',       labelKey: 'tier.benign_label',       descKey: 'tier.benign_desc' },
+    { key: 'non_critical', labelKey: 'tier.non_critical_label', descKey: 'tier.non_critical_desc' },
+    { key: 'critical',     labelKey: 'tier.critical_label',     descKey: 'tier.critical_desc' },
 ];
 
 // Small inline pill used as a card name-accessory tag (e.g. the Do/Allow badge
 // on the Schedules page). Matches the alert card's system-badge styling.
 export const CARD_TAG_STYLE = { fontSize: '0.72rem', fontWeight: 600, padding: '1px 7px', borderRadius: 10, background: 'var(--surface2)', color: 'var(--text-muted)' };
 
-export function offlineTier(key) {
-    return OFFLINE_TIERS.find(t => t.key === key) ?? OFFLINE_TIERS[1];
-}
-
-// Whether an offline device/service should show the ⚠ warning badge in front
-// of its name. Benign devices don't (going offline is expected for them).
-export function offlineWarns(tier) {
-    return offlineTier(tier).warns;
-}
-
-// data-status tint value from an online flag + offline tier: undefined while
-// online, otherwise the offline tier's tint. The single source of truth for
-// mapping (online, tier) → card tint, reused by device cards and standalone
-// service cards alike.
-export function cardStatusFor(online, tier) {
-    return online ? undefined : offlineTier(tier).cardStatus;
-}
-
-// data-status value for a device's card wrapper.
-export function deviceCardStatus(device) {
-    return cardStatusFor(device.status === 1, device.offline_tier);
+/** Look up an importance level's presentation row, defaulting to non_critical. */
+export function importanceLevel(key) {
+    return IMPORTANCE_LEVELS.find(i => i.key === key) ?? IMPORTANCE_LEVELS[1];
 }
 
 // ── Card activation ─────────────────────────────────────────────────────────
@@ -294,31 +277,61 @@ export function brokenCauseCids(record, routines) {
     return [...new Set(cids)];
 }
 
-// Card data-status for a broken routine/watch, coloured by the OFFENDING
-// device's offline tier (benign→grey, non_critical→amber, critical→red).
-// Breakage not tied to a currently-offline device (removed node, deleted group,
-// a routine broken by another routine) is genuinely wrong → red. Returns
-// undefined when the record is not broken.
-const _STATUS_RANK = { offline: 1, warning: 2, error: 3 };
-export function brokenCardStatus(record, devices, routines) {
+// Which SITUATIONS a broken routine/watch is in, and the importance it
+// inherits from whatever broke it.
+//
+// This replaces the old brokenCardStatus(), which returned a colour name and
+// carried a hand-built { offline:1, warning:2, error:3 } rank table so the
+// worst cause could win. Severity is numeric now, so the rank is intrinsic and
+// the table is gone.
+//
+// The two failure modes are deliberately separated here, because they are not
+// the same problem and must not look the same:
+//   • the cause resolves to a device that is OFFLINE  → target.unavailable.
+//     Transient, self-heals, and means the system is BLIND on that device.
+//   • the cause resolves to nothing at all (removed node, deleted group, a
+//     routine broken by another routine) → record.dangling. Permanent; needs a
+//     human edit.
+//
+// Importance is INHERITED from the offending devices, not from the record: a
+// watch guarding a critical valve is loud even when the sensor that broke it is
+// tagged benign. Only causes we can resolve contribute — a record whose payload
+// carries no resolvable cids falls back to the default importance, which is the
+// honest answer rather than a guess.
+//
+// @returns {{situations: string[], importance: string}}
+export function brokenSituations(record, devices, routines) {
     const cids = brokenCauseCids(record, routines);
     // A watch can be "affected" purely transitively (runs a broken routine)
     // without its own is_broken flag, so affected = any resolved cause OR a
-    // direct flag. A direct flag with no resolvable cause still needs attention.
+    // direct flag. A direct flag with no resolvable cause still needs attention,
+    // and with nothing to point at it can only be dangling.
     const directlyBroken = record.is_broken === 1 || (record.actions || []).some(a => a.is_broken);
-    if (cids.length === 0) return directlyBroken ? 'error' : undefined;
+    if (cids.length === 0) {
+        return {
+            situations: directlyBroken ? [SITUATIONS.RECORD_DANGLING] : [],
+            importance: DEFAULT_IMPORTANCE,
+        };
+    }
 
     const byNode = devices instanceof Map
         ? devices
         : new Map((devices || []).filter(d => !d.is_group && !d.is_kit).map(d => [d.node_cid, d]));
 
-    let best = null;
+    const situations  = new Set();
+    const importances = [];
     for (const cid of cids) {
-        const d  = byNode.get(nodeCidOf(cid));
-        const st = (d && d.status !== 1) ? offlineTier(d.offline_tier).cardStatus : 'error';
-        if (!best || _STATUS_RANK[st] > _STATUS_RANK[best]) best = st;
+        const d = byNode.get(nodeCidOf(cid));
+        if (d) {
+            importances.push(d.importance);
+            situations.add(d.status !== 1
+                ? SITUATIONS.TARGET_UNAVAILABLE   // offline: blind, transient
+                : SITUATIONS.RECORD_DANGLING);    // resolvable but flagged: stale reference
+        } else {
+            situations.add(SITUATIONS.RECORD_DANGLING);   // gone entirely
+        }
     }
-    return best;
+    return { situations: [...situations], importance: inheritImportance(importances) };
 }
 
 // True when `list` has items and EVERY one is individually disabled — the
@@ -339,57 +352,74 @@ function _watchRunsAllDisabled(record) {
     return _allDisabled([...(record.routines || []), ...(record.alerts || [])]);
 }
 
-// Overall health of a WATCH or ROUTINE, folding the ways each can be "broken"
-// into one status + reason:
-//   • structural — the record does nothing: a saved watch with no sources (isn't
-//     watching anything) or no routine/alert attached (still fires, runs nothing),
-//     or a saved routine with no actions.
-//     Derived purely from the record's own composition, so it self-heals the
-//     moment content is added.
-//   • orphaned — a device it references was removed or went offline, surfaced by
-//     the shared brokenCardStatus() (direct is_broken flag, or transitively via a
-//     broken routine a watch runs).
-//   • inert — enabled, structurally complete, and still does nothing because
-//     every one of its parts was individually switched off: all sources disabled
-//     (can never fire), all runs disabled (fires, runs nothing), all actions
-//     disabled. The engine skips each of these at fire time, so the record reads
-//     as live while being as dead as the structural cases. A record that is
-//     itself disabled is EXCLUDED — that is deliberate, and already shown.
-// Returns { status, reasonKey }: `status` drives the card tint (see IssueCard),
-// `reasonKey` is an i18n key for the inline reason line (null when healthy).
-// Precedence is structural → orphaned → inert: "add content" and "a device
-// vanished" are both wrong in a way inert isn't, so they claim the card first.
-// Inert is amber (degraded), not red — the record is intact, just switched off
-// a piece at a time.
-export function recordHealth(record, devices, routines) {
+// Which SITUATIONS a WATCH or ROUTINE is currently in, plus the importance it
+// inherits and the plain-language reason to show.
+//
+// This is DETECTION only — it says what is true, never how bad it is. The level
+// comes from the severity matrix (useSeverity), which is what makes "does
+// nothing" tunable from a table instead of hardcoded at this call site. The old
+// version returned 'error' / 'warning' literals from right here, which is how a
+// half-built watch ended up the same shade of red as a dead water-main valve.
+//
+// The ways a record can be wrong:
+//   • structural (record.not_configured) — does nothing: a saved watch with no
+//     sources (isn't watching anything) or no routine/alert attached (fires,
+//     runs nothing), or a saved routine with no actions. Derived purely from the
+//     record's own composition, so it self-heals the moment content is added.
+//   • broken (target.unavailable / record.dangling) — see brokenSituations();
+//     offline and deleted are separated there because they need different fixes.
+//   • inert (record.inert) — enabled, structurally complete, and still does
+//     nothing because every one of its parts was individually switched off. The
+//     engine skips each at fire time, so the record reads as live while being as
+//     dead as the structural case. A record disabled as a WHOLE is excluded:
+//     that is deliberate, and already shown.
+//
+// Precedence for the REASON LINE is structural → broken → inert ("add content"
+// and "a device vanished" are both wrong in a way inert isn't, so they claim the
+// explanation). Precedence for the LEVEL is none — every detected situation goes
+// to the matrix and the worst one wins, which is order-independent.
+//
+// @returns {{situations: string[], importance: string, reasonKey: string|null}}
+export function recordSituations(record, devices, routines) {
     if (record.watch_cid) {
         const sourceCount = record.source_count ?? (record.sources || []).length;
-        if (sourceCount === 0) return { status: 'error', reasonKey: 'watch.broken_no_source' };
+        if (sourceCount === 0) return _notConfigured('watch.broken_no_source');
         const actionCount = record.routine_count ?? (record.routines || []).length;
-        if (actionCount === 0) return { status: 'error', reasonKey: 'watch.broken_no_routine' };
+        if (actionCount === 0) return _notConfigured('watch.broken_no_routine');
     } else if (record.routine_cid) {
         const actionCount = record.action_count ?? (record.actions || []).length;
-        if (actionCount === 0) return { status: 'error', reasonKey: 'cardroutine.broken_no_action' };
+        if (actionCount === 0) return _notConfigured('cardroutine.broken_no_action');
     }
 
-    const status = brokenCardStatus(record, devices, routines);
-    if (status) {
+    const broken = brokenSituations(record, devices, routines);
+    if (broken.situations.length) {
         return {
-            status,
+            ...broken,
             reasonKey: record.watch_cid ? 'watch.broken_orphaned' : 'cardroutine.broken_orphaned',
         };
     }
 
     if (record.enabled !== 0) {
         if (record.watch_cid) {
-            if (_allDisabled(record.sources))  return { status: 'warning', reasonKey: 'watch.inert_sources' };
-            if (_watchRunsAllDisabled(record)) return { status: 'warning', reasonKey: 'watch.inert_routines' };
+            if (_allDisabled(record.sources))  return _inert('watch.inert_sources');
+            if (_watchRunsAllDisabled(record)) return _inert('watch.inert_routines');
         } else if (record.routine_cid && _allDisabled(record.actions)) {
-            return { status: 'warning', reasonKey: 'cardroutine.inert_actions' };
+            return _inert('cardroutine.inert_actions');
         }
     }
 
-    return { status: undefined, reasonKey: null };
+    return { situations: [], importance: DEFAULT_IMPORTANCE, reasonKey: null };
+}
+
+// The structural and inert cases carry no referenced device to inherit from, so
+// they resolve at the default importance. That is the honest answer: a watch
+// with no sources references nothing, so there is nothing to be as important as.
+function _notConfigured(reasonKey) {
+    return { situations: [SITUATIONS.RECORD_NOT_CONFIGURED], importance: DEFAULT_IMPORTANCE, reasonKey };
+}
+
+function _inert(reasonKey) {
+    return { situations: [SITUATIONS.RECORD_INERT], importance: DEFAULT_IMPORTANCE, reasonKey };
 }
 
 // ----------------------------------------------------------------------------

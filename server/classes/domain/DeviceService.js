@@ -654,9 +654,9 @@ export class DeviceService {
      */
     /**
      * Log and throw the rejection for a command/write aimed at an offline node.
-     * The log level follows the node's offline tier: benign means offline is
-     * normal (WARN, no alert); other tiers log ERROR, which fires the generic
-     * system.error alert. The thrown error is tagged (code, offline_tier) so
+     * The log level follows the node's importance: benign means offline is
+     * normal (WARN, no alert); other levels log ERROR, which fires the generic
+     * system.error alert. The thrown error is tagged (code, importance) so
      * callers like Routine can tell an expected offline failure from a real one.
      *
      * @param {string} fn_name  caller name for the log category
@@ -665,13 +665,13 @@ export class DeviceService {
      */
     async _throwNodeOffline(fn_name, what, node_cid) {
         const row  = await this.app.Database.get(
-            `SELECT offline_tier FROM node WHERE node_cid = ?`, [node_cid]);
-        const tier = row?.offline_tier ?? 'non_critical';
-        log(this.app, tier === 'benign' ? 'WARN' : 'ERROR', `DeviceService.${fn_name}`,
+            `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
+        const importance = row?.importance ?? 'non_critical';
+        log(this.app, importance === 'benign' ? 'WARN' : 'ERROR', `DeviceService.${fn_name}`,
             `${what} rejected — node is offline: ${node_cid}`);
         const err = new Error(`Node is offline: ${node_cid}`);
         err.code         = 'NODE_OFFLINE';
-        err.offline_tier = tier;
+        err.importance = importance;
         throw err;
     }
 

@@ -38,6 +38,12 @@
 //   open            — whether the parent page is visible (gates polling)
 //   send            — WebSocket send function
 //   onOpenSubsystem — (key) => void; omit to render the icons inert
+//   subsystems      — optional pre-fetched rows. Home already polls SYSTEM_STATUS
+//                     to fold infrastructure into its severity rollup (a dead
+//                     border router must not leave the home badge reading
+//                     nominal), so it hands the result down rather than making
+//                     this component poll for the same thing a second time.
+//                     Omitted elsewhere (Server Config), where we self-poll.
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -92,27 +98,28 @@ function SubsystemIcon({ subKey, detail }) {
     }
 }
 
-export default function SubsystemStatusStrip({ open, send, onOpenSubsystem }) {
+export default function SubsystemStatusStrip({ open, send, onOpenSubsystem, subsystems: provided = null }) {
     const { t } = useT();
-    const [subsystems, setSubsystems] = useState(null); // null = not loaded yet
+    const [fetched, setFetched] = useState(null); // null = not loaded yet
+    const subsystems = provided ?? fetched;
 
     // Alive flag so a late poll response after unmount/close can't setState.
     const aliveRef = useRef(false);
 
     useEffect(() => {
-        if (!open) return;
+        if (!open || provided) return;   // caller supplied the rows — don't double-poll
         aliveRef.current = true;
 
         const fetchStatus = () => {
             send(COMMANDS.SYSTEM_STATUS)
-                .then(res => { if (aliveRef.current) setSubsystems(res.subsystems || []); })
+                .then(res => { if (aliveRef.current) setFetched(res.subsystems || []); })
                 .catch(() => { /* keep last-known states on a transient failure */ });
         };
 
         fetchStatus();
         const id = setInterval(fetchStatus, POLL_MS);
         return () => { aliveRef.current = false; clearInterval(id); };
-    }, [open, send]);
+    }, [open, send, provided]);
 
     // Screen-reader name per subsystem key, and whether it deep-links. Matter/
     // YoLink are brand names (not translated); the rest use i18n. Network and

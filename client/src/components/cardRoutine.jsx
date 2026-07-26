@@ -27,12 +27,13 @@
 
 import { COMMANDS } from '../../../shared/Shared.js';
 import { RunIcon }  from '../utils/Icons.jsx';
-import { recordHealth } from '../utils/helpers.js';
+import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from './_editableCard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
 export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
     const { t } = useT();
+    const severity = useSeverity();
     const hasBroken    = auto.actions?.some(a => a.is_broken);
     const actionCount  = auto.actions?.length ?? auto.action_count ?? 0;
     const watchCount = watches.filter(t => (t.routine_cids || []).includes(auto.routine_cid)).length;
@@ -41,9 +42,11 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
     // device). Same health resolver the watch card uses; devices/routines aren't
     // threaded here because a routine has no transitive breakage and a direct
     // is_broken flag resolves without them. Suppressed for unsaved drafts.
-    // The reason line takes its tone from the status, so an inert routine (amber,
-    // switched off a piece at a time) doesn't read as a red breakage.
-    const { reasonKey, status } = auto.routine_cid ? recordHealth(auto) : { reasonKey: null };
+    // The reason line takes its tone from the LEVEL, so an inert routine reads
+    // as quietly as the importance of what it touches says it should.
+    const { reasonKey, level } = auto.routine_cid
+        ? severity.forRecord(auto)
+        : { reasonKey: null, level: 0 };
 
     async function handleToggle() {
         const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
@@ -104,7 +107,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
                 </div>
             )}
             {reasonKey && (
-                <div className={`font-sm ${status === 'warning' ? 'text-warning' : 'text-danger'}`}>{t(reasonKey)}</div>
+                <div className="font-sm severity-text" data-severity={level}>{t(reasonKey)}</div>
             )}
             {auto.description && (
                 <div className="item-desc">

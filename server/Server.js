@@ -84,6 +84,7 @@ import { TelemetryPoller }    from './classes/managers/TelemetryPoller.js';
 import { Discovery }          from './classes/managers/Discovery.js';
 import { FavoriteService }   from './classes/managers/FavoriteService.js';
 import { Authz }             from './classes/managers/Authz.js';
+import { Severity }          from './classes/managers/Severity.js';
 import { Notification }      from './classes/notification/Notification.js';
 import { Config }            from './classes/Config.js';
 
@@ -190,6 +191,7 @@ class AutoServer {
         this.Database        = null;
         this.Migrator        = null;
         this.Dictionaries    = null;
+        this.Severity        = null;   // severity matrix, in memory (managers/Severity.js)
         this.SyncService     = null;
 
         // Protocol adapter classes
@@ -262,6 +264,12 @@ class AutoServer {
             // Loaded from the authz_* tables into memory, like the dictionaries.
             this.Authz = new Authz(this);
             await this.Authz.load();
+
+            // Load the severity matrix into memory. Sits with the other policy
+            // tables (dictionaries, authz) because it is read on every status
+            // render and must never hit the database again after startup.
+            this.Severity = new Severity(this);
+            await this.Severity.load();
 
             // Initialize event handler (needed before protocol connections)
             this.Event = new Event(this);
