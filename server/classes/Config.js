@@ -28,6 +28,28 @@ const ENV_PATH    = path.join(__dirname, '..', '..', '.env');
 const ALLOWED_ENV_KEYS = ['EMAIL_PASSWORD', 'DB_PASSWORD'];
 const RESTART_KEYS     = ['port', 'pwaPort', 'matterServerUrl', 'matter', 'db', 'yolink'];
 
+/**
+ * Secrets that Server.js merges from .env into the live config at boot, and
+ * that write() must therefore strip back out before touching disk.
+ *
+ * ★ Declared as ONE list because two places have to agree about it: the merge
+ * in Server.js ("never store these in config.json") and the strip here. They
+ * were maintained separately as ad-hoc `if` lines, and they diverged —
+ * yolink.uac_secret was merged in but never stripped, so every config save
+ * wrote the YoLink account secret into config.json in plaintext, exactly what
+ * the merge site says not to do. A list makes the next injected secret one
+ * edit instead of two, and forgetting the second edit is what caused this.
+ *
+ * .env stays authoritative: Server.js OVERWRITES these from the environment on
+ * every boot and exits if a required one is absent, so a copy on disk is never
+ * read — only leaked.
+ */
+const RUNTIME_SECRETS = [
+    ['email',  'password'],      // EMAIL_PASSWORD
+    ['db',     'password'],      // DB_PASSWORD
+    ['yolink', 'uac_secret'],    // YOLINK_UAC_SECRET
+];
+
 export class Config {
     constructor(App) {
         this.App = App;
@@ -40,10 +62,11 @@ export class Config {
     async write(patch) {
         this._deepMerge(this.App.config, patch);
 
-        // Strip runtime secrets before writing — passwords live in .env only.
+        // Strip runtime secrets before writing — these live in .env only.
         const disk_config = JSON.parse(JSON.stringify(this.App.config));
-        if (disk_config.db)    delete disk_config.db.password;
-        if (disk_config.email) delete disk_config.email.password;
+        for (const [section, key] of RUNTIME_SECRETS) {
+            if (disk_config[section]) delete disk_config[section][key];
+        }
 
         await fs.writeFile(
             CONFIG_PATH,

@@ -105,7 +105,10 @@ try {
     process.exit(1);
 }
 
-// Merge secrets from environment — never store these in config.json
+// Merge secrets from environment — never store these in config.json.
+// ★ Every secret merged below must also appear in RUNTIME_SECRETS in
+// Config.js, which is what strips them back out before config.json is
+// written. Adding one here and not there writes it to disk in plaintext.
 fileConfig.email          = fileConfig.email || {};
 fileConfig.email.password = process.env.EMAIL_PASSWORD;
 
