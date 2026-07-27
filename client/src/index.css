@@ -1174,32 +1174,43 @@ header h1 {
    about the device) and "something is wrong" (a judgement about it). The old
    code conflated those into a grey tint.
 
-   ★ 1 and 2 tint the BORDER ONLY and never touch the background — the card
-   and the page keep the colours they already had. 3 is the only SOLID fill in
-   the product, so emergency is separated from serious by area, not by hue.
+   ★ 1 and 2 tint the EDGE ONLY and never touch the background — the card and
+   the page keep the colours they already had. 3 is the only SOLID fill in the
+   product, so emergency is separated from serious by area, not by hue.
 
-   The ramp is therefore BORDER WEIGHT: none / 2px / 4px / solid fill. .card
-   ships `border: 0px`, so width is set here rather than there — an untinted
-   card keeps its borderless look, and box-sizing: border-box means none of
-   this changes a card's footprint. (For a long time these rules set only a
-   border-COLOUR, onto an edge that was never painted; the whole 55%-opacity
-   half of the signal was dead code.)
+   The ramp is EDGE WEIGHT: none / 2px / 4px / solid fill — the non-hue channel
+   a red/green-impaired reader can still use. On a CARD the edge is an `outline`,
+   NOT a border, and that distinction is load-bearing. Cards are height:auto and
+   live in the CSS multi-column .card-grid, so a real border would ADD to a
+   card's height and reshuffle the column balancing — which surfaced as ghost
+   content and a stray full-height right-edge line on the shorter Devices tabs
+   (Groups/Kits). `outline` paints the identical ring but takes zero layout space
+   (outline-offset:-Npx insets it flush to the edge), so a tinted card's footprint
+   is exactly an untinted card's and the grid never reflows. The fullscreen device
+   page keeps a real border: it is one scroll container, not a multi-column grid,
+   so changing its footprint is harmless.
 
    2px vs 4px is a deliberate doubling. Now that neither level fills, width is
    the only non-hue channel left between them, so it has to be obvious rather
    than a one-pixel nuance.
 
    .card-layout is left out on purpose: when a service card carries its own
-   tint it sits INSIDE a .card carrying the same one, and two concentric
-   borders read as a box in a box. The outer border speaks for both. */
-.card[data-severity="1"],
+   tint it sits INSIDE a .card carrying the same one, and two concentric rings
+   read as a box in a box. The outer ring speaks for both. */
+.card[data-severity="1"] {
+    outline: 2px solid var(--severity-1-border);
+    outline-offset: -2px;
+}
 .drawer-container--fullscreen[data-severity="1"] {
     border-style: solid;
     border-width: 2px;
     border-color: var(--severity-1-border);
 }
 
-.card[data-severity="2"],
+.card[data-severity="2"] {
+    outline: 4px solid var(--severity-2-border);
+    outline-offset: -4px;
+}
 .drawer-container--fullscreen[data-severity="2"] {
     border-style: solid;
     border-width: 4px;
@@ -1209,7 +1220,10 @@ header h1 {
 /* Emergency — solid, high contrast, and the only place this red appears on a
    card. Reserved for 'condition' situations (leak, fire, intrusion); no health
    situation can reach level 3, which is what keeps this meaningful. */
-.card[data-severity="3"],
+.card[data-severity="3"] {
+    outline: 3px solid var(--severity-3-border);
+    outline-offset: -3px;
+}
 .drawer-container--fullscreen[data-severity="3"] {
     border-style: solid;
     border-width: 3px;
