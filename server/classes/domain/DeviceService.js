@@ -23,7 +23,7 @@
 // ============================================================================
 
 import { EVENTS }      from '../../../shared/Shared.js';
-import { log, buildCid, cidName } from '../../../shared/Utils.js';
+import { log, buildCid, cidName, markReported } from '../../../shared/Utils.js';
 import { ENTITY, parseId } from '../../../shared/cid.js';
 import { DEFAULT_IMPORTANCE } from '../../../shared/Severity.js';
 
@@ -1635,9 +1635,12 @@ export class DeviceService {
         } catch (error) {
             this.app.Event.clearStampEffects(effects);
             if (verify) this.app.Event.clearVerifyWaiter(cluster_cid, expected.attribute_id);
+            // This is the layer that knows WHICH DEVICE and WHICH COMMAND, so
+            // this is the line worth keeping. Mark it so ClientConnector
+            // re-throws to the client without logging the same failure again.
             log(this.app, 'ERROR', 'DeviceService.processClusterCommand',
                 `Command "${command_name}" failed on ${cluster_cid}: ${error.message}`);
-            throw error;
+            throw markReported(error);
         } finally {
             this._fireAndForgetInFlight.delete(cluster_cid);
         }
@@ -1727,7 +1730,7 @@ export class DeviceService {
             this.app.Event.clearStamp(cluster_cid, attribute_id);
             log(this.app, 'ERROR', 'DeviceService.writeClusterAttribute',
                 `Attribute write failed on ${cluster_cid} attr=${attribute_id}: ${error.message}`);
-            throw error;
+            throw markReported(error);
         }
 
         this.app.EventLog.record({

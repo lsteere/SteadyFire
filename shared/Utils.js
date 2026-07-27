@@ -241,6 +241,27 @@ export async function scrubCids(app, text) {
 // can gate DEBUG output without needing app context.
 let _debugEnabled = false;
 
+/**
+ * Mark an error as ALREADY REPORTED, and return it for `throw markReported(e)`.
+ *
+ * A failure that crosses layers gets caught, logged and re-thrown at each one,
+ * so a single dead device produced one line from the protocol adapter, one from
+ * the domain layer and one from the transport — three reports of one event, of
+ * which only the middle knew which device it was about.
+ *
+ * The layer with the most context marks the error; layers above it re-throw
+ * without logging. One failure, one line, written by whoever knew the most.
+ */
+export function markReported(error) {
+    if (error && typeof error === 'object') error.reported = true;
+    return error;
+}
+
+/** True if a lower layer already logged this error. See markReported(). */
+export function isReported(error) {
+    return !!(error && typeof error === 'object' && error.reported);
+}
+
 /** Enable or disable DEBUG-level logging (console + database). */
 export function setDebug(enabled) {
     _debugEnabled = !!enabled;

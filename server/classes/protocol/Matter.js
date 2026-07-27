@@ -453,11 +453,12 @@ export class Matter extends ProtocolAdapter {
         this._pendingRequests.delete(message.message_id);
 
         if (message.error_code !== undefined) {
-            // Quiet requests handle their own failure — log at DEBUG so the
-            // trace stays available without filling the error log with expected
-            // failures the caller has already dealt with.
-            log(this.app, request.quiet ? 'DEBUG' : 'ERROR',
-                'Matter.handleResponse', 'Error response', message);
+            // DEBUG, always. `details` — the only human-readable part — is what
+            // gets thrown below, so it reaches the layer that knows WHICH DEVICE
+            // this was about and gets reported properly there. What is left here
+            // is message_id and error_code: wire correlation detail, useful when
+            // tracing the protocol and noise at any other time.
+            log(this.app, 'DEBUG', 'Matter.handleResponse', 'Error response', message);
             const errorMsg = message.details || message.error || message.message || 'Unknown error';
             request.reject(new Error(errorMsg));
             return;
@@ -491,11 +492,6 @@ export class Matter extends ProtocolAdapter {
             this._pendingRequests.set(messageId, {
                 resolve: (result) => { clearTimeout(timer); resolve(result); },
                 reject:  (error)  => { clearTimeout(timer); reject(error); },
-                // When set, an error response is logged at DEBUG instead of
-                // ERROR. The caller takes responsibility for the failure — used
-                // for benign, expected failures such as get_node on a node that
-                // is mid-removal.
-                quiet:   options.quiet === true,
             });
         });
 
@@ -611,13 +607,11 @@ export class Matter extends ProtocolAdapter {
     async pingNode(node_id) {
         try {
             // A ping to an OFFLINE node is expected to fail — that is the whole
-            // point of the probe. Mark it quiet so the error response logs at
-            // DEBUG (not ERROR) instead of recording a failure on every periodic
-            // recheck; this method already owns the failure (WARN + return false).
+            // point of the probe.
             await this.sendCommand('read_attribute', {
                 node_id: this._wireNodeId(node_id),
                 attribute_path: `0/${Matter.CLUSTER.BASIC_INFO}/0`
-            }, { quiet: true });
+            });
             return true;
         } catch {
             // Deliberately silent — see the pingNode contract in
@@ -730,12 +724,12 @@ export class Matter extends ProtocolAdapter {
     async getNodeInfo(node_id) {
         let Raw_Node;
         try {
-            // quiet: a node removal emits node_updated immediately before
-            // node_removed. The node_updated lands us here, but by the time the
-            // request reaches matterjs-server the node is already gone and it
-            // replies "does not exist". That's the documented not-found case,
-            // not a fault — swallow it and return null.
-            Raw_Node = await this.sendCommand('get_node', { node_id: this._wireNodeId(node_id) }, { quiet: true });
+            // A node removal emits node_updated immediately before node_removed.
+            // The node_updated lands us here, but by the time the request
+            // reaches matterjs-server the node is already gone and it replies
+            // "does not exist". That's the documented not-found case, not a
+            // fault — swallow it and return null.
+            Raw_Node = await this.sendCommand('get_node', { node_id: this._wireNodeId(node_id) });
         } catch (error) {
             log(this.app, 'INFO', 'Matter.getNodeInfo',
                 `Node ${node_id} no longer present: ${error.message}`);
@@ -1373,7 +1367,7 @@ export class Matter extends ProtocolAdapter {
 
         let Raw_List;
         try {
-            Raw_List = await this.sendCommand('discover_commissionable_nodes', {}, { quiet: true });
+            Raw_List = await this.sendCommand('discover_commissionable_nodes', {});
         } catch (err) {
             log(this.app, 'DEBUG', 'Matter.discoverCommissionable', `Scan failed: ${err?.message ?? err}`);
             return [];
@@ -1457,7 +1451,7 @@ export class Matter extends ProtocolAdapter {
             // Pass an explicit empty filter: sendCommand drops an empty {} args
             // object, but the middleware's get_vendor_names destructures `args`
             // and throws if it is undefined. { filter_vendors: [] } = "all".
-            const map = await this.sendCommand('get_vendor_names', { filter_vendors: [] }, { quiet: true });
+            const map = await this.sendCommand('get_vendor_names', { filter_vendors: [] });
             this._vendorNames = (map && typeof map === 'object') ? map : {};
         } catch (err) {
             log(this.app, 'DEBUG', 'Matter._getVendorNames', `Fetch failed: ${err?.message ?? err}`);
@@ -1495,7 +1489,7 @@ export class Matter extends ProtocolAdapter {
             try {
                 const { node_id } = parseId(node_cid);
                 const addrs = await cap(
-                    this.sendCommand('get_node_ip_addresses', { node_id: this._wireNodeId(node_id) }, { quiet: true }),
+                    this.sendCommand('get_node_ip_addresses', { node_id: this._wireNodeId(node_id) }),
                     5000);
                 if (Array.isArray(addrs)) for (const ip of addrs) ips.add(String(ip).split('%')[0]);
             } catch { /* offline/slow node — skip; sticky dismiss covers the gap */ }

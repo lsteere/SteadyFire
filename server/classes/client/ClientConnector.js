@@ -21,7 +21,7 @@ import https from 'https';
 import fs   from 'fs';
 import { ERRORS, buildSuccess, buildError, buildProgress, buildEvent }
                                       from '../../../shared/Shared.js';
-import { log }                        from '../../../shared/Utils.js';
+import { log, isReported }            from '../../../shared/Utils.js';
 
 export class ClientConnector {
     constructor(app, config = {}) {
@@ -158,8 +158,13 @@ export class ClientConnector {
             );
             this.sendResponse(ws, id, data ?? {});
         } catch (error) {
-            const level = error.code === ERRORS.FORBIDDEN ? 'WARN' : 'ERROR';
-            log(this.app, level, 'ClientConnector', `Command error (${command})`, error);
+            // A layer with real context (which device, which command) already
+            // logged this one — repeating it here reports a single failure
+            // twice, in vaguer terms. The client is still told either way.
+            if (!isReported(error)) {
+                const level = error.code === ERRORS.FORBIDDEN ? 'WARN' : 'ERROR';
+                log(this.app, level, 'ClientConnector', `Command error (${command})`, error);
+            }
             this.sendError(ws, id, error.code || ERRORS.INTERNAL_ERROR, error.message);
         }
     }
