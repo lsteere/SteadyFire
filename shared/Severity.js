@@ -43,7 +43,13 @@ export const LEVEL = Object.freeze({
     NOMINAL:   0,   // nothing wrong
     NOTICE:    1,   // worth knowing, not worth interrupting for
     SERIOUS:   2,   // needs a human reasonably soon
-    EMERGENCY: 3,   // act now — reserved for CONDITION situations
+    // Act now. ★ UNREACHABLE since migration 0020 removed the condition
+    // situations: every remaining situation is `health`, and the level-3 guard
+    // in severity.policy.update admits only `condition`. The rung is kept
+    // because the routing table, the rollup and the chip styling are all written
+    // against a 0-3 scale, and because a future situation that genuinely
+    // warrants it should not have to re-widen the scale to exist.
+    EMERGENCY: 3,
 });
 
 // ── Kind ────────────────────────────────────────────────────────────────────
@@ -52,9 +58,15 @@ export const LEVEL = Object.freeze({
 // when the system is blind its other readings are not trustworthy. Since every
 // status colour is glyph-paired anyway, carrying kind costs no extra space on
 // screen and makes an understated rollup legible.
+// ★ Since migration 0020 every declared situation is HEALTH — the column is
+// single-valued in practice. CONDITION is kept as a declared value because the
+// severity_policy CHECK constraint still admits it and because it is what the
+// level-3 guard tests against; with no situation carrying it, that guard now
+// makes level 3 unsettable, which is the intended consequence rather than an
+// oversight. Collapsing kind out of the schema is a separate decision.
 export const KIND = Object.freeze({
     HEALTH:    'health',      // the system cannot do its job
-    CONDITION: 'condition',   // the world is wrong (leak, fire, intrusion)
+    CONDITION: 'condition',   // retained; no situation carries it (see above)
 });
 
 // ── Importance ──────────────────────────────────────────────────────────────
@@ -78,9 +90,18 @@ export const DEFAULT_IMPORTANCE = IMPORTANCE.NON_CRITICAL;
 //
 // A situation is declared here only once it can actually be DETECTED — a
 // declared-but-undetectable key is a policy row nothing will ever match and a
-// promise the UI cannot keep. The condition keys below each ship with a seeded
-// row in `condition_rule` (migration 0016) that says which attribute value
-// raises them; adding another means adding its rule in the same migration.
+// promise the UI cannot keep.
+//
+// ★ Every situation below is one the SYSTEM observes about ITSELF: a device that
+// stopped answering, a record pointing at something deleted, a subsystem that is
+// down, the server failing at something it cannot retry. None of them can be
+// expressed as a watch, because none of them has a device event to watch — that
+// is precisely why they live here.
+//
+// The four `condition.*` keys (leak, smoke, CO, freeze) were REMOVED in
+// migration 0020. They were the opposite case: things the world does, reported
+// by a device, which a watch expresses directly and better. See the header note
+// in that migration before re-adding anything of that shape.
 export const SITUATIONS = Object.freeze({
     // Device
     NODE_OFFLINE:             'node.offline',
@@ -109,22 +130,7 @@ export const SITUATIONS = Object.freeze({
     // says nothing about whether a person needs to be told, and wiring the two
     // together is what made every ERROR line email the admins.
     SYSTEM_FAULT:             'system.fault',
-
-    // Condition — the WORLD is wrong, not the system. The only kind that may
-    // reach level 3.
-    CONDITION_LEAK:           'condition.leak',
-    CONDITION_SMOKE:          'condition.smoke',
-    CONDITION_CO:             'condition.co',
-    CONDITION_FREEZE:         'condition.freeze',
 });
-
-/** The situations whose kind is `condition` — the only ones allowed to reach 3. */
-export const CONDITION_SITUATIONS = Object.freeze([
-    SITUATIONS.CONDITION_LEAK,
-    SITUATIONS.CONDITION_SMOKE,
-    SITUATIONS.CONDITION_CO,
-    SITUATIONS.CONDITION_FREEZE,
-]);
 
 // ── Situation detection ─────────────────────────────────────────────────────
 
@@ -195,22 +201,15 @@ export function situationsForRecord(record, targets, nodesOf) {
     return { situations: [...situations], importance: inheritImportance(importances) };
 }
 
-// ── Condition detection ─────────────────────────────────────────────────────
-// A condition is "this attribute of this kind of device currently reads this
-// way". Which readings count is DATA (`condition_rule`), not code: a leak
-// detector and a door sensor both report cluster 69 / attribute 0, so the rule
-// is keyed by endpoint_type_id as well — without it, opening a door would raise
-// a flood emergency.
-//
-// Like every other situation, the result is DERIVED and never stored. There is
-// no "in alarm" column to set and later fail to clear: the condition is true for
-// exactly as long as the attribute reads that way, so a sensor that clears
-// clears the situation with it, and a server restart re-derives the same answer
-// from the same state.
+// ── Value comparison ────────────────────────────────────────────────────────
+// Retained after migration 0020 removed condition detection: this vocabulary is
+// what WATCH SOURCES compare with (Watch._checkCondition delegates here), and it
+// is the reason a user who has learned what `gte` means on a watch never meets a
+// second, subtly different comparison language anywhere else in the product.
 
 /**
- * The one comparison vocabulary, shared by watch sources and condition rules.
- * Mirrored by the CHECK constraint on condition_rule.comparison_operator.
+ * The one comparison vocabulary. Mirrored by the CHECK constraint on
+ * watch_source.comparison_operator.
  */
 export const COMPARISON_OPERATORS = new Set([
     'eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'outside',
@@ -253,48 +252,6 @@ export function matchesCondition(rule, value) {
         }
         default: return false;   // unknown operator matches nothing, never everything
     }
-}
-
-/**
- * Condition situations currently true for one endpoint.
- *
- * @param {object} rules_by_type - { [endpoint_type_id]: rule[] } (see indexConditionRules)
- * @param {object} endpoint      - { endpoint_type_id, protocol? }
- * @param {(cluster_id:number, attribute_id:number) => *} readValue
- * @param {string|null} mode_cid - active mode; a rule with a mode_cid applies only in it
- * @returns {string[]}
- */
-export function conditionSituations(rules_by_type, endpoint, readValue, mode_cid = null) {
-    const rules = rules_by_type?.[endpoint?.endpoint_type_id];
-    if (!rules?.length) return [];
-
-    const situations = new Set();
-    for (const rule of rules) {
-        if (rule.enabled === 0) continue;
-        if (rule.protocol && endpoint.protocol && rule.protocol !== endpoint.protocol) continue;
-        // A rule scoped to a mode is silent in every other mode — that is what
-        // makes "an open door is an intrusion, but only while we're Away"
-        // expressible without a second vocabulary.
-        if (rule.mode_cid && rule.mode_cid !== mode_cid) continue;
-
-        if (matchesCondition(rule, readValue(rule.cluster_id, rule.attribute_id))) {
-            situations.add(rule.situation_key);
-        }
-    }
-    return [...situations];
-}
-
-/**
- * Index condition_rule rows by endpoint_type_id for O(1) lookup per endpoint.
- * Both sides index identically, for the same reason indexPolicy does.
- *
- * @param {object[]} rows
- * @returns {object} { [endpoint_type_id]: rule[] }
- */
-export function indexConditionRules(rows) {
-    const index = {};
-    for (const row of rows || []) (index[row.endpoint_type_id] ??= []).push(row);
-    return index;
 }
 
 // ── Policy index ────────────────────────────────────────────────────────────

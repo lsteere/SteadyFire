@@ -90,7 +90,13 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
         onDiscard: () => setDraft({ ...baselineRef.current }),
     });
 
-    // Situations in the order the server declared them, each with its kind.
+    // Situations in the order the server declared them.
+    //
+    // `kind` is no longer DISPLAYED — since migration 0020 removed the condition
+    // situations every row is 'health', so the column printed one value on every
+    // line and told the reader nothing. It is still READ, because it is what
+    // caps the rungs a row may offer (see `max` below) and what the server's
+    // level-3 guard tests against. Display and enforcement are different jobs.
     const situations = [];
     const kindOf = {};
     for (const r of rows) {
@@ -158,14 +164,7 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
 
                 {situations.map(situation_key => (
                     <div key={situation_key} className="card">
-                        <div className="row gap-sm">
-                            <span className="font-md">{t(`situation.${situation_key}`)}</span>
-                            <span className="font-sm dim ml-auto">
-                                {kindOf[situation_key] === KIND.CONDITION
-                                    ? t('severitypolicy.kind_condition')
-                                    : t('severitypolicy.kind_health')}
-                            </span>
-                        </div>
+                        <div className="font-md">{t(`situation.${situation_key}`)}</div>
                         <div className="font-sm dim ws-normal">{t(`situation.${situation_key}.desc`)}</div>
                         <div className="drawer-divider" />
 
@@ -180,9 +179,8 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
                                 <div key={importance} className="row gap-lg">
                                     {/* grow, not a fixed label column: the radio
                                         groups then end on a common right edge
-                                        without a magic width, and a health row
-                                        (three rungs) lines up with a condition
-                                        row (four). */}
+                                        without a magic width, whatever number of
+                                        rungs a row offers. */}
                                     <span className="dim font-sm grow">
                                         {t(`tier.${importance}_label`)}
                                     </span>

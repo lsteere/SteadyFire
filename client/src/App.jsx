@@ -325,7 +325,6 @@ export default function App() {
     // paints correctly before the socket answers — without it every card would
     // resolve to level 0 for a beat and briefly look healthy.
     const [severityPolicy, setSeverityPolicy] = useState(() => readCache('severityPolicy', []));
-    const [conditionRules, setConditionRules] = useState(() => readCache('conditionRules', []));
     // ids of the most recently created routine/alert/watch/mode, so a picker can
     // auto-link them on return from the corresponding editor.
     const [lastCreatedRoutineId, setLastCreatedRoutineId] = useState(null);
@@ -351,7 +350,6 @@ export default function App() {
     useEffect(() => { writeCache('modes',          modes);          }, [modes]);
     useEffect(() => { writeCache('activeModeCid',  activeModeCid);  }, [activeModeCid]);
     useEffect(() => { writeCache('severityPolicy', severityPolicy); }, [severityPolicy]);
-    useEffect(() => { writeCache('conditionRules', conditionRules); }, [conditionRules]);
 
     // ---- Page stack --------------------------------------------------------
     // Navigation stack + browser-history sync lives in useNavStack. The restore
@@ -509,10 +507,7 @@ export default function App() {
         // every card that depends on it. No entity has to be rebroadcast.
         if (event === EVENTS.SEVERITY_POLICY_CHANGED) {
             send(COMMANDS.SEVERITY_POLICY_GET)
-                .then(result => {
-                    setSeverityPolicy(result.policy || []);
-                    setConditionRules(result.condition_rules || []);
-                })
+                .then(result => setSeverityPolicy(result.policy || []))
                 .catch(() => {});
             return;
         }
@@ -768,10 +763,7 @@ export default function App() {
         // The severity matrix. Without it nothing can colour, so it is fetched
         // with the rest of the boot data rather than lazily.
         send(COMMANDS.SEVERITY_POLICY_GET)
-            .then(result => {
-                setSeverityPolicy(result.policy || []);
-                setConditionRules(result.condition_rules || []);
-            })
+            .then(result => setSeverityPolicy(result.policy || []))
             .catch(() => {});
         send(COMMANDS.ROUTINE_GET_ALL)
             .then(result => setRoutines(result.routines || []))
@@ -1763,7 +1755,7 @@ export default function App() {
         <NotesEventsContext.Provider value={subscribeNotesEvents}>
         <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
         <LabelProvider devices={devices} locations={locations}>
-        <SeverityProvider policy={severityPolicy} conditionRules={conditionRules}>
+        <SeverityProvider policy={severityPolicy}>
             <Header onAdd={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined} />
 
             <ConnectionNotice status={connStatus} />

@@ -621,16 +621,16 @@ export default function HomePage({
                 <>
                     <div className="grid-section-header font-lg row gap-sm">
                         <span>{t('home.current_issues')}</span>
-                        {/* The whole house as one number. `kind` matters as much
-                            as the level: "serious, and blind" is not the same
-                            report as "serious, and looking right at it". */}
+                        {/* The whole house as one number. This used to append
+                            "system issue" when kind was 'health', to separate
+                            "serious, and blind" from "serious, and looking right
+                            at it" — but migration 0020 removed the condition
+                            situations, so every issue is a system issue and the
+                            suffix qualified nothing. */}
                         {homeSeverity.level > 0 && (
                             <span className="row gap-xs ml-auto font-sm severity-text" data-severity={homeSeverity.level}>
                                 <span className="severity-chip" data-severity={homeSeverity.level} />
                                 {t(`severitypolicy.level_${homeSeverity.level}`)}
-                                {homeSeverity.kind === 'health' && (
-                                    <span className="dim">· {t('home.severity_blind')}</span>
-                                )}
                             </span>
                         )}
                     </div>

@@ -23,9 +23,8 @@
 // ============================================================================
 
 import { EVENTS }      from '../../../shared/Shared.js';
-import { log, buildCid, cidName, markReported } from '../../../shared/Utils.js';
+import { log, buildCid, markReported } from '../../../shared/Utils.js';
 import { ENTITY, parseId } from '../../../shared/cid.js';
-import { DEFAULT_IMPORTANCE } from '../../../shared/Severity.js';
 
 // How long a verified command waits for the device's state-change echo before it
 // declares the command unconfirmed. Must stay under the origin-stamp TTL (15s in
@@ -47,13 +46,6 @@ export class DeviceService {
         // Per-service "brightness by time of day" config (Level only).
         this.LEVEL_CURVE_CIDS = {};  // endpoint_cid -> curve_cid (App.Curve library)
         this.STATE_VERIFICATION = {};  // endpoint_cid -> true (opt-in "Layer 3" verify; absent = off)
-
-        // endpoint_cid -> Set(situation_key) as of the last evaluation. Memory
-        // only, and NOT the source of truth for whether a condition holds — that
-        // is always re-derived from live state. This exists solely so the ALERT
-        // is edge-triggered; losing it on restart costs one repeated alarm, which
-        // is the harmless direction.
-        this._activeConditions = new Map();
     }
 
     // ========================================================================
@@ -531,67 +523,7 @@ export class DeviceService {
             attribute_system_name,
         });
 
-        await this._checkConditions(parsed.endpoint_cid);
-
         return { old_value, new_value };
-    }
-
-    /**
-     * Raise an alert for any CONDITION this endpoint has just entered.
-     *
-     * Edge-triggered against the previous evaluation: the situation itself is
-     * derived and stateless (a sensor that clears clears it), but the ALERT must
-     * fire on the transition, or a detector sitting in alarm would re-announce
-     * itself on every report. Nothing here is persisted — a restart re-derives
-     * the situation, and a still-active alarm announces once more, which is the
-     * right side to err on for a leak.
-     *
-     * Failures are logged and swallowed: a condition alert must never be able to
-     * break the state-update path that carries every device report.
-     *
-     * @param {string} endpoint_cid
-     */
-    async _checkConditions(endpoint_cid) {
-        if (!endpoint_cid || !this.app.Severity) return;
-
-        try {
-            const active = new Set(await this.app.Severity.conditionsForEndpoint(endpoint_cid));
-            const before = this._activeConditions.get(endpoint_cid) ?? new Set();
-
-            if (active.size === 0) this._activeConditions.delete(endpoint_cid);
-            else                   this._activeConditions.set(endpoint_cid, active);
-
-            const entered = [...active].filter(s => !before.has(s));
-            if (entered.length === 0) return;
-
-            const { node_cid } = parseId(endpoint_cid);
-            const node_row = await this.app.Database.get(
-                `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
-            const importance = node_row?.importance ?? DEFAULT_IMPORTANCE;
-            const name       = await cidName(this.app, endpoint_cid);
-
-            for (const situation_key of entered) {
-                log(this.app, 'WARN', 'DeviceService._checkConditions',
-                    `Condition ${situation_key} detected at ${endpoint_cid}`);
-
-                this.app.EventLog?.record({
-                    event_type:   'condition',
-                    source:       'device',
-                    initiated_by: 'device',
-                    target_cid:   endpoint_cid,
-                    new_value:    situation_key,
-                });
-
-                await this.app.Notification?.fireCondition(situation_key, importance, {
-                    source_device_name: name,
-                    node_cid,
-                    endpoint_cid,
-                });
-            }
-        } catch (error) {
-            log(this.app, 'ERROR', 'DeviceService._checkConditions',
-                `Condition check failed for ${endpoint_cid}`, error);
-        }
     }
 
     // ========================================================================

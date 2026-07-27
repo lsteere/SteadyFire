@@ -344,9 +344,11 @@ function _emitLog(app, level, category, timestamp, message, dataStr, data) {
     //                               HealthMonitor, once per transition)
     //   Notification.fireFault      the server hit something unrecoverable
     //   Notification.fireOffline    a device went offline / came back
-    //   Notification.fireCondition  a sensor says the world is wrong
-    // All four resolve severity from the matrix and gate channels through
+    // All three resolve severity from the matrix and gate channels through
     // config.severity_routing, so loudness is one question asked in one place.
+    // (fireCondition was the fourth until migration 0020 removed condition
+    // detection — a leak or a smoke alarm is now a WATCH, which can also act on
+    // it rather than only announcing it.)
     //
     // Everything logged here still reaches system_log, which is where developer
     // diagnostics belong; the admin log viewer is their surface, not email.

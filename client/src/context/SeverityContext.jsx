@@ -31,8 +31,6 @@ import {
     indexPolicy,
     severityOf,
     situationsForNode,
-    conditionSituations,
-    indexConditionRules,
     resolveImportance,
     rollup as rollupLevels,
     LEVEL,
@@ -43,17 +41,14 @@ const SeverityContext = createContext(null);
 
 const NOMINAL = Object.freeze({ level: LEVEL.NOMINAL, kind: null, situation_key: null });
 
-export function SeverityProvider({ policy = [], conditionRules = [], children }) {
+export function SeverityProvider({ policy = [], children }) {
     // Re-index only when the rows actually change. The signature is cheap
     // because the matrix is small (one row per situation × importance) and
     // changes only when somebody edits it in dev tools.
     const sig = policy.map(r => `${r.situation_key}~${r.importance}~${r.level}~${r.kind}`).join('|');
-    const ruleSig = conditionRules.map(r =>
-        `${r.endpoint_type_id}~${r.cluster_id}~${r.attribute_id}~${r.internal_value}~${r.situation_key}`).join('|');
 
     const value = useMemo(() => {
         const index = indexPolicy(policy);
-        const rules = indexConditionRules(conditionRules);
 
         function of(situations, importance) {
             return severityOf(situations, importance, index);
@@ -84,25 +79,8 @@ export function SeverityProvider({ policy = [], conditionRules = [], children })
                 const { situations, importance, reasonKey } = recordSituations(record, devices, routines);
                 return { ...of(situations, importance), reasonKey };
             },
-
-            // A SERVICE (endpoint): health from its node, plus any CONDITION its
-            // current attribute values satisfy. Conditions are the only way to
-            // reach level 3, and they resolve here — from state the client
-            // already holds — for the same reason everything else does: the wire
-            // carries facts, and a rule edit becomes a re-render.
-            //
-            // `readValue(cluster_id, attribute_id)` is supplied by the caller
-            // because only it knows how its slice of cluster state is shaped.
-            forService(endpoint, node, readValue, mode_cid = null) {
-                if (!endpoint) return NOMINAL;
-                const situations = [
-                    ...situationsForNode(node),
-                    ...conditionSituations(rules, endpoint, readValue, mode_cid),
-                ];
-                return of(situations, resolveImportance(node, mode_cid, null));
-            },
         };
-    }, [sig, ruleSig]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
 
     return <SeverityContext.Provider value={value}>{children}</SeverityContext.Provider>;
 }

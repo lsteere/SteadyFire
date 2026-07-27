@@ -50,16 +50,6 @@ export function severityHandlers(app) {
                 // data so the client never hardcodes a second copy of either.
                 situations:  Object.values(SITUATIONS),
                 importances: Object.values(IMPORTANCE),
-                // Condition rules ride along with the matrix because the client
-                // needs both to colour a sensor that is currently in alarm, and
-                // fetching them together means one boot round-trip and no window
-                // where a client holds one without the other.
-                condition_rules: await app.Database.all(
-                    `SELECT endpoint_type_id, protocol, cluster_id, attribute_id,
-                            comparison_operator, internal_value, threshold_value,
-                            situation_key, mode_cid, enabled
-                       FROM condition_rule WHERE enabled = 1`
-                ).catch(() => []),
             };
         },
 
