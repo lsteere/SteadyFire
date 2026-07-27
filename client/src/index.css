@@ -201,21 +201,21 @@
     --severity-0-pip:    var(--palette-sage);
     --severity-0-ink:    var(--status-ink-dark);
 
-    /* Level 1 carries NO fill. A 12% tint over a dark surface composites to
-       rgb(56,46,29) — a muddy brown nobody can name as amber, and the first
-       thing a reader who can't use the red/green axis calls it is "dark red",
-       which is the level ABOVE it. A faint fill cannot carry a hue, so it is
-       not asked to: the card body stays --surface and the border does the
-       work. What separates 1 from 2 is then PRESENCE of fill, not its colour. */
-    --severity-1-bg:     var(--surface);
+    /* ★ Levels 1 and 2 have NO -bg token, deliberately. They tint the BORDER
+       and nothing else, so a card or page at either level keeps whatever
+       background it already had. Two separate failures got us here:
+         · A faint fill cannot carry a hue. 12% amber over a dark surface is
+           rgb(56,46,29) — a muddy brown, and the first thing a reader who
+           can't use the red/green axis calls it is "dark red", i.e. the level
+           ABOVE it. More opacity moves that confusion, it doesn't remove it.
+         · Filling with --surface instead painted the fullscreen PAGE the same
+           colour as the cards sitting on it, and the whole screen merged.
+       No token is left behind for either: a defined -bg is an invitation to
+       reintroduce a fill, which is how both bugs happened. */
     --severity-1-border: var(--palette-amber-vivid-edge);
     --severity-1-pip:    var(--palette-amber-vivid);
     --severity-1-ink:    var(--status-ink-dark);
 
-    /* Level 2 fills hard enough to be named. 28% over the surface reads as a
-       deliberate red block next to an unfilled level-1 card; the old 14% did
-       not, which is how the two collapsed into one appearance. */
-    --severity-2-bg:     color-mix(in srgb, var(--palette-red-vivid) 28%, var(--surface));
     --severity-2-border: var(--palette-red-vivid-edge);
     --severity-2-pip:    var(--palette-red-vivid);
     --severity-2-ink:    var(--text-on-accent);
@@ -1174,44 +1174,36 @@ header h1 {
    about the device) and "something is wrong" (a judgement about it). The old
    code conflated those into a grey tint.
 
-   1 and 2 are washes over the card's own background; 3 is the only SOLID fill
-   in the product, so emergency is separated from serious by weight and not by
-   hue alone. */
-/* ★ The border WIDTH is the ramp. .card ships border: 0px, so for a long time
-   these rules set a border-colour onto an edge that was never painted — the
-   whole 55%-opacity half of the signal was dead code, leaving a ~12% wash as
-   the only thing on screen. Width is set here (not on .card) so an untinted
-   card keeps its borderless look; box-sizing: border-box means none of this
-   changes a card's footprint.
-   .card-layout is deliberately NOT given a border: when a service card carries
-   its own tint it sits INSIDE a .card carrying the same one, and two nested
-   borders read as a box in a box. It still takes the background. */
-/* 2px, not 1px: with no fill behind it the border is the ENTIRE signal at this
-   level, so it has to be visible while scanning a page of sixty cards. */
+   ★ 1 and 2 tint the BORDER ONLY and never touch the background — the card
+   and the page keep the colours they already had. 3 is the only SOLID fill in
+   the product, so emergency is separated from serious by area, not by hue.
+
+   The ramp is therefore BORDER WEIGHT: none / 2px / 4px / solid fill. .card
+   ships `border: 0px`, so width is set here rather than there — an untinted
+   card keeps its borderless look, and box-sizing: border-box means none of
+   this changes a card's footprint. (For a long time these rules set only a
+   border-COLOUR, onto an edge that was never painted; the whole 55%-opacity
+   half of the signal was dead code.)
+
+   2px vs 4px is a deliberate doubling. Now that neither level fills, width is
+   the only non-hue channel left between them, so it has to be obvious rather
+   than a one-pixel nuance.
+
+   .card-layout is left out on purpose: when a service card carries its own
+   tint it sits INSIDE a .card carrying the same one, and two concentric
+   borders read as a box in a box. The outer border speaks for both. */
 .card[data-severity="1"],
 .drawer-container--fullscreen[data-severity="1"] {
     border-style: solid;
     border-width: 2px;
-}
-.card[data-severity="1"],
-.drawer-container--fullscreen[data-severity="1"],
-.card-layout[data-severity="1"] {
     border-color: var(--severity-1-border);
-    --card-bg:    var(--severity-1-bg);
-    background:   var(--card-bg);
 }
 
 .card[data-severity="2"],
 .drawer-container--fullscreen[data-severity="2"] {
     border-style: solid;
-    border-width: 3px;
-}
-.card[data-severity="2"],
-.drawer-container--fullscreen[data-severity="2"],
-.card-layout[data-severity="2"] {
+    border-width: 4px;
     border-color: var(--severity-2-border);
-    --card-bg:    var(--severity-2-bg);
-    background:   var(--card-bg);
 }
 
 /* Emergency — solid, high contrast, and the only place this red appears on a
