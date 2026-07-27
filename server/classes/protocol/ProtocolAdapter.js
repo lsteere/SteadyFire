@@ -33,6 +33,10 @@
 // Lifecycle interface:
 //   connect() / disconnect() / isConnected() / getFabric()
 //
+// Connection recovery — concrete here, NOT reimplemented per protocol:
+//   connectWithRetry()   what startup calls; retries until the link comes up
+//   _scheduleReconnect() / _cancelReconnect()
+//
 // All unimplemented methods throw immediately so integration gaps surface at
 // startup rather than silently producing wrong results at runtime.
 // ============================================================================
@@ -225,6 +229,79 @@ export class ProtocolAdapter {
      */
     getFabric() {
         throw new Error(`${this.constructor.name}.getFabric() not implemented`);
+    }
+
+    // ========================================================================
+    // CONNECTION RECOVERY (concrete — inherited by all adapters)
+    // ========================================================================
+    // Every adapter talks to something that can be absent when the server
+    // starts: a local matterjs-server that hasn't finished booting, a cloud API
+    // behind an internet link that comes up minutes after the Pi does. An
+    // adapter that gives up after its one startup attempt stays dead until a
+    // human restarts the server — the exact failure a power cut produces, since
+    // the Pi always wins the race against the modem.
+    //
+    // So the retry loop lives here, not in each adapter: a protocol cannot
+    // forget to implement what it inherits.
+
+    static RECONNECT_DELAY_MS = 5_000;
+
+    /**
+     * Connect, and keep retrying in the background for as long as it takes.
+     * This is what startup should call — plain connect() is a single attempt.
+     *
+     * A failure still rejects, so the caller can report that this boot didn't
+     * come up with the adapter live. By then the retry loop is armed, so that
+     * log line describes a delay, not a permanent loss.
+     *
+     * @returns {Promise<string>} fabric_cid, if the first attempt succeeds
+     */
+    async connectWithRetry() {
+        try {
+            return await this.connect();
+        } catch (error) {
+            this._scheduleReconnect(error?.message);
+            throw error;
+        }
+    }
+
+    /**
+     * Arm one deferred connect() attempt.
+     *
+     * Idempotent on purpose. An adapter can notice the same outage through two
+     * channels at once — a socket 'close' event AND a rejected connect() — and
+     * the second call must not stack a second loop. Whoever gets here first
+     * owns the timer; everyone else is a no-op.
+     *
+     * A retry that fails re-arms itself, so the loop outlives an outage of any
+     * length rather than quietly stopping after one more try.
+     *
+     * @param {string|null} reason - what prompted the retry, for the log line
+     */
+    _scheduleReconnect(reason = null) {
+        if (this._disconnecting)  return;   // deliberate shutdown, not a fault
+        if (this._reconnectTimer) return;   // already armed
+
+        const delayMs = this.constructor.RECONNECT_DELAY_MS;
+        log(this.app, 'INFO', `${this.protocol}.scheduleReconnect`,
+            `Reconnecting in ${delayMs / 1000}s${reason ? ` — ${reason}` : ''}`);
+
+        this._reconnectTimer = setTimeout(() => {
+            this._reconnectTimer = null;
+            if (this._disconnecting) return;
+            this.connect().catch(error => this._scheduleReconnect(error?.message));
+        }, delayMs);
+    }
+
+    /**
+     * Cancel any armed retry — on a successful connect, and on disconnect() so
+     * shutdown is final and a pending timer can't resurrect the connection.
+     */
+    _cancelReconnect() {
+        if (this._reconnectTimer) {
+            clearTimeout(this._reconnectTimer);
+            this._reconnectTimer = null;
+        }
     }
 
     // ========================================================================

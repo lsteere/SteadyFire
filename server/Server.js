@@ -360,10 +360,10 @@ class AutoServer {
                     // which resolves each hold's on/off cluster from that index.
                     // Bounded by CONNECT_TIMEOUT_MS: a hung matterjs-server fails
                     // this in ~10s (not a full command-timeout), so boot proceeds.
-                    await this.Matter.connect();
+                    await this.Matter.connectWithRetry();
                 } catch (error) {
                     // matterjs-server being down must not take down the server —
-                    // the adapter's close handler arms the reconnect loop, and
+                    // connectWithRetry() has already armed the reconnect loop, and
                     // onConnected syncs everything once it comes up. WARN (not
                     // ERROR) because a retry that is expected to happen is not a
                     // failure; connect() already logged the underlying error.
@@ -383,10 +383,14 @@ class AutoServer {
                     onConnected: () => this.SyncService.syncAdapter(this.YoLink),
                 });
                 try {
-                    await this.YoLink.connect();
+                    await this.YoLink.connectWithRetry();
                 } catch (error) {
                     // A YoLink outage must not take down the server or Matter.
-                    this.log('ERROR', 'Server', `YoLink adapter failed to connect: ${error.message}`);
+                    // Reaching the cloud needs the internet, which after a power
+                    // cut comes up well behind the Pi — so this is the EXPECTED
+                    // boot outcome, not a failure. connectWithRetry() has armed
+                    // the loop; it reconnects on its own once the link returns.
+                    this.log('WARN', 'Server', `YoLink adapter not yet connected (will keep retrying): ${error.message}`);
                 }
             }
 

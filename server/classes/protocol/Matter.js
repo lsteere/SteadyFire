@@ -69,7 +69,8 @@ export class Matter extends ProtocolAdapter {
     static CONNECT_TIMEOUT_MS = 10000;   // WS handshake to a local matterjs-server — must fail
                                          // fast so a hung server doesn't stall each reconnect
                                          // (or boot) for a full command-timeout cycle.
-    static RECONNECT_DELAY_MS = 5000;
+    // RECONNECT_DELAY_MS and the reconnect loop itself are inherited from
+    // ProtocolAdapter — every protocol retries a missing server the same way.
 
     // OTBR (Thread border router) systemd service — a Matter/Thread transport
     // detail, so reachability checks for it live in this adapter.
@@ -187,10 +188,7 @@ export class Matter extends ProtocolAdapter {
                 log(this.app, 'INFO', 'Matter.connect', 'Connected successfully');
                 this._connected = 1;
 
-                if (this._reconnectTimer) {
-                    clearTimeout(this._reconnectTimer);
-                    this._reconnectTimer = null;
-                }
+                this._cancelReconnect();
 
                 try {
                     const Server_Info = await this.sendCommand('server_info');
@@ -234,30 +232,14 @@ export class Matter extends ProtocolAdapter {
                 log(this.app, 'WARN', 'Matter.connect', 'Disconnected');
                 this._connected = 0;
                 this.app.broadcastEvent(EVENTS.ADAPTER_DISCONNECTED, { protocol: this.protocol });
-                if (!this._disconnecting) this._scheduleReconnect();
+                this._scheduleReconnect('connection closed');
             });
         });
     }
 
-    _scheduleReconnect() {
-        if (this._reconnectTimer) return;
-
-        const delaySec = this.constructor.RECONNECT_DELAY_MS / 1000;
-        log(this.app, 'INFO', 'Matter.scheduleReconnect', `Reconnecting in ${delaySec}s...`);
-
-        this._reconnectTimer = setTimeout(() => {
-            this._reconnectTimer = null;
-            this.connect().catch(() => {});
-        }, this.constructor.RECONNECT_DELAY_MS);
-    }
-
     async disconnect() {
         this._disconnecting = 1;
-
-        if (this._reconnectTimer) {
-            clearTimeout(this._reconnectTimer);
-            this._reconnectTimer = null;
-        }
+        this._cancelReconnect();
 
         this._pendingRequests.forEach((request) => {
             request.reject(new Error('Connection closing'));

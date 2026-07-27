@@ -81,7 +81,9 @@ export class YoLink extends ProtocolAdapter {
     static TOKEN_REFRESH_MARGIN_MS = 60_000;   // refresh this long before expiry
     static REQUEST_TIMEOUT_MS      = 15_000;
     static PING_TIMEOUT_MS         = 8_000;
-    static RECONNECT_DELAY_MS      = 5_000;
+    // RECONNECT_DELAY_MS is inherited from ProtocolAdapter, which also owns the
+    // retry loop. Reused below as mqtt.js's own reconnectPeriod so the broker
+    // leg and the auth leg back off at the same cadence.
     // Transient command failures worth a brief backoff + a couple retries:
     //   020104 "Device is busy"          — a command landed mid-operation
     //   000201 "Cannot connect to the device" — cloud momentarily couldn't reach it
@@ -170,6 +172,7 @@ export class YoLink extends ProtocolAdapter {
         this._token        = null;
         this._refreshTimer = null;
         this._mqtt         = null;
+        this._reconnectTimer = null;  // armed by the inherited reconnect loop
         this._disconnecting = 0;
         this._connectedFired = 0;     // guards the one-time post-connect sync
 
@@ -228,6 +231,10 @@ export class YoLink extends ProtocolAdapter {
 
         await this._connectMqtt();
 
+        // Fully up — retire any retry armed by an earlier failed attempt so it
+        // can't fire later and needlessly rebuild a healthy session.
+        this._cancelReconnect();
+
         await this._fireConnected();
 
         return this.Fabric.fabric_cid;
@@ -254,6 +261,7 @@ export class YoLink extends ProtocolAdapter {
 
     async disconnect() {
         this._disconnecting = 1;
+        this._cancelReconnect();
         if (this._refreshTimer) { clearTimeout(this._refreshTimer); this._refreshTimer = null; }
         if (this._mqtt) {
             await new Promise(resolve => this._mqtt.end(false, {}, resolve));
