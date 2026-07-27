@@ -168,6 +168,16 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'delete',   accepts: ['kit'],
       note: 'membership of a removed kit' },
 
+    // ---- condition detection ----------------------------------------------
+    // A rule scoped to a mode is MEANINGLESS without it, and null_out would be
+    // actively dangerous here: clearing mode_cid means "applies in every mode",
+    // so deleting a mode would silently WIDEN a rule written for one situation
+    // into one that fires in all of them. Deleting the rule with its mode is the
+    // only reading that cannot surprise anyone.
+    { table: 'condition_rule', column: 'mode_cid', keys: ['condition_rule_id'],
+      policy: 'delete',   accepts: ['mode'],
+      note: 'rule scoped to a removed mode' },
+
     // ---- user state -------------------------------------------------------
     { table: 'user_favorites', column: 'cid', keys: ['user_id', 'cid'],
       policy: 'delete',   accepts: ['device', 'group', 'kit', 'routine'],
