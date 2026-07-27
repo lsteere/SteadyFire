@@ -58,6 +58,16 @@ export class HealthMonitor {
     // rollup: without it a dead border router leaves every Thread device dark
     // while the home badge still reads nominal.
     //
+    // ★ Since migration 0018, importance decides whether an outage SPEAKS.
+    // subsystem.down resolves critical → 2 (audio + email, bypasses quiet
+    // hours) and non_critical → 1 (email + in-app, quiet hours honoured). The
+    // line is drawn where it is because of the note above: audio exists for the
+    // outages that stop email from being delivered at all. network and
+    // border_router are those; matter and yolink are not. Promoting one of
+    // these to critical is therefore a decision to announce it out loud at 3am
+    // — the levels are policy, so retune the severity_policy row instead if
+    // that is not what you meant.
+    //
     // matter and yolink are `alerting` because this is now the ONLY path that
     // tells anyone their link died. They used to be status-only while the retry
     // loops behind them raised an alert per failed attempt through the logger —
