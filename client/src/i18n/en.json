@@ -1070,7 +1070,7 @@
   "devicecatalog.flag.display_in_ui": "Show as info badge",
   "tier.benign_label": "Low",
   "tier.benign_desc": "Rarely matters. Problems with this device stay quiet and out of Current Issues — a lamp on a wall switch, say.",
-  "tier.non_critical_label": "Normal",
+  "tier.non_critical_label": "High",
   "tier.non_critical_desc": "The default. Worth a heads-up when something is wrong.",
   "tier.critical_label": "Critical",
   "tier.critical_desc": "Important. Problems here are raised loudly, and anything that depends on this device inherits that importance.",
