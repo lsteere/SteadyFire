@@ -619,9 +619,9 @@ export class Matter extends ProtocolAdapter {
                 attribute_path: `0/${Matter.CLUSTER.BASIC_INFO}/0`
             }, { quiet: true });
             return true;
-        } catch (error) {
-            log(this.app, 'WARN', 'Matter.pingNode',
-                `Node ${node_id} did not respond: ${error.message}`);
+        } catch {
+            // Deliberately silent — see the pingNode contract in
+            // ProtocolAdapter: only the caller knows whether a failure is news.
             return false;
         }
     }

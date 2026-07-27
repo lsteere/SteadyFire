@@ -174,8 +174,12 @@ export class SyncService {
             return;
         }
 
+        // Name the nodes here rather than logging one line per failed ping: the
+        // cids are scrubbed to device names on the way out, so this single line
+        // says more than the per-node warnings it replaces.
         log(this.App, 'WARN', 'SyncService.verifyOnlineNodes',
-            `${failed.length} node(s) did not respond — will retry up to ${VERIFY_MAX_ATTEMPTS - 1} more time(s) every ${VERIFY_INTERVAL_MS / 1000}s`);
+            `${failed.length} node(s) did not respond — will retry up to ${VERIFY_MAX_ATTEMPTS - 1} more time(s) ` +
+            `every ${VERIFY_INTERVAL_MS / 1000}s: ${failed.map(r => r.node_cid).join(', ')}`);
 
         for (const row of failed) {
             this._pendingVerification.set(row.node_cid, {

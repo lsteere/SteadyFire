@@ -906,8 +906,9 @@ export class YoLink extends ProtocolAdapter {
         try {
             await this._readRawState(node_id, YoLink.PING_TIMEOUT_MS);
             return true;
-        } catch (err) {
-            log(this.app, 'WARN', 'YoLink.pingNode', `Device ${node_id} did not respond: ${err.message}`);
+        } catch {
+            // Deliberately silent — see the pingNode contract in
+            // ProtocolAdapter: only the caller knows whether a failure is news.
             return false;
         }
     }

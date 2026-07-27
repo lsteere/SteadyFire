@@ -370,7 +370,17 @@ export class ProtocolAdapter {
      * Returns true if the node responds, false if the read fails or times out.
      *
      * Called by SyncService.verifyOnlineNodes() on every startup to detect
-     * broken sessions (e.g. after a power outage or protocol server restart).
+     * broken sessions (e.g. after a power outage or protocol server restart),
+     * and by recheckOfflineNodes() on a timer to notice a node coming back.
+     *
+     * ★ MUST NOT LOG THE FAILURE. Return false and stay quiet. Whether a failed
+     * ping is news depends entirely on what the caller already believes:
+     * verifyOnlineNodes pings nodes it thinks are UP, so silence is news;
+     * recheckOfflineNodes pings nodes it knows are DOWN, so failure is the
+     * expected answer and logging it means one line per node per interval,
+     * forever, for a state nobody has changed their mind about. The probe
+     * cannot tell those apart — the caller always can, and every caller already
+     * branches on the result and logs the transition itself.
      *
      * @param {number} node_id
      * @returns {Promise<boolean>}
