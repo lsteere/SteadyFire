@@ -1185,14 +1185,24 @@ header h1 {
 
 /* Small level swatch — names a level in config UI where there is no card to
    tint. Size steps up with the level so the ramp is legible without relying on
-   hue, matching how the card fills gain weight. */
+   hue, matching how the card fills gain weight.
+   ★ Size alone was not enough. --severity-2-pip and --severity-3-pip are the
+   SAME red by design (the hue says "bad"; it is not the hue's job to say how
+   bad), which left Serious and Emergency separated by 3px of diameter and
+   nothing else — indistinguishable, and worse than useless to anyone reading
+   by lightness rather than hue. So the chip now speaks the card's own
+   language: 2 is an OUTLINE the way a level-2 card is a wash, 3 is a SOLID
+   fill the way a level-3 card is the only solid one. Outline-vs-filled is a
+   shape difference, so it survives greyscale and any colour vision.
+   Relies on the global border-box reset — without it the 2px border would
+   push the ring OUTSIDE its 11px box and make Serious the larger of the two. */
 .severity-chip {
     display: inline-block;
     border-radius: 50%;
     flex: none;
 }
 .severity-chip[data-severity="1"] { width: 8px;  height: 8px;  background: var(--severity-1-pip); }
-.severity-chip[data-severity="2"] { width: 11px; height: 11px; background: var(--severity-2-pip); }
+.severity-chip[data-severity="2"] { width: 11px; height: 11px; border: 2px solid var(--severity-2-pip); }
 .severity-chip[data-severity="3"] { width: 14px; height: 14px; background: var(--severity-3-pip); }
 
 .card-body {
