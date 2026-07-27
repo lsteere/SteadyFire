@@ -404,7 +404,8 @@
 .shrink-0 { flex-shrink: 0; }
 .w-full   { width: 100%; }
 .pointer  { cursor: pointer; }
-.ws-normal{ white-space: normal; }   /* re-enable wrapping inside a nowrap ancestor */
+/* .ws-normal lives with the late overrides near the end of this file — see the
+   note there for why it cannot be declared here. */
 
 /* ============================================================
    SPACING UTILITIES
@@ -1949,6 +1950,16 @@ textarea:focus { border-color: var(--accent); }
 .text-accent  { color: var(--accent); }
 .text-success { color: var(--success); }
 .text-amber   { color: var(--palette-amber); }
+
+/* Re-enable wrapping inside a nowrap ancestor — the prose block reused inside a
+   single-line row (.drawer-item, .row, a card header).
+   ★ Declared HERE, not up with the flex-child helpers where it reads like it
+   belongs. Every class that sets white-space: nowrap is a single class selector
+   too, so specificity is a tie and SOURCE ORDER decides. Declared early, this
+   lost to .drawer-item silently — the markup said "wrap" and roughly fifteen
+   config-page hints ran off the right edge anyway, with nothing to grep for. A
+   utility whose whole job is to override a component class has to outlive it. */
+.ws-normal    { white-space: normal; }
 
 /* ── Member-count badge on a group-of-services card icon ── */
 /* Inline amber count pill shown after a name (todo cards, location cards). */

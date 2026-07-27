@@ -392,17 +392,21 @@ function _watchRunsAllDisabled(record) {
 // half-built watch ended up the same shade of red as a dead water-main valve.
 //
 // The ways a record can be wrong:
-//   • structural (record.not_configured) — does nothing: a saved watch with no
-//     sources (isn't watching anything) or no routine/alert attached (fires,
-//     runs nothing), or a saved routine with no actions. Derived purely from the
-//     record's own composition, so it self-heals the moment content is added.
+//   • does nothing (record.not_configured) — reached two ways. STRUCTURAL: a
+//     saved watch with no sources (isn't watching anything) or no routine/alert
+//     attached (fires, runs nothing), or a saved routine with no actions.
+//     INERT: enabled and structurally complete, yet every one of its parts was
+//     individually switched off, so the engine skips each at fire time. Both
+//     self-heal the moment content is added or switched back on. A record
+//     disabled as a WHOLE is excluded: that is deliberate, and already shown.
 //   • broken (target.unavailable / record.dangling) — see brokenSituations();
 //     offline and deleted are separated there because they need different fixes.
-//   • inert (record.inert) — enabled, structurally complete, and still does
-//     nothing because every one of its parts was individually switched off. The
-//     engine skips each at fire time, so the record reads as live while being as
-//     dead as the structural case. A record disabled as a WHOLE is excluded:
-//     that is deliberate, and already shown.
+//
+// Structural and inert share ONE situation key because they are the same fact —
+// live, no effect — and the matrix priced them identically at every importance
+// (see the note on SITUATIONS.RECORD_NOT_CONFIGURED). What they do not share is
+// the reason line, which stays specific: "add a condition" and "every condition
+// is disabled" are different repairs.
 //
 // Precedence for the REASON LINE is structural → broken → inert ("add content"
 // and "a device vanished" are both wrong in a way inert isn't, so they claim the
@@ -413,12 +417,12 @@ function _watchRunsAllDisabled(record) {
 export function recordSituations(record, devices, routines) {
     if (record.watch_cid) {
         const sourceCount = record.source_count ?? (record.sources || []).length;
-        if (sourceCount === 0) return _notConfigured('watch.broken_no_source');
+        if (sourceCount === 0) return _doesNothing('watch.broken_no_source');
         const actionCount = record.routine_count ?? (record.routines || []).length;
-        if (actionCount === 0) return _notConfigured('watch.broken_no_routine');
+        if (actionCount === 0) return _doesNothing('watch.broken_no_routine');
     } else if (record.routine_cid) {
         const actionCount = record.action_count ?? (record.actions || []).length;
-        if (actionCount === 0) return _notConfigured('cardroutine.broken_no_action');
+        if (actionCount === 0) return _doesNothing('cardroutine.broken_no_action');
     }
 
     const broken = brokenSituations(record, devices, routines);
@@ -431,25 +435,21 @@ export function recordSituations(record, devices, routines) {
 
     if (record.enabled !== 0) {
         if (record.watch_cid) {
-            if (_allDisabled(record.sources))  return _inert('watch.inert_sources');
-            if (_watchRunsAllDisabled(record)) return _inert('watch.inert_routines');
+            if (_allDisabled(record.sources))  return _doesNothing('watch.inert_sources');
+            if (_watchRunsAllDisabled(record)) return _doesNothing('watch.inert_routines');
         } else if (record.routine_cid && _allDisabled(record.actions)) {
-            return _inert('cardroutine.inert_actions');
+            return _doesNothing('cardroutine.inert_actions');
         }
     }
 
     return { situations: [], importance: DEFAULT_IMPORTANCE, reasonKey: null };
 }
 
-// The structural and inert cases carry no referenced device to inherit from, so
-// they resolve at the default importance. That is the honest answer: a watch
-// with no sources references nothing, so there is nothing to be as important as.
-function _notConfigured(reasonKey) {
+// A record that does nothing carries no referenced device to inherit from, so it
+// resolves at the default importance. That is the honest answer: a watch with no
+// sources references nothing, so there is nothing for it to be as important as.
+function _doesNothing(reasonKey) {
     return { situations: [SITUATIONS.RECORD_NOT_CONFIGURED], importance: DEFAULT_IMPORTANCE, reasonKey };
-}
-
-function _inert(reasonKey) {
-    return { situations: [SITUATIONS.RECORD_INERT], importance: DEFAULT_IMPORTANCE, reasonKey };
 }
 
 // ----------------------------------------------------------------------------

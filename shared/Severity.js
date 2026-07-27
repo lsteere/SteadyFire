@@ -87,8 +87,15 @@ export const SITUATIONS = Object.freeze({
 
     // Watch / routine
     TARGET_UNAVAILABLE:       'target.unavailable',      // references something offline — BLIND
-    RECORD_NOT_CONFIGURED:    'record.not_configured',   // structurally does nothing
-    RECORD_INERT:             'record.inert',            // complete, but every part switched off
+    // Covers BOTH ways a record can do nothing: structurally empty (no sources,
+    // nothing to run, no actions) and inert (complete, but every part switched
+    // off individually). These were two keys until migration 0019; they carried
+    // identical levels at every importance, because to whoever tunes this table
+    // they ask the same question — how bad is a record that is live and has no
+    // effect. The DISTINCTION survives where it is useful, in the reason line
+    // the card shows (watch.inert_sources vs watch.broken_no_source): one
+    // tunable, several explanations.
+    RECORD_NOT_CONFIGURED:    'record.not_configured',   // live, but does nothing
     RECORD_DANGLING:          'record.dangling',         // references something DELETED
 
     // Infrastructure

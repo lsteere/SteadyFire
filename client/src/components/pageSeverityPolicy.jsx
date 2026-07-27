@@ -48,6 +48,10 @@ import { useT }     from '../context/I18nContext.jsx';
 
 const _cellKey = (situation_key, importance) => `${situation_key}|${importance}`;
 
+// The scale, ascending — derived from LEVEL so adding a rung never needs a
+// literal [0, 1, 2, 3] updated in two places here.
+const LEVELS = Object.values(LEVEL).sort((a, b) => a - b);
+
 export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, active, showToast }) {
     const { t } = useT();
 
@@ -138,6 +142,20 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
                     {t('severitypolicy.hint')}
                 </div>
 
+                {/* Level legend. The cells below are numbered rather than named:
+                    "Emergency" next to a radio, four across, does not survive a
+                    phone. The names are not lost, they are stated once here —
+                    read from the same level_* keys the cells used to render, so
+                    there is still exactly one place a level is named. */}
+                <div className="row wrap gap-lg px-md py-sm font-sm dim">
+                    {LEVELS.map(l => (
+                        <span key={l} className="row gap-xs">
+                            {l > 0 && <span className="severity-chip" data-severity={l} />}
+                            <span>{l} {t(`severitypolicy.level_${l}`)}</span>
+                        </span>
+                    ))}
+                </div>
+
                 {situations.map(situation_key => (
                     <div key={situation_key} className="card">
                         <div className="row gap-sm">
@@ -160,11 +178,16 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
                                 : LEVEL.SERIOUS;
                             return (
                                 <div key={importance} className="row gap-lg">
-                                    <span className="dim font-sm" style={{ width: 90 }}>
+                                    {/* grow, not a fixed label column: the radio
+                                        groups then end on a common right edge
+                                        without a magic width, and a health row
+                                        (three rungs) lines up with a condition
+                                        row (four). */}
+                                    <span className="dim font-sm grow">
                                         {t(`tier.${importance}_label`)}
                                     </span>
-                                    <span className="row gap-sm">
-                                        {[0, 1, 2, 3].filter(l => l <= max).map(l => (
+                                    <span className="row gap-sm shrink-0">
+                                        {LEVELS.filter(l => l <= max).map(l => (
                                             <label key={l} className="row gap-xs">
                                                 <input
                                                     type="radio"
@@ -173,7 +196,7 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
                                                     onChange={() => setCell(situation_key, importance, l)}
                                                 />
                                                 {l > 0 && <span className="severity-chip" data-severity={l} />}
-                                                <span className="font-sm">{t(`severitypolicy.level_${l}`)}</span>
+                                                <span className="font-sm">{l}</span>
                                             </label>
                                         ))}
                                     </span>
