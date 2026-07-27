@@ -209,7 +209,7 @@ export function notificationHandlers(app) {
         [COMMANDS.ALERT_DELETE]: async (params, user) => {
             requireParams(params, ['alert_id']);
             // System alert packages are wired to stable keys (node.offline,
-            // system.error, …) — deleting one would cascade away its actions
+            // system.fault, …) — deleting one would cascade away its actions
             // and permanently silence that event.
             const sys = await app.Database.get(
                 `SELECT 1 FROM alert_ WHERE alert_id = ? AND system_key IS NOT NULL`,

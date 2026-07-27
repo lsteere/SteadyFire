@@ -219,10 +219,9 @@ export async function scrubCids(app, text) {
 //   log(this.app, 'ERROR', 'ClassName', 'message', error);
 //   log(app,      'INFO', 'SomeFunc',  'message', { key: 'value' });
 //
-// Options (6th arg, after data):
-//   suppress_alert — ERROR only: skip the generic system.error notification.
-//                    Set this where a dedicated alert already covers the event
-//                    (e.g. node.offline) so the user isn't told twice.
+// Logging is PURELY a developer diagnostic: console + system_log, nothing more.
+// It never notifies anyone. See the note at the foot of _emitLog for why, and
+// for the explicit calls that do tell a person.
 //
 // Levels:
 //   FLOW  — high-frequency trace; console-suppressed, db-suppressed
@@ -252,7 +251,7 @@ export function isDebug() {
     return _debugEnabled;
 }
 
-export function log(app, level, category, message, data = null, options = {}) {
+export function log(app, level, category, message, data = null) {
     // DEBUG output is gated behind debug mode — neither shown nor stored when off.
     if (level === 'DEBUG' && !_debugEnabled) return;
 
@@ -271,21 +270,21 @@ export function log(app, level, category, message, data = null, options = {}) {
     const regex  = _cidRegex(app);
     const hasCid = !!regex && (regex.test(message) || regex.test(dataStr));
     if (!hasCid) {
-        _emitLog(app, level, category, timestamp, message, dataStr, data, options);
+        _emitLog(app, level, category, timestamp, message, dataStr, data);
         return;
     }
     Promise.all([scrubCids(app, message), scrubCids(app, dataStr)])
-        .then(([m, d])  => _emitLog(app, level, category, timestamp, m, d, data, options))
-        .catch(()       => _emitLog(app, level, category, timestamp, message, dataStr, data, options));
+        .then(([m, d])  => _emitLog(app, level, category, timestamp, m, d, data))
+        .catch(()       => _emitLog(app, level, category, timestamp, message, dataStr, data));
 }
 
 /**
- * Emit a fully-resolved log line to the console, database, and (for ERROR) the
- * system alert. Split out of log() so the cid-scrub path and the plain path
- * share one emit. `message`/`dataStr` are already cid-scrubbed; `data` is the
- * original structured payload, stored raw as diagnostic detail.
+ * Emit a fully-resolved log line to the console and the database. Split out of
+ * log() so the cid-scrub path and the plain path share one emit.
+ * `message`/`dataStr` are already cid-scrubbed; `data` is the original
+ * structured payload, stored raw as diagnostic detail.
  */
-function _emitLog(app, level, category, timestamp, message, dataStr, data, options) {
+function _emitLog(app, level, category, timestamp, message, dataStr, data) {
     // LOG level writes to database only — keep the console clean
     if (level !== 'LOG') {
         console.log(`[${timestamp}] [${level}] [${category}] ${message}${dataStr ? ': ' + dataStr : ''}`);
@@ -309,17 +308,27 @@ function _emitLog(app, level, category, timestamp, message, dataStr, data, optio
         });
     }
 
-    // Fire the system error alert for ERROR-level entries. The message is already
-    // cid-scrubbed, so the alert reads in device terms. Guard against the
-    // Notification category to prevent infinite loops if the notification
-    // dispatch itself logs an error.
-    if (level === 'ERROR' && !options.suppress_alert && app?.Notification && category !== 'Notification') {
-        const full_message = dataStr ? `${message}: ${dataStr}` : message;
-        Promise.resolve(app.Notification.fireSystem('system.error', {
-            category,
-            message: full_message,
-        })).catch(() => {});
-    }
+    // NOTHING ELSE HAPPENS HERE — and that is the design.
+    //
+    // ERROR-level lines used to raise a user alert from this spot, which made
+    // every one of the ~85 ERROR call sites email the admins and chime the
+    // house. Two axes were being conflated: a log level is how loud a line is in
+    // the DEVELOPER's log, while severity is how urgent something is for a
+    // PERSON. A flaky cloud reconnect is a legitimate ERROR to log and a
+    // non-event to a human, and no threshold on the log level can tell those
+    // apart — which is why the fix is severance, not tuning.
+    //
+    // Telling a person is now always an explicit act:
+    //   Notification.fireSubsystem  a subsystem transitioned (debounced by
+    //                               HealthMonitor, once per transition)
+    //   Notification.fireFault      the server hit something unrecoverable
+    //   Notification.fireOffline    a device went offline / came back
+    //   Notification.fireCondition  a sensor says the world is wrong
+    // All four resolve severity from the matrix and gate channels through
+    // config.severity_routing, so loudness is one question asked in one place.
+    //
+    // Everything logged here still reaches system_log, which is where developer
+    // diagnostics belong; the admin log viewer is their surface, not email.
 }
 
 // ============================================================================

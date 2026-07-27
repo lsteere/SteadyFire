@@ -223,11 +223,10 @@ export class Matter extends ProtocolAdapter {
             this._Ws.on('error', (error) => {
                 clearTimeout(connectionTimeout);
                 // Transient/self-healing: the reconnect loop retries and
-                // HealthMonitor surfaces matter state in the status strip
-                // (matter is deliberately alerting:false). Don't also raise a
-                // generic System Error on every retry while the server is down.
-                log(this.app, 'ERROR', 'Matter.connect', 'Connection error', error,
-                    { suppress_alert: true });
+                // One line per retry attempt while matterjs-server is down.
+                // HealthMonitor owns telling anyone: it debounces the link and
+                // fires once on a confirmed transition, not once per retry.
+                log(this.app, 'ERROR', 'Matter.connect', 'Connection error', error);
                 reject(error);
             });
 
@@ -455,7 +454,8 @@ export class Matter extends ProtocolAdapter {
 
         if (message.error_code !== undefined) {
             // Quiet requests handle their own failure — log at DEBUG so the
-            // trace stays available but the System Error alert doesn't fire.
+            // trace stays available without filling the error log with expected
+            // failures the caller has already dealt with.
             log(this.app, request.quiet ? 'DEBUG' : 'ERROR',
                 'Matter.handleResponse', 'Error response', message);
             const errorMsg = message.details || message.error || message.message || 'Unknown error';
@@ -491,10 +491,10 @@ export class Matter extends ProtocolAdapter {
             this._pendingRequests.set(messageId, {
                 resolve: (result) => { clearTimeout(timer); resolve(result); },
                 reject:  (error)  => { clearTimeout(timer); reject(error); },
-                // When set, an error response is logged at DEBUG instead of ERROR
-                // so it doesn't fire the System Error alert. The caller takes
-                // responsibility for the failure — used for benign, expected
-                // failures such as get_node on a node that is mid-removal.
+                // When set, an error response is logged at DEBUG instead of
+                // ERROR. The caller takes responsibility for the failure — used
+                // for benign, expected failures such as get_node on a node that
+                // is mid-removal.
                 quiet:   options.quiet === true,
             });
         });
@@ -612,9 +612,8 @@ export class Matter extends ProtocolAdapter {
         try {
             // A ping to an OFFLINE node is expected to fail — that is the whole
             // point of the probe. Mark it quiet so the error response logs at
-            // DEBUG (not ERROR) and doesn't fire the System Error alert on every
-            // periodic recheck; this method already owns the failure (WARN +
-            // return false).
+            // DEBUG (not ERROR) instead of recording a failure on every periodic
+            // recheck; this method already owns the failure (WARN + return false).
             await this.sendCommand('read_attribute', {
                 node_id: this._wireNodeId(node_id),
                 attribute_path: `0/${Matter.CLUSTER.BASIC_INFO}/0`

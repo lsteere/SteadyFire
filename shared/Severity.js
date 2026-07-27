@@ -96,6 +96,13 @@ export const SITUATIONS = Object.freeze({
     SUBSYSTEM_DOWN:           'subsystem.down',
     SUBSYSTEM_NOT_CONFIGURED: 'subsystem.not_configured',
 
+    // The server itself failed at something it cannot retry its way out of.
+    // Raised ONLY by an explicit Notification.fireFault() call — never by
+    // logging. A log level says how loud a line is in the developer's log; it
+    // says nothing about whether a person needs to be told, and wiring the two
+    // together is what made every ERROR line email the admins.
+    SYSTEM_FAULT:             'system.fault',
+
     // Condition — the WORLD is wrong, not the system. The only kind that may
     // reach level 3.
     CONDITION_LEAK:           'condition.leak',

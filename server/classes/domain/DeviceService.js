@@ -723,9 +723,9 @@ export class DeviceService {
     /**
      * Log and throw the rejection for a command/write aimed at an offline node.
      * The log level follows the node's importance: benign means offline is
-     * normal (WARN, no alert); other levels log ERROR, which fires the generic
-     * system.error alert. The thrown error is tagged (code, importance) so
-     * callers like Routine can tell an expected offline failure from a real one.
+     * normal (WARN); other levels log ERROR. The thrown error is tagged
+     * (code, importance) so callers like Routine can tell an expected offline
+     * failure from a real one.
      *
      * @param {string} fn_name  caller name for the log category
      * @param {string} what     description of the rejected operation

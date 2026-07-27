@@ -758,16 +758,16 @@ export class SyncService {
         // make sure the node is resolvable even mid-boot-sync.
         await this._ensureNodeIndexed(node_cid);
 
-        // The device's importance sets both how loudly we log and how (or whether) the
-        // user is notified. benign = INFO (offline is normal), non_critical =
-        // WARN, critical = ERROR. The importance-driven offline alert fires below, so
-        // suppress the generic system.error here — the user isn't told twice.
+        // The device's importance sets how loudly we log: benign = INFO
+        // (offline is normal), non_critical = WARN, critical = ERROR. Telling
+        // the USER is a separate decision made by the importance-driven offline
+        // alert fired below — these two axes are deliberately not wired
+        // together (see the note in shared/Utils.js _emitLog).
         const importance_row  = await this.App.Database.get(
             `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
         const importance      = importance_row?.importance ?? 'non_critical';
         const log_level = importance === 'critical' ? 'ERROR' : importance === 'benign' ? 'INFO' : 'WARN';
-        log(this.App, log_level, 'SyncService._handleNodeOffline', `Node went offline: ${node_cid}`,
-            null, { suppress_alert: true });
+        log(this.App, log_level, 'SyncService._handleNodeOffline', `Node went offline: ${node_cid}`);
 
         try {
             await NodeDef.setStatus(this.App.Database, node_cid, 2);

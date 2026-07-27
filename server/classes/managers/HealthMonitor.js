@@ -26,9 +26,9 @@
 //   yolink         — YoLink cloud MQTT link (adapter isConnected; not_configured
 //                    when the adapter isn't enabled).
 //
-// Only `alerting` subsystems fire Notification.fireSystem (network,
-// border_router have seeded system alerts). The rest are status-only: they
-// surface in the UI strip but don't raise alerts.
+// Only `alerting` subsystems announce transitions (via Notification
+// .fireSubsystem, severity-gated). The rest are status-only: they surface in
+// the UI strip but don't raise alerts.
 //
 // Debounce: a subsystem must fail `fail_threshold` consecutive checks before
 // it's declared down, so a single blip doesn't alert. A recovery alert fires on
@@ -50,20 +50,30 @@ const execAsync = promisify(exec);
 
 export class HealthMonitor {
     // Ordered registry — also the display order of the status strip.
-    // alerting=true subsystems fire Notification.fireSystem on transitions.
+    // alerting=true subsystems fire Notification.fireSubsystem on transitions.
     //
     // `importance` is the second operand of the severity lookup, exactly as
     // node.importance is for a device. Subsystems have no node row to carry it,
     // so it is declared here. This is what puts infrastructure INTO the home
     // rollup: without it a dead border router leaves every Thread device dark
     // while the home badge still reads nominal.
+    //
+    // matter and yolink are `alerting` because this is now the ONLY path that
+    // tells anyone their link died. They used to be status-only while the retry
+    // loops behind them raised an alert per failed attempt through the logger —
+    // the debounced, importance-weighted path muted and the raw one loud. One
+    // confirmed transition, gated by the matrix, replaces both.
+    //
+    // bluetooth and database stay status-only: bluetooth is benign (it matters
+    // only while commissioning), and a database outage cannot be reported by a
+    // notification stack that reads its own rows out of that database.
     static SUBSYSTEMS = [
         { key: 'network',       alerting: true,  importance: 'critical'     },
         { key: 'database',      alerting: false, importance: 'critical'     },
         { key: 'bluetooth',     alerting: false, importance: 'benign'       },
-        { key: 'matter',        alerting: false, importance: 'non_critical' },
+        { key: 'matter',        alerting: true,  importance: 'non_critical' },
         { key: 'border_router', alerting: true,  importance: 'critical'     },
-        { key: 'yolink',        alerting: false, importance: 'non_critical' },
+        { key: 'yolink',        alerting: true,  importance: 'non_critical' },
     ];
 
     constructor(app) {
@@ -166,7 +176,7 @@ export class HealthMonitor {
         if (reachable) {
             if (s.down) {
                 s.down = false;
-                if (alerting) await this._fire(`${name}.reachable`);
+                if (alerting) await this._fire(name, 'recovered');
             }
             s.failures = 0;
             return;
@@ -176,7 +186,7 @@ export class HealthMonitor {
         s.failures += 1;
         if (!s.down && s.failures >= this._threshold) {
             s.down = true;
-            if (alerting) await this._fire(`${name}.unreachable`);
+            if (alerting) await this._fire(name, 'offline');
         }
     }
 
@@ -217,12 +227,18 @@ export class HealthMonitor {
         });
     }
 
-    async _fire(key) {
-        log(this.App, 'WARN', 'HealthMonitor', `Health transition → ${key}`);
+    // Announce a confirmed transition, at the severity this subsystem being
+    // down carries. Routed through fireSubsystem rather than fireSystem so a
+    // subsystem outage is gated by config.severity_routing exactly like a
+    // device going offline — before this, subsystem alerts were the one path
+    // that fired every configured channel regardless of how bad the outage was.
+    async _fire(name, phase) {
+        log(this.App, 'WARN', 'HealthMonitor', `Health transition → ${name} ${phase}`);
         try {
-            await this.App.Notification?.fireSystem(key, { event_type: 'system' });
+            const { importance } = HealthMonitor.SUBSYSTEMS.find(s => s.key === name) ?? {};
+            await this.App.Notification?.fireSubsystem(name, phase, importance);
         } catch (err) {
-            log(this.App, 'ERROR', 'HealthMonitor', `Failed to fire ${key}`, err);
+            log(this.App, 'ERROR', 'HealthMonitor', `Failed to fire ${name} ${phase}`, err);
         }
     }
 

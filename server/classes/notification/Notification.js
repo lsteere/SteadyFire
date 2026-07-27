@@ -288,24 +288,27 @@ export class Notification {
     }
 
     /**
-     * Fire an offline / recovered alert for a node according to the SEVERITY of
-     * it being offline, and the house routing policy in config.json.
+     * Resolve HOW LOUDLY to speak about a situation — or null to stay silent.
      *
-     * The importance is resolved to a level through the severity matrix first,
-     * so this asks one question ("how urgent is this?") instead of the two the
-     * tier-keyed version conflated. A consequence worth knowing: retuning
-     * node.offline in the matrix moves notification behaviour with it, and an
-     * importance whose offline carries no severity stays silent automatically —
-     * the old hardcoded `if (tier === 'benign') return` is gone because the
-     * matrix already says so.
+     * Every severity-aware path goes through here. How urgent something is (the
+     * matrix) and which channels that earns (config.severity_routing) is ONE
+     * question, and asking it in one place is what keeps a leak, a dead border
+     * router and a crashed server on the same scale. Callers differ only in
+     * which situation they name and which alert row they then fire.
      *
-     * @param {string} importance node.importance
-     * @param {string} phase      'offline' | 'recovered'
-     * @param {object} context    template tokens (node_name, node_cid, ...)
+     * A consequence worth knowing: retuning a situation in the matrix moves
+     * notification behaviour with it, and an importance whose situation carries
+     * no severity stays silent automatically — the old hardcoded
+     * `if (tier === 'benign') return` is gone because the matrix already says so.
+     *
+     * @param {string[]} situations SITUATIONS keys describing what is wrong
+     * @param {string}   importance the node's / subsystem's / caller's importance
+     * @param {string}   phase      'offline' (wrong now) | 'recovered'
+     * @returns {{level: number, allowed: Set<string>, bypass: boolean}|null}
      */
-    async fireOffline(importance, phase, context = {}) {
-        const { level } = this.App.Severity.resolve([SITUATIONS.NODE_OFFLINE], importance);
-        if (!level) return;   // carries no severity at this importance — stay silent
+    _route(situations, importance, phase = 'offline') {
+        const { level } = this.App.Severity.resolve(situations, importance);
+        if (!level) return null;   // carries no severity at this importance — stay silent
 
         const routing = normalizeSeverityRouting(this.App.config?.severity_routing
                                               ?? this.App.config?.offline_policy);
@@ -313,15 +316,28 @@ export class Notification {
         const allowed = new Set();
         if (pol.email) allowed.add('email');
         if (pol.audio) allowed.add('audio');
-        if (allowed.size === 0) return;  // nothing enabled at this level/phase
-        allowed.add('app_notification'); // in-app record whenever we alert
+        if (allowed.size === 0) return null;  // nothing enabled at this level/phase
+        allowed.add('app_notification');      // in-app record whenever we alert
 
-        const bypass = !!routing[level]?.bypass_quiet_hours;
+        return { level, allowed, bypass: !!routing[level]?.bypass_quiet_hours };
+    }
+
+    /**
+     * Fire an offline / recovered alert for a node according to the SEVERITY of
+     * it being offline, and the house routing policy in config.json.
+     *
+     * @param {string} importance node.importance
+     * @param {string} phase      'offline' | 'recovered'
+     * @param {object} context    template tokens (node_name, node_cid, ...)
+     */
+    async fireOffline(importance, phase, context = {}) {
+        const route = this._route([SITUATIONS.NODE_OFFLINE], importance, phase);
+        if (!route) return;
 
         // The seeded alert rows still split on criticality, which is what their
         // message templates are written for.
         const key = phase === 'offline'
-            ? (level >= LEVEL.SERIOUS ? 'node.offline.critical' : 'node.offline')
+            ? (route.level >= LEVEL.SERIOUS ? 'node.offline.critical' : 'node.offline')
             : 'node.online';
 
         await this.fireSystem(key, {
@@ -332,8 +348,8 @@ export class Notification {
             // the literal placeholder.
             source_device_name: context.node_name,
             ...context,
-            allowed_channels:   allowed,
-            bypass_suppression: bypass,
+            allowed_channels:   route.allowed,
+            bypass_suppression: route.bypass,
         });
     }
 
@@ -354,25 +370,79 @@ export class Notification {
      * @param {object} context        template tokens (source_device_name, ...)
      */
     async fireCondition(situation_key, importance, context = {}) {
-        const { level } = this.App.Severity.resolve([situation_key], importance);
-        if (!level) return;
-
-        const routing = normalizeSeverityRouting(this.App.config?.severity_routing
-                                              ?? this.App.config?.offline_policy);
         // Conditions reuse the `offline` channel set: it is the "something is
         // wrong now" column, and splitting a third phase off it would ask the
         // user to configure the same decision twice.
-        const pol     = routing[level]?.offline ?? {};
-        const allowed = new Set();
-        if (pol.email) allowed.add('email');
-        if (pol.audio) allowed.add('audio');
-        if (allowed.size === 0) return;
-        allowed.add('app_notification');
+        const route = this._route([situation_key], importance);
+        if (!route) return;
 
         await this.fireSystem(situation_key, {
             ...context,
-            allowed_channels:   allowed,
-            bypass_suppression: !!routing[level]?.bypass_quiet_hours,
+            allowed_channels:   route.allowed,
+            bypass_suppression: route.bypass,
+        });
+    }
+
+    /**
+     * Fire a SUBSYSTEM transition alert — matterjs-server, the YoLink cloud
+     * link, the network, the Thread border router.
+     *
+     * HealthMonitor is the only caller, and that is the point. It debounces:
+     * a subsystem must fail `fail_threshold` consecutive probes before this is
+     * reached, and it is reached ONCE per confirmed transition. That is the
+     * whole difference from what this replaces — the retired path alerted from
+     * every ERROR line a retry loop produced, so one flaky cloud link could
+     * email the admins a hundred times for a single outage.
+     *
+     * Importance is declared per subsystem in HealthMonitor.SUBSYSTEMS, since a
+     * subsystem has no node row to inherit one from.
+     *
+     * @param {string} name       subsystem key ('matter', 'yolink', ...)
+     * @param {string} phase      'offline' | 'recovered'
+     * @param {string} importance the subsystem's declared importance
+     */
+    async fireSubsystem(name, phase, importance) {
+        // SUBSYSTEM_DOWN resolves BOTH phases: the question the matrix answers
+        // is how bad this subsystem being down is, and recovering from it is
+        // exactly as newsworthy — the same reason fireOffline resolves
+        // NODE_OFFLINE for 'recovered'.
+        const route = this._route([SITUATIONS.SUBSYSTEM_DOWN], importance, phase);
+        if (!route) return;
+
+        const key = `${name}.${phase === 'offline' ? 'unreachable' : 'reachable'}`;
+        await this.fireSystem(key, {
+            allowed_channels:   route.allowed,
+            bypass_suppression: route.bypass,
+        });
+    }
+
+    /**
+     * Fire the alert for a SYSTEM FAULT — the server failed at something it
+     * cannot retry its way out of, and a person has to look.
+     *
+     * This is the deliberate replacement for the retired "every ERROR log
+     * raises an alert" behaviour, and the difference that matters is that it is
+     * CALLED, never triggered. A log level cannot tell a self-healing reconnect
+     * apart from a corrupted database — a call site can, because someone
+     * decided. Keep the call sites few: anything a retry or a debounce already
+     * covers is a log line, not a fault.
+     *
+     * Importance is the caller's to declare, for the same reason HealthMonitor
+     * declares one per subsystem — a fault has no node row to inherit from.
+     *
+     * @param {string} importance 'benign' | 'non_critical' | 'critical'
+     * @param {object} context    template tokens ({category}, {message})
+     */
+    async fireFault(importance, context = {}) {
+        const route = this._route([SITUATIONS.SYSTEM_FAULT], importance);
+        if (!route) return;
+
+        // system_key IS the situation key, as with conditions — no lookup table
+        // between detecting something and announcing it.
+        await this.fireSystem(SITUATIONS.SYSTEM_FAULT, {
+            ...context,
+            allowed_channels:   route.allowed,
+            bypass_suppression: route.bypass,
         });
     }
 

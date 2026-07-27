@@ -363,11 +363,10 @@ export class YoLink extends ProtocolAdapter {
             client.on('error', (err) => {
                 // Transient/self-healing: reconnectPeriod means mqtt.js retries
                 // on its own, and a cloud broker across the public internet
-                // blips far more than a local socket. Don't raise a generic
-                // System Error for a gap that closes itself seconds later —
-                // same treatment as Matter.connect().
-                log(this.app, 'ERROR', 'YoLink.mqtt', `MQTT error: ${err.message}`,
-                    null, { suppress_alert: true });
+                // blips far more than a local socket. A gap that closes itself
+                // seconds later is a log line and nothing more; HealthMonitor
+                // debounces the link and announces only a confirmed outage.
+                log(this.app, 'ERROR', 'YoLink.mqtt', `MQTT error: ${err.message}`);
                 if (!settled) { settled = 1; reject(err); }
             });
             client.on('close', () => {

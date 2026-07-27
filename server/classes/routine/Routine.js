@@ -173,12 +173,12 @@ export class Routine {
                             `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
                             `skipped in "${routine.name}" — target offline (no severity at its importance)`);
                     } else {
-                        // Offline-caused failures already alerted at the device
-                        // layer (severity-gated) — suppress the duplicate here.
+                        // Offline-caused failures are announced at the device
+                        // layer by fireOffline (severity-gated); this line is
+                        // the developer's record of which action gave up.
                         log(this.app, 'ERROR', 'Routine',
                             `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
-                            `failed in ${routine_cid}: ${error.message}`,
-                            null, { suppress_alert: error.code === 'NODE_OFFLINE' });
+                            `failed in ${routine_cid}: ${error.message}`);
                     }
                     actionsSkipped++;
 
@@ -484,8 +484,8 @@ export class Routine {
      * behind a wall switch), not failures: they log WARN and don't fail the
      * action. All other rejections count; if any exist an aggregate error is
      * thrown, tagged NODE_OFFLINE when every real failure was an offline
-     * rejection — the offline alert already covered those, so the action-level
-     * catch can skip the generic system.error.
+     * rejection, so callers can tell "the device was out" apart from "the
+     * command was wrong".
      *
      * @param {Array}  results  Promise.allSettled results, parallel to group.members
      * @param {object} group

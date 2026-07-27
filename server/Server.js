@@ -358,8 +358,8 @@ class AutoServer {
                     // matterjs-server being down must not take down the server —
                     // the adapter's close handler arms the reconnect loop, and
                     // onConnected syncs everything once it comes up. WARN (not
-                    // ERROR) so the expected retry doesn't fire a System Error
-                    // alert; connect() already logged the underlying failure.
+                    // ERROR) because a retry that is expected to happen is not a
+                    // failure; connect() already logged the underlying error.
                     this.log('WARN', 'Server', `Matter adapter not yet connected (will keep retrying): ${error.message}`);
                 }
             } else {
@@ -677,6 +677,16 @@ process.on('SIGTERM', async () => {
 
 process.on('uncaughtException', async (error) => {
     console.error('FATAL: Uncaught exception:', error);
+    // The one fault nothing else can cover: the house is about to lose its
+    // server and no retry, debounce or health probe will bring it back. Raised
+    // BEFORE shutdown so the notification stack is still alive to send it, and
+    // best-effort so a failure here can't stop the exit.
+    try {
+        await server?.Notification?.fireFault('critical', {
+            category: 'Server',
+            message:  `Fatal: ${error?.message ?? error}`,
+        });
+    } catch (e) { console.error('ERROR: Fault alert failed:', e); }
     try { await server.shutdown(); } catch (e) { console.error('ERROR: Shutdown error:', e); }
     process.exit(1);
 });
