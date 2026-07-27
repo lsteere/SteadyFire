@@ -99,12 +99,13 @@
     --palette-slate:        rgba( 90,  97, 105, 1);   /* #5a6169 */
     --palette-ink:          rgba( 16,  19,  22, 1);   /* #101316 — dark glyph on a light pip */
     --palette-ink-light:    rgba(207, 211, 214, 1);   /* #cfd3d6 — glyph on the slate pip */
-    /* Translucent forms of the two "bad" pip hues, for tinting a whole card
-       rather than a pip. Named for their role (wash = faint fill, edge =
-       border) following --palette-amber-wash above, never for their alpha. */
-    --palette-amber-vivid-wash: rgba(245, 165,  36, 0.12);
+    /* Translucent BORDER forms of the two "bad" pip hues. Named for their role
+       (edge = border) following --palette-amber-wash above, never for alpha.
+       The matching -wash fills were deleted: --severity-*-bg now color-mixes
+       over --surface instead, because --card-bg has to stay OPAQUE (see the
+       severity block below). A ready-made alpha wash sitting here is how it
+       became translucent in the first place. */
     --palette-amber-vivid-edge: rgba(245, 165,  36, 0.55);
-    --palette-red-vivid-wash:   rgba(229,  72,  77, 0.14);
     --palette-red-vivid-edge:   rgba(229,  72,  77, 0.55);
 
     /* Silver */
@@ -167,9 +168,22 @@
        second scheme, so the subsystem strip's existing sage/amber/red map
        onto levels 0/1/2 unchanged.
 
-       Levels are separated by LIGHTNESS AND WEIGHT, not hue alone: 1 is a
-       faint amber wash, 2 a red wash, 3 the only SOLID fill in the product.
-       Hue is the redundant channel, never the load-bearing one.
+       Levels are separated by BORDER WEIGHT first — none / thin / thick /
+       solid fill — with hue as the redundant channel, never the load-bearing
+       one. That claim used to be false: 1 and 2 were structurally identical
+       (same alpha, same border, same weight) and differed ONLY in hue, which
+       is exactly the channel a red/green-impaired reader cannot use. Over a
+       dark page the two washes composited to rgb(45,36,20) and rgb(48,26,26)
+       — the same brown, separated by ten points of green. Weight is what
+       carries the ramp now; see the card rules below.
+
+       ★ The -bg values are OPAQUE, composited over --surface rather than left
+       as alpha washes. --card-bg is a published contract — _swipeRow uses it
+       to cover the delete gutter, .card-header--sticky to stay opaque while
+       pinned — and handing those a 12%-alpha colour silently broke both
+       (the red trash gutter showed straight through a tinted card mid-swipe).
+       color-mix keeps them adapting to whatever --surface is, including the
+       light-theme override App.jsx sets at runtime.
 
        Level 3 is reserved for 'condition' situations (leak, fire, intrusion).
        Nothing offline, blind or misconfigured ever reaches it — that ceiling
@@ -179,12 +193,12 @@
     --severity-0-pip:    var(--palette-sage);
     --severity-0-ink:    var(--status-ink-dark);
 
-    --severity-1-bg:     var(--palette-amber-vivid-wash);
+    --severity-1-bg:     color-mix(in srgb, var(--palette-amber-vivid) 12%, var(--surface));
     --severity-1-border: var(--palette-amber-vivid-edge);
     --severity-1-pip:    var(--palette-amber-vivid);
     --severity-1-ink:    var(--status-ink-dark);
 
-    --severity-2-bg:     var(--palette-red-vivid-wash);
+    --severity-2-bg:     color-mix(in srgb, var(--palette-red-vivid) 14%, var(--surface));
     --severity-2-border: var(--palette-red-vivid-edge);
     --severity-2-pip:    var(--palette-red-vivid);
     --severity-2-ink:    var(--text-on-accent);
@@ -1146,6 +1160,20 @@ header h1 {
    1 and 2 are washes over the card's own background; 3 is the only SOLID fill
    in the product, so emergency is separated from serious by weight and not by
    hue alone. */
+/* ★ The border WIDTH is the ramp. .card ships border: 0px, so for a long time
+   these rules set a border-colour onto an edge that was never painted — the
+   whole 55%-opacity half of the signal was dead code, leaving a ~12% wash as
+   the only thing on screen. Width is set here (not on .card) so an untinted
+   card keeps its borderless look; box-sizing: border-box means none of this
+   changes a card's footprint.
+   .card-layout is deliberately NOT given a border: when a service card carries
+   its own tint it sits INSIDE a .card carrying the same one, and two nested
+   borders read as a box in a box. It still takes the background. */
+.card[data-severity="1"],
+.drawer-container--fullscreen[data-severity="1"] {
+    border-style: solid;
+    border-width: 1px;
+}
 .card[data-severity="1"],
 .drawer-container--fullscreen[data-severity="1"],
 .card-layout[data-severity="1"] {
@@ -1154,6 +1182,11 @@ header h1 {
     background:   var(--card-bg);
 }
 
+.card[data-severity="2"],
+.drawer-container--fullscreen[data-severity="2"] {
+    border-style: solid;
+    border-width: 3px;
+}
 .card[data-severity="2"],
 .drawer-container--fullscreen[data-severity="2"],
 .card-layout[data-severity="2"] {
@@ -1165,6 +1198,11 @@ header h1 {
 /* Emergency — solid, high contrast, and the only place this red appears on a
    card. Reserved for 'condition' situations (leak, fire, intrusion); no health
    situation can reach level 3, which is what keeps this meaningful. */
+.card[data-severity="3"],
+.drawer-container--fullscreen[data-severity="3"] {
+    border-style: solid;
+    border-width: 3px;
+}
 .card[data-severity="3"],
 .drawer-container--fullscreen[data-severity="3"],
 .card-layout[data-severity="3"] {
