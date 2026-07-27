@@ -47,20 +47,30 @@ export function importanceLevel(key) {
 
 // ── Card activation ─────────────────────────────────────────────────────────
 // A tappable card is tapped AS A WHOLE: the hit target is the entire row, not
-// just its text. That only works if the row-level handler ignores clicks that
-// belong to a nested control, so this is the one definition of "this click
+// just its text. That only works if the row-level handler ignores events that
+// belong to a nested control, so this is the one definition of "this event
 // isn't mine" — wrap a card/header handler in it instead of hanging the
 // handler off an inner text node or making every child stopPropagation.
 // Anything else that must not activate its card opts out with data-no-activate
 // (e.g. an icon column hosting a live control).
 const _CONTROL_SELECTOR = 'button, input, textarea, select, a, .drag-handle, [data-no-activate]';
 
+// Does this event start on a nested control rather than on the card itself?
+// Shared by BOTH row-level gestures — the tap (cardActivate below) and the
+// swipe (useSwipeRow's pointerdown). Keeping one selector for both is what lets
+// a card stay swipeable across its whole surface: a child that must not swipe
+// declares itself a control, instead of the child blanket-stopping pointerdown
+// and killing the gesture over its empty space too.
+export function isControlTarget(e) {
+    // SVG/text targets still answer closest(); the guard is a no-op when the
+    // event landed on plain card content.
+    return !!e?.target?.closest?.(_CONTROL_SELECTOR);
+}
+
 export function cardActivate(handler) {
     if (!handler) return undefined;
     return (e) => {
-        // SVG/text targets still answer closest(); the guard is a no-op when
-        // the click landed on plain card content.
-        if (e.target?.closest?.(_CONTROL_SELECTOR)) return;
+        if (isControlTarget(e)) return;
         handler(e);
     };
 }

@@ -133,7 +133,6 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     return (
                     <div
                         style={{ display: 'flex', flexDirection: 'column', justifyContent: hasTop ? 'space-between' : 'flex-end', alignItems: 'flex-end', flexShrink: 0 }}
-                        onPointerDown={e => e.stopPropagation()}
                     >
                     {hasTop && (
                         <div className="row-actions">

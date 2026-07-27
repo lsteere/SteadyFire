@@ -124,7 +124,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     {/* Badges sit on the header's top row, inline with the favorite,
                         so a wrapping device title can't drag them onto a second line. */}
                     {(onToggleFavorite || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.battery != null)) && (
-                        <div className="row-actions shrink-0" onPointerDown={e => e.stopPropagation()}>
+                        <div className="row-actions shrink-0">
                             <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} battery={device.battery} online={online} />
                             {onToggleFavorite && (
                                 <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
@@ -286,7 +286,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     </div>
 
                     {/* Right column: favorite/drag pinned TOP, power button pinned BOTTOM */}
-                    <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'flex-end', flexShrink: 0 }} onPointerDown={e => e.stopPropagation()}>
+                    <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'flex-end', flexShrink: 0 }}>
                         <div className="row-actions">
                             {/* Badges inline with the favorite on the top row (out of the
                                 wrapping title). 30px box (= PowerIcon width) centers the

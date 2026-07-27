@@ -38,6 +38,7 @@
 // behaves exactly as the transient left/right swipe above.
 
 import { useRef, useState, useCallback, useEffect } from 'react';
+import { isControlTarget } from '../utils/helpers.js';
 
 export function useSwipeRow(
     onDismiss,
@@ -113,6 +114,13 @@ export function useSwipeRow(
     useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
     const onPointerDown = useCallback((e) => {
+        // A press that starts ON A CONTROL (button, input, drag handle, a live
+        // service control …) is that control's, not the row's — arm nothing, so
+        // the touch reaches it untouched. This is the ONLY place the swipe opts
+        // out: a child must never blanket-stopPropagation pointerdown, because
+        // that also kills the gesture over the empty space it happens to span
+        // (the right-hand badge/power column is a full-height strip).
+        if (isControlTarget(e)) { startRef.current = null; return; }
         startRef.current = { x: e.clientX, y: e.clientY };
         axisRef.current  = null;
         baseRef.current  = restAt;
