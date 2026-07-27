@@ -740,7 +740,9 @@ export class DeviceService {
         const err = new Error(`Node is offline: ${node_cid}`);
         err.code         = 'NODE_OFFLINE';
         err.importance = importance;
-        throw err;
+        // Named the device and the operation above — ClientConnector re-throws
+        // this to the client without logging a vaguer copy of it.
+        throw markReported(err);
     }
 
     /**
