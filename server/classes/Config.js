@@ -18,6 +18,7 @@ import { fileURLToPath } from 'url';
 
 import { log }    from '../../shared/Utils.js';
 import { EVENTS } from '../../shared/Shared.js';
+import { normalizeSeverityRouting } from '../../shared/Severity.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -130,6 +131,47 @@ export class Config {
         this.App.broadcastEvent(EVENTS.SYSTEM_RESTARTING, {});
         log(this.App, 'INFO', 'Config', 'Restarting server...');
         setTimeout(() => process.exit(0), 500);
+    }
+
+    /**
+     * Finish renames that config.json is still carrying the old side of.
+     *
+     * A read-time shim that translates an old key on every read never actually
+     * migrates anything: the file keeps the retired shape forever, and the day
+     * someone writes the new key the two sit side by side with the stale one
+     * looking every bit as authoritative. normalizeSeverityRouting() had exactly
+     * that shape — it upgraded offline_policy → severity_routing on each read,
+     * and write() (a deep merge that re-serializes the whole live object) has no
+     * way to remove the key it superseded.
+     *
+     * ★ Reading a legacy key and PERSISTING the upgrade are two different jobs.
+     * Doing only the first leaves every install permanently half-migrated. This
+     * does the second, once, so the shim is a one-boot bridge rather than a
+     * permanent translation layer — and so what is on disk is what is in effect.
+     *
+     * Runs at startup, before anything can fire. A no-op once converted, which
+     * is why it can stay here cheaply instead of needing its own version stamp.
+     */
+    async upgradeLegacyKeys() {
+        const cfg = this.App.config;
+        if (!Object.prototype.hasOwnProperty.call(cfg, 'offline_policy')) return;
+
+        // If both keys are present, severity_routing already won at read time
+        // (Notification._route prefers it) — so the legacy key is stale and the
+        // only correct move is to drop it, NOT to convert it over the top.
+        const patch = Object.prototype.hasOwnProperty.call(cfg, 'severity_routing')
+            ? {}
+            : { severity_routing: normalizeSeverityRouting(cfg.offline_policy) };
+
+        // write() serializes this.App.config wholesale, so deleting the key from
+        // the live object before the write is what removes it from disk.
+        delete cfg.offline_policy;
+        await this.write(patch);
+
+        log(this.App, 'INFO', 'Config',
+            Object.keys(patch).length
+                ? 'Upgraded config.json: offline_policy → severity_routing (level-keyed)'
+                : 'Removed stale config.json offline_policy — severity_routing supersedes it');
     }
 
     // ========================================================================

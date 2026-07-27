@@ -316,6 +316,10 @@ class AutoServer {
 
             // Runtime accessor for config.json / .env — no initialize() needed.
             this.Config = new Config(this);
+            // Finish any rename config.json still carries the old side of. Here
+            // because it must land before anything reads a renamed key, and
+            // before a client can save over the file from the config editor.
+            await this.Config.upgradeLegacyKeys();
 
             // Initialize watch and routine engines before connecting to any
             // protocol adapter — the startup sync may immediately detect node
