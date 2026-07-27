@@ -394,7 +394,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         <div className="drawer-container--fullscreen">
         <Header title={t('devices.title')} onClose={onClose} onAdd={addAction ? () => addAction() : undefined} />
         {renderTabs()}
-        <main className="card-grid">
+        <main key={view} className="card-grid">
             {view !== 'kits' && (
             <div className="grid-toolbar">
                 <button
