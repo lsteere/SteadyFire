@@ -178,8 +178,6 @@ export const COMMANDS = {
     // Severity matrix. GET is a plain read every client makes at boot: the
     // client resolves severity locally (the server never stamps a level), so
     // without the matrix nothing can colour. UPDATE is the dev-tools editor.
-    SEVERITY_POLICY_GET:    'severity.policy.get',
-    SEVERITY_POLICY_UPDATE: 'severity.policy.update',
 
     // Groups
     GROUP_GET_ALL:              'group.getAll',
@@ -279,7 +277,6 @@ export const EVENTS = {
     // The severity matrix was edited. Clients refetch and re-render; because
     // severity is resolved client-side, a policy change never requires
     // rebroadcasting the entities it affects.
-    SEVERITY_POLICY_CHANGED: 'severity.policyChanged',
 
     // Cluster / Endpoint
     CLUSTER_STATE_CHANGE:   'cluster.stateChange',

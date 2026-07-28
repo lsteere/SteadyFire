@@ -52,20 +52,18 @@ export class HealthMonitor {
     // Ordered registry — also the display order of the status strip.
     // alerting=true subsystems fire Notification.fireSubsystem on transitions.
     //
-    // ★ `importance` USED TO BE DECLARED HERE and was removed by migration 0021.
-    // How loudly a subsystem speaks is now a USER SETTING, one row per key in
-    // `system_response`, read through App.Severity.forSystem(). A user could
-    // previously see a subsystem in the status strip and have no way at all to
-    // change how loudly it spoke — the setting existed only as a constant in
-    // this file. The keys below are the join: they are what system_response is
-    // keyed by, so declaring a subsystem here is what makes it configurable.
+    // ★ How loudly a subsystem speaks is NOT declared here, and is not a
+    // setting either. Each alerting subsystem has its own editable system alert
+    // ("Matter Server Unreachable", "Network Restored") carrying an on/off
+    // switch, a channel list, targets, a sound and a priority. A subsystem you
+    // do not want to hear about is one whose alert you turn off, in the place
+    // that names it. A per-subsystem knob elsewhere could only contradict that.
     //
     // `alerting` stays in code because it is not a preference — it says whether
     // a transition can be announced AT ALL. bluetooth matters only while
     // commissioning, and a database outage cannot be reported by a notification
-    // stack that reads its own rows out of that database. Both carry a
-    // system_response row anyway so the settings list can show them with a
-    // reason rather than leaving a visible subsystem unexplained.
+    // stack that reads its own rows out of that database. Neither has an alert
+    // row, which is the same fact stated in the data.
     //
     // matter and yolink are `alerting` because this is the ONLY path that tells
     // anyone their link died. They used to be status-only while the retry loops
@@ -220,10 +218,6 @@ export class HealthMonitor {
     // subsystem honestly — today only network carries it.
     getStatus() {
         return HealthMonitor.SUBSYSTEMS.map(({ key }) => {
-            // The user's chosen response for this subsystem, sent as a FACT the
-            // same way node.importance rides on a device payload — the client
-            // resolves the level itself so a settings edit is a re-render.
-            const importance = this.App.Severity?.forSystem(key);
             const s = this._status[key];
             let state;
             let situation = null;
@@ -231,7 +225,7 @@ export class HealthMonitor {
             else if (s.down)         { state = 'down';           situation = SITUATIONS.SUBSYSTEM_DOWN; }
             else if (s.failures > 0) { state = 'degraded';       situation = SITUATIONS.SUBSYSTEM_DEGRADED; }
             else                     { state = 'up'; }
-            const Row = { key, state, importance, situations: situation ? [situation] : [] };
+            const Row = { key, state, situations: situation ? [situation] : [] };
             if (key === 'network' && this._Network_Link) Row.detail = this._Network_Link;
             return Row;
         });
@@ -245,7 +239,7 @@ export class HealthMonitor {
     async _fire(name, phase) {
         log(this.App, 'WARN', 'HealthMonitor', `Health transition → ${name} ${phase}`);
         try {
-            // How loudly a subsystem speaks is read from system_response inside
+            // How loudly a subsystem speaks is the alert's own business, inside
             // fireSubsystem — it is a user setting now, not a constant here.
             await this.App.Notification?.fireSubsystem(name, phase);
         } catch (err) {

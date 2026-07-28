@@ -129,11 +129,27 @@ const _DISPLAY_LEVEL = Object.freeze({
     // Deliberately not set up (Matter disabled, no Bluetooth). Not a problem,
     // and this is what stops an opted-out protocol alarming forever.
     'subsystem.not_configured': LEVEL.NOMINAL,
+    // ★ A subsystem being down, and the server failing at something it cannot
+    // retry, USED to be configurable per subsystem in a `system_response` table
+    // with its own settings page. They are constants now, because the setting
+    // was answering a question the ALERT already answers better.
+    //
+    // Every one of these conditions has its own editable system alert —
+    // "Matter Server Unreachable", "Network Unreachable", "System Fault" — and
+    // that alert already carries an on/off switch, a channel list, targets, a
+    // sound and a priority. A second per-subsystem knob could only ever
+    // contradict it, and for `database` and `bluetooth` it was worse than
+    // redundant: neither has an alert at all, so their setting gated something
+    // that could never fire.
+    //
+    // Loud or quiet is now said once, where it is visible: in the alert.
+    'subsystem.down':           LEVEL.SERIOUS,
+    'system.fault':             LEVEL.SERIOUS,
 });
 
 // ── Situations ──────────────────────────────────────────────────────────────
 // The complete vocabulary. Keys are namespaced by subject and are a PERSISTED
-// DATA CONTRACT (system_response rows and alert system_keys are named from
+// DATA CONTRACT (alert system_keys are named from
 // them), so they are declared exactly once — here — and never written as string
 // literals elsewhere.
 //
@@ -182,19 +198,29 @@ export const SITUATIONS = Object.freeze({
 });
 
 /**
- * The only situations whose level a user configures — and, not coincidentally,
- * the only three that can reach Notification at all. Everything else is
- * display-only and carries a fixed level (see _DISPLAY_LEVEL above).
+ * The situations whose level comes from a RESPONSE the user picked, rather than
+ * from a constant. There is exactly one, and that is the point.
  *
- * ★ These two facts are the same fact, and keeping them the same is the rule
- * that stops the matrix growing back: a setting exists exactly where a choice
- * changes what the system DOES. If a new situation can notify, it belongs here
- * and needs a home in the settings UI. If it cannot, it gets a constant.
+ * ★ A setting exists exactly where a choice changes what the system DOES, AND
+ * where nothing else already expresses it. "Is this device worth mentioning
+ * when it drops off?" passes both tests: it is per-device, and no alert can
+ * know that this lamp does not matter while that freezer does.
+ *
+ * `subsystem.down` and `system.fault` used to be here too, configured per
+ * subsystem in a `system_response` table with its own settings page. They
+ * failed the second test. Every one of those conditions already has its own
+ * editable system alert carrying an on/off switch, a channel list, targets, a
+ * sound and a priority — so the extra knob could only contradict it, from a
+ * screen the alert's author never sees. They are constants now (_DISPLAY_LEVEL),
+ * and the alert is where loud-or-quiet gets said.
+ *
+ * ⚠ So this set is NO LONGER "everything that can notify" — a subsystem alert
+ * fires without appearing here. What it still guarantees, and what the boot
+ * audit enforces, is that every declared situation resolves to a level from
+ * exactly one of two places: this set, or _DISPLAY_LEVEL.
  */
 export const CONFIGURABLE_SITUATIONS = new Set([
     SITUATIONS.NODE_OFFLINE,      // from the device's own response
-    SITUATIONS.SUBSYSTEM_DOWN,    // from system_response[subsystem]
-    SITUATIONS.SYSTEM_FAULT,      // from system_response.server_fault
 ]);
 
 // ── Situation detection ─────────────────────────────────────────────────────
@@ -378,12 +404,13 @@ const NOMINAL = Object.freeze({ level: LEVEL.NOMINAL, situation_key: null });
  * Two sources, and which one applies is a property of the SITUATION, not a
  * choice the caller makes:
  *
- *   configurable  node.offline / subsystem.down / system.fault take their level
- *                 from `response` — the device's own setting, or the subsystem's
- *                 row in system_response. These are the only three that can
- *                 reach Notification, which is exactly why they are the only
- *                 three worth configuring.
- *   display-only  everything else uses its fixed level (see _DISPLAY_LEVEL).
+ *   configurable  node.offline alone takes its level from `response` — the
+ *                 device's own setting. It is the only situation no other part
+ *                 of the system can speak for: an alert cannot know that this
+ *                 lamp is not worth mentioning while that freezer is.
+ *   display-only  everything else uses its fixed level (see _DISPLAY_LEVEL),
+ *                 including subsystem.down and system.fault, whose loudness is
+ *                 now their own editable alert's business.
  *
  * An entity may be in several situations at once (a watch can do nothing AND
  * point at a deleted routine); the worst wins and is reported back, because the

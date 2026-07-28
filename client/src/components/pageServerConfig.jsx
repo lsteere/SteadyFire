@@ -215,7 +215,7 @@ function advancedFromConfig(c) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityPolicy, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active }) {
+export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active }) {
     const { user } = useUser();
     const { t } = useT();
 
@@ -845,15 +845,13 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                 <span className="font-lg dim">›</span>
                             </div>
                         </Gate>
-                        <Gate run={COMMANDS.SEVERITY_POLICY_UPDATE}>
-                            <div
-                                className="drawer-item drawer-item--spread"
-                                onClick={onOpenSeverityPolicy}
-                            >
-                                <span>{t('serverconfig.severity_policy')}</span>
-                                <span className="font-lg dim">›</span>
-                            </div>
-                        </Gate>
+                        <div
+                            className="drawer-item drawer-item--spread"
+                            onClick={onOpenSeverityColors}
+                        >
+                            <span>{t('serverconfig.severity_colors')}</span>
+                            <span className="font-lg dim">›</span>
+                        </div>
                         <Gate run={COMMANDS.CATALOG_GET}>
                             <div
                                 className="drawer-item drawer-item--spread"

@@ -4,14 +4,20 @@
 // ============================================================================
 // SEVERITY
 // ============================================================================
-// Server-side owner of the SYSTEM half of the response settings. Loads
-// system_response into memory at startup, keeps it fresh across edits, and hands
-// it to clients. (The severity matrix it replaced was retired in migration 0021.)
+// The server's entry point for resolving severity. STATELESS: it holds no
+// configuration, because there is none left to hold.
 //
-// The arithmetic itself lives in shared/Severity.js because BOTH sides derive
-// severity and must never disagree. This class is the server's copy of the
-// policy plus the situation detection that only the server can do (it owns
-// node.status).
+// It used to own a `system_response` table — one row per subsystem saying how
+// loudly that subsystem should speak — with a settings page to match. Every one
+// of those subsystems already had its own editable alert carrying an on/off
+// switch, a channel list, targets, a sound and a priority, so the table could
+// only ever contradict the alert from a screen the alert's author never sees.
+// The alert is the single answer now. (The severity matrix that preceded BOTH
+// was retired in migration 0021.)
+//
+// The arithmetic lives in shared/Severity.js because BOTH sides derive severity
+// and must never disagree. What remains here is the situation detection only
+// the server can do — it owns node.status — plus the boot audit.
 //
 // WHAT THIS CLASS DELIBERATELY DOES NOT DO: stamp a severity level onto entity
 // payloads. The wire carries FACTS — situations + importance — and the client
@@ -37,19 +43,11 @@ import {
     situationsForNode,
     auditSituations,
     levelOfResponse,
-    DEFAULT_RESPONSE,
-    RESPONSE,
 } from '../../../shared/Severity.js';
-
-/** level -> RESPONSE, for reading system_response rows back out. */
-const _LEVEL_RESPONSE = [RESPONSE.IGNORE, RESPONSE.SHOW, RESPONSE.NOTIFY, RESPONSE.WAKE];
 
 export class Severity {
     constructor(App) {
         this.App = App;
-        // system_key -> RESPONSE. The whole system half of the configuration:
-        // one row per thing that can raise an alert, no situation axis.
-        this.SYSTEM = {};
     }
 
     // ========================================================================
@@ -57,69 +55,29 @@ export class Severity {
     // ========================================================================
 
     /**
-     * Load system responses into memory at startup, and again after any edit.
-     * Mirrors Dictionaries and the other in-memory managers: read once, serve
-     * from memory, refresh on write.
+     * Prove every declared situation can resolve to a level.
      *
-     * A device's response is NOT loaded here — it lives on the node row and is
-     * read with the node, because it is per-device and there is no useful index
-     * to build. This class owns only the system half.
+     * Nothing is loaded from the database any more. There used to be a
+     * `system_response` table here — one row per subsystem saying how loudly it
+     * should speak — which duplicated what each subsystem's own editable alert
+     * already says, from a settings page the alert's author never sees. The
+     * alert is the single answer now, so this class holds no state at all.
+     *
+     * The audit stays: it costs nothing and a situation that cannot resolve
+     * fails SILENTLY forever, which is exactly the failure the cid registries
+     * are audited for too.
      */
     async load() {
-        // Situations resolve through two small sets in shared/Severity.js rather
-        // than a table now, so this can be proved without touching the database
-        // — but it is still worth proving at boot, for the same reason the cid
-        // registries are: a situation that can't resolve fails silently forever.
         const gaps = auditSituations();
         if (gaps.length) {
             log(this.App, 'ERROR', 'Severity',
                 `${gaps.length} situation(s) cannot resolve to a level`, gaps);
         }
-
-        let rows;
-        try {
-            rows = await this.App.Database.all(
-                `SELECT system_key, level FROM system_response`
-            );
-        } catch (e) {
-            // Created by migration 0021. Degrading to empty would silence every
-            // subsystem alert, so fall back to the DEFAULT instead: losing the
-            // configuration must make the system noisier, never dark.
-            log(this.App, 'WARN', 'Severity',
-                `system_response not available (${e.message}); every subsystem falls back to ${DEFAULT_RESPONSE}`);
-            this.SYSTEM = {};
-            return;
-        }
-
-        this.SYSTEM = {};
-        for (const row of rows) {
-            this.SYSTEM[row.system_key] = _LEVEL_RESPONSE[row.level] ?? DEFAULT_RESPONSE;
-        }
-
-        log(this.App, 'INFO', 'Severity',
-            `Loaded system responses: ${rows.length} rows ` +
-            `(${rows.filter(r => r.level > 0).length} can alert)`);
     }
 
     // ========================================================================
     // ACCESS
     // ========================================================================
-
-    /**
-     * The response configured for a subsystem or for the server itself.
-     * Unknown keys fall back to the default rather than to silence.
-     *
-     * @param {string} system_key - a HealthMonitor subsystem key, or 'server_fault'
-     * @returns {string} a RESPONSE value
-     */
-    forSystem(system_key) {
-        return this.SYSTEM[system_key] ?? DEFAULT_RESPONSE;
-    }
-
-    /** All system responses, as shipped to the settings UI. */
-    getSystemResponses() {
-        return this.SYSTEM;
-    }
 
     /** The level a response carries — re-exported so callers need one import. */
     levelOf(response) {
@@ -129,7 +87,7 @@ export class Severity {
     /**
      * Resolve severity for the server's own decisions (how loudly to alert).
      * @param {string[]} situation_keys
-     * @param {string}   response - a RESPONSE value (device's own, or forSystem())
+     * @param {string}   response - a RESPONSE value (the device's own)
      * @returns {{level:number, situation_key:string|null}}
      */
     resolve(situation_keys, response) {

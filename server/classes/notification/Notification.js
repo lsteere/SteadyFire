@@ -362,29 +362,26 @@ export class Notification {
      * every ERROR line a retry loop produced, so one flaky cloud link could
      * email the admins a hundred times for a single outage.
      *
-     * Importance is declared per subsystem in HealthMonitor.SUBSYSTEMS, since a
-     * subsystem has no node row to inherit one from.
-     *
-     * ★ The response is looked up HERE from system_response rather than passed
-     * in, so the settings list is the single source for it. HealthMonitor used
-     * to declare it in code, which meant a user could see a subsystem in the UI
-     * and have no way to change how loudly it spoke.
+     * ★ There is no per-subsystem loudness setting, and that is deliberate.
+     * Each subsystem has its OWN editable alert — "Matter Server Unreachable",
+     * "Network Restored" — which already carries an on/off switch, a channel
+     * list, targets, a sound and a priority. A second knob in a settings page
+     * could only contradict it. A subsystem the user does not want to hear
+     * about is one whose alert they turn off, in the place that names it.
      *
      * @param {string} name  subsystem key ('matter', 'yolink', ...)
      * @param {string} phase 'offline' | 'recovered'
      */
     async fireSubsystem(name, phase) {
-        const response = this.App.Severity.forSystem(name);
-        // SUBSYSTEM_DOWN resolves BOTH phases: the question the matrix answers
-        // is how bad this subsystem being down is, and recovering from it is
-        // exactly as newsworthy — the same reason fireOffline resolves
-        // NODE_OFFLINE for 'recovered'.
-        const route = this._route([SITUATIONS.SUBSYSTEM_DOWN], response);
+        // SUBSYSTEM_DOWN resolves BOTH phases: recovering is exactly as
+        // newsworthy as failing — the same reason fireOffline resolves
+        // NODE_OFFLINE for 'recovered'. Its level is a constant, so this is
+        // really just "is there anything to say" — and there always is.
+        const route = this._route([SITUATIONS.SUBSYSTEM_DOWN]);
         if (!route) return;
 
         const key = `${name}.${phase === 'offline' ? 'unreachable' : 'reachable'}`;
-        await this.fireSystem(key, {
-        });
+        await this.fireSystem(key);
     }
 
     /**
@@ -398,14 +395,13 @@ export class Notification {
      * decided. Keep the call sites few: anything a retry or a debounce already
      * covers is a log line, not a fault.
      *
-     * Importance is the caller's to declare, for the same reason HealthMonitor
-     * declares one per subsystem — a fault has no node row to inherit from.
+     * Loudness is the "System Fault" alert's own business, like every other
+     * system condition — see fireSubsystem.
      *
      * @param {object} context template tokens ({category}, {message})
      */
     async fireFault(context = {}) {
-        const route = this._route([SITUATIONS.SYSTEM_FAULT],
-                                  this.App.Severity.forSystem('server_fault'));
+        const route = this._route([SITUATIONS.SYSTEM_FAULT]);
         if (!route) return;
 
         // system_key IS the situation key, as with conditions — no lookup table

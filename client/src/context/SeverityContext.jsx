@@ -12,19 +12,17 @@
 //   forDevice(device)                  → { level, situation_key }
 //   forRecord(watch, devices, routines)→ { level, situation_key, reasonKey }
 //
-// Why a context rather than a module-level singleton: the matrix is editable at
-// runtime (dev tools), and a plain module variable would change without React
-// noticing. Holding it in state means a policy edit re-renders every card that
-// depends on it — which is the entire reason severity is resolved client-side
-// instead of stamped on payloads server-side.
+// ★ The provider now holds NO CONFIGURATION AT ALL. It began life owning a
+// 24-cell matrix, then a table of per-subsystem responses; both are gone
+// (migrations 0021, 0022). A device's response rides on its own payload, and
+// every other situation resolves to a constant — so there is nothing to fetch,
+// nothing to cache, and no window where a card colours wrongly because the
+// policy has not arrived yet.
 //
-// Detection lives in helpers (pure, framework-free, testable); RESOLUTION lives
-// here (needs the loaded policy). Keeping the split means no component ever
-// decides for itself what colour something is.
-//
-// Before the policy arrives everything resolves to level 0 — nothing coloured,
-// rather than everything wrong. A boot flash of false alarms would be worse
-// than a boot flash of calm.
+// It stays a context rather than becoming bare imports because the split is
+// still worth keeping: detection lives in helpers (pure, framework-free,
+// testable), RESOLUTION lives here, and no component ever decides for itself
+// what colour something is.
 
 import { createContext, useContext, useMemo } from 'react';
 import {
@@ -40,16 +38,8 @@ const SeverityContext = createContext(null);
 
 const NOMINAL = Object.freeze({ level: LEVEL.NOMINAL, situation_key: null });
 
-export function SeverityProvider({ system = [], children }) {
-    // ★ Since migration 0021 the provider holds only the SYSTEM responses (one
-    // row per subsystem). A device's response rides on its own payload, so
-    // forDevice needs nothing from here — which is why a device card colours
-    // correctly even before this arrives.
-    const sig = system.map(r => `${r.system_key}~${r.level}`).join('|');
-
+export function SeverityProvider({ children }) {
     const value = useMemo(() => {
-        const systemLevel = {};
-        for (const r of system || []) systemLevel[r.system_key] = Number(r.level);
 
         function of(situations, response) {
             return severityOf(situations, response);
@@ -57,10 +47,6 @@ export function SeverityProvider({ system = [], children }) {
 
         return {
             of,
-            // The configured level for a subsystem key, for the status strip.
-            forSystem(system_key) {
-                return systemLevel[system_key] ?? LEVEL.NOMINAL;
-            },
             rollup: rollupLevels,
 
             // A device: situations derive from `status`, importance rides on the
@@ -84,7 +70,7 @@ export function SeverityProvider({ system = [], children }) {
                 return { ...of(situations, response), reasonKey };
             },
         };
-    }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, []);
 
     return <SeverityContext.Provider value={value}>{children}</SeverityContext.Provider>;
 }

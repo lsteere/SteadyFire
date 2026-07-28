@@ -61,7 +61,7 @@ const UserSettingsPage     = lazy(() => import('./components/pageUserSettings.js
 const AccountPage          = lazy(() => import('./components/pageAccount.jsx'));
 const ServerConfigPage     = lazy(() => import('./components/pageServerConfig.jsx'));
 const SecurityPolicyPage   = lazy(() => import('./components/pageSecurityPolicy.jsx'));
-const SeverityPolicyPage   = lazy(() => import('./components/pageSeverityPolicy.jsx'));
+const SeverityColorsPage   = lazy(() => import('./components/pageSeverityColors.jsx'));
 const DeviceCatalogPage    = lazy(() => import('./components/pageDeviceCatalog.jsx'));
 const MatterConfigPage     = lazy(() => import('./components/pageMatterConfig.jsx'));
 const YoLinkConfigPage     = lazy(() => import('./components/pageYoLinkConfig.jsx'));
@@ -324,7 +324,6 @@ export default function App() {
     // The severity matrix. Cached like the rest of the domain data so a reload
     // paints correctly before the socket answers — without it every card would
     // resolve to level 0 for a beat and briefly look healthy.
-    const [systemResponses, setSystemResponses] = useState(() => readCache('systemResponses', []));
     // ids of the most recently created routine/alert/watch/mode, so a picker can
     // auto-link them on return from the corresponding editor.
     const [lastCreatedRoutineId, setLastCreatedRoutineId] = useState(null);
@@ -349,7 +348,6 @@ export default function App() {
     useEffect(() => { writeCache('favoritesOrder', favoritesOrder); }, [favoritesOrder]);
     useEffect(() => { writeCache('modes',          modes);          }, [modes]);
     useEffect(() => { writeCache('activeModeCid',  activeModeCid);  }, [activeModeCid]);
-    useEffect(() => { writeCache('systemResponses', systemResponses); }, [systemResponses]);
 
     // ---- Page stack --------------------------------------------------------
     // Navigation stack + browser-history sync lives in useNavStack. The restore
@@ -502,15 +500,6 @@ export default function App() {
     // ---- WebSocket ---------------------------------------------------------
 
     const handleEvent = useCallback((event, data) => {
-        // The matrix was edited in dev tools. Refetching it is the ENTIRE update:
-        // severity is resolved client-side, so re-indexing the policy re-renders
-        // every card that depends on it. No entity has to be rebroadcast.
-        if (event === EVENTS.SEVERITY_POLICY_CHANGED) {
-            send(COMMANDS.SEVERITY_POLICY_GET)
-                .then(result => setSystemResponses(result.system || []))
-                .catch(() => {});
-            return;
-        }
         if (
             event === EVENTS.DEVICE_ADDED ||
             event === EVENTS.DEVICE_REMOVED ||
@@ -759,11 +748,6 @@ export default function App() {
             .catch(() => {});
         send(COMMANDS.LOCATION_GET_ALL)
             .then(result => setLocations(result.locations || []))
-            .catch(() => {});
-        // The severity matrix. Without it nothing can colour, so it is fetched
-        // with the rest of the boot data rather than lazily.
-        send(COMMANDS.SEVERITY_POLICY_GET)
-            .then(result => setSystemResponses(result.system || []))
             .catch(() => {});
         send(COMMANDS.ROUTINE_GET_ALL)
             .then(result => setRoutines(result.routines || []))
@@ -1647,7 +1631,7 @@ export default function App() {
                         onClose={popPage}
                         onOpenSpecialDates={openSpecialDates}
                         onOpenSecurityPolicy={() => pushPage({ page: 'security_policy' })}
-                        onOpenSeverityPolicy={() => pushPage({ page: 'severity_policy' })}
+                        onOpenSeverityColors={() => pushPage({ page: 'severity_colors' })}
                         onOpenDeviceCatalog={() => pushPage({ page: 'device_catalog' })}
                         onOpenSubsystem={openSubsystem}
                         focus={d.focus ?? null}
@@ -1668,14 +1652,11 @@ export default function App() {
                     />
                 );
 
-            case 'severity_policy':
+            case 'severity_colors':
                 return (
-                    <SeverityPolicyPage
+                    <SeverityColorsPage
                         open
-                        send={send}
                         onClose={popPage}
-                        navGuardRef={navGuardRef}
-                        active={active}
                         showToast={showToast}
                     />
                 );
@@ -1755,7 +1736,7 @@ export default function App() {
         <NotesEventsContext.Provider value={subscribeNotesEvents}>
         <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
         <LabelProvider devices={devices} locations={locations}>
-        <SeverityProvider system={systemResponses}>
+        <SeverityProvider>
             <Header onAdd={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined} />
 
             <ConnectionNotice status={connStatus} />
