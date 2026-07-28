@@ -179,11 +179,13 @@
        TRANSPARENT edge, which is the honest rendering of "Ignore": nothing to
        see here, use the app's own colours.
 
-       ★ And the edge is RESERVED AT EVERY LEVEL (see `.card` below, which
-       ships `--severity-edge solid transparent`). A card's geometry therefore
-       does not depend on its severity, which is what makes the multi-column
-       .card-grid safe — the reflow this used to cause is not mitigated, it is
-       impossible to express.
+       ⚠⚠ **The edge lives on the fullscreen page ONLY.** Device cards get no
+       edge of any kind — see the warning on `.card`. Reserving a transparent
+       border so every card is identical in height LOOKS like the root-cause fix
+       and is not: it was tried in a0d1c32 and reverted immediately, because the
+       multi-column balancer fails on TOTAL content height, not on cards
+       differing from one another. Making every card 4px taller moves the whole
+       grid just as effectively as making one card taller.
 
        Three earlier ramps died getting here. Keep the reasons; each one looks
        like an improvement from a standing start:
@@ -627,12 +629,6 @@ header h1 {
     background: var(--bg);
     overscroll-behavior: contain;
     touch-action: pan-y;
-    /* Reserved severity edge, same mechanism as .card — see the severity token
-       block. This page's footprint is actually free to change (one scroll
-       container, not a grid), but keeping one mechanism means there is one
-       thing to understand rather than two. inset:0 plus the global border-box
-       reset makes it cost nothing outside the page. */
-    border: var(--severity-edge) solid transparent;
 }
 
 /* ── Nav stack panes ──
@@ -1138,17 +1134,18 @@ header h1 {
 .card {
     --card-bg: var(--surface);
     background: var(--card-bg);
-    /* ★ The severity edge is RESERVED, not added on demand. Every card carries
-       this border at every level and only its COLOUR changes, so a tinted card
-       and an untinted one are geometrically identical. That is the whole fix
-       for the .card-grid reflow: cards are height:auto inside CSS multi-columns
-       and the balancer works in heights, so a border that appears only when
-       something is wrong makes one card taller than its neighbours and
-       reshuffles the masonry (ghost content on the shorter Devices tabs).
-       Painting transparent costs 2px of inner space on every card uniformly,
-       which the balancer does not care about. Do not "optimise" this back to
-       `border: 0` with width set in the severity rules — that IS the bug. */
-    border: var(--severity-edge) solid transparent;
+    /* ⚠⚠ DO NOT GIVE THIS A BORDER WIDTH. Not a coloured one, not a
+       transparent reserved one, not an outline. Cards live in the CSS
+       multi-column .card-grid, and ANY change to a card's height destabilises
+       the column balancing — which shows up as the page behind bleeding
+       through the bottom of the Groups/Kits tabs, ghost content that scrolls
+       from another tab, and a stray full-height line down the right edge.
+       Reserving the border transparently so every card is the SAME height was
+       tried and FAILED (a0d1c32, reverted here): uniform does not help, because
+       the failure is about total content height against the balancer's chosen
+       column height, not about cards differing from each other. Severity is
+       painted INSIDE the card box or not at all. */
+    border: 0px solid var(--border);
     border-radius: var(--radius);
     padding: var(--space-md);
     display: flex;
@@ -1187,21 +1184,26 @@ header h1 {
    code conflated those into a grey tint.
 
    ★ Every level paints the SAME edge at the SAME width; only the colour
-   changes. The edge is reserved on `.card` itself (transparent by default), so
-   these rules set nothing but border-color — no widths, no fills, no ink
-   inversion. See the severity token block for the three ramps that died before
-   this one and why each looked reasonable at the time.
+   changes — no weight ramp, no fills, no ink inversion.
+
+   ⚠⚠ ONLY the fullscreen page carries an edge. Device CARDS cannot: see the
+   warning on `.card`. An edge there — coloured, transparent-and-reserved, or an
+   outline — destabilises the multi-column .card-grid, and it has now been tried
+   and reverted twice (5a76570, and again here after a0d1c32). The fullscreen
+   page is one scroll container rather than a grid, so its footprint is free to
+   change, and the border is added on demand rather than reserved.
 
    .card-layout is left out on purpose: a tinted service card sits INSIDE a
    .card carrying the same tint, and two concentric rings read as a box in a
    box. The outer edge speaks for both. */
-.card[data-severity="1"],
+.drawer-container--fullscreen[data-severity="1"],
+.drawer-container--fullscreen[data-severity="2"],
+.drawer-container--fullscreen[data-severity="3"] {
+    border-style: solid;
+    border-width: var(--severity-edge);
+}
 .drawer-container--fullscreen[data-severity="1"] { border-color: var(--severity-1-pip); }
-
-.card[data-severity="2"],
 .drawer-container--fullscreen[data-severity="2"] { border-color: var(--severity-2-pip); }
-
-.card[data-severity="3"],
 .drawer-container--fullscreen[data-severity="3"] { border-color: var(--severity-3-pip); }
 
 /* Inline reason text ("No routine attached — this watch does nothing"), toned
