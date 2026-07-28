@@ -32,6 +32,7 @@
 // not a remounted blank — then it is dropped when the animation ends.
 
 import { useRef, useState, useLayoutEffect, Suspense } from 'react';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 
 const DURATION = 300; // keep in sync with the nav-* keyframes in index.css
 
@@ -56,6 +57,35 @@ export default function NavViewport({ stack, renderPage }) {
     // exiting: the just-popped pane, kept mounted (with its original key) until
     // its slide-out finishes.
     const [exiting, setExiting] = useState(null);
+
+    // ★ Freeze the document while anything is stacked over the root.
+    //
+    // The root pane stays in NORMAL FLOW (see the header note), so its full
+    // height — often well past the viewport — remains part of the document even
+    // when it is completely hidden behind a stacked pane. Nothing was stopping
+    // that document from scrolling underneath the overlay, and it did: caught
+    // in the wild at scrollY 551 behind a `fixed; inset:0` pane.
+    //
+    // Two things fall out of that, and the second is the one that bites:
+    //   · A stacked pane's own scroller only consumes a gesture when its content
+    //     overflows. On a short page — a Groups or Kits tab with a handful of
+    //     cards — there is nothing to scroll, so every wheel/touch chains
+    //     straight through to the document behind.
+    //   · On a phone, that document scroll drives the ADDRESS BAR. A
+    //     `fixed; inset:0` pane is sized to the LAYOUT viewport, so once the bar
+    //     hides, the visual viewport is taller than the pane and a strip of the
+    //     page behind shows at the bottom — scrolling, because the document is
+    //     what is moving. That is the "background page on the bottom half" bug,
+    //     and it is why it reproduces on a phone but barely on a desktop.
+    //
+    // ⚠ Includes `exiting` on purpose: releasing the lock the moment the stack
+    // shortens would restore the saved scroll mid-animation and jump the page
+    // out from under the pane still sliding off it.
+    //
+    // The hook is ref-counted at module scope precisely so this composes with
+    // the overlays (bottom sheets, confirms) that already lock — its own header
+    // named this caller as the reason, and it simply had never been wired up.
+    useBodyScrollLock(stack.length > 1 || !!exiting);
 
     useLayoutEffect(() => {
         const prev = prevRef.current;
