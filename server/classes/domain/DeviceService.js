@@ -25,6 +25,7 @@
 import { EVENTS }      from '../../../shared/Shared.js';
 import { log, buildCid, markReported } from '../../../shared/Utils.js';
 import { ENTITY, parseId } from '../../../shared/cid.js';
+import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 
 // How long a verified command waits for the device's state-change echo before it
 // declares the command unconfirmed. Must stay under the origin-stamp TTL (15s in
@@ -666,8 +667,8 @@ export class DeviceService {
     async _throwNodeOffline(fn_name, what, node_cid) {
         const row  = await this.app.Database.get(
             `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
-        const importance = row?.importance ?? 'non_critical';
-        log(this.app, importance === 'benign' ? 'WARN' : 'ERROR', `DeviceService.${fn_name}`,
+        const importance = row?.importance ?? 'notify';
+        log(this.app, levelOfResponse(importance) < LEVEL.SERIOUS ? 'WARN' : 'ERROR', `DeviceService.${fn_name}`,
             `${what} rejected — node is offline: ${node_cid}`);
         const err = new Error(`Node is offline: ${node_cid}`);
         err.code         = 'NODE_OFFLINE';

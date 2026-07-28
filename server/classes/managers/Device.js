@@ -730,7 +730,7 @@ export class Device {
         // date for protocols whose nodes simply appear (YoLink). Batch-loaded so
         // the list stays one query, not one per node.
         const node_rows      = await this.App.Database.all(`SELECT node_cid, importance, date_commissioned, offline_acked_since, commission_acked_at FROM node`);
-        const importanceByNode     = new Map(node_rows.map(r => [r.node_cid, r.importance ?? 'non_critical']));
+        const importanceByNode     = new Map(node_rows.map(r => [r.node_cid, r.importance ?? 'notify']));
         const firstSeenByNode = new Map(node_rows.map(r => [r.node_cid, r.date_commissioned ?? null]));
         // The offline_since a user acknowledged (see migration 0007). An issue is
         // "acked" only while this equals the live offline_since, so a fresh outage
@@ -786,7 +786,7 @@ export class Device {
                 protocol,
                 status,
                 is_bridge,
-                importance:         importanceByNode.get(dev.node_cid) ?? 'non_critical',
+                importance:         importanceByNode.get(dev.node_cid) ?? 'notify',
                 is_new:               isNewByNode.get(dev.node_cid) ?? false,
                 date_commissioned:    firstSeenByNode.get(dev.node_cid) ?? null,
                 wifi_rssi,
@@ -909,7 +909,7 @@ export class Device {
                 battery:            dev.battery ?? null,
                 wifi_rssi:          dev.wifi_rssi ?? null,
                 offline_since:      dev.offline_since ?? null,
-                importance:       dev.importance ?? 'non_critical',
+                importance:       dev.importance ?? 'notify',
             });
         }
 
@@ -980,7 +980,7 @@ export class Device {
                 battery:       dev.battery ?? null,
                 wifi_rssi:     dev.wifi_rssi ?? null,
                 offline_since: dev.offline_since ?? null,
-                importance:  dev.importance ?? 'non_critical',
+                importance:  dev.importance ?? 'notify',
             });
         }
 

@@ -46,6 +46,7 @@
 
 import { log, cidName }             from '../../../shared/Utils.js';
 import { buildId }                  from '../../../shared/cid.js';
+import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 import { EVENTS }                   from '../../../shared/Shared.js';
 import { Node as NodeDef }          from './Node.js';
 import { Endpoint as EndpointDef }  from './Endpoint.js';
@@ -769,8 +770,9 @@ export class SyncService {
         // together (see the note in shared/Utils.js _emitLog).
         const importance_row  = await this.App.Database.get(
             `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
-        const importance      = importance_row?.importance ?? 'non_critical';
-        const log_level = importance === 'critical' ? 'ERROR' : importance === 'benign' ? 'INFO' : 'WARN';
+        const importance      = importance_row?.importance ?? 'notify';
+        const _lvl = levelOfResponse(importance);
+        const log_level = _lvl >= LEVEL.EMERGENCY ? 'ERROR' : _lvl <= LEVEL.NOTICE ? 'INFO' : 'WARN';
         log(this.App, log_level, 'SyncService._handleNodeOffline', `Node went offline: ${node_cid}`);
 
         try {
@@ -854,7 +856,7 @@ export class SyncService {
 
         const importance_row = await this.App.Database.get(
             `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
-        const importance     = importance_row?.importance ?? 'non_critical';
+        const importance     = importance_row?.importance ?? 'notify';
 
         this.App.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, status: 1, importance });
 

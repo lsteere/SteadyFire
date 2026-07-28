@@ -467,8 +467,8 @@ export default function ServiceDetailPage({
     // How this device's offline (and recovery) events alert. Admin-only.
 
     async function setTier(tier) {
-        if (!device || tier === (device.importance ?? 'non_critical')) return;
-        const prev = device.importance ?? 'non_critical';
+        if (!device || tier === (device.importance ?? 'notify')) return;
+        const prev = device.importance ?? 'notify';
         setDevice(p => p && { ...p, importance: tier });
         try {
             await send(COMMANDS.DEVICE_UPDATE, { device_cid: device.device_cid, importance: tier });
@@ -1171,7 +1171,7 @@ export default function ServiceDetailPage({
                     there.) Admin-only; not shown for groups (no node, so no
                     offline tier). */}
                 {!isGroup && canRun(user, COMMANDS.DEVICE_UPDATE) && (() => {
-                    const tier        = device.importance ?? 'non_critical';
+                    const tier        = device.importance ?? 'notify';
                     const activeTier  = importanceLevel(tier);
                     // State verification is offered per on/off service.
                     const onOffSvcs   = serviceRows.filter(r => r.onOffAttr).map(r => r.svc);

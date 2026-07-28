@@ -12,6 +12,7 @@ import CardRoutine from './cardRoutine.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { deviceLabel, nodeCidOf, brokenCauseCids, formatElapsedSince, formatDateTime } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
+import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 import { ForwardIcon } from '../utils/Icons.jsx';
 import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
@@ -155,7 +156,7 @@ export default function HomePage({
 }) {
     const { settings } = useUser();
     const { t } = useT();
-    const { forDevice, forRecord, rollup, of: severityOf, policy } = useSeverity();
+    const { forDevice, forRecord, rollup, of: severityOf } = useSeverity();
     const hideModes  = settings?.hide_modes === 1;
     const showHealth = settings?.show_subsystem_monitor === 1;
 
@@ -375,7 +376,14 @@ export default function HomePage({
         // card/page still show offline). It's excluded here — cause AND effect —
         // so the routines/watches it broke also leave the list, since with the
         // outage acknowledged there is no issue header to nest them under.
-        const offlineDevices = (devices || []).filter(d => d.status !== 1 && !d.is_group && !d.is_kit && d.importance !== 'benign' && !d.offline_acked);
+        // ★ Membership follows the device's RESPONSE, not a hardcoded value.
+        // This used to test `importance !== 'benign'` — a string migration 0021
+        // retired, which would have quietly listed every device including ones
+        // set to Ignore. Testing the level means the list tracks the setting
+        // instead of disagreeing with it: Ignore (0) is absent, everything from
+        // "Just show it" (1) up is present, which is what those words promise.
+        const _listed = d => levelOfResponse(d.importance) > LEVEL.NOMINAL;
+        const offlineDevices = (devices || []).filter(d => d.status !== 1 && !d.is_group && !d.is_kit && _listed(d) && !d.offline_acked);
 
         // Per device: watches (each with the broken routines it runs nested
         // beneath it) and loose routines (broken, but run by no affected watch).
@@ -390,9 +398,9 @@ export default function HomePage({
         // non-benign, non-acked offlineDevices set).
         const classify = nc => {
             const d = devicesByNode.get(nc);
-            const silent = d && (d.importance === 'benign' || d.offline_acked);
+            const silent = d && (!_listed(d) || d.offline_acked);
             if (d && d.status !== 1 && !silent) return 'grouped';
-            if (d && d.status !== 1 &&  silent) return 'benign';
+            if (d && d.status !== 1 &&  silent) return 'silent';
             return 'other';
         };
         // Cause cids → { nodes:Set of offline non-benign node_cids, other:bool }.
@@ -556,8 +564,8 @@ export default function HomePage({
     // the system can see fine" — an understated rollup is exactly what a dead
     // sensor produces.
     const homeSeverity = useMemo(() => {
-        let worst = { level: 0, kind: null };
-        const consider = (s) => { if (s.level > worst.level) worst = { level: s.level, kind: s.kind }; };
+        let worst = { level: 0 };
+        const consider = (s) => { if (s.level > worst.level) worst = { level: s.level }; };
 
         for (const d of (devices || [])) {
             if (d.is_group || d.is_kit) continue;   // synthetic — their members already counted
@@ -566,10 +574,12 @@ export default function HomePage({
         for (const r of (routines || [])) consider(forRecord(r, devices, routines));
         for (const w of (watches  || [])) consider(forRecord(w, devices, routines));
         for (const s of (subsystems || [])) {
-            consider(severityOf(s.situations || [], s.importance, policy));
+            // A subsystem row carries its configured response as `importance`,
+            // the same shape a device payload uses — so one resolver covers both.
+            consider(severityOf(s.situations || [], s.importance));
         }
         return worst;
-    }, [devices, routines, watches, subsystems, forDevice, forRecord, policy]);
+    }, [devices, routines, watches, subsystems, forDevice, forRecord, severityOf]);
 
     // ── Empty state ────────────────────────────────────────────────────────────
     // No "disconnected" message here — the ConnectionNotice under the header
