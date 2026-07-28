@@ -13,7 +13,7 @@
 // toggle clusters every device that shares a bridge under one container card,
 // keyed by the bridge's device_cid (device.is_bridge / device.bridge_cid).
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import DeviceSummary from './cardDevice.jsx';
 import Header from './_header.jsx';
 import DiscoverySection from './_discoverySection.jsx';
@@ -46,6 +46,9 @@ const _filtersKey = view => `${_DEVICE_FILTERS_KEY}:${view}`;
 // Devices' sort is the server-synced `devices_sort` setting (cross-device);
 // Groups keeps its own local-only sort so the two tabs never share/clobber.
 const _GROUPS_SORT_KEY = 'auto_groups_sort';
+
+// The three tabs, in bar order. Also the render order of their grids.
+const _TABS = ['devices', 'groups', 'kits'];
 
 // One device card in the grid. Lives at module scope — defined inside
 // DevicesPage it would be a new component type on every render, making React
@@ -85,15 +88,320 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
     );
 }
 
+// ============================================================================
+// DeviceTab — ONE tab: its own grid element, its own sort/filter state.
+// ============================================================================
+// ★ THE MECHANISM. Devices/Groups/Kits used to share a single
+// <main className="card-grid"> whose CHILDREN were swapped on every tab change,
+// plus one shared set of sort/filter state that a useEffect reloaded from
+// storage each time `view` changed. Two different things were being smuggled
+// through one set of variables, and the seams showed:
+//
+//   · The CSS multi-column layer does not fully invalidate when its children
+//     change underneath it, so the shorter tabs inherited stale column
+//     fragments — the previous tab's content scrolling in the vacated area, a
+//     phantom right-edge column, an intermittent scrollbar. `key={view}` was
+//     added to force a remount, which is a workaround admitting the element
+//     should never have been shared in the first place.
+//   · Tab state round-tripped through localStorage on every switch, so a tab's
+//     sort and filters were only as good as that reload.
+//
+// Now each tab OWNS an element that no other tab ever touches, and owns its
+// state for the lifetime of the page. Inactive tabs are `hidden` rather than
+// unmounted: display:none destroys the layout box entirely, so becoming visible
+// computes a fresh one — a stronger guarantee than a React remount, which
+// reuses the same position in the tree. It also keeps each tab's scroll
+// position and filter selections alive without persisting them on every switch.
+//
+// ⚠ Do not "optimise" this back to one grid with swapped children. That is the
+// shape the bug lives in.
+function DeviceTab({
+    view, active, open, devices, locations, send, settings, updateSetting,
+    favorites, onToggleFavorite, onControl, onProperties, onRemove, showToast,
+    discovered, onAddDiscovered, onDismissDiscovered,
+}) {
+    const { t } = useT();
+    const sortLabel = (opt) => t(`devices.sort_${opt}`);
+
+    // ── Per-tab state ────────────────────────────────────────────────────────
+    // Seeded ONCE from storage. There is no reload-on-switch effect any more,
+    // because nothing about this tab is ever handed to another one.
+    const savedSort = view === 'devices' ? (settings?.devices_sort ?? 'name') : loadString(_GROUPS_SORT_KEY, 'name');
+    const [sortBy,     setSortBy]     = useState(savedSort);
+    const [sortOpen,   setSortOpen]   = useState(false);
+    const [filterOpen, setFilterOpen] = useState(false);
+    const [selectedLocations, setSelectedLocations] = useState(
+        () => new Set(loadFilters(_filtersKey(view)).filter(v => v.startsWith('loc:')).map(v => v.slice(4))));
+    const [selectedTypes,     setSelectedTypes]     = useState(
+        () => new Set(loadFilters(_filtersKey(view)).filter(v => v.startsWith('typ:')).map(v => v.slice(4))));
+
+    // Persist the chosen sort: Devices syncs to the server setting (cross-device),
+    // Groups/Kits keep a local-only one so the two never clobber each other.
+    function changeSort(opt) {
+        setSortBy(opt);
+        setSortOpen(false);
+        if (view === 'devices') {
+            if (updateSetting && opt !== settings?.devices_sort) updateSetting('devices_sort', opt).catch(() => {});
+        } else {
+            saveString(_GROUPS_SORT_KEY, opt);
+        }
+    }
+
+    const filterFlashing = useFilterFlash(open && active,
+        selectedLocations.size + selectedTypes.size > 0);
+
+    // Location/Bridged sorts only apply to the Devices tab. If that's the saved
+    // default while this is Groups/Kits, fall back to name so the toolbar label
+    // and section headers never reference an option the sheet doesn't offer.
+    const effectiveSort = (view !== 'devices' && (sortBy === 'location' || sortBy === 'bridged')) ? 'name' : sortBy;
+
+    // -------------------------------------------------------------------------
+    // Sort + filter helpers
+    // -------------------------------------------------------------------------
+
+    const getLocationPath = location_id => {
+        const parts = [];
+        let current = locations?.find(l => l.location_id === location_id);
+        while (current) {
+            parts.unshift(current.name);
+            current = locations?.find(l => l.location_id === current.parent_id);
+        }
+        return parts.length > 0 ? parts.join('.') : '￿';
+    };
+
+    const getLocationName = device => getLocationPath(device.location_id);
+
+    // Section grouping for the "Bridged" sort. A bridge device and its children
+    // share one section keyed by the bridge's name; everything else is "Not Bridged".
+    const getBridgeName = device => {
+        if (device.is_bridge) return deviceLabel(device);
+        if (device.bridge_cid) {
+            const bridge = devices.find(d => d.device_cid === device.bridge_cid);
+            return bridge ? deviceLabel(bridge) : t('devices.bridge_fallback');
+        }
+        return null;  // not bridged
+    };
+    // Sort key — push "Not Bridged" devices to the end (same convention as location).
+    const getBridgeSortKey = device => getBridgeName(device) ?? '￿';
+
+    // Collect unique locations and types from all devices (before filtering)
+    const availableLocations = [...new Map(
+        devices
+            .map(d => ({ name: getLocationName(d) }))
+            .filter(d => d.name !== '￿')
+            .map(d => [d.name, d.name])
+    ).values()].sort((a, b) => a.localeCompare(b));
+
+    const availableTypes = [...new Set(
+        devices.map(deviceTypeName).filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b));
+
+    // Sort
+    const sortedDevices = [...devices].sort((a, b) => {
+        if (effectiveSort === 'location') {
+            const loc = getLocationName(a).localeCompare(getLocationName(b));
+            if (loc !== 0) return loc;
+        } else if (effectiveSort === 'type') {
+            const type = deviceTypeName(a).localeCompare(deviceTypeName(b));
+            if (type !== 0) return type;
+        } else if (effectiveSort === 'bridged') {
+            const bridge = getBridgeSortKey(a).localeCompare(getBridgeSortKey(b));
+            if (bridge !== 0) return bridge;
+            // Within a bridge group, the bridge device sorts ahead of its children.
+            if (a.is_bridge !== b.is_bridge) return a.is_bridge ? -1 : 1;
+        }
+        return deviceLabel(a).localeCompare(deviceLabel(b));
+    });
+
+    // Filter — AND between categories, OR within each category
+    const filteredDevices = sortedDevices.filter(device => {
+        if (selectedLocations.size > 0 && !selectedLocations.has(getLocationName(device))) return false;
+        if (selectedTypes.size > 0     && !selectedTypes.has(deviceTypeName(device)))      return false;
+        return true;
+    });
+
+    const activeFilterCount = selectedLocations.size + selectedTypes.size;
+
+    // Persist the filter categories as one prefix-encoded array — the same
+    // encoding used by filterValues below for the bottom sheet.
+    function persistFilters(locs, types) {
+        saveFilters(_filtersKey(view), [
+            ...[...locs].map(n => `loc:${n}`),
+            ...[...types].map(n => `typ:${n}`),
+        ]);
+    }
+
+    function toggleLocation(name) {
+        setSelectedLocations(prev => {
+            const next = new Set(prev);
+            next.has(name) ? next.delete(name) : next.add(name);
+            persistFilters(next, selectedTypes);
+            return next;
+        });
+    }
+
+    function toggleType(name) {
+        setSelectedTypes(prev => {
+            const next = new Set(prev);
+            next.has(name) ? next.delete(name) : next.add(name);
+            persistFilters(selectedLocations, next);
+            return next;
+        });
+    }
+
+    function clearFilters() {
+        setSelectedLocations(new Set());
+        setSelectedTypes(new Set());
+        saveFilters(_filtersKey(view), []);
+    }
+
+    // ── Filter bottom-sheet model ────────────────────────────────────────────
+    // One flat multi-select list with category headers (Location / Type) and a
+    // Clear Filters action at the top. Values are prefix-encoded so a single
+    // onSelect can route a tap to the right category. Prefixes are 3 chars + ':'.
+    const filterOptions = [
+        ...clearFiltersOption(activeFilterCount > 0),
+        ...(availableLocations.length ? [{ header: true, label: t('devices.filter_location') }, ...availableLocations.map(n => ({ value: `loc:${n}`, label: n }))] : []),
+        ...(availableTypes.length     ? [{ header: true, label: t('devices.filter_type')     }, ...availableTypes.map(n => ({ value: `typ:${n}`, label: n }))]     : []),
+    ];
+
+    const filterValues = [
+        ...[...selectedLocations].map(n => `loc:${n}`),
+        ...[...selectedTypes].map(n => `typ:${n}`),
+    ];
+
+    function handleFilterSelect(val) {
+        if (val === CLEAR_FILTERS_VALUE) { clearFilters(); return; }
+        const kind = val.slice(0, 3);
+        const name = val.slice(4);
+        if      (kind === 'loc') toggleLocation(name);
+        else if (kind === 'typ') toggleType(name);
+    }
+
+    // -------------------------------------------------------------------------
+    // Render list — flat list of device cards, with section headers injected
+    // when sorting by Location, Type or Bridged.
+    // -------------------------------------------------------------------------
+    let renderItems = filteredDevices.map(d => ({ type: 'card', key: d.device_cid, device: d }));
+
+    if (effectiveSort !== 'name') {
+        const getSectionLabel = (item) => {
+            if (effectiveSort === 'location') {
+                return locations?.find(l => l.location_id === item.device.location_id)?.name ?? t('devices.unassigned');
+            }
+            if (effectiveSort === 'bridged') {
+                return getBridgeName(item.device) ?? t('devices.not_bridged');
+            }
+            return deviceTypeName(item.device) || t('devices.unknown');
+        };
+        const sectioned = [];
+        let lastLabel = null;
+        for (const item of renderItems) {
+            const label = getSectionLabel(item);
+            if (label !== lastLabel) {
+                sectioned.push({ type: 'header', key: `header-${label}`, label });
+                lastLabel = label;
+            }
+            sectioned.push(item);
+        }
+        renderItems = sectioned;
+    }
+
+    const emptyTitle = view === 'groups' ? t('devices.empty_groups') : view === 'kits' ? t('devices.empty_kits') : t('devices.empty_title');
+    const emptyHint  = view === 'groups' ? t('devices.empty_groups_hint') : view === 'kits' ? t('devices.empty_kits_hint') : t('devices.empty_hint');
+
+    return (<>
+        {/* ★ This tab's grid, and no other tab's. `hidden` (display:none) rather
+            than unmounting: the layout box is destroyed while hidden and rebuilt
+            on show, so the multi-column layer never carries state across a
+            switch — and the tab keeps its scroll position. */}
+        <main className="card-grid" hidden={!active}>
+            {view !== 'kits' && (
+            <div className="grid-toolbar">
+                <button
+                    className="drawer-toggle"
+                    onClick={() => { setSortOpen(true); setFilterOpen(false); }}
+                    title={t('devices.sort')}
+                >
+                    <SortIcon />{` = ${sortLabel(effectiveSort)}`}
+                </button>
+
+                <FilterButton
+                    count={activeFilterCount}
+                    flashing={filterFlashing}
+                    className={`drawer-toggle${activeFilterCount > 0 ? ' active' : ''}`}
+                    onClick={() => { setFilterOpen(true); setSortOpen(false); }}
+                />
+            </div>
+            )}
+
+            {/* New Devices — waiting to be added — at the top of the Devices
+                list (design/Discovery_Design.md §4.1). Devices tab only: a
+                commissionable node is a device, not a group or kit. */}
+            {view === 'devices' && (
+                <DiscoverySection
+                    devices={discovered}
+                    onAdd={onAddDiscovered}
+                    onDismiss={onDismissDiscovered}
+                />
+            )}
+
+            {renderItems.length === 0 ? (
+                <div className="empty-state">
+                    <h2>{emptyTitle}</h2>
+                    <p>{emptyHint}</p>
+                </div>
+            ) : renderItems.map(item => (
+                item.type === 'header'
+                    ? <div key={item.key} className="grid-section-header font-lg">{item.label}</div>
+                    : <DeviceCardWrapper
+                        key={item.key}
+                        device={item.device}
+                        send={send}
+                        locations={locations}
+                        favorites={favorites}
+                        onToggleFavorite={onToggleFavorite}
+                        onControl={onControl}
+                        onProperties={onProperties}
+                        onRemove={onRemove}
+                        showToast={showToast}
+                    />
+            ))}
+        </main>
+
+        {/* Overlays live OUTSIDE the grid. They portal to <body> anyway, so
+            nesting them among the cards only ever made them look like grid
+            children to the next person reading this. */}
+        <BottomSheet
+            open={sortOpen}
+            title={t('devices.sort_by')}
+            options={['name', 'type', ...(view === 'devices' ? ['location', 'bridged'] : [])].map(opt => ({
+                value: opt,
+                label: sortLabel(opt),
+            }))}
+            value={effectiveSort}
+            onSelect={changeSort}
+            onClose={() => setSortOpen(false)}
+        />
+
+        <BottomSheet
+            open={filterOpen}
+            title={t('common.filter')}
+            options={filterOptions}
+            multiSelect
+            values={filterValues}
+            onSelect={handleFilterSelect}
+            onClose={() => setFilterOpen(false)}
+            searchable
+            showCancel={false}
+        />
+    </>);
+}
+
 export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onNewGroup, onNewKit, showToast, discovered, onAddDiscovered, onDismissDiscovered }) {
     if (!open) return null;
     const { settings, updateSetting } = useUser();
     const { t } = useT();
-    // Local sort-label helper: name/location/type/bridged → translated label.
-    const sortLabel = (opt) => t(`devices.sort_${opt}`);
-    const [sortBy,            setSortBy]            = useState(settings?.devices_sort ?? 'name');
-    const [sortOpen,          setSortOpen]          = useState(false);
-    const [filterOpen,        setFilterOpen]        = useState(false);
     // Devices and Groups live on separate tabs of this page.
     const [view,              setView]              = useState('devices');
 
@@ -151,52 +459,16 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         }
     }
 
-    // The saved sort for a tab: Devices reads the server-synced default; Groups
-    // (and Kits, which has no toolbar) read the local-only Groups sort.
-    const savedSortFor = v => v === 'devices' ? (settings?.devices_sort ?? 'name') : loadString(_GROUPS_SORT_KEY, 'name');
-
-    // Persist the chosen sort order for the active tab only.
-    function changeSort(opt) {
-        setSortBy(opt);
-        setSortOpen(false);
-        if (view === 'devices') {
-            if (updateSetting && opt !== settings?.devices_sort) updateSetting('devices_sort', opt).catch(() => {});
-        } else {
-            saveString(_GROUPS_SORT_KEY, opt);
-        }
-    }
-    // Recall the saved filter selections for the active tab (prefix-encoded array
-    // → location/type Sets). Initial view is always 'devices'.
-    const [selectedLocations, setSelectedLocations] = useState(() => new Set(loadFilters(_filtersKey(view)).filter(v => v.startsWith('loc:')).map(v => v.slice(4))));
-    const [selectedTypes,     setSelectedTypes]     = useState(() => new Set(loadFilters(_filtersKey(view)).filter(v => v.startsWith('typ:')).map(v => v.slice(4))));
-
-    // On tab switch, reload that tab's own sort + filter selections so each tab
-    // shows and persists only its own settings.
-    useEffect(() => {
-        setSortBy(savedSortFor(view));
-        const saved = loadFilters(_filtersKey(view));
-        setSelectedLocations(new Set(saved.filter(v => v.startsWith('loc:')).map(v => v.slice(4))));
-        setSelectedTypes(new Set(saved.filter(v => v.startsWith('typ:')).map(v => v.slice(4))));
-    }, [view]);
-
-    // Flash the filter icon on open when persisted filters are already active.
-    const filterFlashing = useFilterFlash(open,
-        selectedLocations.size + selectedTypes.size > 0);
-
-    // Devices, Groups, and Kits are mutually exclusive tabs; split the source
-    // list and operate on the active tab only. The distinction is carried by
-    // device.is_group / device.is_kit (synthetic containers vs real devices).
-    const fullList    = devices || [];
-    const devicesOnly = fullList.filter(d => !d.is_group && !d.is_kit);
-    const groupsOnly  = fullList.filter(d =>  d.is_group);
-    const kitsOnly    = fullList.filter(d =>  d.is_kit);
-    const deviceList  = view === 'groups' ? groupsOnly : view === 'kits' ? kitsOnly : devicesOnly;
-
-    // Location/Bridged sorts only apply to the Devices tab. If that's the saved
-    // default while the Groups/Kits tab is active, fall back to name so the
-    // toolbar label and section headers never reference an option the sheet
-    // doesn't offer.
-    const effectiveSort = (view !== 'devices' && (sortBy === 'location' || sortBy === 'bridged')) ? 'name' : sortBy;
+    // Devices, Groups, and Kits are mutually exclusive tabs. Split the source
+    // list ONCE, here, and hand each tab only its own slice — the distinction is
+    // carried by device.is_group / device.is_kit (synthetic containers vs real
+    // devices). Every tab is rendered; DeviceTab hides the inactive ones.
+    const fullList = devices || [];
+    const listFor  = {
+        devices: fullList.filter(d => !d.is_group && !d.is_kit),
+        groups:  fullList.filter(d =>  d.is_group),
+        kits:    fullList.filter(d =>  d.is_kit),
+    };
 
     // Tab bar — shown on every render branch (mirrors the event-card tabs).
     function renderTabs() {
@@ -235,261 +507,40 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         );
     }
 
-    // -------------------------------------------------------------------------
-    // Sort + filter helpers
-    // -------------------------------------------------------------------------
-
-    const getLocationPath = location_id => {
-        const parts = [];
-        let current = locations?.find(l => l.location_id === location_id);
-        while (current) {
-            parts.unshift(current.name);
-            current = locations?.find(l => l.location_id === current.parent_id);
-        }
-        return parts.length > 0 ? parts.join('.') : '\uffff';
-    };
-
-    const getLocationName = device => getLocationPath(device.location_id);
-
-    // Section grouping for the "Bridged" sort. A bridge device and its children
-    // share one section keyed by the bridge's name; everything else is "Not Bridged".
-    const getBridgeName = device => {
-        if (device.is_bridge) return deviceLabel(device);
-        if (device.bridge_cid) {
-            const bridge = deviceList.find(d => d.device_cid === device.bridge_cid);
-            return bridge ? deviceLabel(bridge) : t('devices.bridge_fallback');
-        }
-        return null;  // not bridged
-    };
-    // Sort key — push "Not Bridged" devices to the end (same convention as location).
-    const getBridgeSortKey = device => getBridgeName(device) ?? '￿';
-
-    // Collect unique locations and types from all devices (before filtering)
-    const availableLocations = [...new Map(
-        deviceList
-            .map(d => ({ name: getLocationName(d) }))
-            .filter(d => d.name !== '\uffff')
-            .map(d => [d.name, d.name])
-    ).values()].sort((a, b) => a.localeCompare(b));
-
-    const availableTypes = [...new Set(
-        deviceList.map(deviceTypeName).filter(Boolean)
-    )].sort((a, b) => a.localeCompare(b));
-
-    // Sort
-    const sortedDevices = [...deviceList].sort((a, b) => {
-        if (effectiveSort === 'location') {
-            const loc = getLocationName(a).localeCompare(getLocationName(b));
-            if (loc !== 0) return loc;
-        } else if (effectiveSort === 'type') {
-            const type = deviceTypeName(a).localeCompare(deviceTypeName(b));
-            if (type !== 0) return type;
-        } else if (effectiveSort === 'bridged') {
-            const bridge = getBridgeSortKey(a).localeCompare(getBridgeSortKey(b));
-            if (bridge !== 0) return bridge;
-            // Within a bridge group, the bridge device sorts ahead of its children.
-            if (a.is_bridge !== b.is_bridge) return a.is_bridge ? -1 : 1;
-        }
-        return deviceLabel(a).localeCompare(deviceLabel(b));
-    });
-
-    // Filter — AND between categories, OR within each category
-    const filteredDevices = sortedDevices.filter(device => {
-        if (selectedLocations.size > 0 && !selectedLocations.has(getLocationName(device))) return false;
-        if (selectedTypes.size > 0     && !selectedTypes.has(deviceTypeName(device)))      return false;
-        return true;
-    });
-
-    const activeFilterCount = selectedLocations.size + selectedTypes.size;
-
-    // Persist the filter categories as one prefix-encoded array — the same
-    // encoding used by filterValues below for the bottom sheet.
-    function persistFilters(locations, types) {
-        saveFilters(_filtersKey(view), [
-            ...[...locations].map(n => `loc:${n}`),
-            ...[...types].map(n => `typ:${n}`),
-        ]);
-    }
-
-    function toggleLocation(name) {
-        setSelectedLocations(prev => {
-            const next = new Set(prev);
-            next.has(name) ? next.delete(name) : next.add(name);
-            persistFilters(next, selectedTypes);
-            return next;
-        });
-    }
-
-    function toggleType(name) {
-        setSelectedTypes(prev => {
-            const next = new Set(prev);
-            next.has(name) ? next.delete(name) : next.add(name);
-            persistFilters(selectedLocations, next);
-            return next;
-        });
-    }
-
-    function clearFilters() {
-        setSelectedLocations(new Set());
-        setSelectedTypes(new Set());
-        saveFilters(_filtersKey(view), []);
-    }
-
-    // ── Filter bottom-sheet model ────────────────────────────────────────────
-    // One flat multi-select list with category headers (Group / Location / Type)
-    // and a Clear Filters action at the top. Values are prefix-encoded so a single
-    // onSelect can route a tap to the right category. Prefixes are 3 chars + ':'.
-    const filterOptions = [
-        ...clearFiltersOption(activeFilterCount > 0),
-        ...(availableLocations.length ? [{ header: true, label: t('devices.filter_location') }, ...availableLocations.map(n => ({ value: `loc:${n}`, label: n }))] : []),
-        ...(availableTypes.length     ? [{ header: true, label: t('devices.filter_type')     }, ...availableTypes.map(n => ({ value: `typ:${n}`, label: n }))]     : []),
-    ];
-
-    const filterValues = [
-        ...[...selectedLocations].map(n => `loc:${n}`),
-        ...[...selectedTypes].map(n => `typ:${n}`),
-    ];
-
-    function handleFilterSelect(val) {
-        if (val === CLEAR_FILTERS_VALUE) { clearFilters(); return; }
-        const kind = val.slice(0, 3);
-        const name = val.slice(4);
-        if      (kind === 'loc') toggleLocation(name);
-        else if (kind === 'typ') toggleType(name);
-    }
-
-    // -------------------------------------------------------------------------
-    // Render list — flat list of device cards.
-    // -------------------------------------------------------------------------
-
-    let renderItems = filteredDevices.map(d => ({ type: 'card', key: d.device_cid, device: d }));
-
-    // -------------------------------------------------------------------------
-    // Inject section headers when sorting by Location, Type or Bridged
-    // -------------------------------------------------------------------------
-    if (effectiveSort !== 'name') {
-        function getSectionLabel(item) {
-            if (effectiveSort === 'location') {
-                return locations?.find(l => l.location_id === item.device.location_id)?.name ?? t('devices.unassigned');
-            }
-            if (effectiveSort === 'bridged') {
-                return getBridgeName(item.device) ?? t('devices.not_bridged');
-            }
-            return deviceTypeName(item.device) || t('devices.unknown');
-        }
-        const sectioned = [];
-        let lastLabel = null;
-        for (const item of renderItems) {
-            const label = getSectionLabel(item);
-            if (label !== lastLabel) {
-                sectioned.push({ type: 'header', key: `header-${label}`, label });
-                lastLabel = label;
-            }
-            sectioned.push(item);
-        }
-        renderItems = sectioned;
-    }
-
     return (
         <div className="drawer-container--fullscreen">
         <Header title={t('devices.title')} onClose={onClose} onAdd={addAction ? () => addAction() : undefined} />
         {renderTabs()}
-        {/* ⚠ The `key` is load-bearing — do not remove it as a redundant remount.
-            Devices/Groups/Kits share this one element, and React reuses it across
-            tab switches. The CSS multi-column layer does not fully invalidate when
-            its children change underneath it, so the shorter tabs inherit stale
-            column fragments: the previous tab's content scrolling in the vacated
-            area, plus a phantom right-edge column and its scrollbar. Keying by
-            `view` mounts a fresh element per tab and forces a clean layout pass.
 
-            This is a workaround for a browser layout-invalidation bug, not a root
-            cause — the root cause is that .card-grid is CSS multi-column at all.
-            It was added in 2d3cc11, then reverted in 47b8453 on the theory that a
-            card border was the real culprit. It was not: the border has since been
-            removed twice (5a76570, 6c31700) and the symptom survived both, with
-            `.card` measured at border-width 0px. Restored here. */}
-        <main key={view} className="card-grid">
-            {view !== 'kits' && (
-            <div className="grid-toolbar">
-                <button
-                    className="drawer-toggle"
-                    onClick={() => { setSortOpen(true); setFilterOpen(false); }}
-                    title={t('devices.sort')}
-                >
-                    <SortIcon />{` = ${sortLabel(effectiveSort)}`}
-                </button>
-
-                <FilterButton
-                    count={activeFilterCount}
-                    flashing={filterFlashing}
-                    className={`drawer-toggle${activeFilterCount > 0 ? ' active' : ''}`}
-                    onClick={() => { setFilterOpen(true); setSortOpen(false); }}
-                />
-            </div>
-            )}
-
-            <BottomSheet
-                open={sortOpen}
-                title={t('devices.sort_by')}
-                options={['name', 'type', ...(view === 'devices' ? ['location', 'bridged'] : [])].map(opt => ({
-                    value: opt,
-                    label: sortLabel(opt),
-                }))}
-                value={effectiveSort}
-                onSelect={changeSort}
-                onClose={() => setSortOpen(false)}
+        {/* ★ One grid element per tab, each owned by that tab for the life of the
+            page — never shared, never handed to another tab's content. DeviceTab
+            hides the inactive ones with `hidden`. This replaced a single <main>
+            whose children were swapped on every switch plus a `key={view}` to
+            force it to re-lay-out; see the note on DeviceTab for why that shape
+            kept producing stale column fragments. */}
+        {_TABS.map(v => (
+            <DeviceTab
+                key={v}
+                view={v}
+                active={view === v}
+                open={open}
+                devices={listFor[v]}
+                locations={locations}
+                send={send}
+                settings={settings}
+                updateSetting={updateSetting}
+                favorites={favorites}
+                onToggleFavorite={onToggleFavorite}
+                onControl={onControl}
+                onProperties={onProperties}
+                onRemove={requestRemove}
+                showToast={showToast}
+                discovered={discovered}
+                onAddDiscovered={onAddDiscovered}
+                onDismissDiscovered={onDismissDiscovered}
             />
+        ))}
 
-            <BottomSheet
-                open={filterOpen}
-                title={t('common.filter')}
-                options={filterOptions}
-                multiSelect
-                values={filterValues}
-                onSelect={handleFilterSelect}
-                onClose={() => setFilterOpen(false)}
-                searchable
-                showCancel={false}
-            />
-
-            {/* New Devices — waiting to be added — at the top of the Devices
-                list (design/Discovery_Design.md §4.1). Devices tab only: a
-                commissionable node is a device, not a group or kit. */}
-            {view === 'devices' && (
-                <DiscoverySection
-                    devices={discovered}
-                    onAdd={onAddDiscovered}
-                    onDismiss={onDismissDiscovered}
-                />
-            )}
-
-            {renderItems.length === 0 ? (
-                <div className="empty-state">
-                    <h2>{view === 'groups' ? t('devices.empty_groups') : view === 'kits' ? t('devices.empty_kits') : t('devices.empty_title')}</h2>
-                    <p>{view === 'groups' ? t('devices.empty_groups_hint') : view === 'kits' ? t('devices.empty_kits_hint') : t('devices.empty_hint')}</p>
-                </div>
-            ) : renderItems.map(item => {
-                if (item.type === 'header') {
-                    return (
-                        <div key={item.key} className="grid-section-header font-lg">{item.label}</div>
-                    );
-                }
-                return (
-                    <DeviceCardWrapper
-                        key={item.key}
-                        device={item.device}
-                        send={send}
-                        locations={locations}
-                        favorites={favorites}
-                        onToggleFavorite={onToggleFavorite}
-                        onControl={onControl}
-                        onProperties={onProperties}
-                        onRemove={requestRemove}
-                        showToast={showToast}
-                    />
-                );
-            })}
-        </main>
 
         {/* Remove confirmation — same wording/dialog the detail page used. */}
         <ModalConfirm
