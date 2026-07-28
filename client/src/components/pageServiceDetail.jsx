@@ -290,6 +290,7 @@ export default function ServiceDetailPage({
     watches,
     routines,
     groups,
+    alerts,
     onGroupsChange,
     onWatchesChange,
     active,
@@ -851,15 +852,31 @@ export default function ServiceDetailPage({
                 <BottomSheet
                     open={offlineSheetOpen}
                     title={t('detail.when_offline')}
-                    options={IMPORTANCE_LEVELS.map(tr => ({
-                        value: tr.key,
-                        label: (
-                            <span style={{ display: 'flex', flexDirection: 'column' }}>
-                                <span>{t(tr.labelKey)}</span>
-                                <span className="font-sm dim">{t(tr.descKey)}</span>
-                            </span>
-                        ),
-                    }))}
+                    options={IMPORTANCE_LEVELS.map(tr => {
+                        // Notify me and Wake me each fire a specific, editable
+                        // alert, and the words alone do not say which — so the
+                        // description names it. Read from the live alert list
+                        // rather than written into the string, because the name
+                        // is the user's to change; if they rename "Device
+                        // Offline", this follows.
+                        const alert_key  = OFFLINE_ALERT_KEY[tr.key];
+                        const alert_name = alert_key
+                            ? alerts?.find(a => a.system_key === alert_key)?.name
+                            : null;
+                        return {
+                            value: tr.key,
+                            label: (
+                                <span style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <span>{t(tr.labelKey)}</span>
+                                    <span className="font-sm dim">
+                                        {alert_name
+                                            ? t('response.fires_alert', { alert: alert_name })
+                                            : t(tr.descKey)}
+                                    </span>
+                                </span>
+                            ),
+                        };
+                    })}
                     value={device?.importance ?? 'notify'}
                     onSelect={setTier}
                     onClose={() => setOfflineSheetOpen(false)}

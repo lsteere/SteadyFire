@@ -34,7 +34,7 @@ import nodemailer            from 'nodemailer';
 import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS }            from '../../../shared/Shared.js';
-import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
+import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY } from '../../../shared/Severity.js';
 
 // Alert/pref priority ladder for min_priority comparisons in _isSuppressed().
 const _PRIORITY_RANK = { low: 0, normal: 1, high: 2, urgent: 3 };
@@ -332,12 +332,11 @@ export class Notification {
         if (!route) return;
 
         // Notify me and Wake me are two DIFFERENT editable alerts, which is how a
-        // user says what each of those words means. Wake me gets the louder one.
-        // (This used to test >= SERIOUS, which _route now guarantees, so every
-        // offline alert would have taken the critical branch and 'node.offline'
-        // would have become unreachable.)
+        // user says what each of those words means. The mapping is shared so the
+        // device's own picker can NAME the alert it is about to tie you to —
+        // an inline ternary here meant that promise was only in the server.
         const key = phase === 'offline'
-            ? (route.level >= LEVEL.EMERGENCY ? 'node.offline.critical' : 'node.offline')
+            ? (OFFLINE_ALERT_KEY[response] ?? OFFLINE_ALERT_KEY[RESPONSE.NOTIFY])
             : 'node.online';
 
         await this.fireSystem(key, {

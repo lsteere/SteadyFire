@@ -79,6 +79,23 @@ export const RESPONSE = Object.freeze({
     WAKE:   'wake',
 });
 
+/**
+ * response -> the system alert its offline notification fires.
+ *
+ * ★ This is the WHOLE meaning of Notify me vs Wake me. Neither word promises
+ * anything about channels, sounds or quiet hours — the alert it names decides
+ * all of that, and the user edits the alert. Ignore and Show fire nothing, so
+ * they are absent rather than mapped to null.
+ *
+ * Shared because two places need the same answer and must not drift: the server
+ * picks the alert to fire, and the device's "when this goes offline" picker
+ * names it in the description so the choice is not a mystery.
+ */
+export const OFFLINE_ALERT_KEY = Object.freeze({
+    [RESPONSE.NOTIFY]: 'node.offline',
+    [RESPONSE.WAKE]:   'node.offline.critical',
+});
+
 /** response -> level. The whole translation layer, deliberately trivial. */
 const _RESPONSE_LEVEL = Object.freeze({
     [RESPONSE.IGNORE]: LEVEL.NOMINAL,

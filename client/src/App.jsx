@@ -1313,6 +1313,7 @@ export default function App() {
                         watches={watches}
                         routines={routines}
                         groups={groups}
+                        alerts={alerts}
                         onGroupsChange={setGroups}
                         onWatchesChange={setWatches}
                         active={active}
