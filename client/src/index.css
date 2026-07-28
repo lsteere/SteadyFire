@@ -212,7 +212,15 @@
 
        Levels 2 and 3 are the same red until they are picked apart; that is the
        first job the picker exists to do. */
-    --severity-edge:     2px;   /* ONE width, every level, always reserved */
+    /* ONE width per surface, the SAME at every level, always reserved. The
+       level never changes the width — only the colour — so switching severity
+       can never move the layout.
+       The page edge is deliberately double the card's: it frames the whole
+       viewport rather than a card-sized box, so at the card's weight it reads
+       as a hairline artefact instead of a border. Derived rather than typed as
+       a second value, so "twice the card's" stays true if the base moves. */
+    --severity-edge:      2px;                            /* cards — the default */
+    --severity-edge-page: calc(var(--severity-edge) * 2); /* fullscreen page      */
 
     --severity-0-pip:    transparent;
     --severity-1-pip:    var(--palette-amber-vivid);
@@ -625,6 +633,14 @@ header h1 {
     background: var(--bg);
     overscroll-behavior: contain;
     touch-action: pan-y;
+    /* Reserved severity edge, same mechanism as .card (see the severity token
+       block) — just at double the weight, because this frames the whole
+       viewport rather than a card-sized box. Reserved rather than added on
+       demand so changing level never resizes the page. inset:0 plus the global
+       border-box reset means it costs nothing outside. Keep this HERE, in the
+       one rule for this selector: a second block further down the file worked
+       only by source order, which is how a declaration silently loses. */
+    border: var(--severity-edge-page) solid transparent;
 }
 
 /* ── Nav stack panes ──
@@ -1202,12 +1218,6 @@ header h1 {
 .card[data-severity="3"],
 .drawer-container--fullscreen[data-severity="3"] { border-color: var(--severity-3-pip); }
 
-/* The fullscreen page reserves the same edge for the same reason a card does —
-   one mechanism to understand instead of two. inset:0 plus the global
-   border-box reset means it costs nothing outside the page. */
-.drawer-container--fullscreen {
-    border: var(--severity-edge) solid transparent;
-}
 
 /* Inline reason text ("No routine attached — this watch does nothing"), toned
    by the same level so the sentence and the card never disagree. */
