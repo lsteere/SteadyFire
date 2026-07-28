@@ -13,6 +13,7 @@ import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
 import { useUser }                     from '../context/UserContext.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
+import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
 import {
     formatAttributeValue,
     serviceTimestampLabel,
