@@ -22,12 +22,22 @@ export const PRIORITY_OPTIONS = [
 ];
 
 // Emergency IS severity level 3 — the alert that bypasses suppression is the
-// same statement as the only solid-red card in the product — so it draws from
-// the severity ramp rather than its own hardcoded hex pair. Normal carries no
-// severity at all, so it reads as a plain accent chip.
+// same statement the level-3 edge makes — so it draws from the severity ramp
+// rather than its own hardcoded hex pair, and follows whatever colour level 3
+// is set to. Normal carries no severity at all, so it reads as a plain accent
+// chip.
+//
+// The tint is mixed here rather than taken from a token: the severity ramp
+// deliberately has no -bg, because a faint fill cannot carry a hue and offering
+// one is how it kept getting reintroduced onto cards. A pill is the one place
+// the rule does not bite — it is captioned "Emergency" and its text is the full
+// saturated colour, so the wash is decoration rather than the signal itself.
 export const PRIORITY_STYLE = {
-    normal:    { background: 'var(--accent-bg)',     color: 'var(--accent)' },
-    emergency: { background: 'var(--severity-3-bg)', color: 'var(--severity-3-ink)' },
+    normal:    { background: 'var(--accent-bg)', color: 'var(--accent)' },
+    emergency: {
+        background: 'color-mix(in srgb, var(--severity-3-pip) 12%, transparent)',
+        color:      'var(--severity-3-pip)',
+    },
 };
 
 // UI value → DB fields ({ priority, is_emergency }).

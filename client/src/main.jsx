@@ -6,11 +6,18 @@ import './index.css';
 import App from './App.jsx';
 import { I18nProvider } from './context/I18nContext.jsx';
 import { applyIconSizeVars } from './utils/Icons.jsx';
+import { applyStoredOverrides as applySeverityColors } from './utils/severityColors.js';
 
 // Mirror the icon-size constants (Icons.jsx) into CSS custom properties before
 // first paint, so CSS-sized icons and JS `size`-prop icons share one source of
 // truth and can't drift.
 applyIconSizeVars();
+
+// Re-apply any severity-colour trial from the developer picker. Here rather
+// than in an effect so it lands before first paint (no flash of the shipped
+// ramp) and applies app-wide — the point of a trial is to walk the Devices grid
+// and judge the edges, not to preview them on the page that set them.
+applySeverityColors();
 
 // I18nProvider wraps everything (including the login screen, which renders
 // before App's other providers) so useT() is available app-wide.

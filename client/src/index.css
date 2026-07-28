@@ -99,14 +99,23 @@
     --palette-slate:        rgba( 90,  97, 105, 1);   /* #5a6169 */
     --palette-ink:          rgba( 16,  19,  22, 1);   /* #101316 — dark glyph on a light pip */
     --palette-ink-light:    rgba(207, 211, 214, 1);   /* #cfd3d6 — glyph on the slate pip */
-    /* Translucent BORDER forms of the two "bad" pip hues. Named for their role
-       (edge = border) following --palette-amber-wash above, never for alpha.
-       The matching -wash fills were deleted: --severity-*-bg now color-mixes
-       over --surface instead, because --card-bg has to stay OPAQUE (see the
-       severity block below). A ready-made alpha wash sitting here is how it
-       became translucent in the first place. */
-    --palette-amber-vivid-edge: rgba(245, 165,  36, 0.55);
-    --palette-red-vivid-edge:   rgba(229,  72,  77, 0.55);
+    /* ── Pickable severity swatches ──────────────────────────────────────────
+       THE list the severity colour picker offers, and the only place it is
+       defined. JS reads this one property and splits on the comma rather than
+       enumerating custom properties (Safari does not expose them reliably), so
+       a colour added here shows up in the picker with no JS change.
+
+       Entries are --palette-* suffixes, and every one must be OPAQUE. The
+       translucent -edge forms that used to live here are gone: a severity
+       colour paints a 2px edge, and an alpha edge composites into mud against
+       whatever is behind it — which is exactly how levels 1 and 2 ended up
+       rendering as the same brown. A ready-made alpha value sitting in the
+       palette is how that happened, so none is offered. */
+    --severity-swatches:
+        sage, amber-vivid, amber, amber-dark, amber-300,
+        red-vivid, red-bright, red-dark,
+        teal, icon, blue-bright, chart-blue, green-bright,
+        slate, gray-400, gray-300;
 
     /* Silver */
     --palette-silver:       rgba(204, 204, 204, 1);
@@ -163,67 +172,54 @@
 
     /* ── Severity scale (see shared/Severity.js) ──────────────────────────
        ONE ramp for every surface that reports how bad something is: card
-       tints, pips, badges, text. Level drives COLOUR; kind drives the glyph.
-       Deliberately built from the locked pip palette above rather than a
-       second scheme, so the subsystem strip's existing sage/amber/red map
-       onto levels 0/1/2 unchanged.
+       edges, page edges, legend chips, inline text.
 
-       The ramp escalates by HOW MUCH OF THE CARD IS COLOURED, never by which
-       hue it is:
+       ★ COLOUR IS THE ONLY VARIABLE. Every level paints the SAME edge at the
+       SAME width and the same size chip — only the hue changes. Level 0 is a
+       TRANSPARENT edge, which is the honest rendering of "Ignore": nothing to
+       see here, use the app's own colours.
 
-         0  no border, no fill          nothing wrong
-         1  2px border, NO fill         worth a glance
-         2  3px border + a real fill    needs a human
-         3  solid fill, inverted ink    act now
+       ★ And the edge is RESERVED AT EVERY LEVEL (see `.card` below, which
+       ships `--severity-edge solid transparent`). A card's geometry therefore
+       does not depend on its severity, which is what makes the multi-column
+       .card-grid safe — the reflow this used to cause is not mitigated, it is
+       impossible to express.
 
-       Each step is legible in greyscale and to a reader who cannot use the
-       red/green axis; hue rides along for those who can. That used to be
-       false. 1 and 2 were structurally identical — same alpha, same border,
-       same weight — differing ONLY in hue, and over a dark page the two washes
-       composited to rgb(45,36,20) and rgb(48,26,26): the same brown, ten
-       points of green apart. Worse, a 12% tint cannot carry a hue at all, so
-       level 1's "amber" read as dark red — the level above it. Hence no fill
-       at level 1: absence is unambiguous in a way a faint wash is not.
-
-       ★ The -bg values are OPAQUE, composited over --surface rather than left
-       as alpha washes. --card-bg is a published contract — _swipeRow uses it
-       to cover the delete gutter, .card-header--sticky to stay opaque while
-       pinned — and handing those a 12%-alpha colour silently broke both
-       (the red trash gutter showed straight through a tinted card mid-swipe).
-       color-mix keeps them adapting to whatever --surface is, including the
-       light-theme override App.jsx sets at runtime.
-
-       Level 3 is reserved for 'condition' situations (leak, fire, intrusion).
-       Nothing offline, blind or misconfigured ever reaches it — that ceiling
-       is what keeps a solid red card meaningful. */
-    --severity-0-bg:     transparent;
-    --severity-0-border: var(--border);
-    --severity-0-pip:    var(--palette-sage);
-    --severity-0-ink:    var(--status-ink-dark);
-
-    /* ★ Levels 1 and 2 have NO -bg token, deliberately. They tint the BORDER
-       and nothing else, so a card or page at either level keeps whatever
-       background it already had. Two separate failures got us here:
-         · A faint fill cannot carry a hue. 12% amber over a dark surface is
+       Three earlier ramps died getting here. Keep the reasons; each one looks
+       like an improvement from a standing start:
+         · A FILL cannot carry a hue. 12% amber over a dark surface is
            rgb(56,46,29) — a muddy brown, and the first thing a reader who
-           can't use the red/green axis calls it is "dark red", i.e. the level
-           ABOVE it. More opacity moves that confusion, it doesn't remove it.
-         · Filling with --surface instead painted the fullscreen PAGE the same
-           colour as the cards sitting on it, and the whole screen merged.
-       No token is left behind for either: a defined -bg is an invitation to
-       reintroduce a fill, which is how both bugs happened. */
-    --severity-1-border: var(--palette-amber-vivid-edge);
+           cannot use the red/green axis calls it is "dark red", i.e. the level
+           ABOVE it. More opacity moves that confusion, it does not remove it.
+           Filling with --surface instead merged the fullscreen page into the
+           cards sitting on it.
+         · A WEIGHT ramp (none/2px/4px/solid) changed each card's HEIGHT.
+           Cards are height:auto in a CSS multi-column grid, so that reshuffled
+           the column balancing and surfaced as ghost content and a stray
+           right-edge line on the shorter Devices tabs. box-sizing preserves
+           the width footprint, not the height one.
+         · A SHAPE ramp (dot / ring / bigger dot) existed only because levels 2
+           and 3 shared one red. Four distinct colours retire the need for it.
+
+       ★ There is no -bg and no -ink token, deliberately. Level 3 used to fill
+       the whole card and invert its text, which meant overriding --card-bg —
+       a published contract that _swipeRow uses to cover the delete gutter and
+       .card-header--sticky uses to stay opaque while pinned. A defined -bg is
+       an invitation to reintroduce the fill, so none is left behind.
+
+       The four values are CHOSEN BY A HUMAN using the picker on the System
+       Problems page and pasted back here. index.css is the source of truth —
+       these are design tokens that ship for everybody, not per-user settings
+       and not database rows. The picker only writes a local trial override.
+
+       Levels 2 and 3 are the same red until they are picked apart; that is the
+       first job the picker exists to do. */
+    --severity-edge:     2px;   /* ONE width, every level, always reserved */
+
+    --severity-0-pip:    transparent;
     --severity-1-pip:    var(--palette-amber-vivid);
-    --severity-1-ink:    var(--status-ink-dark);
-
-    --severity-2-border: var(--palette-red-vivid-edge);
     --severity-2-pip:    var(--palette-red-vivid);
-    --severity-2-ink:    var(--text-on-accent);
-
-    --severity-3-bg:     var(--palette-red-vivid);
-    --severity-3-border: var(--palette-red-vivid);
     --severity-3-pip:    var(--palette-red-vivid);
-    --severity-3-ink:    var(--text-on-accent);
 
     /* Not applicable — outside the ramp entirely. "No severity applies" is a
        different statement from "severity 0", and the two must stay visually
@@ -631,6 +627,12 @@ header h1 {
     background: var(--bg);
     overscroll-behavior: contain;
     touch-action: pan-y;
+    /* Reserved severity edge, same mechanism as .card — see the severity token
+       block. This page's footprint is actually free to change (one scroll
+       container, not a grid), but keeping one mechanism means there is one
+       thing to understand rather than two. inset:0 plus the global border-box
+       reset makes it cost nothing outside the page. */
+    border: var(--severity-edge) solid transparent;
 }
 
 /* ── Nav stack panes ──
@@ -1136,7 +1138,17 @@ header h1 {
 .card {
     --card-bg: var(--surface);
     background: var(--card-bg);
-    border: 0px solid var(--border);
+    /* ★ The severity edge is RESERVED, not added on demand. Every card carries
+       this border at every level and only its COLOUR changes, so a tinted card
+       and an untinted one are geometrically identical. That is the whole fix
+       for the .card-grid reflow: cards are height:auto inside CSS multi-columns
+       and the balancer works in heights, so a border that appears only when
+       something is wrong makes one card taller than its neighbours and
+       reshuffles the masonry (ghost content on the shorter Devices tabs).
+       Painting transparent costs 2px of inner space on every card uniformly,
+       which the balancer does not care about. Do not "optimise" this back to
+       `border: 0` with width set in the severity rules — that IS the bug. */
+    border: var(--severity-edge) solid transparent;
     border-radius: var(--radius);
     padding: var(--space-md);
     display: flex;
@@ -1174,74 +1186,53 @@ header h1 {
    about the device) and "something is wrong" (a judgement about it). The old
    code conflated those into a grey tint.
 
-   ★ Device CARDS carry NO severity edge. An edge on a card — whether a border
-   or an outline — was what reflowed / left ghost content in the multi-column
-   .card-grid, so it is gone. The card ramp is now: nothing for levels 1 and 2
-   (they say their state in the card's own text), and the level-3 SOLID fill for
-   emergency only (leak/fire/intrusion), the one card that changes colour.
+   ★ Every level paints the SAME edge at the SAME width; only the colour
+   changes. The edge is reserved on `.card` itself (transparent by default), so
+   these rules set nothing but border-color — no widths, no fills, no ink
+   inversion. See the severity token block for the three ramps that died before
+   this one and why each looked reasonable at the time.
 
-   The non-hue channel a red/green-impaired reader relies on still lives
-   off-card: edge WEIGHT on the fullscreen device page (one scroll container,
-   not a grid, so its footprint is harmless to change) and size/shape on the
-   .severity-chip below. */
-.drawer-container--fullscreen[data-severity="1"] {
-    border-style: solid;
-    border-width: 2px;
-    border-color: var(--severity-1-border);
-}
+   .card-layout is left out on purpose: a tinted service card sits INSIDE a
+   .card carrying the same tint, and two concentric rings read as a box in a
+   box. The outer edge speaks for both. */
+.card[data-severity="1"],
+.drawer-container--fullscreen[data-severity="1"] { border-color: var(--severity-1-pip); }
 
-.drawer-container--fullscreen[data-severity="2"] {
-    border-style: solid;
-    border-width: 4px;
-    border-color: var(--severity-2-border);
-}
+.card[data-severity="2"],
+.drawer-container--fullscreen[data-severity="2"] { border-color: var(--severity-2-pip); }
 
-/* Emergency — solid, high contrast, and the only place this red appears on a
-   card. Reserved for 'condition' situations (leak, fire, intrusion); no health
-   situation can reach level 3, which is what keeps this meaningful. */
-.drawer-container--fullscreen[data-severity="3"] {
-    border-style: solid;
-    border-width: 3px;
-}
 .card[data-severity="3"],
-.drawer-container--fullscreen[data-severity="3"],
-.card-layout[data-severity="3"] {
-    border-color:  var(--severity-3-border);
-    --card-bg:     var(--severity-3-bg);
-    background:    var(--card-bg);
-    --text:        var(--severity-3-ink);
-    --text-bright: var(--severity-3-ink);
-    --text-muted:  var(--palette-gray-200);
-    color:         var(--severity-3-ink);
-}
+.drawer-container--fullscreen[data-severity="3"] { border-color: var(--severity-3-pip); }
 
 /* Inline reason text ("No routine attached — this watch does nothing"), toned
    by the same level so the sentence and the card never disagree. */
 .severity-text[data-severity="1"] { color: var(--severity-1-pip); }
 .severity-text[data-severity="2"] { color: var(--severity-2-pip); }
-.severity-text[data-severity="3"] { color: var(--severity-3-ink); font-weight: 600; }
+.severity-text[data-severity="3"] { color: var(--severity-3-pip); font-weight: 600; }
 
 /* Small level swatch — names a level in config UI where there is no card to
-   tint. Size steps up with the level so the ramp is legible without relying on
-   hue, matching how the card fills gain weight.
-   ★ Size alone was not enough. --severity-2-pip and --severity-3-pip are the
-   SAME red by design (the hue says "bad"; it is not the hue's job to say how
-   bad), which left Serious and Emergency separated by 3px of diameter and
-   nothing else — indistinguishable, and worse than useless to anyone reading
-   by lightness rather than hue. So the chip now speaks the card's own
-   language: 2 is an OUTLINE the way a level-2 card is a wash, 3 is a SOLID
-   fill the way a level-3 card is the only solid one. Outline-vs-filled is a
-   shape difference, so it survives greyscale and any colour vision.
-   Relies on the global border-box reset — without it the 2px border would
-   push the ring OUTSIDE its 11px box and make Serious the larger of the two. */
+   tint, and doubles as the picker's live sample on the System Problems page.
+   ONE size, ONE shape: the chip has to be an honest preview of the card edge,
+   and the card edge varies by colour alone. An earlier version stepped 8/11/14px
+   and turned level 2 into a ring, because 2 and 3 shared a single red and
+   needed *some* second channel; four distinct colours pay for that directly
+   instead of encoding severity twice.
+
+   Level 0 is a hollow chip with the ordinary card border, which is exactly what
+   an Ignore-level card looks like — the legend has to be able to show "no
+   colour" as a real entry rather than an empty gap. */
 .severity-chip {
     display: inline-block;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
     flex: none;
+    border: 1px solid var(--border);
+    background: var(--severity-0-pip);
 }
-.severity-chip[data-severity="1"] { width: 8px;  height: 8px;  background: var(--severity-1-pip); }
-.severity-chip[data-severity="2"] { width: 11px; height: 11px; border: 2px solid var(--severity-2-pip); }
-.severity-chip[data-severity="3"] { width: 14px; height: 14px; background: var(--severity-3-pip); }
+.severity-chip[data-severity="1"] { background: var(--severity-1-pip); border-color: var(--severity-1-pip); }
+.severity-chip[data-severity="2"] { background: var(--severity-2-pip); border-color: var(--severity-2-pip); }
+.severity-chip[data-severity="3"] { background: var(--severity-3-pip); border-color: var(--severity-3-pip); }
 
 .card-body {
     display: flex;

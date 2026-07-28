@@ -47,8 +47,13 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { IMPORTANCE_LEVELS } from '../utils/helpers.js';
 import { SaveIcon } from '../utils/Icons.jsx';
 import Page         from './_page.jsx';
+import BottomSheet  from './_bottomSheet.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
+import {
+    EDITABLE_LEVELS, readSwatches, resolveSwatch, currentSwatch,
+    setLevelColor, clearOverrides, cssText,
+} from '../utils/severityColors.js';
 
 // Display order, loudest concern first. Keys match HealthMonitor.SUBSYSTEMS
 // plus 'server_fault'; anything the server sends that is not listed still
@@ -57,6 +62,105 @@ const _ORDER = ['network', 'border_router', 'matter', 'yolink', 'server_fault', 
 
 // response key -> level, so a row can show the same chip the rest of the app uses.
 const _LEVEL_OF = { ignore: 0, show: 1, notify: 2, wake: 3 };
+
+// ── Colour legend + developer picker ────────────────────────────────────────
+// The legend is the reference the rest of the page reads against: four rows,
+// one per response, each showing the colour that response actually paints. It
+// leads the page because "Network down → Wake me" only means something if you
+// can see what Wake me looks like.
+//
+// Ignore gets a row but no picker. "Nothing to see here, use the app's own
+// colours" is a real entry in a reference — leaving it out would imply the ramp
+// starts at Notice — but giving it a colour would contradict its own name.
+//
+// ★ The colours are DEVELOPER tokens, not user settings: they ship for
+// everybody and index.css is their source of truth. Picking one writes a local
+// trial (see severityColors.js), and "Copy CSS" produces the lines to paste
+// back. Nothing here is sent to the server, and nothing here is per-user.
+function ColorLegend({ showToast }) {
+    const { t } = useT();
+    // The CHIPS need no state — they read --severity-N-pip from CSS, so writing
+    // the custom property repaints them for free. This tracks the swatch NAMES
+    // only, for the label beside each row. Seeded from the live CSS so the
+    // shipped colours are already named before anything is overridden.
+    const _live = () => Object.fromEntries(EDITABLE_LEVELS.map(l => [l, currentSwatch(l)]));
+    const [chosen,  setChosen]  = useState(_live);
+    const [picking, setPicking] = useState(null);   // level being edited, or null
+
+    // Built only while the sheet is open: every swatch costs a getComputedStyle
+    // to resolve, and that forces a style recalc for a list nobody is looking at.
+    const options = picking === null ? [] : readSwatches().map(name => {
+        const color = resolveSwatch(name);
+        return {
+            value: name,
+            label: name,
+            // A dynamic colour can't be a static class, so the sample is the
+            // real chip with its fill passed inline.
+            icon: <span className="severity-chip" style={{ background: color, borderColor: color }} />,
+        };
+    });
+
+    async function copyCss() {
+        const css = cssText();
+        try {
+            await navigator.clipboard.writeText(css);
+            showToast?.(t('severitypolicy.color_copied'));
+        } catch {
+            // Clipboard needs a secure context and a user gesture; if either is
+            // missing the text itself is more useful than a failure message.
+            showToast?.(css);
+        }
+    }
+
+    return (
+        <div className="card">
+            <div className="font-md">{t('severitypolicy.colors_title')}</div>
+            <div className="font-sm dim ws-normal">{t('severitypolicy.colors_hint')}</div>
+            <div className="drawer-divider" />
+
+            {IMPORTANCE_LEVELS.map(r => {
+                const level      = _LEVEL_OF[r.key];
+                const isEditable = EDITABLE_LEVELS.includes(level);
+                return (
+                    <div
+                        key={r.key}
+                        className={`drawer-item drawer-item--spread${isEditable ? '' : ' dim'}`}
+                        onClick={isEditable ? () => setPicking(level) : undefined}
+                    >
+                        <span className="row gap-sm">
+                            <span className="severity-chip" data-severity={level} />
+                            <span>{t(r.labelKey)}</span>
+                        </span>
+                        <span className="font-sm dim">
+                            {isEditable ? (chosen[level] ?? t('severitypolicy.color_custom'))
+                                        : t('severitypolicy.color_none')}
+                        </span>
+                    </div>
+                );
+            })}
+
+            <div className="drawer-divider" />
+            <div className="row gap-sm wrap">
+                <button className="btn" onClick={copyCss}>{t('severitypolicy.color_copy')}</button>
+                <button className="btn" onClick={() => { clearOverrides(); setChosen(_live()); }}>
+                    {t('severitypolicy.color_reset')}
+                </button>
+            </div>
+
+            <BottomSheet
+                open={picking !== null}
+                title={t('severitypolicy.color_pick')}
+                value={picking !== null ? chosen[picking] : null}
+                options={options}
+                onSelect={(name) => {
+                    setLevelColor(picking, name);
+                    setChosen(prev => ({ ...prev, [picking]: name }));
+                }}
+                onClose={() => setPicking(null)}
+            />
+        </div>
+    );
+}
 
 export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, active, showToast }) {
     const { t } = useT();
@@ -143,6 +247,8 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
                     {t('severitypolicy.hint')}
                 </div>
 
+                <ColorLegend showToast={showToast} />
+
                 {ordered.map(system_key => {
                     // Status-only subsystems (bluetooth, database) can't announce
                     // anything, so their control is disabled with the reason shown
@@ -168,8 +274,11 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
                                             disabled={!canAlert}
                                             onChange={() => setDraft(prev => ({ ...prev, [system_key]: r.key }))}
                                         />
-                                        {_LEVEL_OF[r.key] > 0 &&
-                                            <span className="severity-chip" data-severity={_LEVEL_OF[r.key]} />}
+                                        {/* Every response shows its chip, Ignore included — the
+                                            legend above defines it as the plain card edge, so a
+                                            gap here would read as a missing swatch rather than
+                                            as "no colour". */}
+                                        <span className="severity-chip" data-severity={_LEVEL_OF[r.key]} />
                                         <span className="font-sm">{t(r.labelKey)}</span>
                                     </label>
                                 ))}
