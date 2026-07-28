@@ -179,13 +179,9 @@
        TRANSPARENT edge, which is the honest rendering of "Ignore": nothing to
        see here, use the app's own colours.
 
-       ⚠⚠ **The edge lives on the fullscreen page ONLY.** Device cards get no
-       edge of any kind — see the warning on `.card`. Reserving a transparent
-       border so every card is identical in height LOOKS like the root-cause fix
-       and is not: it was tried in a0d1c32 and reverted immediately, because the
-       multi-column balancer fails on TOTAL content height, not on cards
-       differing from one another. Making every card 4px taller moves the whole
-       grid just as effectively as making one card taller.
+       ★ And the edge is RESERVED AT EVERY LEVEL (see `.card`, which ships
+       `--severity-edge solid transparent`). A card's geometry therefore does
+       not depend on its severity, and changing level can never move anything.
 
        Three earlier ramps died getting here. Keep the reasons; each one looks
        like an improvement from a standing start:
@@ -1134,18 +1130,24 @@ header h1 {
 .card {
     --card-bg: var(--surface);
     background: var(--card-bg);
-    /* ⚠⚠ DO NOT GIVE THIS A BORDER WIDTH. Not a coloured one, not a
-       transparent reserved one, not an outline. Cards live in the CSS
-       multi-column .card-grid, and ANY change to a card's height destabilises
-       the column balancing — which shows up as the page behind bleeding
-       through the bottom of the Groups/Kits tabs, ghost content that scrolls
-       from another tab, and a stray full-height line down the right edge.
-       Reserving the border transparently so every card is the SAME height was
-       tried and FAILED (a0d1c32, reverted here): uniform does not help, because
-       the failure is about total content height against the balancer's chosen
-       column height, not about cards differing from each other. Severity is
-       painted INSIDE the card box or not at all. */
-    border: 0px solid var(--border);
+    /* The severity edge is RESERVED, not added on demand: every card carries
+       this border at every level and only its COLOUR changes, so a tinted card
+       and an untinted one are geometrically identical and switching severity
+       can never move anything.
+
+       ★ HISTORICAL NOTE, because this line was rewritten four times in one day
+       and every rewrite was wrong. A card border was blamed for the Groups/Kits
+       "page behind bleeding through the bottom and scrolling" bug from
+       2026-07-27 03:29 (1a625e3) onward, purely because the symptom first
+       appeared alongside the commit that added one. It was removed (5a76570),
+       changed to an outline (47b8453), removed again, re-added as a reserved
+       transparent border (a0d1c32), and reverted once more (6c31700) — with the
+       symptom present the entire time, including when `.card` was measured at
+       border-width 0px. The actual cause was the DOCUMENT scrolling behind the
+       fixed fullscreen pane; fixed in 27ce3c9 by locking body scroll in
+       NavViewport. See [[project_nav_pane_document_scroll]].
+       The border was never guilty. Do not re-blame it. */
+    border: var(--severity-edge) solid transparent;
     border-radius: var(--radius);
     padding: var(--space-md);
     display: flex;
@@ -1184,27 +1186,28 @@ header h1 {
    code conflated those into a grey tint.
 
    ★ Every level paints the SAME edge at the SAME width; only the colour
-   changes — no weight ramp, no fills, no ink inversion.
-
-   ⚠⚠ ONLY the fullscreen page carries an edge. Device CARDS cannot: see the
-   warning on `.card`. An edge there — coloured, transparent-and-reserved, or an
-   outline — destabilises the multi-column .card-grid, and it has now been tried
-   and reverted twice (5a76570, and again here after a0d1c32). The fullscreen
-   page is one scroll container rather than a grid, so its footprint is free to
-   change, and the border is added on demand rather than reserved.
+   changes — no weight ramp, no fills, no ink inversion. Cards reserve that edge
+   transparently (see `.card`), so these rules set border-color and nothing else
+   and a severity change can never move the layout.
 
    .card-layout is left out on purpose: a tinted service card sits INSIDE a
    .card carrying the same tint, and two concentric rings read as a box in a
    box. The outer edge speaks for both. */
-.drawer-container--fullscreen[data-severity="1"],
-.drawer-container--fullscreen[data-severity="2"],
-.drawer-container--fullscreen[data-severity="3"] {
-    border-style: solid;
-    border-width: var(--severity-edge);
-}
+.card[data-severity="1"],
 .drawer-container--fullscreen[data-severity="1"] { border-color: var(--severity-1-pip); }
+
+.card[data-severity="2"],
 .drawer-container--fullscreen[data-severity="2"] { border-color: var(--severity-2-pip); }
+
+.card[data-severity="3"],
 .drawer-container--fullscreen[data-severity="3"] { border-color: var(--severity-3-pip); }
+
+/* The fullscreen page reserves the same edge for the same reason a card does —
+   one mechanism to understand instead of two. inset:0 plus the global
+   border-box reset means it costs nothing outside the page. */
+.drawer-container--fullscreen {
+    border: var(--severity-edge) solid transparent;
+}
 
 /* Inline reason text ("No routine attached — this watch does nothing"), toned
    by the same level so the sentence and the card never disagree. */
