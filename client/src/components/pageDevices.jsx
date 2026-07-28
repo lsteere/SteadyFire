@@ -394,7 +394,21 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         <div className="drawer-container--fullscreen">
         <Header title={t('devices.title')} onClose={onClose} onAdd={addAction ? () => addAction() : undefined} />
         {renderTabs()}
-        <main className="card-grid">
+        {/* ⚠ The `key` is load-bearing — do not remove it as a redundant remount.
+            Devices/Groups/Kits share this one element, and React reuses it across
+            tab switches. The CSS multi-column layer does not fully invalidate when
+            its children change underneath it, so the shorter tabs inherit stale
+            column fragments: the previous tab's content scrolling in the vacated
+            area, plus a phantom right-edge column and its scrollbar. Keying by
+            `view` mounts a fresh element per tab and forces a clean layout pass.
+
+            This is a workaround for a browser layout-invalidation bug, not a root
+            cause — the root cause is that .card-grid is CSS multi-column at all.
+            It was added in 2d3cc11, then reverted in 47b8453 on the theory that a
+            card border was the real culprit. It was not: the border has since been
+            removed twice (5a76570, 6c31700) and the symptom survived both, with
+            `.card` measured at border-width 0px. Restored here. */}
+        <main key={view} className="card-grid">
             {view !== 'kits' && (
             <div className="grid-toolbar">
                 <button
