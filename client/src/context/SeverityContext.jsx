@@ -9,8 +9,8 @@
 // this turns them into a level through the shared matrix.
 //
 //   const { forDevice, forRecord, of, rollup } = useSeverity();
-//   forDevice(device)                  → { level, kind, situation_key }
-//   forRecord(watch, devices, routines)→ { level, kind, situation_key, reasonKey }
+//   forDevice(device)                  → { level, situation_key }
+//   forRecord(watch, devices, routines)→ { level, situation_key, reasonKey }
 //
 // Why a context rather than a module-level singleton: the matrix is editable at
 // runtime (dev tools), and a plain module variable would change without React

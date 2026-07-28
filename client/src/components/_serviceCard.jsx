@@ -75,17 +75,17 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
 
     // In STANDALONE mode the card is on its own, so it owns its tint (embedded
     // leaves inherit it from their container instead). Resolved through the same
-    // matrix a device card uses, from the same two facts.
-    const { level: sevLevel, kind: sevKind } = sa
+    // chokepoint a device card uses, from the same two facts.
+    const { level: sevLevel } = sa
         ? forDevice({ status: online ? 1 : 2, importance: sa.tier })
-        : { level: 0, kind: null };
+        : { level: 0 };
     // One rule for the whole product: anything at level 1 or above is worth a
     // glance, so it earns the badge. Replaces the old per-tier `warns` flag,
     // which could disagree with the tint sitting right next to it.
     const warns = sevLevel > 0;
 
     return (
-        <div className={`card-layout${sa?.member ? ' card-layout--member' : ''}`} data-severity={sevLevel || undefined} data-kind={sevLevel ? sevKind : undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
+        <div className={`card-layout${sa?.member ? ' card-layout--member' : ''}`} data-severity={sevLevel || undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
 
             {/* Icon column. A plain endpoint icon is just artwork, so it opens
                 the card like the rest of the row; only a live CustomControl

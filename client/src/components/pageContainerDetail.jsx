@@ -431,13 +431,12 @@ export default function ContainerDetailPage({
 
     // The page carries the same tint its card does, so opening a device doesn't
     // lose the signal that something is wrong with it.
-    const { level: sevLevel, kind: sevKind } = forDevice(device);
+    const { level: sevLevel } = forDevice(device);
 
     return (
         <div
             className="drawer-container--fullscreen"
             data-severity={sevLevel || undefined}
-            data-kind={sevLevel ? sevKind : undefined}
         >
             <Header
                 title={headerType}

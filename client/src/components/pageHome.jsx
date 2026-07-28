@@ -653,7 +653,7 @@ export default function HomePage({
                         const where   = locationName(device, locations);
                         const offline = formatOffline(device.offline_since, t);
                         return (
-                            <div key={device.device_cid} className="card" data-severity={sev.level || undefined} data-kind={sev.level ? sev.kind : undefined}>
+                            <div key={device.device_cid} className="card" data-severity={sev.level || undefined}>
                                 <div
                                     className="drawer-item drawer-item--spread pointer p-0"
                                     onClick={() => onControl(device.node_cid)}

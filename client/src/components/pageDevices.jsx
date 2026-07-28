@@ -57,7 +57,7 @@ const _TABS = ['devices', 'groups', 'kits'];
 function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorite, onControl, onProperties, onRemove, showToast }) {
     const { t } = useT();
     const { forDevice } = useSeverity();
-    const { level, kind } = forDevice(device);
+    const { level } = forDevice(device);
     // For bridge children the properties screen still keys off the underlying
     // node + the specific bridged endpoint, so we forward both.
     const ep_filter = (device.bridge_cid || device.is_bridge)
@@ -69,7 +69,7 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
     // swiping one explains why instead of deleting.
     const isBridgedChild = !!device.bridge_cid && !device.is_bridge;
     return (
-        <div className="card" data-severity={level || undefined} data-kind={level ? kind : undefined}>
+        <div className="card" data-severity={level || undefined}>
             <SwipeRow onDelete={isBridgedChild
                 ? () => showToast?.(t('devices.bridged_child_msg'))
                 : () => onRemove(device)}>

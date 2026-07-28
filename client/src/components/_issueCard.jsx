@@ -25,13 +25,12 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 
 export default function IssueCard({ record, devices, routines, expanded, children }) {
     const { forRecord } = useSeverity();
-    const { level, kind } = forRecord(record, devices, routines);
+    const { level } = forRecord(record, devices, routines);
 
     return (
         <div
             className="card"
             data-severity={expanded || !level ? undefined : level}
-            data-kind={expanded || !level ? undefined : kind}
         >
             {children}
         </div>
