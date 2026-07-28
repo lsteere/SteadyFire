@@ -34,7 +34,7 @@ import nodemailer            from 'nodemailer';
 import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS }            from '../../../shared/Shared.js';
-import { SITUATIONS, LEVEL, channelsForLevel } from '../../../shared/Severity.js';
+import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 
 // Alert/pref priority ladder for min_priority comparisons in _isSuppressed().
 const _PRIORITY_RANK = { low: 0, normal: 1, high: 2, urgent: 3 };
@@ -202,16 +202,14 @@ export class Notification {
             return;
         }
 
-        // context.allowed_channels (a Set of action_types) lets a caller gate
-        // which channels of a package actually fire — used by the offline-tier
-        // policy, which decides email/audio per tier from config rather than
-        // from the stored package. Honored ONLY when it is an actual Set:
-        // ALERT_TEST passes a Proxy context and NOTIFICATION_FIRE passes
-        // client JSON, neither of which can carry a real Set.
-        const allowed = context.allowed_channels instanceof Set ? context.allowed_channels : null;
-
-        const actions = (this.ALERT_ACTIONS.get(alert_id) || [])
-            .filter(a => !allowed || allowed.has(a.action_type));
+        // ★ Every active action on the alert fires. Nothing filters this list.
+        // A caller used to be able to pass allowed_channels and mask out
+        // channels the alert declared — that is how config.severity_routing (and
+        // briefly a hardcoded constant) overrode a package the user had set up,
+        // from somewhere they could not see. An alert is the user's statement of
+        // what should happen; the only question anything else gets to answer is
+        // WHETHER to fire it (see _route).
+        const actions = this.ALERT_ACTIONS.get(alert_id) || [];
         if (actions.length === 0) {
             log(this.App, 'WARN', 'Notification', `Alert "${alert.name}" has no active actions`);
             return;
@@ -288,39 +286,37 @@ export class Notification {
     }
 
     /**
-     * Resolve HOW LOUDLY to speak about a situation — or null to stay silent.
+     * Decide WHETHER to speak about a situation at all — or null to stay silent.
      *
-     * Every severity-aware path goes through here. How urgent something is and
-     * which channels that earns is ONE question, and asking it in one place is
-     * what keeps a dead border router and a crashed server on the same scale.
-     * Callers differ only in which situation they name and which alert row they
-     * then fire.
+     * ★ WHETHER, and nothing else. What the alert actually does — which
+     * channels, which users, which sound, which speaker, what volume, whether it
+     * bypasses quiet hours — belongs to the ALERT, and the alert belongs to the
+     * user. There is one system alert per condition and it is editable; nothing
+     * here second-guesses it.
      *
-     * ★ The channel set is a CONSTANT of the level (LEVEL_CHANNELS), not a
-     * setting. It used to be `config.severity_routing` — a grid of checkboxes on
-     * Server Config — which was a second control surface saying what
-     * `alert_action` already says, in a crippled two-boolean form, and whose only
-     * real power was to make the response labels lie. See the note on
-     * LEVEL_CHANNELS. Channels are chosen in ONE place now: the alert editor.
-     * This function only says which of an alert's declared channels the level
-     * permits.
+     * That is a deliberate retreat from two previous designs, both of which
+     * overrode the user's own alert from somewhere they could not see:
+     *   · `config.severity_routing` — a grid of checkboxes on Server Config that
+     *     masked out channels the alert declared.
+     *   · A hardcoded constant that did the same thing with no way to change it
+     *     at all, which was worse.
+     * Both answered "how loud" twice and let the second answer win.
      *
-     * A consequence worth knowing: a response whose situation carries no
-     * severity stays silent automatically — the old hardcoded
-     * `if (tier === 'benign') return` is gone because the level already says so.
+     * What legitimately survives is the RESPONSE the user picked on the device
+     * or subsystem, because that is the one question the alert genuinely cannot
+     * answer: an alert cannot know that THIS light going offline is not worth
+     * mentioning while THAT freezer is. Ignore and Just show it stay silent;
+     * everything from Notify me up fires the alert exactly as written.
      *
      * @param {string[]} situations SITUATIONS keys describing what is wrong
      * @param {string}   response   the RESPONSE the user chose (device or system)
-     * @returns {{level: number, allowed: Set<string>, bypass: boolean}|null}
+     * @returns {{level: number}|null} null to stay silent
      */
     _route(situations, response) {
         const { level } = this.App.Severity.resolve(situations, response);
-        if (!level) return null;   // carries no severity at this response — stay silent
-
-        const route = channelsForLevel(level);
-        if (!route) return null;   // level 1 "Just show it" routes nothing, by design
-
-        return { level, ...route };
+        // 0 "Ignore" and 1 "Just show it" are visible in the UI and tell nobody.
+        if (level < LEVEL.SERIOUS) return null;
+        return { level };
     }
 
     /**
@@ -335,10 +331,13 @@ export class Notification {
         const route = this._route([SITUATIONS.NODE_OFFLINE], response);
         if (!route) return;
 
-        // The seeded alert rows still split on criticality, which is what their
-        // message templates are written for.
+        // Notify me and Wake me are two DIFFERENT editable alerts, which is how a
+        // user says what each of those words means. Wake me gets the louder one.
+        // (This used to test >= SERIOUS, which _route now guarantees, so every
+        // offline alert would have taken the critical branch and 'node.offline'
+        // would have become unreachable.)
         const key = phase === 'offline'
-            ? (route.level >= LEVEL.SERIOUS ? 'node.offline.critical' : 'node.offline')
+            ? (route.level >= LEVEL.EMERGENCY ? 'node.offline.critical' : 'node.offline')
             : 'node.online';
 
         await this.fireSystem(key, {
@@ -349,8 +348,6 @@ export class Notification {
             // the literal placeholder.
             source_device_name: context.node_name,
             ...context,
-            allowed_channels:   route.allowed,
-            bypass_suppression: route.bypass,
         });
     }
 
@@ -387,8 +384,6 @@ export class Notification {
 
         const key = `${name}.${phase === 'offline' ? 'unreachable' : 'reachable'}`;
         await this.fireSystem(key, {
-            allowed_channels:   route.allowed,
-            bypass_suppression: route.bypass,
         });
     }
 
@@ -417,8 +412,6 @@ export class Notification {
         // between detecting something and announcing it.
         await this.fireSystem(SITUATIONS.SYSTEM_FAULT, {
             ...context,
-            allowed_channels:   route.allowed,
-            bypass_suppression: route.bypass,
         });
     }
 

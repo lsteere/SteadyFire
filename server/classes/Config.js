@@ -144,12 +144,11 @@ export class Config {
      * Doing only the first leaves every install permanently half-migrated. This
      * does the second, once, so what is on disk is what is in effect.
      *
-     * Both routing keys are now retired: which channels a level earns is a
-     * CONSTANT (LEVEL_CHANNELS in shared/Severity.js), not a setting, and which
-     * channels an ALERT uses lives in alert_action. Neither was ever anything a
-     * stale config.json key could still be right about, so they are dropped
-     * rather than converted — leaving them would mean a file that looks like it
-     * still configures something it cannot.
+     * Both routing keys are now retired: what an alert does is the alert's own
+     * business, edited in the alert editor, and nothing overrides it from
+     * config. Neither key was ever anything a stale config.json could still be
+     * right about, so they are dropped rather than converted — leaving them
+     * would mean a file that looks like it still configures something it cannot.
      *
      * Runs at startup, before anything can fire. A no-op once clean, which is
      * why it can stay here cheaply instead of needing its own version stamp.
