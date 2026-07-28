@@ -344,8 +344,8 @@ function _emitLog(app, level, category, timestamp, message, dataStr, data) {
     //                               HealthMonitor, once per transition)
     //   Notification.fireFault      the server hit something unrecoverable
     //   Notification.fireOffline    a device went offline / came back
-    // All three resolve severity from the matrix and gate channels through
-    // config.severity_routing, so loudness is one question asked in one place.
+    // All three resolve a severity level and gate channels through the constant
+    // LEVEL_CHANNELS, so loudness is one question asked in one place.
     // (fireCondition was the fourth until migration 0020 removed condition
     // detection — a leak or a smoke alarm is now a WATCH, which can also act on
     // it rather than only announcing it.)

@@ -18,7 +18,6 @@ import { fileURLToPath } from 'url';
 
 import { log }    from '../../shared/Utils.js';
 import { EVENTS } from '../../shared/Shared.js';
-import { normalizeSeverityRouting } from '../../shared/Severity.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -139,39 +138,36 @@ export class Config {
      * A read-time shim that translates an old key on every read never actually
      * migrates anything: the file keeps the retired shape forever, and the day
      * someone writes the new key the two sit side by side with the stale one
-     * looking every bit as authoritative. normalizeSeverityRouting() had exactly
-     * that shape — it upgraded offline_policy → severity_routing on each read,
-     * and write() (a deep merge that re-serializes the whole live object) has no
-     * way to remove the key it superseded.
+     * looking every bit as authoritative.
      *
-     * ★ Reading a legacy key and PERSISTING the upgrade are two different jobs.
+     * ★ Reading a legacy key and PERSISTING the change are two different jobs.
      * Doing only the first leaves every install permanently half-migrated. This
-     * does the second, once, so the shim is a one-boot bridge rather than a
-     * permanent translation layer — and so what is on disk is what is in effect.
+     * does the second, once, so what is on disk is what is in effect.
      *
-     * Runs at startup, before anything can fire. A no-op once converted, which
-     * is why it can stay here cheaply instead of needing its own version stamp.
+     * Both routing keys are now retired: which channels a level earns is a
+     * CONSTANT (LEVEL_CHANNELS in shared/Severity.js), not a setting, and which
+     * channels an ALERT uses lives in alert_action. Neither was ever anything a
+     * stale config.json key could still be right about, so they are dropped
+     * rather than converted — leaving them would mean a file that looks like it
+     * still configures something it cannot.
+     *
+     * Runs at startup, before anything can fire. A no-op once clean, which is
+     * why it can stay here cheaply instead of needing its own version stamp.
      */
     async upgradeLegacyKeys() {
-        const cfg = this.App.config;
-        if (!Object.prototype.hasOwnProperty.call(cfg, 'offline_policy')) return;
+        const cfg     = this.App.config;
+        const retired = ['offline_policy', 'severity_routing']
+            .filter(key => Object.prototype.hasOwnProperty.call(cfg, key));
+        if (retired.length === 0) return;
 
-        // If both keys are present, severity_routing already won at read time
-        // (Notification._route prefers it) — so the legacy key is stale and the
-        // only correct move is to drop it, NOT to convert it over the top.
-        const patch = Object.prototype.hasOwnProperty.call(cfg, 'severity_routing')
-            ? {}
-            : { severity_routing: normalizeSeverityRouting(cfg.offline_policy) };
-
-        // write() serializes this.App.config wholesale, so deleting the key from
-        // the live object before the write is what removes it from disk.
-        delete cfg.offline_policy;
-        await this.write(patch);
+        // write() serializes this.App.config wholesale, so deleting the keys from
+        // the live object before the write is what removes them from disk.
+        for (const key of retired) delete cfg[key];
+        await this.write({});
 
         log(this.App, 'INFO', 'Config',
-            Object.keys(patch).length
-                ? 'Upgraded config.json: offline_policy → severity_routing (level-keyed)'
-                : 'Removed stale config.json offline_policy — severity_routing supersedes it');
+            `Removed retired config.json key(s): ${retired.join(', ')} — `
+            + 'alert channels now come from alert_action, loudness from the severity level');
     }
 
     // ========================================================================

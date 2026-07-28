@@ -446,49 +446,57 @@ export function rollup(levels) {
 //                     the subsystems seeded there.
 //
 // Level 0 is absent by construction — nothing to route when nothing is wrong.
-export const DEFAULT_SEVERITY_ROUTING = Object.freeze({
-    1: { offline: { email: false, audio: false }, recovered: { email: false, audio: false }, bypass_quiet_hours: false },
-    2: { offline: { email: true,  audio: false }, recovered: { email: true,  audio: false }, bypass_quiet_hours: false },
-    3: { offline: { email: true,  audio: true  }, recovered: { email: true,  audio: true  }, bypass_quiet_hours: true  },
+//
+// ★★ THIS IS A CONSTANT, NOT A SETTING, and that is the whole point.
+//
+// It used to be `config.severity_routing`: a level x phase x {email,audio} grid
+// of checkboxes on Server Config. Ask what a user could actually DO with it and
+// the answer is "make the labels above lie" — turn audio off at 3 and "speaks
+// out loud" is false; turn bypass on at 2 and "quiet hours are respected" is
+// false. A setting whose only power is to contradict its own description is the
+// same mistake as the 24-cell matrix migration 0021 removed, and it earns the
+// same answer: the promise the response makes IS the routing.
+//
+// So the words in RESPONSE and the rows here are one statement, and there is
+// nothing to keep in sync. If a level should route differently, change what its
+// response PROMISES — do not add a knob that lets the two disagree.
+//
+// ⚠ This is not the "which channels does this alert use" surface. That is
+// `alert_action`, edited in the ordinary alert editor, and it is the ONLY place
+// a user chooses channels. What survives is the intersection: an alert fires on
+// the channels it declares, minus any this level does not permit. One question,
+// one editor, one place to look when an alarm did not fire.
+//
+// Phase (offline vs recovered) is deliberately NOT a dimension. It never was in
+// practice — both phases carried identical defaults — and "tell me when it
+// breaks but stay quiet when it heals" is a per-alert thought, which is exactly
+// what alert_action already expresses per alert.
+export const LEVEL_CHANNELS = Object.freeze({
+    [LEVEL.NOTICE]: Object.freeze({
+        channels:           Object.freeze([]),
+        bypass_quiet_hours: false,
+    }),
+    [LEVEL.SERIOUS]: Object.freeze({
+        channels:           Object.freeze(['app_notification', 'email']),
+        bypass_quiet_hours: false,
+    }),
+    [LEVEL.EMERGENCY]: Object.freeze({
+        channels:           Object.freeze(['app_notification', 'email', 'audio']),
+        bypass_quiet_hours: true,
+    }),
 });
 
-// How the retired tier keys map onto levels, so an existing config.json upgrades
-// on first read instead of silently reverting to defaults. benign is dropped: it
-// routed nothing, and it maps to level 0, which routes nothing either.
-const _LEGACY_TIER_TO_LEVEL = { non_critical: 1, critical: 2 };
-
 /**
- * Coerce a stored routing config into the level-keyed shape, accepting either
- * the current form or the retired tier-keyed one. Shared so the server (which
- * reads it) and the editor (which reads and writes it) cannot disagree about
- * what a half-migrated config means.
+ * The channels a level permits, and whether it overrides quiet hours.
  *
- * @param {object|null} raw - config.severity_routing, or a legacy offline_policy
- * @returns {object} { 1|2|3: { offline:{email,audio}, recovered:{email,audio}, bypass_quiet_hours } }
+ * @param {number} level - a LEVEL
+ * @returns {{allowed: Set<string>, bypass: boolean}|null} null when the level
+ *          routes nothing (0, 1, or anything unrecognised)
  */
-export function normalizeSeverityRouting(raw) {
-    const legacy = raw && Object.keys(raw).some(k => k in _LEGACY_TIER_TO_LEVEL);
-    const source = {};
-    if (legacy) {
-        for (const [tier, level] of Object.entries(_LEGACY_TIER_TO_LEVEL)) {
-            if (raw[tier]) source[level] = raw[tier];
-        }
-    } else {
-        Object.assign(source, raw ?? {});
-    }
-
-    const out = {};
-    for (const level of [LEVEL.NOTICE, LEVEL.SERIOUS, LEVEL.EMERGENCY]) {
-        const src = source[level] ?? source[String(level)] ?? DEFAULT_SEVERITY_ROUTING[level];
-        out[level] = {
-            offline:   { email: !!src.offline?.email,   audio: !!src.offline?.audio },
-            recovered: { email: !!src.recovered?.email, audio: !!src.recovered?.audio },
-            // Emergency always overrides suppression — that IS what emergency
-            // means (see priority.js), so it is not a per-level choice at 3.
-            bypass_quiet_hours: level === LEVEL.EMERGENCY ? true : !!src.bypass_quiet_hours,
-        };
-    }
-    return out;
+export function channelsForLevel(level) {
+    const row = LEVEL_CHANNELS[level];
+    if (!row?.channels.length) return null;
+    return { allowed: new Set(row.channels), bypass: row.bypass_quiet_hours };
 }
 
 // ── Boot audit ──────────────────────────────────────────────────────────────

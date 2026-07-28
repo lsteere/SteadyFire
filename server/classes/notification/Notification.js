@@ -34,7 +34,7 @@ import nodemailer            from 'nodemailer';
 import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS }            from '../../../shared/Shared.js';
-import { SITUATIONS, LEVEL, normalizeSeverityRouting } from '../../../shared/Severity.js';
+import { SITUATIONS, LEVEL, channelsForLevel } from '../../../shared/Severity.js';
 
 // Alert/pref priority ladder for min_priority comparisons in _isSuppressed().
 const _PRIORITY_RANK = { low: 0, normal: 1, high: 2, urgent: 3 };
@@ -290,36 +290,37 @@ export class Notification {
     /**
      * Resolve HOW LOUDLY to speak about a situation — or null to stay silent.
      *
-     * Every severity-aware path goes through here. How urgent something is (the
-     * matrix) and which channels that earns (config.severity_routing) is ONE
-     * question, and asking it in one place is what keeps a leak, a dead border
-     * router and a crashed server on the same scale. Callers differ only in
-     * which situation they name and which alert row they then fire.
+     * Every severity-aware path goes through here. How urgent something is and
+     * which channels that earns is ONE question, and asking it in one place is
+     * what keeps a dead border router and a crashed server on the same scale.
+     * Callers differ only in which situation they name and which alert row they
+     * then fire.
      *
-     * A consequence worth knowing: retuning a situation in the matrix moves
-     * notification behaviour with it, and an importance whose situation carries
-     * no severity stays silent automatically — the old hardcoded
-     * `if (tier === 'benign') return` is gone because the matrix already says so.
+     * ★ The channel set is a CONSTANT of the level (LEVEL_CHANNELS), not a
+     * setting. It used to be `config.severity_routing` — a grid of checkboxes on
+     * Server Config — which was a second control surface saying what
+     * `alert_action` already says, in a crippled two-boolean form, and whose only
+     * real power was to make the response labels lie. See the note on
+     * LEVEL_CHANNELS. Channels are chosen in ONE place now: the alert editor.
+     * This function only says which of an alert's declared channels the level
+     * permits.
+     *
+     * A consequence worth knowing: a response whose situation carries no
+     * severity stays silent automatically — the old hardcoded
+     * `if (tier === 'benign') return` is gone because the level already says so.
      *
      * @param {string[]} situations SITUATIONS keys describing what is wrong
      * @param {string}   response   the RESPONSE the user chose (device or system)
-     * @param {string}   phase      'offline' (wrong now) | 'recovered'
      * @returns {{level: number, allowed: Set<string>, bypass: boolean}|null}
      */
-    _route(situations, response, phase = 'offline') {
+    _route(situations, response) {
         const { level } = this.App.Severity.resolve(situations, response);
-        if (!level) return null;   // carries no severity at this importance — stay silent
+        if (!level) return null;   // carries no severity at this response — stay silent
 
-        const routing = normalizeSeverityRouting(this.App.config?.severity_routing
-                                              ?? this.App.config?.offline_policy);
-        const pol     = routing[level]?.[phase] ?? {};
-        const allowed = new Set();
-        if (pol.email) allowed.add('email');
-        if (pol.audio) allowed.add('audio');
-        if (allowed.size === 0) return null;  // nothing enabled at this level/phase
-        allowed.add('app_notification');      // in-app record whenever we alert
+        const route = channelsForLevel(level);
+        if (!route) return null;   // level 1 "Just show it" routes nothing, by design
 
-        return { level, allowed, bypass: !!routing[level]?.bypass_quiet_hours };
+        return { level, ...route };
     }
 
     /**
@@ -331,7 +332,7 @@ export class Notification {
      * @param {object} context  template tokens (node_name, node_cid, ...)
      */
     async fireOffline(response, phase, context = {}) {
-        const route = this._route([SITUATIONS.NODE_OFFLINE], response, phase);
+        const route = this._route([SITUATIONS.NODE_OFFLINE], response);
         if (!route) return;
 
         // The seeded alert rows still split on criticality, which is what their
@@ -381,7 +382,7 @@ export class Notification {
         // is how bad this subsystem being down is, and recovering from it is
         // exactly as newsworthy — the same reason fireOffline resolves
         // NODE_OFFLINE for 'recovered'.
-        const route = this._route([SITUATIONS.SUBSYSTEM_DOWN], response, phase);
+        const route = this._route([SITUATIONS.SUBSYSTEM_DOWN], response);
         if (!route) return;
 
         const key = `${name}.${phase === 'offline' ? 'unreachable' : 'reachable'}`;
@@ -405,8 +406,7 @@ export class Notification {
      * Importance is the caller's to declare, for the same reason HealthMonitor
      * declares one per subsystem — a fault has no node row to inherit from.
      *
-     * @param {string} importance 'benign' | 'non_critical' | 'critical'
-     * @param {object} context    template tokens ({category}, {message})
+     * @param {object} context template tokens ({category}, {message})
      */
     async fireFault(context = {}) {
         const route = this._route([SITUATIONS.SYSTEM_FAULT],

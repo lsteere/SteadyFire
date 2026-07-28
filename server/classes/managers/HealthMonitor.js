@@ -239,9 +239,9 @@ export class HealthMonitor {
 
     // Announce a confirmed transition, at the severity this subsystem being
     // down carries. Routed through fireSubsystem rather than fireSystem so a
-    // subsystem outage is gated by config.severity_routing exactly like a
-    // device going offline — before this, subsystem alerts were the one path
-    // that fired every configured channel regardless of how bad the outage was.
+    // subsystem outage is gated by its severity level exactly like a device
+    // going offline — before this, subsystem alerts were the one path that fired
+    // every configured channel regardless of how bad the outage was.
     async _fire(name, phase) {
         log(this.App, 'WARN', 'HealthMonitor', `Health transition → ${name} ${phase}`);
         try {

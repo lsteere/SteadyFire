@@ -803,8 +803,9 @@ export class SyncService {
         // would print the raw cid — cidName resolves to a real name instead.
         const offline_name = await cidName(this.App, node_cid);
 
-        // Channels per importance come from the house offline_policy (config), not from
-        // hard-coded rules. benign stays silent.
+        // Which channels this earns follows from the RESPONSE the user chose for
+        // this device (LEVEL_CHANNELS), intersected with the channels the alert
+        // itself declares. "Ignore" and "Just show it" stay silent.
         await this.App.Notification?.fireOffline(importance, 'offline', {
             node_name: offline_name,
             node_cid,

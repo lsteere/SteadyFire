@@ -15,7 +15,6 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, canRun }    from '../../../shared/Shared.js';
-import { LEVEL, normalizeSeverityRouting } from '../../../shared/Severity.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from './_page.jsx';
 import BottomSheet             from './_bottomSheet.jsx';
@@ -192,19 +191,6 @@ function modelDisplayName(filePath) {
     return filename.replace(/\.onnx$/, '').replace(/[_-]/g, ' ').trim();
 }
 
-// Routing is keyed by SEVERITY LEVEL, not by the device's importance — the
-// importance is already folded in by the matrix, so asking for it again here
-// was asking the same question twice. normalizeSeverityRouting is shared with
-// the server and accepts the retired tier-keyed shape, so an existing
-// config.json upgrades on first read rather than reverting to defaults.
-//
-// The rows a user actually edits (level 0 routes nothing, by construction).
-const ROUTING_LEVELS = [
-    { level: LEVEL.NOTICE,    labelKey: 'serverconfig.level_notice'    },
-    { level: LEVEL.SERIOUS,   labelKey: 'serverconfig.level_serious'   },
-    { level: LEVEL.EMERGENCY, labelKey: 'serverconfig.level_emergency' },
-];
-
 // Flatten the four "advanced" tuning groups into one editable draft. Numeric
 // fields are strings for the <input type=number> controls; booleans stay
 // boolean. Mirrors config.health / telemetry / maintenance / notification_defaults.
@@ -265,7 +251,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [networkDraft, setNetworkDraft] = useState({});
     const [inviteDraft,  setInviteDraft]  = useState({});
     const [publicUrl,    setPublicUrl]    = useState('');     // auto-detected LAN URL, read-only
-    const [policyDraft,  setPolicyDraft]  = useState(null);   // offline_policy
     const [locationDraft, setLocationDraft] = useState({ latitude: '', longitude: '' });
     // Advanced card: session, user-override, watch mode, health, telemetry,
     // maintenance, notification tuning — one flat draft, one save.
@@ -278,7 +263,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [audioSaving,   setAudioSaving]   = useState(false);
     const [networkSaving, setNetworkSaving] = useState(false);
     const [inviteSaving,  setInviteSaving]  = useState(false);
-    const [policySaving,  setPolicySaving]  = useState(false);
     const [locationSaving, setLocationSaving] = useState(false);
     const [advancedSaving, setAdvancedSaving] = useState(false);
 
@@ -288,7 +272,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [audioError,   setAudioError]   = useState('');
     const [networkError, setNetworkError] = useState('');
     const [inviteError,  setInviteError]  = useState('');
-    const [policyError,  setPolicyError]  = useState('');
     const [locationError, setLocationError] = useState('');
     const [advancedError, setAdvancedError] = useState('');
     const [locating,      setLocating]      = useState(false);  // browser geolocation in progress
@@ -405,7 +388,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     reset_expiry_hours: String(c.invite?.reset_expiry_hours ?? 24),
                 });
                 setPublicUrl(result.public_url_effective ?? '');
-                setPolicyDraft(normalizeSeverityRouting(c.severity_routing ?? c.offline_policy));
                 setAdvancedDraft(advancedFromConfig(c));
                 setLocationDraft({
                     latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
@@ -460,8 +442,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     );
 
 
-    const policyDirty = configRef !== null && policyDraft !== null
-        && JSON.stringify(policyDraft) !== JSON.stringify(normalizeSeverityRouting(configRef.severity_routing ?? configRef.offline_policy));
 
     const advancedDirty = configRef !== null && advancedDraft !== null
         && JSON.stringify(advancedDraft) !== JSON.stringify(advancedFromConfig(configRef));
@@ -478,7 +458,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
     const anyDirty = dbDirty || emailDirty || ttsDirty || audioDirty
         || networkDirty || inviteDirty
-        || policyDirty || locationDirty || advancedDirty;
+        || locationDirty || advancedDirty;
     // Unsaved-changes guard. Gated on `active`, not just `open`: the Matter/
     // YoLink sub-pages push on top, and this page must release the shared guard
     // while they're up — the hook takes `active` for exactly that.
@@ -561,15 +541,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         finally { setAudioSaving(false); }
     }
 
-    async function savePolicy() {
-        setPolicySaving(true); setPolicyError('');
-        try {
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { severity_routing: policyDraft } });
-            setConfigRef(prev => ({ ...prev, severity_routing: JSON.parse(JSON.stringify(policyDraft)) }));
-        } catch (e) { setPolicyError(e.message || t('common.save_failed')); }
-        finally { setPolicySaving(false); }
-    }
-
     async function saveLocation() {
         setLocationSaving(true); setLocationError('');
         try {
@@ -633,14 +604,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         });
         setCityResults(null);
         setCitySearch('');
-    }
-
-    // Toggle one channel cell in the severity-routing grid.
-    function setPolicyCell(level, phase, channel, val) {
-        setPolicyDraft(prev => ({
-            ...prev,
-            [level]: { ...prev[level], [phase]: { ...prev[level][phase], [channel]: val } },
-        }));
     }
 
     async function saveAdvanced() {
@@ -1488,67 +1451,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <SaveRow dirty={inviteDirty} saving={inviteSaving} onSave={saveInvite} />
                     </div>
                 </CollapseCard>
-
-                {/* ── Offline Device Alerts ────────────────────────────────── */}
-                {policyDraft && (
-                <CollapseCard title={t('serverconfig.offline_alerts')} persistKey="serverconfig.offline">
-
-                    <div className="drawer-item font-md ws-normal dim">
-                        {t('serverconfig.offline_hint')}
-                    </div>
-
-                    {ROUTING_LEVELS.map(({ level, labelKey }) => (
-                        <div key={level}>
-                            <div className="drawer-divider" />
-                            <div className="drawer-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 'var(--space-sm)' }}>
-                                <span className="row gap-sm font-md">
-                                    <span className="severity-chip" data-severity={level} />
-                                    {t(labelKey)}
-                                </span>
-                                {['offline', 'recovered'].map(phase => (
-                                    <div key={phase} className="row gap-lg">
-                                        <span className="dim font-sm" style={{ width: 90 }}>{t(`serverconfig.phase_${phase}`)}</span>
-                                        {['email', 'audio'].map(channel => (
-                                            <label key={channel} className="row gap-sm">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={!!policyDraft[level][phase][channel]}
-                                                    onChange={e => setPolicyCell(level, phase, channel, e.target.checked)}
-                                                />
-                                                <span className="font-sm">{t(`serverconfig.ch_${channel}`)}</span>
-                                            </label>
-                                        ))}
-                                    </div>
-                                ))}
-                                {/* Emergency always overrides suppression — that is
-                                    what emergency means — so the toggle is shown
-                                    locked on rather than hidden, which would leave
-                                    the behaviour unexplained. */}
-                                <label className="drawer-item drawer-item--spread p-0">
-                                    <span className="font-sm">{t('serverconfig.override_quiet')}</span>
-                                    <span className="toggle-switch">
-                                        <input
-                                            type="checkbox"
-                                            disabled={level === LEVEL.EMERGENCY}
-                                            checked={!!policyDraft[level].bypass_quiet_hours}
-                                            onChange={e => setPolicyDraft(prev => ({
-                                                ...prev,
-                                                [level]: { ...prev[level], bypass_quiet_hours: e.target.checked },
-                                            }))}
-                                        />
-                                        <span className="toggle-slider" />
-                                    </span>
-                                </label>
-                            </div>
-                        </div>
-                    ))}
-
-                    <div className="py-md px-lg">
-                        <SectionError msg={policyError} />
-                        <SaveRow dirty={policyDirty} saving={policySaving} onSave={savePolicy} />
-                    </div>
-                </CollapseCard>
-                )}
 
                 {/* ── Advanced ─────────────────────────────────────────────── */}
                 {advancedDraft && (
