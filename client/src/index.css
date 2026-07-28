@@ -1433,6 +1433,28 @@ header h1 {
     width: 100%;
 }
 
+/* A GROUP or KIT member paints its own severity edge (set by
+   standalone.member in _serviceCard).
+
+   ★ Why this is the exception to the .card-layout exclusion. A service card
+   normally must not paint: it sits inside a .card carrying the SAME tint — its
+   own device's — and two concentric rings read as a box in a box. A container
+   card is a different statement. It shows a ROLLUP of several unrelated
+   devices, so its edge says "something in here is wrong" and the member's edge
+   is the only thing that can say WHICH. The outer edge cannot speak for these.
+
+   The edge is reserved transparently, exactly as on .card, so a member's
+   geometry never depends on its severity. Padding is what keeps the content off
+   that edge — .card-layout is otherwise a bare flex row. */
+.card-layout--member {
+    border: var(--severity-edge) solid transparent;
+    border-radius: var(--radius);
+    padding: var(--space-sm);
+}
+.card-layout--member[data-severity="1"] { border-color: var(--severity-1-pip); }
+.card-layout--member[data-severity="2"] { border-color: var(--severity-2-pip); }
+.card-layout--member[data-severity="3"] { border-color: var(--severity-3-pip); }
+
 .card-left {
     display: flex;
     flex-direction: column;

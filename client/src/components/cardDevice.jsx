@@ -175,6 +175,9 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                     battery:      svc.battery,
                                     offlineSince: svc.offline_since,
                                     tier:         svc.importance,
+                                    // Container member → paints its own severity edge, because
+                                    // this card shows a rollup of several different devices.
+                                    member:       true,
                                 } : null}
                             />
                             </div>

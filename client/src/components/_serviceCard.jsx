@@ -20,6 +20,13 @@
 //     The chrome (label, location, badges, drag) belongs to the parent device
 //     and is supplied by the caller via `standalone`.
 //
+//   ★ `standalone.member` marks a leaf that belongs to a GROUP or KIT, and it
+//     is what earns the card its own severity edge. A standalone service
+//     normally does NOT paint one: it sits inside a .card carrying the same
+//     tint (its own device's), and two concentric rings read as a box in a box.
+//     A container is different — it shows a ROLLUP of several unrelated
+//     devices, so the member is the only thing that can say WHICH one is down.
+//
 //   The favorite star is a first-class `favorite` prop ({cid, favorites,
 //   onToggle, exclusiveWith}) that works in BOTH modes — favoriting is
 //   per-service, so an embedded leaf in a multi-service device gets its own
@@ -78,7 +85,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     const warns = sevLevel > 0;
 
     return (
-        <div className="card-layout" data-severity={sevLevel || undefined} data-kind={sevLevel ? sevKind : undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
+        <div className={`card-layout${sa?.member ? ' card-layout--member' : ''}`} data-severity={sevLevel || undefined} data-kind={sevLevel ? sevKind : undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
 
             {/* Icon column. A plain endpoint icon is just artwork, so it opens
                 the card like the rest of the row; only a live CustomControl

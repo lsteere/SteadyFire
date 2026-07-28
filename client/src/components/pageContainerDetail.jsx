@@ -500,6 +500,9 @@ export default function ContainerDetailPage({
                                         battery:      svc.battery,
                                         offlineSince: svc.offline_since,
                                         tier:         svc.importance,
+                                        // Member of this group/kit → paints its own severity
+                                        // edge; the page's edge is only the rollup.
+                                        member:       true,
                                     }}
                                     dragHandle={(
                                         <span
