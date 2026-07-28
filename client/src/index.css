@@ -126,7 +126,10 @@
     --palette-shadow:        rgba(0, 0, 0, 0.40);
     --palette-shadow-mid:    rgba(0, 0, 0, 0.25);   /* floating-panel elevation */
     --palette-shadow-light:  rgba(0, 0, 0, 0.12);
+ 
 }
+
+
 
 /* ============================================================
    LAYER 2 — SEMANTIC TOKENS  (dark theme — default)
@@ -223,9 +226,9 @@
     --severity-edge-page: calc(var(--severity-edge) * 2); /* fullscreen page      */
 
     --severity-0-pip:    transparent;
-    --severity-1-pip:    var(--palette-amber-vivid);
-    --severity-2-pip:    var(--palette-red-vivid);
-    --severity-3-pip:    var(--palette-red-vivid);
+    --severity-1-pip:    var(--palette-gray-400);
+    --severity-2-pip:    var(--palette-amber);
+    --severity-3-pip:    var(--palette-red-dark);
 
     /* Not applicable — outside the ramp entirely. "No severity applies" is a
        different statement from "severity 0", and the two must stay visually
