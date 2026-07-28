@@ -28,10 +28,9 @@
 
 import { createContext, useContext, useMemo } from 'react';
 import {
-    indexPolicy,
     severityOf,
     situationsForNode,
-    resolveImportance,
+    resolveResponse,
     rollup as rollupLevels,
     LEVEL,
 } from '../../../shared/Severity.js';
@@ -39,24 +38,29 @@ import { recordSituations } from '../utils/helpers.js';
 
 const SeverityContext = createContext(null);
 
-const NOMINAL = Object.freeze({ level: LEVEL.NOMINAL, kind: null, situation_key: null });
+const NOMINAL = Object.freeze({ level: LEVEL.NOMINAL, situation_key: null });
 
-export function SeverityProvider({ policy = [], children }) {
-    // Re-index only when the rows actually change. The signature is cheap
-    // because the matrix is small (one row per situation × importance) and
-    // changes only when somebody edits it in dev tools.
-    const sig = policy.map(r => `${r.situation_key}~${r.importance}~${r.level}~${r.kind}`).join('|');
+export function SeverityProvider({ system = [], children }) {
+    // ★ Since migration 0021 the provider holds only the SYSTEM responses (one
+    // row per subsystem). A device's response rides on its own payload, so
+    // forDevice needs nothing from here — which is why a device card colours
+    // correctly even before this arrives.
+    const sig = system.map(r => `${r.system_key}~${r.level}`).join('|');
 
     const value = useMemo(() => {
-        const index = indexPolicy(policy);
+        const systemLevel = {};
+        for (const r of system || []) systemLevel[r.system_key] = Number(r.level);
 
-        function of(situations, importance) {
-            return severityOf(situations, importance, index);
+        function of(situations, response) {
+            return severityOf(situations, response);
         }
 
         return {
-            policy: index,
             of,
+            // The configured level for a subsystem key, for the status strip.
+            forSystem(system_key) {
+                return systemLevel[system_key] ?? LEVEL.NOMINAL;
+            },
             rollup: rollupLevels,
 
             // A device: situations derive from `status`, importance rides on the
@@ -66,8 +70,8 @@ export function SeverityProvider({ policy = [], children }) {
                 if (!device) return NOMINAL;
                 return of(
                     situationsForNode(device),
-                    // mode_cid / overrides are null until per-mode importance lands
-                    resolveImportance(device, null, null),
+                    // mode_cid / overrides are null until per-mode response lands
+                    resolveResponse(device, null, null),
                 );
             },
 
@@ -76,8 +80,8 @@ export function SeverityProvider({ policy = [], children }) {
             // from two named operands instead of hardcoding a tint.
             forRecord(record, devices, routines) {
                 if (!record) return { ...NOMINAL, reasonKey: null };
-                const { situations, importance, reasonKey } = recordSituations(record, devices, routines);
-                return { ...of(situations, importance), reasonKey };
+                const { situations, response, reasonKey } = recordSituations(record, devices, routines);
+                return { ...of(situations, response), reasonKey };
             },
         };
     }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps

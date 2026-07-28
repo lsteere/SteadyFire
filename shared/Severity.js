@@ -8,19 +8,28 @@
 // — no Node.js dependencies — because BOTH sides derive severity and they must
 // never disagree.
 //
-//     severity(0-3) = POLICY[ situation ][ importance ]
+//     severity(0-3) = the RESPONSE the user chose for whatever is wrong
 //
-// Two operands, deliberately different in nature:
+// Two ingredients:
 //
-//   situation  — DYNAMIC, system-derived, never authored. What is true right
-//                now. One vocabulary for every entity type, so a device, a
-//                watch, a routine and a subsystem all speak the same language.
-//   importance — DECLARATIVE, user-authored, never system-derived. Declared
-//                once on the physical device and INHERITED by everything that
-//                references it (see resolveImportance). "Declarative" rather
-//                than "static": a later release lets a user author a different
-//                value per mode, and every value it can take is still one a
-//                human chose.
+//   situation — DYNAMIC, system-derived, never authored. What is true right
+//               now. One vocabulary for every entity type, so a device, a
+//               watch, a routine and a subsystem all speak the same language.
+//   response  — DECLARATIVE, user-authored, never system-derived. Chosen on the
+//               device ("if this goes offline: Notify me") or on a subsystem,
+//               and INHERITED by everything that references it.
+//
+// ★ There is no lookup table between them, and that is the design. Migration
+// 0021 removed one: `policy[situation][importance]` was 24 cells that nobody —
+// including its author — could hold in their head, two thirds of which could
+// not change what the system DID, only what it looked like. What replaced it is
+// the observation that only three situations can ever notify, so only those
+// three are worth configuring, and the choice a user makes for them may as well
+// BE the level rather than an abstraction that has to be decoded into one.
+//
+// If a future change wants "this situation, but louder for important devices",
+// resist adding a second axis back. Ask instead whether the situation can
+// notify at all; if it cannot, it wants a constant, not a knob.
 //
 // Severity itself is DERIVED AND NEVER STORED. There is no severity column
 // anywhere, and the server must not stamp a level onto entity payloads: it
@@ -43,50 +52,90 @@ export const LEVEL = Object.freeze({
     NOMINAL:   0,   // nothing wrong
     NOTICE:    1,   // worth knowing, not worth interrupting for
     SERIOUS:   2,   // needs a human reasonably soon
-    // Act now. ★ UNREACHABLE since migration 0020 removed the condition
-    // situations: every remaining situation is `health`, and the level-3 guard
-    // in severity.policy.update admits only `condition`. The rung is kept
-    // because the routing table, the rollup and the chip styling are all written
-    // against a 0-3 scale, and because a future situation that genuinely
-    // warrants it should not have to re-widen the scale to exist.
-    EMERGENCY: 3,
+    EMERGENCY: 3,   // act now — overrides quiet hours
 });
 
-// ── Kind ────────────────────────────────────────────────────────────────────
-// Level drives COLOUR; kind drives the GLYPH. A single number cannot tell
-// "nothing is wrong" apart from "I cannot see", and those are different facts:
-// when the system is blind its other readings are not trustworthy. Since every
-// status colour is glyph-paired anyway, carrying kind costs no extra space on
-// screen and makes an understated rollup legible.
-// ★ Since migration 0020 every declared situation is HEALTH — the column is
-// single-valued in practice. CONDITION is kept as a declared value because the
-// severity_policy CHECK constraint still admits it and because it is what the
-// level-3 guard tests against; with no situation carrying it, that guard now
-// makes level 3 unsettable, which is the intended consequence rather than an
-// oversight. Collapsing kind out of the schema is a separate decision.
-export const KIND = Object.freeze({
-    HEALTH:    'health',      // the system cannot do its job
-    CONDITION: 'condition',   // retained; no situation carries it (see above)
+// ── Response ────────────────────────────────────────────────────────────────
+// ★ WHAT A USER ACTUALLY CHOOSES, and the reason migration 0021 retired the
+// severity matrix.
+//
+// The old model asked for an abstract "importance" (benign / non_critical /
+// critical) and then translated it, per situation, through a 24-cell table. Two
+// steps, and nobody could hold the second one in their head. A response is the
+// SAME choice with the translation removed: the user says what should happen,
+// in the words they would use to say it, and that IS the level.
+//
+//     Ignore       don't even colour it
+//     Just show it visible in the UI, tells nobody
+//     Notify me    raises an alert
+//     Wake me      raises an alert that overrides quiet hours
+//
+// One-to-one with LEVEL by construction. Keep it that way: the moment a
+// response needs a lookup to become a level, the matrix is back.
+export const RESPONSE = Object.freeze({
+    IGNORE: 'ignore',
+    SHOW:   'show',
+    NOTIFY: 'notify',
+    WAKE:   'wake',
 });
 
-// ── Importance ──────────────────────────────────────────────────────────────
-// Stored on node.importance. Values are historical (they began life as offline
-// tiers) and are kept as-is because they read correctly as importance and every
-// existing row stays valid; what users read are the i18n labels.
-export const IMPORTANCE = Object.freeze({
-    BENIGN:       'benign',
-    NON_CRITICAL: 'non_critical',
-    CRITICAL:     'critical',
+/** response -> level. The whole translation layer, deliberately trivial. */
+const _RESPONSE_LEVEL = Object.freeze({
+    [RESPONSE.IGNORE]: LEVEL.NOMINAL,
+    [RESPONSE.SHOW]:   LEVEL.NOTICE,
+    [RESPONSE.NOTIFY]: LEVEL.SERIOUS,
+    [RESPONSE.WAKE]:   LEVEL.EMERGENCY,
 });
 
-// Matches the node.importance column default, so a row that predates the column
-// or arrives without it behaves like an ordinary device rather than vanishing.
-export const DEFAULT_IMPORTANCE = IMPORTANCE.NON_CRITICAL;
+// Matches the node.importance column default. An unreadable or missing value
+// resolves here rather than to 0 — losing a setting must make the system
+// noisier, never silently dark.
+export const DEFAULT_RESPONSE = RESPONSE.NOTIFY;
+
+/**
+ * The level a response carries. Unknown values fall back to the default rather
+ * than to 0, for the reason above.
+ *
+ * @param {string} response - a RESPONSE value
+ * @returns {number} a LEVEL
+ */
+export function levelOfResponse(response) {
+    return _RESPONSE_LEVEL[response] ?? _RESPONSE_LEVEL[DEFAULT_RESPONSE];
+}
+
+// ── Fixed levels for display-only situations ────────────────────────────────
+// ★ These five can only ever TINT something. Verified before 0021 was written:
+// only node.offline, subsystem.down and system.fault reach Notification at all.
+//
+// So they get no setting, and that is the point rather than an omission. "How
+// loudly should a routine that points at a deleted device be coloured?" is a
+// question with no answer — the repair is to fix the routine, not to tune it.
+// Offering a knob for it was what made the old matrix feel arbitrary: two
+// thirds of its cells could not change what the system DID, only what it looked
+// like, and a user cannot reason about a preference that has no consequence.
+//
+// A constant belongs next to the code that renders it, not in a table.
+const _DISPLAY_LEVEL = Object.freeze({
+    // Points at something DELETED — a real repair is needed, and it will never
+    // fix itself. The most serious of the display-only set.
+    'record.dangling':          LEVEL.SERIOUS,
+    // Live but does nothing. Worth surfacing; not worth interrupting for.
+    'record.not_configured':    LEVEL.NOTICE,
+    // References something merely OFFLINE — transient, and the device it
+    // depends on is already reporting its own state at its own response.
+    'target.unavailable':       LEVEL.NOTICE,
+    // Failing probes but not yet declared down (HealthMonitor debounce).
+    'subsystem.degraded':       LEVEL.NOTICE,
+    // Deliberately not set up (Matter disabled, no Bluetooth). Not a problem,
+    // and this is what stops an opted-out protocol alarming forever.
+    'subsystem.not_configured': LEVEL.NOMINAL,
+});
 
 // ── Situations ──────────────────────────────────────────────────────────────
 // The complete vocabulary. Keys are namespaced by subject and are a PERSISTED
-// DATA CONTRACT (they are the primary key of severity_policy), so they are
-// declared exactly once — here — and never written as string literals elsewhere.
+// DATA CONTRACT (system_response rows and alert system_keys are named from
+// them), so they are declared exactly once — here — and never written as string
+// literals elsewhere.
 //
 // A situation is declared here only once it can actually be DETECTED — a
 // declared-but-undetectable key is a policy row nothing will ever match and a
@@ -131,6 +180,22 @@ export const SITUATIONS = Object.freeze({
     // together is what made every ERROR line email the admins.
     SYSTEM_FAULT:             'system.fault',
 });
+
+/**
+ * The only situations whose level a user configures — and, not coincidentally,
+ * the only three that can reach Notification at all. Everything else is
+ * display-only and carries a fixed level (see _DISPLAY_LEVEL above).
+ *
+ * ★ These two facts are the same fact, and keeping them the same is the rule
+ * that stops the matrix growing back: a setting exists exactly where a choice
+ * changes what the system DOES. If a new situation can notify, it belongs here
+ * and needs a home in the settings UI. If it cannot, it gets a constant.
+ */
+export const CONFIGURABLE_SITUATIONS = new Set([
+    SITUATIONS.NODE_OFFLINE,      // from the device's own response
+    SITUATIONS.SUBSYSTEM_DOWN,    // from system_response[subsystem]
+    SITUATIONS.SYSTEM_FAULT,      // from system_response.server_fault
+]);
 
 // ── Situation detection ─────────────────────────────────────────────────────
 
@@ -182,11 +247,11 @@ export function situationsForNode(node) {
  * @param {object}   record  - { is_dangling?, dangling_cid? }
  * @param {string[]} targets - the record's live target cids (sources / actions)
  * @param {(cid: string) => {status?: number, importance?: string}[]} nodesOf
- * @returns {{situations: string[], importance: string}}
+ * @returns {{situations: string[], response: string}}
  */
 export function situationsForRecord(record, targets, nodesOf) {
-    const situations  = new Set();
-    const importances = [];
+    const situations = new Set();
+    const responses  = [];
 
     if (record?.is_dangling === 1) situations.add(SITUATIONS.RECORD_DANGLING);
 
@@ -194,11 +259,15 @@ export function situationsForRecord(record, targets, nodesOf) {
         for (const node of nodesOf?.(cid) || []) {
             if (node?.status === 1) continue;
             situations.add(SITUATIONS.TARGET_UNAVAILABLE);
-            importances.push(node?.importance);
+            responses.push(node?.importance);
         }
     }
 
-    return { situations: [...situations], importance: inheritImportance(importances) };
+    // Both situations a record can carry are display-only, so severityOf never
+    // reads this response. It is still returned because callers surface the
+    // inherited value in the reason line ("cannot reach Water Main Valve"), and
+    // because a future configurable record situation would need it.
+    return { situations: [...situations], response: inheritResponse(responses) };
 }
 
 // ── Value comparison ────────────────────────────────────────────────────────
@@ -254,102 +323,90 @@ export function matchesCondition(rule, value) {
     }
 }
 
-// ── Policy index ────────────────────────────────────────────────────────────
+// ── Response resolution ─────────────────────────────────────────────────────
 
 /**
- * Index severity_policy rows for lookup. Both sides index identically so the
- * server and the client cannot drift into disagreeing about the same fact.
+ * Resolve the response that applies to a node right now.
  *
- * @param {{situation_key:string, importance:string, level:number, kind:string}[]} rows
- * @returns {object} { [situation_key]: { [importance]: { level, kind } } }
- */
-export function indexPolicy(rows) {
-    const index = {};
-    for (const row of rows || []) {
-        (index[row.situation_key] ??= {})[row.importance] = {
-            level: Number(row.level),
-            kind:  row.kind,
-        };
-    }
-    return index;
-}
-
-// ── Importance resolution ───────────────────────────────────────────────────
-
-/**
- * Resolve the importance that applies to a node right now.
+ * Every read goes through here rather than touching node.importance directly.
+ * Today the body is a passthrough; mode_cid and overrides are accepted and
+ * ignored on purpose. Per-mode response (a door sensor set to Wake me in Sleep
+ * and Notify me otherwise) is a planned feature, and routing every consumer
+ * through one resolver means adding it later changes THIS FUNCTION BODY and
+ * nothing else. That guard is what made migration 0021 a small change instead
+ * of a 150-site rewrite — it is why the indirection exists. Keep it.
  *
- * Every read of importance goes through here rather than touching
- * node.importance directly. Today the body is a passthrough; the mode_cid and
- * overrides parameters are accepted and ignored on purpose. Per-mode importance
- * (a door sensor that is Critical in Sleep mode and Normal otherwise) is a
- * planned feature, and routing every consumer through one resolver now means
- * adding it later changes THIS FUNCTION BODY and nothing else — instead of
- * hunting down the dozen-plus places that would otherwise read the column raw.
+ * ⚠ The column is still named `importance` (see 0021: renaming it would touch
+ * ~150 call sites for no user-visible gain). Its VALUES are RESPONSE values.
  *
  * @param {object}      node      - node row (or anything carrying .importance)
  * @param {string|null} mode_cid  - active mode; ignored until per-mode lands
  * @param {object|null} overrides - per-mode overrides; ignored until then
- * @returns {string} an IMPORTANCE value
+ * @returns {string} a RESPONSE value
  */
-export function resolveImportance(node, mode_cid = null, overrides = null) {
-    return node?.importance ?? DEFAULT_IMPORTANCE;
+export function resolveResponse(node, mode_cid = null, overrides = null) {
+    return node?.importance ?? DEFAULT_RESPONSE;
 }
 
 /**
- * Importance a record INHERITS from the things it touches — the max across its
- * referenced devices. Nobody hand-tunes a watch or a routine: a watch that
- * closes the water main is as important as the water main, and retagging the
- * valve silently re-levels every watch, routine and alert that touches it.
+ * The response a record INHERITS from the things it touches — the loudest
+ * across its referenced devices. Nobody configures a watch or a routine
+ * directly: a watch that closes the water main is as loud as the water main,
+ * and retuning the valve silently re-levels everything that touches it.
  *
- * @param {string[]} importances - importance of each referenced device
- * @returns {string} the most important one, or the default when nothing is referenced
+ * @param {string[]} responses - response of each referenced device
+ * @returns {string} the loudest, or the default when nothing is referenced
  */
-export function inheritImportance(importances) {
-    const ORDER = [IMPORTANCE.BENIGN, IMPORTANCE.NON_CRITICAL, IMPORTANCE.CRITICAL];
+export function inheritResponse(responses) {
+    const ORDER = [RESPONSE.IGNORE, RESPONSE.SHOW, RESPONSE.NOTIFY, RESPONSE.WAKE];
     let best = -1;
-    for (const imp of importances || []) {
-        const rank = ORDER.indexOf(imp);
+    for (const r of responses || []) {
+        const rank = ORDER.indexOf(r);
         if (rank > best) best = rank;
     }
-    return best === -1 ? DEFAULT_IMPORTANCE : ORDER[best];
+    return best === -1 ? DEFAULT_RESPONSE : ORDER[best];
 }
 
 // ── The lookup ──────────────────────────────────────────────────────────────
 
 /** Nothing wrong. Shared frozen object so callers can compare cheaply. */
-const NOMINAL = Object.freeze({ level: LEVEL.NOMINAL, kind: null, situation_key: null });
+const NOMINAL = Object.freeze({ level: LEVEL.NOMINAL, situation_key: null });
 
 /**
  * Derive severity from the situations currently true of a thing.
  *
- * An entity may be in several situations at once (a watch can be inert AND
- * point at a deleted routine); the worst one wins and is reported back, because
- * the surviving situation is what the UI explains to the user. That
- * explainability is the payoff of deriving rather than hardcoding: a card can
- * say "Serious — this watch cannot reach Water Main Valve, which you marked
- * Critical" and make both operands tappable.
+ * Two sources, and which one applies is a property of the SITUATION, not a
+ * choice the caller makes:
  *
- * Unknown situation keys are skipped rather than thrown: this runs in the
- * client render path, where a policy gap must degrade to "nothing shown" and
- * never to a blank screen. auditPolicy() is what surfaces such gaps, loudly,
- * at startup.
+ *   configurable  node.offline / subsystem.down / system.fault take their level
+ *                 from `response` — the device's own setting, or the subsystem's
+ *                 row in system_response. These are the only three that can
+ *                 reach Notification, which is exactly why they are the only
+ *                 three worth configuring.
+ *   display-only  everything else uses its fixed level (see _DISPLAY_LEVEL).
+ *
+ * An entity may be in several situations at once (a watch can do nothing AND
+ * point at a deleted routine); the worst wins and is reported back, because the
+ * surviving situation is what the UI explains to the user.
+ *
+ * Unknown keys are skipped rather than thrown: this runs in the client render
+ * path, where an unrecognised situation must degrade to "nothing shown" and
+ * never to a blank screen.
  *
  * @param {string[]} situation_keys - situations currently true
- * @param {string}   importance     - already resolved (see resolveImportance)
- * @param {object}   policy         - an indexPolicy() result
- * @returns {{level:number, kind:string|null, situation_key:string|null}}
+ * @param {string}   response       - already resolved (see resolveResponse)
+ * @returns {{level:number, situation_key:string|null}}
  */
-export function severityOf(situation_keys, importance, policy) {
-    if (!situation_keys?.length || !policy) return NOMINAL;
-
-    const imp = importance ?? DEFAULT_IMPORTANCE;
+export function severityOf(situation_keys, response) {
+    if (!situation_keys?.length) return NOMINAL;
 
     let worst = NOMINAL;
     for (const situation_key of situation_keys) {
-        const row = policy[situation_key]?.[imp] ?? policy[situation_key]?.[DEFAULT_IMPORTANCE];
-        if (!row) continue;
-        if (row.level > worst.level) worst = { level: row.level, kind: row.kind, situation_key };
+        let level;
+        if (situation_key in _DISPLAY_LEVEL)          level = _DISPLAY_LEVEL[situation_key];
+        else if (CONFIGURABLE_SITUATIONS.has(situation_key)) level = levelOfResponse(response);
+        else continue;   // unknown key contributes nothing, never a default level
+        if (level > worst.level) worst = { level, situation_key };
     }
     return worst;
 }
@@ -372,17 +429,26 @@ export function rollup(levels) {
 }
 
 // ── Alert routing ───────────────────────────────────────────────────────────
-// Which channels fire at which LEVEL. This used to be keyed by the device's
-// offline tier, which conflated two questions: "how much does this device
-// matter" and "how urgent is what just happened". Keyed by level it asks only
-// the second, and the first is already folded in by the matrix.
+// Which channels fire at which LEVEL.
+//
+// ★ Since migration 0021 the levels have NAMES the user chose, so this table
+// has to mean what those names say or the setting lies:
+//
+//   1 "Just show it"  routes NOTHING. That is what makes the choice honest —
+//                     a level-1 device is visible and silent, which is exactly
+//                     what the words promise. _route() returns null when no
+//                     channel is allowed, so this needs no special case.
+//   2 "Notify me"     email + in-app, quiet hours respected.
+//   3 "Wake me"       adds audio and overrides quiet hours. Audio earns its
+//                     place at 3 specifically because when the network is down
+//                     email cannot be delivered and the speaker is the only
+//                     path left — which is why network and border_router are
+//                     the subsystems seeded there.
 //
 // Level 0 is absent by construction — nothing to route when nothing is wrong.
-
-/** Default routing, matching the behaviour the tier-keyed policy shipped with. */
 export const DEFAULT_SEVERITY_ROUTING = Object.freeze({
-    1: { offline: { email: true,  audio: false }, recovered: { email: false, audio: false }, bypass_quiet_hours: false },
-    2: { offline: { email: true,  audio: true  }, recovered: { email: true,  audio: false }, bypass_quiet_hours: true  },
+    1: { offline: { email: false, audio: false }, recovered: { email: false, audio: false }, bypass_quiet_hours: false },
+    2: { offline: { email: true,  audio: false }, recovered: { email: true,  audio: false }, bypass_quiet_hours: false },
     3: { offline: { email: true,  audio: true  }, recovered: { email: true,  audio: true  }, bypass_quiet_hours: true  },
 });
 
@@ -428,22 +494,21 @@ export function normalizeSeverityRouting(raw) {
 // ── Boot audit ──────────────────────────────────────────────────────────────
 
 /**
- * Verify every declared situation has a policy row for all three importance
- * values. Follows the same pattern as the cid registries: a contract worth
- * declaring is worth proving complete at startup, so a missing row surfaces as
- * a loud boot line instead of a card that silently refuses to colour months
- * later.
+ * Verify every situation can resolve to a level.
  *
- * @param {object} policy - an indexPolicy() result
+ * The old audit proved a 24-row table was complete. There is no table now, so
+ * this proves the thing that replaced it: every DECLARED situation is either
+ * configurable or has a fixed display level. A situation in neither set resolves
+ * to nothing and would silently refuse to colour — the same class of gap, caught
+ * the same way, against two small sets instead of a matrix.
+ *
  * @returns {string[]} human-readable gaps; empty when complete
  */
-export function auditPolicy(policy) {
+export function auditSituations() {
     const gaps = [];
     for (const situation_key of Object.values(SITUATIONS)) {
-        for (const importance of Object.values(IMPORTANCE)) {
-            if (!policy?.[situation_key]?.[importance]) {
-                gaps.push(`${situation_key} / ${importance}`);
-            }
+        if (!CONFIGURABLE_SITUATIONS.has(situation_key) && !(situation_key in _DISPLAY_LEVEL)) {
+            gaps.push(`${situation_key} — neither configurable nor given a display level`);
         }
     }
     return gaps;

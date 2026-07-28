@@ -302,12 +302,12 @@ export class Notification {
      * `if (tier === 'benign') return` is gone because the matrix already says so.
      *
      * @param {string[]} situations SITUATIONS keys describing what is wrong
-     * @param {string}   importance the node's / subsystem's / caller's importance
+     * @param {string}   response   the RESPONSE the user chose (device or system)
      * @param {string}   phase      'offline' (wrong now) | 'recovered'
      * @returns {{level: number, allowed: Set<string>, bypass: boolean}|null}
      */
-    _route(situations, importance, phase = 'offline') {
-        const { level } = this.App.Severity.resolve(situations, importance);
+    _route(situations, response, phase = 'offline') {
+        const { level } = this.App.Severity.resolve(situations, response);
         if (!level) return null;   // carries no severity at this importance — stay silent
 
         const routing = normalizeSeverityRouting(this.App.config?.severity_routing
@@ -326,12 +326,12 @@ export class Notification {
      * Fire an offline / recovered alert for a node according to the SEVERITY of
      * it being offline, and the house routing policy in config.json.
      *
-     * @param {string} importance node.importance
-     * @param {string} phase      'offline' | 'recovered'
-     * @param {object} context    template tokens (node_name, node_cid, ...)
+     * @param {string} response the device's own RESPONSE (node.importance)
+     * @param {string} phase    'offline' | 'recovered'
+     * @param {object} context  template tokens (node_name, node_cid, ...)
      */
-    async fireOffline(importance, phase, context = {}) {
-        const route = this._route([SITUATIONS.NODE_OFFLINE], importance, phase);
+    async fireOffline(response, phase, context = {}) {
+        const route = this._route([SITUATIONS.NODE_OFFLINE], response, phase);
         if (!route) return;
 
         // The seeded alert rows still split on criticality, which is what their
@@ -367,16 +367,21 @@ export class Notification {
      * Importance is declared per subsystem in HealthMonitor.SUBSYSTEMS, since a
      * subsystem has no node row to inherit one from.
      *
-     * @param {string} name       subsystem key ('matter', 'yolink', ...)
-     * @param {string} phase      'offline' | 'recovered'
-     * @param {string} importance the subsystem's declared importance
+     * ★ The response is looked up HERE from system_response rather than passed
+     * in, so the settings list is the single source for it. HealthMonitor used
+     * to declare it in code, which meant a user could see a subsystem in the UI
+     * and have no way to change how loudly it spoke.
+     *
+     * @param {string} name  subsystem key ('matter', 'yolink', ...)
+     * @param {string} phase 'offline' | 'recovered'
      */
-    async fireSubsystem(name, phase, importance) {
+    async fireSubsystem(name, phase) {
+        const response = this.App.Severity.forSystem(name);
         // SUBSYSTEM_DOWN resolves BOTH phases: the question the matrix answers
         // is how bad this subsystem being down is, and recovering from it is
         // exactly as newsworthy — the same reason fireOffline resolves
         // NODE_OFFLINE for 'recovered'.
-        const route = this._route([SITUATIONS.SUBSYSTEM_DOWN], importance, phase);
+        const route = this._route([SITUATIONS.SUBSYSTEM_DOWN], response, phase);
         if (!route) return;
 
         const key = `${name}.${phase === 'offline' ? 'unreachable' : 'reachable'}`;
@@ -403,8 +408,9 @@ export class Notification {
      * @param {string} importance 'benign' | 'non_critical' | 'critical'
      * @param {object} context    template tokens ({category}, {message})
      */
-    async fireFault(importance, context = {}) {
-        const route = this._route([SITUATIONS.SYSTEM_FAULT], importance);
+    async fireFault(context = {}) {
+        const route = this._route([SITUATIONS.SYSTEM_FAULT],
+                                  this.App.Severity.forSystem('server_fault'));
         if (!route) return;
 
         // system_key IS the situation key, as with conditions — no lookup table

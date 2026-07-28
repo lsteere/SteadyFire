@@ -472,7 +472,13 @@ export class Routine {
     _isExpectedOfflineSkip(error) {
         if (error?.code !== 'NODE_OFFLINE') return false;
         const severity = this.app.Severity?.resolve([SITUATIONS.NODE_OFFLINE], error.importance);
-        return severity?.level === LEVEL.NOMINAL;
+        // ★ Below SERIOUS, not just at 0. Migration 0021 gave the levels names
+        // the user picked: 'Just show it' (1) means "I know this drops off and I
+        // don't want to hear about it". Failing a routine over a device the user
+        // explicitly told us to stay quiet about would contradict the words on
+        // the setting — the same disagreement between behaviour and label that
+        // the whole rework exists to remove.
+        return severity != null && severity.level < LEVEL.SERIOUS;
     }
 
     /**

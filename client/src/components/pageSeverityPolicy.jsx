@@ -2,33 +2,37 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// pageSeverityPolicy.jsx
+// pageSeverityPolicy.jsx — "System Problems"
 // ============================================================================
-// Developer editor for the severity matrix (severity_policy). Pushed from
-// Server Config; the route guard keys it to severity.policy.update (dev.tools).
+// How the house should react when part of the SYSTEM breaks: the network, the
+// Thread border router, the Matter server, the YoLink cloud link, or the server
+// itself hitting something it cannot retry.
 //
-// The matrix is the product's ONE definition of "how bad is this":
+// ★ THIS PAGE REPLACED A 24-CELL MATRIX (migration 0021). The old editor asked
+// for a level per [situation x importance], and nobody could hold it in their
+// head — including its author. Three measurements killed it: five of its cells
+// could never resolve at all, it had roughly eight real degrees of freedom
+// rather than twenty-four, and only three of its eight situations could ever
+// notify anybody. The rest could only tint something, so their cells asked a
+// question with no answer.
 //
-//     severity(0-3) = matrix[ situation ][ importance ]
+// What replaced it is one line per thing that can actually raise an alert, each
+// reading as a sentence a person can check:
 //
-// Rows are situations (what is true — system-derived, never authored by a
-// user); columns are importance (how much the device matters — authored once
-// per device and inherited by everything that references it). Editing a cell
-// re-levels every card, badge and notification that resolves through it, with
-// no restart: severity is derived client-side, so the save broadcast is the
-// whole update.
+//     Network down .................. Wake me
+//     Matter server down ............ Notify me
+//
+// The four choices ARE the four severity levels, so nothing has to be decoded.
+// The DEVICE half of the same question lives on the device itself ("if this
+// device goes offline: ..."), which is where you already are when you care.
+//
+// ⚠ If you are tempted to add a second axis back here — "but a critical device
+// should be louder" — read the header of shared/Severity.js first. The answer
+// is to ask whether the situation can notify at all; if it cannot, it wants a
+// constant, not a knob.
 //
 // Fully BUFFERED, matching the Security Policy and Device Catalog editors:
-// edits land in local state and only the CHANGED cells are sent on Save.
-//
-// `kind` is not editable here. It is functionally dependent on the situation
-// (whether it is about the system or about the world), it drives the glyph
-// rather than the colour, and making it per-cell is the one edit that could
-// make a single situation mean two different things.
-//
-// Level 3 is refused for health situations, by the server as well as here. That
-// ceiling is the point of the scale: a misconfigured watch must never be able to
-// shout as loudly as a flood.
+// edits land in local state and only CHANGED rows are sent on Save.
 //
 // Props:
 //   open        — whether the page is visible
@@ -40,28 +44,33 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { LEVEL, KIND } from '../../../shared/Severity.js';
+import { IMPORTANCE_LEVELS } from '../utils/helpers.js';
 import { SaveIcon } from '../utils/Icons.jsx';
 import Page         from './_page.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
-const _cellKey = (situation_key, importance) => `${situation_key}|${importance}`;
+// Display order, loudest concern first. Keys match HealthMonitor.SUBSYSTEMS
+// plus 'server_fault'; anything the server sends that is not listed still
+// renders, at the end, so a new subsystem is never invisible here.
+const _ORDER = ['network', 'border_router', 'matter', 'yolink', 'server_fault', 'database', 'bluetooth'];
 
-// The scale, ascending — derived from LEVEL so adding a rung never needs a
-// literal [0, 1, 2, 3] updated in two places here.
-const LEVELS = Object.values(LEVEL).sort((a, b) => a - b);
+// response key -> level, so a row can show the same chip the rest of the app uses.
+const _LEVEL_OF = { ignore: 0, show: 1, notify: 2, wake: 3 };
 
 export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, active, showToast }) {
     const { t } = useT();
 
-    const [rows,        setRows]        = useState([]);   // server snapshot
-    const [importances, setImportances] = useState([]);
-    const [draft,       setDraft]       = useState({});   // cellKey -> level
-    const [loadError,   setLoadError]   = useState(false);
-    const [saving,      setSaving]      = useState(false);
+    const [rows,      setRows]      = useState([]);   // server snapshot
+    const [alerting,  setAlerting]  = useState([]);   // keys that can announce
+    const [draft,     setDraft]     = useState({});   // system_key -> response
+    const [loadError, setLoadError] = useState(false);
+    const [saving,    setSaving]    = useState(false);
 
-    const baselineRef   = useRef({});
+    const baselineRef = useRef({});
+
+    const _responseOf = (level) =>
+        IMPORTANCE_LEVELS.find(r => _LEVEL_OF[r.key] === Number(level))?.key ?? 'notify';
 
     // ---- Load ---------------------------------------------------------------
     useEffect(() => {
@@ -69,56 +78,35 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
         setLoadError(false);
         send(COMMANDS.SEVERITY_POLICY_GET)
             .then(res => {
-                setRows(res.policy || []);
-                setImportances(res.importances || []);
+                const list = res.system || [];
+                setRows(list);
+                setAlerting(res.alerting || []);
                 const base = {};
-                for (const r of (res.policy || [])) base[_cellKey(r.situation_key, r.importance)] = r.level;
+                for (const r of list) base[r.system_key] = _responseOf(r.level);
                 baselineRef.current = base;
                 setDraft({ ...base });
             })
             .catch(() => setLoadError(true));
-    }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [open, send]);   // eslint-disable-line react-hooks/exhaustive-deps
 
     const changed = Object.keys(draft).filter(k => draft[k] !== baselineRef.current[k]);
     const isDirty = changed.length > 0;
 
-    // Unsaved-changes guard. The polarity, ref lifecycle and modal all live in
-    // the hook — see useDirtyNavGuard for why this is not hand-written.
-    const { dirtyModal } = useDirtyNavGuard({
+    useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
         bodyKey: 'severitypolicy.discard_body',
         onDiscard: () => setDraft({ ...baselineRef.current }),
     });
 
-    // Situations in the order the server declared them.
-    //
-    // `kind` is no longer DISPLAYED — since migration 0020 removed the condition
-    // situations every row is 'health', so the column printed one value on every
-    // line and told the reader nothing. It is still READ, because it is what
-    // caps the rungs a row may offer (see `max` below) and what the server's
-    // level-3 guard tests against. Display and enforcement are different jobs.
-    const situations = [];
-    const kindOf = {};
-    for (const r of rows) {
-        if (!situations.includes(r.situation_key)) situations.push(r.situation_key);
-        kindOf[r.situation_key] = r.kind;
-    }
-
-    function setCell(situation_key, importance, level) {
-        setDraft(prev => ({ ...prev, [_cellKey(situation_key, importance)]: level }));
-    }
-
     async function save() {
         setSaving(true);
         try {
-            const cells = changed.map(k => {
-                const [situation_key, importance] = k.split('|');
-                return { situation_key, importance, level: draft[k] };
-            });
-            const res = await send(COMMANDS.SEVERITY_POLICY_UPDATE, { cells });
-            setRows(res.policy || []);
+            const payload = changed.map(system_key => ({ system_key, response: draft[system_key] }));
+            const res = await send(COMMANDS.SEVERITY_POLICY_UPDATE, { rows: payload });
+            const list = res.system || [];
+            setRows(list);
             const base = {};
-            for (const r of (res.policy || [])) base[_cellKey(r.situation_key, r.importance)] = r.level;
+            for (const r of list) base[r.system_key] = _responseOf(r.level);
             baselineRef.current = base;
             setDraft({ ...base });
             showToast?.(t('severitypolicy.saved'));
@@ -128,6 +116,13 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
             setSaving(false);
         }
     }
+
+    // Known keys first in _ORDER, then anything unrecognised, so a subsystem
+    // added later still appears rather than silently dropping out of settings.
+    const ordered = [
+        ..._ORDER.filter(k => rows.some(r => r.system_key === k)),
+        ...rows.map(r => r.system_key).filter(k => !_ORDER.includes(k)),
+    ];
 
     return (
         <Page
@@ -148,64 +143,41 @@ export default function SeverityPolicyPage({ open, send, onClose, navGuardRef, a
                     {t('severitypolicy.hint')}
                 </div>
 
-                {/* Level legend. The cells below are numbered rather than named:
-                    "Emergency" next to a radio, four across, does not survive a
-                    phone. The names are not lost, they are stated once here —
-                    read from the same level_* keys the cells used to render, so
-                    there is still exactly one place a level is named. */}
-                <div className="row wrap gap-lg px-md py-sm font-sm dim">
-                    {LEVELS.map(l => (
-                        <span key={l} className="row gap-xs">
-                            {l > 0 && <span className="severity-chip" data-severity={l} />}
-                            <span>{l} {t(`severitypolicy.level_${l}`)}</span>
-                        </span>
-                    ))}
-                </div>
-
-                {situations.map(situation_key => (
-                    <div key={situation_key} className="card">
-                        <div className="font-md">{t(`situation.${situation_key}`)}</div>
-                        <div className="font-sm dim ws-normal">{t(`situation.${situation_key}.desc`)}</div>
-                        <div className="drawer-divider" />
-
-                        {importances.map(importance => {
-                            const key = _cellKey(situation_key, importance);
-                            const val = draft[key] ?? 0;
-                            // Health situations stop at 2 — see the header note.
-                            const max = kindOf[situation_key] === KIND.CONDITION
-                                ? LEVEL.EMERGENCY
-                                : LEVEL.SERIOUS;
-                            return (
-                                <div key={importance} className="row gap-lg">
-                                    {/* grow, not a fixed label column: the radio
-                                        groups then end on a common right edge
-                                        without a magic width, whatever number of
-                                        rungs a row offers. */}
-                                    <span className="dim font-sm grow">
-                                        {t(`tier.${importance}_label`)}
-                                    </span>
-                                    <span className="row gap-sm shrink-0">
-                                        {LEVELS.filter(l => l <= max).map(l => (
-                                            <label key={l} className="row gap-xs">
-                                                <input
-                                                    type="radio"
-                                                    name={key}
-                                                    checked={val === l}
-                                                    onChange={() => setCell(situation_key, importance, l)}
-                                                />
-                                                {l > 0 && <span className="severity-chip" data-severity={l} />}
-                                                <span className="font-sm">{l}</span>
-                                            </label>
-                                        ))}
-                                    </span>
-                                </div>
-                            );
-                        })}
-                    </div>
-                ))}
+                {ordered.map(system_key => {
+                    // Status-only subsystems (bluetooth, database) can't announce
+                    // anything, so their control is disabled with the reason shown
+                    // rather than hidden — a subsystem visible in the status strip
+                    // and absent from its own settings page is worse than one that
+                    // explains why it has no choice to make.
+                    const canAlert = alerting.includes(system_key);
+                    const value    = draft[system_key] ?? 'notify';
+                    return (
+                        <div key={system_key} className="card">
+                            <div className="font-md">{t(`system.${system_key}`)}</div>
+                            <div className="font-sm dim ws-normal">
+                                {canAlert ? t(`system.${system_key}.desc`) : t('severitypolicy.status_only')}
+                            </div>
+                            <div className="drawer-divider" />
+                            <div className="row gap-sm wrap">
+                                {IMPORTANCE_LEVELS.map(r => (
+                                    <label key={r.key} className="row gap-xs">
+                                        <input
+                                            type="radio"
+                                            name={`sys-${system_key}`}
+                                            checked={value === r.key}
+                                            disabled={!canAlert}
+                                            onChange={() => setDraft(prev => ({ ...prev, [system_key]: r.key }))}
+                                        />
+                                        {_LEVEL_OF[r.key] > 0 &&
+                                            <span className="severity-chip" data-severity={_LEVEL_OF[r.key]} />}
+                                        <span className="font-sm">{t(r.labelKey)}</span>
+                                    </label>
+                                ))}
+                            </div>
+                        </div>
+                    );
+                })}
             </main>
-
-            {dirtyModal}
         </Page>
     );
 }

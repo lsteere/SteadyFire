@@ -861,7 +861,7 @@ export default function ServiceDetailPage({
                             </span>
                         ),
                     }))}
-                    value={device?.importance ?? 'non_critical'}
+                    value={device?.importance ?? 'notify'}
                     onSelect={setTier}
                     onClose={() => setOfflineSheetOpen(false)}
                 />
@@ -1217,10 +1217,13 @@ export default function ServiceDetailPage({
                             ))}
                             {onOffSvcs.length > 0 && <div className="drawer-divider" />}
 
-                            {/* "How important is this service?" — the offline tier.
-                                The tier is node-level, so any of a device's service
-                                pages edits the same value (the device page is
-                                retired). */}
+                            {/* "If this device goes offline, what should happen?"
+                                Since migration 0021 the choice IS the severity
+                                level — Ignore / Just show it / Notify me / Wake me
+                                — rather than an abstract importance that a matrix
+                                then had to decode. Node-level, so any of a device's
+                                service pages edits the same value (the device page
+                                is retired). */}
                             <div className="drawer-item drawer-item--spread" onClick={() => setOfflineSheetOpen(true)}>
                                 <span className="dim">{t('detail.when_offline')}</span>
                                 <span className="row">

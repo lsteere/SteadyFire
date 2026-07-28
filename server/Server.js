@@ -693,7 +693,7 @@ process.on('uncaughtException', async (error) => {
     // BEFORE shutdown so the notification stack is still alive to send it, and
     // best-effort so a failure here can't stop the exit.
     try {
-        await server?.Notification?.fireFault('critical', {
+        await server?.Notification?.fireFault({
             category: 'Server',
             message:  `Fatal: ${error?.message ?? error}`,
         });

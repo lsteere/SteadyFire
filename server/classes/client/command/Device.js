@@ -5,7 +5,7 @@ import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
 import { log } from '../../../../shared/Utils.js';
-import { IMPORTANCE, DEFAULT_IMPORTANCE } from '../../../../shared/Severity.js';
+import { RESPONSE, DEFAULT_RESPONSE } from '../../../../shared/Severity.js';
 
 // ============================================================================
 // DEVICE HANDLERS — user-facing device list (one card per device)
@@ -85,7 +85,7 @@ export function deviceHandlers(app) {
             // above, from which situations are derived). Both go out as FACTS —
             // the server never stamps a level, so a policy edit or a mode change
             // costs a client re-render rather than a rebroadcast of every device.
-            importance:           node_row?.importance ?? DEFAULT_IMPORTANCE,
+            importance:           node_row?.importance ?? DEFAULT_RESPONSE,
             offline_since,
             offline_acked,
             wifi_rssi:            node ? app.DeviceService.getWifiRssi(dev.node_cid, node?.protocol) : null,
@@ -362,14 +362,19 @@ export function deviceHandlers(app) {
                     service_image: image,
                 });
             }
-            // importance lives on the NODE, not the service: it says how much
-            // this physical device matters, and everything that references it —
-            // watches, routines, alerts — inherits that rather than declaring
-            // its own. Setting it from any one of a device's service pages
-            // therefore sets it for the whole device, which is why the UI names
-            // the device rather than the service.
+            // The device's RESPONSE — "if this goes offline: Ignore / Just show
+            // it / Notify me / Wake me". It lives on the NODE, not the service:
+            // it is a property of the physical device, and everything that
+            // references it — watches, routines, alerts — inherits it rather
+            // than declaring its own. Setting it from any one of a device's
+            // service pages therefore sets it for the whole device, which is
+            // why the UI names the device rather than the service.
+            //
+            // ⚠ The column is still `importance` (migration 0021: renaming it
+            // would touch ~150 sites for no user-visible gain). Its VALUES are
+            // RESPONSE values, and this is the only place they are written.
             if (params.importance !== undefined) {
-                if (!Object.values(IMPORTANCE).includes(params.importance)) {
+                if (!Object.values(RESPONSE).includes(params.importance)) {
                     throw new CommandError(ERRORS.INVALID_REQUEST, `Invalid importance: ${params.importance}`);
                 }
                 await app.Database.run(

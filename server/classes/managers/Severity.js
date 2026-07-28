@@ -4,8 +4,9 @@
 // ============================================================================
 // SEVERITY
 // ============================================================================
-// Server-side owner of the severity matrix. Loads severity_policy into memory
-// at startup, keeps it fresh across edits, and hands it to clients.
+// Server-side owner of the SYSTEM half of the response settings. Loads
+// system_response into memory at startup, keeps it fresh across edits, and hands
+// it to clients. (The severity matrix it replaced was retired in migration 0021.)
 //
 // The arithmetic itself lives in shared/Severity.js because BOTH sides derive
 // severity and must never disagree. This class is the server's copy of the
@@ -31,18 +32,24 @@
 
 import { log } from '../../../shared/Utils.js';
 import {
-    indexPolicy,
     severityOf,
-    resolveImportance,
+    resolveResponse,
     situationsForNode,
-    auditPolicy,
+    auditSituations,
+    levelOfResponse,
+    DEFAULT_RESPONSE,
+    RESPONSE,
 } from '../../../shared/Severity.js';
+
+/** level -> RESPONSE, for reading system_response rows back out. */
+const _LEVEL_RESPONSE = [RESPONSE.IGNORE, RESPONSE.SHOW, RESPONSE.NOTIFY, RESPONSE.WAKE];
 
 export class Severity {
     constructor(App) {
         this.App = App;
-        // situation_key -> importance -> { level, kind }
-        this.POLICY = {};
+        // system_key -> RESPONSE. The whole system half of the configuration:
+        // one row per thing that can raise an alert, no situation axis.
+        this.SYSTEM = {};
     }
 
     // ========================================================================
@@ -50,64 +57,83 @@ export class Severity {
     // ========================================================================
 
     /**
-     * Load the severity matrix into memory at startup, and again after any edit.
+     * Load system responses into memory at startup, and again after any edit.
      * Mirrors Dictionaries and the other in-memory managers: read once, serve
      * from memory, refresh on write.
+     *
+     * A device's response is NOT loaded here — it lives on the node row and is
+     * read with the node, because it is per-device and there is no useful index
+     * to build. This class owns only the system half.
      */
     async load() {
+        // Situations resolve through two small sets in shared/Severity.js rather
+        // than a table now, so this can be proved without touching the database
+        // — but it is still worth proving at boot, for the same reason the cid
+        // registries are: a situation that can't resolve fails silently forever.
+        const gaps = auditSituations();
+        if (gaps.length) {
+            log(this.App, 'ERROR', 'Severity',
+                `${gaps.length} situation(s) cannot resolve to a level`, gaps);
+        }
+
         let rows;
         try {
             rows = await this.App.Database.all(
-                `SELECT situation_key, importance, level, kind FROM severity_policy`
+                `SELECT system_key, level FROM system_response`
             );
         } catch (e) {
-            // Created by migration 0012, so this should not happen. Degrade to an
-            // empty policy rather than crash startup: an empty policy resolves
-            // everything to level 0, which shows nothing — wrong, but not fatal,
-            // and the audit below says so loudly.
+            // Created by migration 0021. Degrading to empty would silence every
+            // subsystem alert, so fall back to the DEFAULT instead: losing the
+            // configuration must make the system noisier, never dark.
             log(this.App, 'WARN', 'Severity',
-                `severity_policy not available (${e.message}); loading empty policy`);
-            this.POLICY = {};
+                `system_response not available (${e.message}); every subsystem falls back to ${DEFAULT_RESPONSE}`);
+            this.SYSTEM = {};
             return;
         }
 
-        this.POLICY = indexPolicy(rows);
-
-        // Prove the contract complete at startup, the same way the cid registries
-        // do. A missing row means a situation silently refuses to colour — the
-        // kind of gap that otherwise surfaces as a confused bug report months
-        // later, with no obvious cause.
-        const gaps = auditPolicy(this.POLICY);
-        if (gaps.length) {
-            log(this.App, 'ERROR', 'Severity',
-                `severity_policy is missing ${gaps.length} row(s) — those situations will not colour`,
-                gaps);
+        this.SYSTEM = {};
+        for (const row of rows) {
+            this.SYSTEM[row.system_key] = _LEVEL_RESPONSE[row.level] ?? DEFAULT_RESPONSE;
         }
 
         log(this.App, 'INFO', 'Severity',
-            `Loaded severity policy: ${rows.length} rows, ${Object.keys(this.POLICY).length} situations`);
+            `Loaded system responses: ${rows.length} rows ` +
+            `(${rows.filter(r => r.level > 0).length} can alert)`);
     }
 
     // ========================================================================
-    // POLICY ACCESS
+    // ACCESS
     // ========================================================================
 
     /**
-     * The indexed matrix, as shipped to clients so they can resolve locally.
-     * @returns {object}
+     * The response configured for a subsystem or for the server itself.
+     * Unknown keys fall back to the default rather than to silence.
+     *
+     * @param {string} system_key - a HealthMonitor subsystem key, or 'server_fault'
+     * @returns {string} a RESPONSE value
      */
-    getPolicy() {
-        return this.POLICY;
+    forSystem(system_key) {
+        return this.SYSTEM[system_key] ?? DEFAULT_RESPONSE;
+    }
+
+    /** All system responses, as shipped to the settings UI. */
+    getSystemResponses() {
+        return this.SYSTEM;
+    }
+
+    /** The level a response carries — re-exported so callers need one import. */
+    levelOf(response) {
+        return levelOfResponse(response);
     }
 
     /**
      * Resolve severity for the server's own decisions (how loudly to alert).
      * @param {string[]} situation_keys
-     * @param {string}   importance
-     * @returns {{level:number, kind:string|null, situation_key:string|null}}
+     * @param {string}   response - a RESPONSE value (device's own, or forSystem())
+     * @returns {{level:number, situation_key:string|null}}
      */
-    resolve(situation_keys, importance) {
-        return severityOf(situation_keys, importance, this.POLICY);
+    resolve(situation_keys, response) {
+        return severityOf(situation_keys, response);
     }
 
     // ========================================================================
@@ -115,20 +141,19 @@ export class Severity {
     // ========================================================================
 
     /**
-     * The importance that applies to a node right now. Always routed through
-     * the shared resolver rather than reading node.importance directly, so that
-     * per-mode importance later changes one function body instead of every
-     * consumer in the codebase.
+     * The response that applies to a node right now. Always routed through the
+     * shared resolver rather than reading node.importance directly, so per-mode
+     * response later changes one function body instead of every consumer.
      *
      * @param {object} node
-     * @returns {string}
+     * @returns {string} a RESPONSE value
      */
-    importanceOf(node) {
-        // mode_cid / overrides are passed as null until per-mode importance
-        // lands; the resolver ignores them today. Threading the call through
-        // here now is the whole point — that feature then changes one function
-        // body in shared/Severity.js and nothing on this side.
-        return resolveImportance(node, null, null);
+    responseOf(node) {
+        // mode_cid / overrides are passed as null until per-mode response lands;
+        // the resolver ignores them today. Threading the call through here now
+        // is the whole point — that feature then changes one function body in
+        // shared/Severity.js and nothing on this side.
+        return resolveResponse(node, null, null);
     }
 
     /**
@@ -136,9 +161,9 @@ export class Severity {
      * current state? Used by the alert path to decide how loudly to speak.
      *
      * @param {object} node
-     * @returns {{level:number, kind:string|null, situation_key:string|null}}
+     * @returns {{level:number, situation_key:string|null}}
      */
     forNode(node) {
-        return this.resolve(situationsForNode(node), this.importanceOf(node));
+        return this.resolve(situationsForNode(node), this.responseOf(node));
     }
 }

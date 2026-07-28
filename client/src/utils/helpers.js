@@ -8,7 +8,7 @@
 
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, nodeCidOf } from '../../../shared/cid.js';
-import { SITUATIONS, DEFAULT_IMPORTANCE, inheritImportance } from '../../../shared/Severity.js';
+import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from '../../../shared/Severity.js';
 
 // i18n key per node status — resolve with t() at the usage site
 // (helpers.js stays UI-framework-free, so it stores keys, not text).
@@ -30,19 +30,24 @@ export const STATUS_LABELS = {
 // six disagreeing status vocabularies.
 //
 // labelKey/descKey resolve with t() at the usage site (see STATUS_LABELS).
+// ★ Migration 0021: these are RESPONSES, not abstract importance tiers. The
+// user picks what should HAPPEN, in the words they would use, and that choice
+// IS the severity level — there is no table in between any more. Order matters:
+// it is the display order and it ascends, so the list reads as a ramp.
 export const IMPORTANCE_LEVELS = [
-    { key: 'benign',       labelKey: 'tier.benign_label',       descKey: 'tier.benign_desc' },
-    { key: 'non_critical', labelKey: 'tier.non_critical_label', descKey: 'tier.non_critical_desc' },
-    { key: 'critical',     labelKey: 'tier.critical_label',     descKey: 'tier.critical_desc' },
+    { key: 'ignore', labelKey: 'response.ignore_label', descKey: 'response.ignore_desc' },
+    { key: 'show',   labelKey: 'response.show_label',   descKey: 'response.show_desc'   },
+    { key: 'notify', labelKey: 'response.notify_label', descKey: 'response.notify_desc' },
+    { key: 'wake',   labelKey: 'response.wake_label',   descKey: 'response.wake_desc'   },
 ];
 
 // Small inline pill used as a card name-accessory tag (e.g. the Do/Allow badge
 // on the Schedules page). Matches the alert card's system-badge styling.
 export const CARD_TAG_STYLE = { fontSize: '0.72rem', fontWeight: 600, padding: '1px 7px', borderRadius: 10, background: 'var(--surface2)', color: 'var(--text-muted)' };
 
-/** Look up an importance level's presentation row, defaulting to non_critical. */
+/** Look up a response's presentation row, defaulting to Notify me. */
 export function importanceLevel(key) {
-    return IMPORTANCE_LEVELS.find(i => i.key === key) ?? IMPORTANCE_LEVELS[1];
+    return IMPORTANCE_LEVELS.find(i => i.key === key) ?? IMPORTANCE_LEVELS[2];
 }
 
 // ── Card activation ─────────────────────────────────────────────────────────
@@ -338,7 +343,7 @@ export function brokenSituations(record, devices, routines) {
     const dangling    = danglingCauseCids(record, routines);
     const unavailable = unavailableCauseCids(record, routines);
     if (dangling.length === 0 && unavailable.length === 0) {
-        return { situations: [], importance: DEFAULT_IMPORTANCE };
+        return { situations: [], response: DEFAULT_RESPONSE };
     }
 
     const byNode = devices instanceof Map
@@ -361,7 +366,7 @@ export function brokenSituations(record, devices, routines) {
         if (d) importances.push(d.importance);
     }
 
-    return { situations: [...situations], importance: inheritImportance(importances) };
+    return { situations: [...situations], response: inheritResponse(importances) };
 }
 
 // True when `list` has items and EVERY one is individually disabled — the
@@ -442,14 +447,14 @@ export function recordSituations(record, devices, routines) {
         }
     }
 
-    return { situations: [], importance: DEFAULT_IMPORTANCE, reasonKey: null };
+    return { situations: [], response: DEFAULT_RESPONSE, reasonKey: null };
 }
 
 // A record that does nothing carries no referenced device to inherit from, so it
 // resolves at the default importance. That is the honest answer: a watch with no
 // sources references nothing, so there is nothing for it to be as important as.
 function _doesNothing(reasonKey) {
-    return { situations: [SITUATIONS.RECORD_NOT_CONFIGURED], importance: DEFAULT_IMPORTANCE, reasonKey };
+    return { situations: [SITUATIONS.RECORD_NOT_CONFIGURED], response: DEFAULT_RESPONSE, reasonKey };
 }
 
 // ----------------------------------------------------------------------------
