@@ -21,7 +21,7 @@ import SwipeRow from './_swipeRow.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from './_bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
-import { deviceLabel, nodeCidOf } from '../utils/helpers.js';
+import { deviceLabel, nodeCidOf, isOffline, STATUS_LABELS } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { useUser }            from '../context/UserContext.js';
@@ -37,7 +37,7 @@ function deviceTypeName(device) {
 }
 
 // Devices-page filter selections are a purely local UI preference: a JSON array
-// of prefix-encoded values (grp:/loc:/typ:) in localStorage. Persisted via the
+// of prefix-encoded values (loc:/typ:/sts:) in localStorage. Persisted via the
 // shared loadFilters/saveFilters helpers (utils/localPrefs.js) — the same ones
 // the notes header filters use. Keyed per tab so Devices/Groups keep independent
 // selections (Kits has no toolbar).
@@ -49,6 +49,14 @@ const _GROUPS_SORT_KEY = 'auto_groups_sort';
 
 // The three tabs, in bar order. Also the render order of their grids.
 const _TABS = ['devices', 'groups', 'kits'];
+
+// The Status filter's buckets, in offer order. Labels come from STATUS_LABELS
+// so "Offline" here is the same word the card's Offline label uses — a second
+// spelling of a status is how a product ends up with two status vocabularies.
+const _STATUS_BUCKETS = [
+    { key: 'online',  labelKey: STATUS_LABELS[1] },
+    { key: 'offline', labelKey: STATUS_LABELS[2] },
+];
 
 // One device card in the grid. Lives at module scope — defined inside
 // DevicesPage it would be a new component type on every render, making React
@@ -134,6 +142,11 @@ function DeviceTab({
         () => new Set(loadFilters(_filtersKey(view)).filter(v => v.startsWith('loc:')).map(v => v.slice(4))));
     const [selectedTypes,     setSelectedTypes]     = useState(
         () => new Set(loadFilters(_filtersKey(view)).filter(v => v.startsWith('typ:')).map(v => v.slice(4))));
+    // Status = online/offline. Stored as the _STATUS_BUCKETS keys, not display
+    // text, so a language change can't orphan a persisted selection the way the
+    // location/type names (which ARE the data) legitimately can.
+    const [selectedStatuses,  setSelectedStatuses]  = useState(
+        () => new Set(loadFilters(_filtersKey(view)).filter(v => v.startsWith('sts:')).map(v => v.slice(4))));
 
     // Persist the chosen sort: Devices syncs to the server setting (cross-device),
     // Groups/Kits keep a local-only one so the two never clobber each other.
@@ -147,8 +160,26 @@ function DeviceTab({
         }
     }
 
-    const filterFlashing = useFilterFlash(open && active,
-        selectedLocations.size + selectedTypes.size > 0);
+    // ── Filter categories ────────────────────────────────────────────────────
+    // Every filter category, keyed by its storage prefix. ONE place that knows
+    // what the categories are: persistence, the selected-value list, the count
+    // and the toggle all read this map, so a fourth category is a line here
+    // (plus its options and its line in the filter predicate) rather than an
+    // edit to four near-identical functions.
+    const categories = {
+        loc: [selectedLocations, setSelectedLocations],
+        typ: [selectedTypes,     setSelectedTypes],
+        sts: [selectedStatuses,  setSelectedStatuses],
+    };
+
+    // Selected values, prefix-encoded — the form the bottom sheet and
+    // localStorage both use. Prefixes are 3 chars + ':'.
+    const filterValues = Object.entries(categories)
+        .flatMap(([kind, [selected]]) => [...selected].map(n => `${kind}:${n}`));
+
+    const activeFilterCount = filterValues.length;
+
+    const filterFlashing = useFilterFlash(open && active, activeFilterCount > 0);
 
     // Location/Bridged sorts only apply to the Devices tab. If that's the saved
     // default while this is Groups/Kits, fall back to name so the toolbar label
@@ -196,6 +227,12 @@ function DeviceTab({
         devices.map(deviceTypeName).filter(Boolean)
     )].sort((a, b) => a.localeCompare(b));
 
+    // A bucket is offered only when this tab actually holds one — the same rule
+    // location and type follow. Offering "Offline" when everything is online
+    // would only ever empty the grid.
+    const statusOf = device => isOffline(device) ? 'offline' : 'online';
+    const availableStatuses = _STATUS_BUCKETS.filter(b => devices.some(d => statusOf(d) === b.key));
+
     // Sort
     const sortedDevices = [...devices].sort((a, b) => {
         if (effectiveSort === 'location') {
@@ -217,65 +254,48 @@ function DeviceTab({
     const filteredDevices = sortedDevices.filter(device => {
         if (selectedLocations.size > 0 && !selectedLocations.has(getLocationName(device))) return false;
         if (selectedTypes.size > 0     && !selectedTypes.has(deviceTypeName(device)))      return false;
+        if (selectedStatuses.size > 0  && !selectedStatuses.has(statusOf(device)))         return false;
         return true;
     });
 
-    const activeFilterCount = selectedLocations.size + selectedTypes.size;
-
-    // Persist the filter categories as one prefix-encoded array — the same
-    // encoding used by filterValues below for the bottom sheet.
-    function persistFilters(locs, types) {
-        saveFilters(_filtersKey(view), [
-            ...[...locs].map(n => `loc:${n}`),
-            ...[...types].map(n => `typ:${n}`),
-        ]);
+    // Persist every category as one flat prefix-encoded array — the same
+    // encoding filterValues uses for the bottom sheet. `overrides` carries the
+    // set a toggle just built, since its state hasn't landed yet.
+    function persistFilters(overrides = {}) {
+        saveFilters(_filtersKey(view), Object.entries(categories).flatMap(
+            ([kind, [selected]]) => [...(overrides[kind] ?? selected)].map(n => `${kind}:${n}`)));
     }
 
-    function toggleLocation(name) {
-        setSelectedLocations(prev => {
+    function toggleFilter(kind, name) {
+        const setter = categories[kind]?.[1];
+        if (!setter) return;
+        setter(prev => {
             const next = new Set(prev);
             next.has(name) ? next.delete(name) : next.add(name);
-            persistFilters(next, selectedTypes);
-            return next;
-        });
-    }
-
-    function toggleType(name) {
-        setSelectedTypes(prev => {
-            const next = new Set(prev);
-            next.has(name) ? next.delete(name) : next.add(name);
-            persistFilters(selectedLocations, next);
+            persistFilters({ [kind]: next });
             return next;
         });
     }
 
     function clearFilters() {
-        setSelectedLocations(new Set());
-        setSelectedTypes(new Set());
+        for (const [, setter] of Object.values(categories)) setter(new Set());
         saveFilters(_filtersKey(view), []);
     }
 
     // ── Filter bottom-sheet model ────────────────────────────────────────────
-    // One flat multi-select list with category headers (Location / Type) and a
-    // Clear Filters action at the top. Values are prefix-encoded so a single
-    // onSelect can route a tap to the right category. Prefixes are 3 chars + ':'.
+    // One flat multi-select list with category headers (Location / Type /
+    // Status) and a Clear Filters action at the top. Values are prefix-encoded
+    // so a single onSelect can route a tap to the right category.
     const filterOptions = [
         ...clearFiltersOption(activeFilterCount > 0),
         ...(availableLocations.length ? [{ header: true, label: t('devices.filter_location') }, ...availableLocations.map(n => ({ value: `loc:${n}`, label: n }))] : []),
         ...(availableTypes.length     ? [{ header: true, label: t('devices.filter_type')     }, ...availableTypes.map(n => ({ value: `typ:${n}`, label: n }))]     : []),
-    ];
-
-    const filterValues = [
-        ...[...selectedLocations].map(n => `loc:${n}`),
-        ...[...selectedTypes].map(n => `typ:${n}`),
+        ...(availableStatuses.length  ? [{ header: true, label: t('devices.filter_status')   }, ...availableStatuses.map(b => ({ value: `sts:${b.key}`, label: t(b.labelKey) }))] : []),
     ];
 
     function handleFilterSelect(val) {
         if (val === CLEAR_FILTERS_VALUE) { clearFilters(); return; }
-        const kind = val.slice(0, 3);
-        const name = val.slice(4);
-        if      (kind === 'loc') toggleLocation(name);
-        else if (kind === 'typ') toggleType(name);
+        toggleFilter(val.slice(0, 3), val.slice(4));
     }
 
     // -------------------------------------------------------------------------

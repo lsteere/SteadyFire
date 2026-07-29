@@ -253,6 +253,7 @@
   "devices.sort_bridged": "Bridged",
   "devices.filter_location": "Location",
   "devices.filter_type": "Type",
+  "devices.filter_status": "Status",
   "devices.delete_group_title": "Delete Group?",
   "devices.remove_device_title": "Remove Device",
   "devices.delete_group_q1": "Delete ",

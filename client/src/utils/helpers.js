@@ -20,6 +20,21 @@ export const STATUS_LABELS = {
     4: 'status.pending',
 };
 
+// Is anything about this device offline? A device card shows an Offline label
+// for its own status, and — for a member container (group/kit), whose members
+// are foreign services carrying their own `status` — for each offline member.
+// A group's own status is "any member online", so a partly-offline group reads
+// online at the container level while plainly showing offline members. This
+// answers the question the user is actually asking when hunting for offline
+// things: does this card have an Offline label anywhere on it?
+// Plain devices' services carry no status (they inherit the device's), so the
+// service pass is a no-op for them.
+export function isOffline(device) {
+    if (!device) return false;
+    if (device.status !== 1) return true;
+    return (device.services || []).some(svc => svc.status != null && svc.status !== 1);
+}
+
 // Importance levels — how much a physical device matters. The user's ONE
 // required piece of severity configuration, declared per device and INHERITED
 // by every watch, routine and alert that references it.
