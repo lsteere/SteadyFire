@@ -12,34 +12,7 @@
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
   <defs
-     id="defs22">
-    <filter
-       inkscape:collect="always"
-       style="color-interpolation-filters:sRGB"
-       id="filter2"
-       x="-0.015751863"
-       y="-0.021352525"
-       width="1.0315037"
-       height="1.0427051">
-      <feGaussianBlur
-         inkscape:collect="always"
-         stdDeviation="1.1014393"
-         id="feGaussianBlur2" />
-    </filter>
-    <filter
-       inkscape:collect="always"
-       style="color-interpolation-filters:sRGB"
-       id="filter3"
-       x="-0.016795509"
-       y="-0.13203803"
-       width="1.033591"
-       height="1.2640761">
-      <feGaussianBlur
-         inkscape:collect="always"
-         stdDeviation="0.99868177"
-         id="feGaussianBlur3" />
-    </filter>
-  </defs>
+     id="defs22" />
   <sodipodi:namedview
      id="namedview22"
      pagecolor="#ffffff"
@@ -51,14 +24,14 @@
      inkscape:deskcolor="#d1d1d1"
      showgrid="true"
      inkscape:zoom="3.192"
-     inkscape:cx="149.90602"
+     inkscape:cx="150.06266"
      inkscape:cy="125"
      inkscape:window-width="2128"
      inkscape:window-height="1026"
      inkscape:window-x="0"
      inkscape:window-y="0"
      inkscape:window-maximized="0"
-     inkscape:current-layer="svg22">
+     inkscape:current-layer="g13">
     <inkscape:grid
        id="grid22"
        units="px"
@@ -95,7 +68,7 @@
        width="244"
        height="180"
        id="rect13"
-       style="fill:#757575;fill-opacity:1;stroke:#ef5a4a;stroke-opacity:1;filter:url(#filter2);opacity:1" />
+       style="fill:#9e9e9e;fill-opacity:1;stroke:#ef5a4a;stroke-opacity:1;opacity:1" />
   </g>
   <g
      fill="none"
@@ -112,7 +85,7 @@
      stroke-linejoin="round"
      id="g22"
      transform="matrix(1.0637312,0,0,1.182363,-12.17359,-67.289087)"
-     style="fill:#ef5a4a;fill-opacity:1;stroke:#5dc6b2;stroke-width:2.73948;stroke-dasharray:none;stroke-opacity:1;filter:url(#filter3)">
+     style="fill:#ef5a4a;fill-opacity:1;stroke:#5dc6b2;stroke-width:2.73948;stroke-dasharray:none;stroke-opacity:1">
     <rect
        x="78.159767"
        y="147.54298"
