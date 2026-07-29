@@ -85,6 +85,7 @@ import { Discovery }          from './classes/managers/Discovery.js';
 import { FavoriteService }   from './classes/managers/FavoriteService.js';
 import { Authz }             from './classes/managers/Authz.js';
 import { Severity }          from './classes/managers/Severity.js';
+import { AutoName }          from './classes/managers/AutoName.js';
 import { Notification }      from './classes/notification/Notification.js';
 import { Config }            from './classes/Config.js';
 
@@ -226,6 +227,7 @@ class AutoServer {
         this.Sun             = null;
         this.Calendar        = null;
         this.Device          = null;
+        this.AutoName        = null;   // derives "*"-marked names/descriptions (managers/AutoName.js)
         this.User            = null;
         this.Favorites       = null;
         this.Notification    = null;
@@ -302,6 +304,10 @@ class AutoServer {
             this.Curve    = new Curve(this);      // reusable time-curve library (loaded into memory)
             await this.Curve.load();
             this.Device   = new Device(this);
+            // Auto-name deriver. Reads through DeviceService/Group/Mode/Location
+            // (via cidName), so it is constructed after them; it holds no state
+            // of its own and needs no load.
+            this.AutoName = new AutoName(this);
             this.User      = new UserService(this);
             this.Favorites = new FavoriteService(this);
 

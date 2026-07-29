@@ -7,6 +7,7 @@
 // Non-UI constants and pure utility functions shared across components.
 
 import { formatPascalCase } from '../../../shared/Shared.js';
+import { qualifyLabel } from '../../../shared/Utils.js';
 import { parseId, nodeCidOf } from '../../../shared/cid.js';
 import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from '../../../shared/Severity.js';
 
@@ -870,18 +871,11 @@ export function resolveLabel(target, peers, locations, { fullPath = false } = {}
     return { label, location, qualified: qualifyLabel(label, location) };
 }
 
-/**
- * The canonical "Name (Location)" display form. The ONE place the qualified-label
- * punctuation lives, so every surface (cards, pickers, watch/routine summaries)
- * renders it identically — change the format here and it changes everywhere.
- *
- * @param {string}  label
- * @param {?string} location  - already-resolved location text (empty/null = none)
- * @returns {string}
- */
-export function qualifyLabel(label, location) {
-    return location ? `${label} (${location})` : (label ?? '');
-}
+// qualifyLabel moved to shared/Utils.js once the SERVER needed it too: cidName()
+// resolves device names for logs, alerts and auto-generated names, and those must
+// carry the same "Name (Location)" punctuation as the UI. Re-exported here so the
+// client keeps importing its display helpers from one place.
+export { qualifyLabel } from '../../../shared/Utils.js';
 
 /**
  * Resolve the device that owns any composite CID (cluster, endpoint, attribute…).

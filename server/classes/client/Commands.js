@@ -196,7 +196,17 @@ export class Commands {
             validateParams(manifest.params, params);
         }
 
-        return await handler(params, user, token, onProgress);
+        const result = await handler(params, user, token, onProgress);
+
+        // Auto-generated names quote the names of OTHER records, so a rename
+        // anywhere can leave one describing a configuration that no longer
+        // exists. This is the single place every command passes through, which
+        // is why the hook lives here rather than in each handler: a command
+        // added later cannot forget to keep names current. AutoName ignores all
+        // but the commands that can actually matter, and coalesces the rest.
+        this.app.AutoName?.noteCommand(command);
+
+        return result;
     }
 
     /**

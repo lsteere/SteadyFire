@@ -149,14 +149,6 @@ function actionSummary(action, devices, routines, groups, alerts, modes, { label
     }
 }
 
-// Auto-generated description — rebuilt from the action list on every save so
-// it always reflects the current configuration (there is no manual description
-// field). Same pattern as the watch editor's buildDescription.
-function buildDescription(actions, devices, routines, groups, alerts, modes, t, labelFor = null) {
-    if (!actions || actions.length === 0) return null;
-    return actions.map(a => actionSummary(a, devices, routines, groups, alerts, modes, { labelFor }, t)).join(' → ');
-}
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function RoutineEditPage({
@@ -309,17 +301,13 @@ export default function RoutineEditPage({
 
     async function saveEditor() {
         const currentActions = actionForm ? saveActionForm() : editActions;
-        // A blank field is always auto (clearing re-arms it). An auto value
-        // re-derives from the CURRENT actions on every save, so an edited routine
-        // never keeps a stale name/description; a custom one is saved as typed.
-        const nameAuto = nameIsAuto || !nameValue.trim();
-        const descAuto = descIsAuto || !descValue.trim();
-        const name = nameAuto
-            ? (currentActions[0] ? actionSummary(currentActions[0], devices, routines, groups, alertList, modes, { labelFor: fromCid, deviceFirst: true }, t) : t('routineedit.name_fallback'))
-            : nameValue.trim();
-        const description = descAuto
-            ? buildDescription(currentActions, devices, routines, groups, alertList, modes, t, fromCid)
-            : descValue.trim();
+        // Name and description go up exactly as typed. A blank field, or one
+        // starting with "*", hands the wording to the server, which derives it
+        // from the actions just saved and returns what it stored — so an edited
+        // routine can never keep a stale auto name. See shared/Utils.js
+        // (AUTO_NAME_PREFIX) and server AutoName.js.
+        const name = nameValue.trim();
+        const description = descValue.trim();
         const actions = currentActions.map(a => ({
             action_type:          a.action_type,
             target_cid:           a.target_cid           ?? null,
@@ -332,14 +320,20 @@ export default function RoutineEditPage({
         }));
         try {
             let cid = auto.routine_cid;
-            const autoFlags = { auto_derived_name: nameAuto ? 1 : 0, auto_derived_description: descAuto ? 1 : 0 };
+            // The response carries the text as STORED — derived when the field
+            // was auto, as typed when it was not — so the list reflects the row
+            // without a re-fetch.
+            let stored;
             if (cid) {
-                await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, ...autoFlags, enabled: enabled ? 1 : 0, actions });
+                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, enabled: enabled ? 1 : 0, actions });
             } else {
-                const result = await send(COMMANDS.ROUTINE_CREATE, { name, description, ...autoFlags, actions });
-                cid = result.routine_cid;
+                stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, actions });
+                cid = stored.routine_cid;
             }
-            onSaved({ ...auto, routine_cid: cid, name, description, ...autoFlags, enabled: enabled ? 1 : 0, actions: currentActions, action_count: currentActions.length });
+            onSaved({ ...auto, routine_cid: cid,
+                name:        stored?.name        ?? name,
+                description: stored?.description ?? description,
+                enabled: enabled ? 1 : 0, actions: currentActions, action_count: currentActions.length });
             // Save watch links: update any fires that were added or removed
             if (cid) {
                 const added   = selectedWatchCids.filter(c => !origWatchCids.includes(c));
@@ -404,10 +398,6 @@ export default function RoutineEditPage({
             setNameValue(full.name || '');
             setDescValue(full.description || '');
             setEnabled(full.enabled !== 0);
-            // Auto/custom from the stored flags (default 0 = custom for old rows).
-            // A brand-new routine carries no flag, so fall back to "blank = auto".
-            setNameIsAuto(full.auto_derived_name != null ? full.auto_derived_name === 1 : !full.name);
-            setDescIsAuto(full.auto_derived_description != null ? full.auto_derived_description === 1 : !full.description);
             setEditActions(sorted);
             setActionForm(null);
             loadedSig.current = `${(full.name || '').trim()}|${(full.description || '').trim()}|${actionsSig(sorted)}`;
@@ -497,17 +487,13 @@ export default function RoutineEditPage({
     }, [awaitingAlert, active, newAlertId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Name / description ───────────────────────────────────────────────────
-    // Name/description default to a summary derived from the actions. While a
-    // value is still that auto default it FOLLOWS the config: on save it re-derives
-    // from the current actions, so an edited routine never keeps a stale name.
-    // Typing a custom value opts out; clearing the field re-arms auto. The state is
-    // the persisted auto_derived_* flag (read on load), not a guess from the text.
+    // Held verbatim, "*" and all. A field left blank or marked with a leading
+    // "*" is the SERVER's to word (AutoName.js), which is what lets an auto name
+    // follow a rename made anywhere else; deleting the "*" claims it back.
     const [nameValue, setNameValue] = useState(auto?.name || '');
     const [descValue, setDescValue] = useState(auto?.description || '');
-    const [nameIsAuto, setNameIsAuto] = useState(!auto?.name);
-    const [descIsAuto, setDescIsAuto] = useState(!auto?.description);
-    const onNameChange = (v) => { setNameValue(v); setNameIsAuto(v.trim() === ''); };
-    const onDescChange = (v) => { setDescValue(v); setDescIsAuto(v.trim() === ''); };
+    const onNameChange = (v) => setNameValue(v);
+    const onDescChange = (v) => setDescValue(v);
 
     // ── Delete action ─────────────────────────────────────────────────────────
 
@@ -1292,16 +1278,18 @@ export default function RoutineEditPage({
                         onEnable={toggleEnabled}
                     />
 
-                    {/* Name + description — a blank field auto-generates on save.
-                        Label = the field noun, placeholder = the auto-generate hint;
-                        the shared pattern for every auto-derivable text field. */}
+                    {/* Name + description. Label = the field noun followed by the
+                        "*" convention, since a field already holding a "*"-marked
+                        name shows no placeholder to explain it. Placeholder keeps
+                        the blank-field instruction, which is correct when there is
+                        no name yet. The shared pattern for every auto-named field. */}
                     <div className="separator-line">
                         <div className="field">
-                            <label className="font-sm dim">{t('common.name')}</label>
+                            <label className="font-sm dim">{t('common.name')} {t('common.name_auto_hint')}</label>
                             <NameInput value={nameValue} onChange={onNameChange} placeholder={t('common.name_auto_placeholder')} />
                         </div>
                         <div className="field">
-                            <label className="font-sm dim">{t('common.description_optional')}</label>
+                            <label className="font-sm dim">{t('common.description_optional')} {t('common.description_auto_hint')}</label>
                             <AutoTextarea value={descValue}
                                 onChange={e => onDescChange(e.target.value)}
                                 placeholder={t('common.description_auto_placeholder')} />

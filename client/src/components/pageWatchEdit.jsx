@@ -215,20 +215,14 @@ export default function WatchEditPage({
     const [enabled, setEnabled] = useState(watch.enabled !== 0);
 
     // ── Name / description ─────────────────────────────────────────────────
-    // The description is editable; when left blank it falls back to the
-    // auto-generated summary (buildDescription) at save time.
+    // Held verbatim, "*" and all. A field left blank or marked with a leading
+    // "*" is the SERVER's to word (AutoName.js): it derives from the watch's
+    // conditions, modes and run-list, and keeps doing so when something those
+    // quote gets renamed elsewhere. Deleting the "*" claims the field back.
     const [nameValue, setNameValue] = useState(watch.name || '');
     const [descriptionValue, setDescriptionValue] = useState(watch.description || '');
-    // A watch name/description defaults to a summary derived from its config (the
-    // first "When" condition). While a value is still that auto default it FOLLOWS
-    // the config: on save it re-derives from the current conditions, so editing the
-    // "When" never leaves a stale name behind. Typing a custom value opts out;
-    // clearing the field back to blank re-arms auto. The auto/custom state is the
-    // persisted auto_derived_* flag (read on load), not a guess from the text.
-    const [nameIsAuto, setNameIsAuto] = useState(!watch.name);
-    const [descIsAuto, setDescIsAuto] = useState(!watch.description);
-    const onNameChange = (v) => { setNameValue(v); setNameIsAuto(v.trim() === ''); };
-    const onDescChange = (v) => { setDescriptionValue(v); setDescIsAuto(v.trim() === ''); };
+    const onNameChange = (v) => setNameValue(v);
+    const onDescChange = (v) => setDescriptionValue(v);
 
     // ── Source list / keys ───────────────────────────────────────────────────
     const sourceKeyRef = useRef(0);
@@ -326,17 +320,18 @@ export default function WatchEditPage({
         const existing = findAtomicCommandRoutine(routines, qa.cluster_cid, qa.command);
         if (existing) return { routine_cid: existing.routine_cid, name: existing.name };
         const action = { action_type: 'command', target_cid: qa.cluster_cid, command: qa.command, params: null };
-        const res = await send(COMMANDS.ROUTINE_CREATE, {
-            name: qa.name, auto_derived_name: 1, auto_derived_description: 1, actions: [action],
-        });
+        // No name sent: a machine-made atomic routine is exactly the case the
+        // server should word, so it comes back "*"-marked and stays in step with
+        // the service it commands. `qa.name` is only the local fallback.
+        const res = await send(COMMANDS.ROUTINE_CREATE, { actions: [action] });
         if (!res?.routine_cid) return null;
+        const name = res.name ?? qa.name;
         const routine = {
-            routine_cid: res.routine_cid, name: qa.name, enabled: 1,
-            auto_derived_name: 1, auto_derived_description: 1,
+            routine_cid: res.routine_cid, name, description: res.description ?? null, enabled: 1,
             actions: [{ ...action, routine_cid: res.routine_cid, execution_order: 1 }],
         };
         onRoutinesChange?.([...routines, routine]);
-        return { routine_cid: res.routine_cid, name: qa.name };
+        return { routine_cid: res.routine_cid, name };
     }
 
     // Per-source fire mode + hold fields live in the source FORM now (a watch can
@@ -442,10 +437,6 @@ export default function WatchEditPage({
                     setNameValue(full.name || '');
                     setDescriptionValue(full.description || '');
                     setEnabled(full.enabled !== 0);
-                    // Auto/custom comes straight from the stored flags (default 0 =
-                    // custom for rows predating the flag).
-                    setNameIsAuto(full.auto_derived_name === 1);
-                    setDescIsAuto(full.auto_derived_description === 1);
                     setSelectedModeCids(modeCids);
                     setSelectedScheduleCids(scheduleCids);
                     setEditRoutines(acts);
@@ -992,33 +983,6 @@ export default function WatchEditPage({
         resetPickers();
     }
 
-    // Auto-generated description — rebuilt from the editor state on every save
-    // so it always reflects the current configuration (there is no manual
-    // description field).
-    function buildDescription(workingSources) {
-        const parts = [];
-
-        // The "When <conditions>" clause is deliberately omitted for condition
-        // watches — the watch name is already derived from the same source
-        // summary, so it would just repeat the name. A program watch keeps its
-        // schedule summary (not a condition, so no repetition).
-        if (isProgram) {
-            parts.push(t('watchedit.desc_program', { count: programRows.length }));
-        }
-
-        if (selectedModeCids.length > 0) {
-            parts.push(t('watchedit.desc_in_mode', { modes: selectedModeCids.map(c => modes?.find(m => m.mode_cid === c)?.name ?? c).join('/') }));
-        }
-
-        // Program runs are per-row; only the condition watch has a shared Run list.
-        if (!isProgram && editRoutines.length > 0) {
-            parts.push(t('watchedit.desc_runs', { list: editRoutines.map(it => `"${it.name}"`).join(', '), repeat: '' }));
-        }
-
-        const text = parts.join(', ');
-        return text ? text.charAt(0).toUpperCase() + text.slice(1) : null;
-    }
-
     // Representative service icon per group, read from the synthetic group
     // device (is_group) that DEVICE_GET_ALL emits alongside real devices.
     const groupIconByCid = new Map(
@@ -1143,12 +1107,7 @@ export default function WatchEditPage({
             resetPickers();
         }
 
-        // A blank field is always auto (clearing re-arms it), so fold that in here —
-        // the effective flag drives both the value we save and the flag we persist.
-        const nameAuto = nameIsAuto || !nameValue.trim();
-        const descAuto = descIsAuto || !descriptionValue.trim();
-
-        let sources, actions, name;
+        let sources, actions;
 
         if (isProgram) {
             // Each program row → a schedule source carrying its own run. Validate
@@ -1186,7 +1145,6 @@ export default function WatchEditPage({
             });
             // Program runs are per-row, so the watch-level run list is cleared.
             actions = [];
-            name = nameAuto ? t('watchedit.name_schedule') : nameValue.trim();
         } else {
             // Condition watch — device sources, each with its own fire_mode/hold.
             sources = workingSources.map(s => ({
@@ -1202,16 +1160,15 @@ export default function WatchEditPage({
                 enabled:                    s.enabled === 0 ? 0 : 1,
             }));
             actions = toActions(editRoutines);
-            // Auto name re-derives from the CURRENT conditions on every save, so a
-            // changed "When" never leaves the old name behind.
-            name = nameAuto
-                ? (workingSources[0] ? sourceSummary(workingSources[0], false) : t('watchedit.name_fallback'))
-                : nameValue.trim();
         }
 
-        // Auto description likewise re-derives from the current config; a custom one
-        // is saved as typed.
-        const description = descAuto ? buildDescription(workingSources) : descriptionValue.trim();
+        // Name and description go up exactly as typed. A blank field, or one
+        // starting with "*", hands the wording to the server, which derives it
+        // from the sources and modes just saved — which is what lets an auto name
+        // stay current when a group, mode or routine it quotes is renamed
+        // elsewhere. See shared/Utils.js (AUTO_NAME_PREFIX) and AutoName.js.
+        const name        = nameValue.trim();
+        const description = descriptionValue.trim();
 
         setSaveError(null);
         setSaving(true);
@@ -1221,8 +1178,6 @@ export default function WatchEditPage({
                 await send(COMMANDS.WATCH_UPDATE, {
                     watch_cid:  cid,
                     name, description,
-                    auto_derived_name:        nameAuto ? 1 : 0,
-                    auto_derived_description: descAuto ? 1 : 0,
                     enabled:      enabled ? 1 : 0,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModeCids,
@@ -1233,8 +1188,6 @@ export default function WatchEditPage({
             } else {
                 const result = await send(COMMANDS.WATCH_CREATE, {
                     name, description,
-                    auto_derived_name:        nameAuto ? 1 : 0,
-                    auto_derived_description: descAuto ? 1 : 0,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModeCids,
                     schedule_cids: selectedScheduleCids,
@@ -1254,8 +1207,6 @@ export default function WatchEditPage({
                 ...watch,
                 watch_cid:  cid,
                 name, description,
-                auto_derived_name:        nameAuto ? 1 : 0,
-                auto_derived_description: descAuto ? 1 : 0,
                 source_logic: sourceLogic,
                 sources,
                 enabled:      enabled ? 1 : 0,
@@ -1521,16 +1472,18 @@ export default function WatchEditPage({
                         onEnable={toggleEnabled}
                     />
 
-                    {/* Name + description — a blank field auto-generates on save.
-                        Label = the field noun, placeholder = the auto-generate hint;
-                        the shared pattern for every auto-derivable text field. */}
+                    {/* Name + description. Label = the field noun followed by the
+                        "*" convention, since a field already holding a "*"-marked
+                        name shows no placeholder to explain it. Placeholder keeps
+                        the blank-field instruction, which is correct when there is
+                        no name yet. The shared pattern for every auto-named field. */}
                     <div className="separator-line">
                         <div className="field">
-                            <label className="font-sm dim">{t('common.name')}</label>
+                            <label className="font-sm dim">{t('common.name')} {t('common.name_auto_hint')}</label>
                             <NameInput value={nameValue} onChange={onNameChange} placeholder={t('common.name_auto_placeholder')} />
                         </div>
                         <div className="field">
-                            <label className="font-sm dim">{t('common.description_optional')}</label>
+                            <label className="font-sm dim">{t('common.description_optional')} {t('common.description_auto_hint')}</label>
                             <AutoTextarea value={descriptionValue}
                                 onChange={e => onDescChange(e.target.value)}
                                 placeholder={t('common.description_auto_placeholder')} />

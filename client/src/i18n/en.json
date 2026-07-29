@@ -71,6 +71,8 @@
   "common.description_optional": "Description (optional)",
   "common.name_auto_placeholder": "Leave blank for auto-generated name",
   "common.description_auto_placeholder": "Leave blank for auto-generated description",
+  "common.name_auto_hint": "(Start with * for auto-generated name)",
+  "common.description_auto_hint": "(Start with * for auto-generated description)",
   "common.send": "Send",
   "common.copy": "Copy",
   "picker.new_item": "＋ New {noun}…",

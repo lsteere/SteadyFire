@@ -59,6 +59,7 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
+import { stripAutoName } from '../../../shared/Utils.js';
 import {
     deviceFromCid,
     watchFireMode,
@@ -250,8 +251,11 @@ export default function ServiceBehaviorsPage({
     for (const r of (routines || []))
         if (routineHitsSubject(r) && !controlByRoutine.has(r.routine_cid)) blockFor(r);
     // Invoked blocks first, then direct; alphabetical by routine within each.
+    // Compared WITHOUT the auto marker — a leading "*" would sort every
+    // auto-named routine ahead of the rest.
     const controlBlocks = [...controlByRoutine.values()].sort((a, b) =>
-        ((b.invokers.length > 0) - (a.invokers.length > 0)) || a.routine.name.localeCompare(b.routine.name));
+        ((b.invokers.length > 0) - (a.invokers.length > 0)) ||
+        stripAutoName(a.routine.name).localeCompare(stripAutoName(b.routine.name)));
     const controlCount = controlBlocks.length;
 
     // ── Brightness time-curve — the subject's standing controller ────────────

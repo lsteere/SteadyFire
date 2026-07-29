@@ -6,6 +6,7 @@ import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid } from '../../../../shared/Utils.js';
 import { cidExists } from '../../storage/CidReferences.js';
+import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
 
 // ============================================================================
@@ -74,8 +75,12 @@ export function routineHandlers(app) {
         // ----------------------------------------------------------------
 
         [COMMANDS.ROUTINE_GET_ALL]: async (_params, _user) => {
+            // Sorted on the name WITHOUT its auto marker: a leading "*" sorts
+            // ahead of every letter, so ordering on the raw column would clump
+            // every auto-named routine at the top. The marker labels, it does
+            // not rank.
             const routines = await app.Database.all(
-                `SELECT * FROM routine ORDER BY name`
+                `SELECT * FROM routine ORDER BY LTRIM(name, '*')`
             );
 
             for (const routine of routines) {
@@ -343,19 +348,24 @@ export function routineHandlers(app) {
 
         // Create a routine. Optional actions array saved in the same transaction.
         [COMMANDS.ROUTINE_CREATE]: async (params, user) => {
-            requireParams(params, ['name']);
+            // No required name: an absent, blank or "*"-marked name means the
+            // server derives it (shared/Utils.js AUTO_NAME_PREFIX).
 
             const routine_cid = buildCid(ENTITY.ROUTINE);
             const now         = new Date().toISOString();
 
             await app.Database.transaction(async (tx) => {
+                // A "*"-marked or blank field is stored as a bare "*" and filled
+                // in by AutoName after the transaction commits — the actions it
+                // derives from are written below, so there is nothing to read
+                // from yet.
                 await tx.run(
-                    `INSERT INTO routine (routine_cid, name, description, enabled, created_at,
-                                          auto_derived_name, auto_derived_description)
-                     VALUES (?, ?, ?, 1, ?, ?, ?)`,
-                    [routine_cid, params.name.trim(), params.description?.trim() ?? null, now,
-                     params.auto_derived_name        ? 1 : 0,
-                     params.auto_derived_description ? 1 : 0]
+                    `INSERT INTO routine (routine_cid, name, description, enabled, created_at)
+                     VALUES (?, ?, ?, 1, ?)`,
+                    [routine_cid,
+                     AutoName.pending(params.name),
+                     params.description === undefined ? '*' : AutoName.pending(params.description),
+                     now]
                 );
                 for (let i = 0; i < (params.actions?.length ?? 0); i++) {
                     const a = params.actions[i];
@@ -377,31 +387,38 @@ export function routineHandlers(app) {
                 }
             });
 
-            return { routine_cid };
+            // Now the actions exist, so an auto field can describe them. The
+            // derived text comes back so the client shows what was stored
+            // rather than guessing at it.
+            const text = await app.AutoName.refresh(ENTITY.ROUTINE, routine_cid);
+
+            return { routine_cid, ...text };
         },
 
         // Update routine. If actions is provided, existing actions are replaced entirely.
         [COMMANDS.ROUTINE_UPDATE]: async (params, user) => {
-            requireParams(params, ['routine_cid', 'name']);
+            requireParams(params, ['routine_cid']);
 
             await app.Database.transaction(async (tx) => {
-                // Preserve the auto-derived flags when a caller omits them.
+                // A field the caller left out keeps whatever it has — including
+                // its "*" if it was auto. One the caller sent is normalized to
+                // "*" when marked or blank, then derived below.
                 const existing = await tx.get(
-                    `SELECT auto_derived_name, auto_derived_description
-                     FROM routine WHERE routine_cid = ?`,
+                    `SELECT name, description FROM routine WHERE routine_cid = ?`,
                     [params.routine_cid]
                 );
                 await tx.run(
                     `UPDATE routine
-                     SET name = ?, description = ?, enabled = ?,
-                         auto_derived_name = ?, auto_derived_description = ?
+                     SET name = ?, description = ?, enabled = ?
                      WHERE routine_cid = ?`,
                     [
-                        params.name.trim(),
-                        params.description?.trim() ?? null,
+                        params.name !== undefined
+                            ? AutoName.pending(params.name)
+                            : existing?.name ?? '*',
+                        params.description !== undefined
+                            ? AutoName.pending(params.description)
+                            : existing?.description ?? null,
                         params.enabled !== undefined ? (params.enabled ? 1 : 0) : 1,
-                        params.auto_derived_name        !== undefined ? (params.auto_derived_name        ? 1 : 0) : (existing?.auto_derived_name        ?? 0),
-                        params.auto_derived_description !== undefined ? (params.auto_derived_description ? 1 : 0) : (existing?.auto_derived_description ?? 0),
                         params.routine_cid
                     ]
                 );
@@ -434,7 +451,11 @@ export function routineHandlers(app) {
                 }
             });
 
-            return { routine_cid: params.routine_cid };
+            // Actions may have been replaced wholesale above, so re-derive from
+            // what is now stored rather than from what the caller sent.
+            const text = await app.AutoName.refresh(ENTITY.ROUTINE, params.routine_cid);
+
+            return { routine_cid: params.routine_cid, ...text };
         },
 
         [COMMANDS.ROUTINE_DELETE]: async (params, user) => {

@@ -1,38 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, _buildWatchAttrs, unavailableCids } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, _buildWatchAttrs, unavailableCids,
+         resolveSourceDisplayValue } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid } from '../../../../shared/Utils.js';
+import { AutoName } from '../../managers/AutoName.js';
 
 // ============================================================================
 // WATCH HANDLERS
 // ============================================================================
 
 export function watchHandlers(app) {
-
-    // Resolves the display_value for a single watch_source row. Only device
-    // sources (cluster/group) carry a mappable value; schedule/moment sources
-    // have no value to resolve.
-    async function resolveSourceDisplayValue(source) {
-        if (source.fire_mode === 'schedule' ||
-            (source.target_type && source.target_type !== 'cluster' && source.target_type !== 'group')) {
-            return null;
-        }
-        if (!source.target_cid || source.internal_value == null) return source.internal_value;
-        const { protocol, cluster_id, attribute_id, endpoint_cid } = parseId(source.target_cid);
-        const endpoint_type_id = app.DeviceService.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
-        const cadRow = await app.Database.get(
-            `SELECT internal_value FROM cluster_adapter_dict
-             WHERE protocol = ? AND cluster_id = ? AND attribute_id = ? AND internal_value = ?
-               AND (endpoint_type_id = ? OR endpoint_type_id = 0)
-             ORDER BY endpoint_type_id DESC
-             LIMIT 1`,
-            [protocol, cluster_id, attribute_id, source.internal_value, endpoint_type_id]
-        );
-        return cadRow?.internal_value ?? source.internal_value;
-    }
 
     // Attach every modifier row to a watch projection: mode_modifier (with
     // resolved names) and schedule_cids. Shared by GET and GET_ALL.
@@ -73,7 +53,7 @@ export function watchHandlers(app) {
     async function projectSources(sourceRows) {
         return await Promise.all(sourceRows.map(async s => ({
             ...s,
-            display_value: await resolveSourceDisplayValue(s),
+            display_value: await resolveSourceDisplayValue(app, s),
             next_fire_at:  s.fire_mode === 'schedule'
                 ? (app.ScheduleEngine?.nextFireForSource(s.source_cid) ?? null)
                 : null,
@@ -210,7 +190,7 @@ export function watchHandlers(app) {
                             OR a.owner_cid IN (SELECT source_cid FROM watch_source
                                                WHERE watch_cid = t.watch_cid))) AS enabled_routine_count
                  FROM watch t
-                 ORDER BY t.is_dangling ASC, t.name ASC`
+                 ORDER BY t.is_dangling ASC, LTRIM(t.name, '*') ASC`
             );
 
             const allModes = app.Mode ? await app.Mode.getAllModes() : [];
@@ -391,7 +371,8 @@ export function watchHandlers(app) {
         // Create a watch. watch_cid is a server-assigned UUIDv7.
         // Optional sources array: [{ target_cid, internal_value }] — all saved in the same transaction.
         [COMMANDS.WATCH_CREATE]: async (params, user) => {
-            requireParams(params, ['name']);
+            // No required name: an absent, blank or "*"-marked name means the
+            // server derives it (shared/Utils.js AUTO_NAME_PREFIX).
 
             const now         = new Date().toISOString();
             const watch_cid = buildCid(ENTITY.WATCH);
@@ -401,18 +382,19 @@ export function watchHandlers(app) {
 
                     // A watch is name + enabled + source_logic + modifiers. Fire
                     // semantics (change/hold/schedule) live per source, not here.
+                    // A "*"-marked or blank field is stored as a bare "*" and
+                    // filled in by AutoName after the transaction commits — the
+                    // sources it derives from are written below, so there is
+                    // nothing to read from yet.
                     await tx.run(
-                        `INSERT INTO watch (watch_cid, name, description, enabled, created_at, is_dangling, source_logic,
-                                              auto_derived_name, auto_derived_description)
-                         VALUES (?, ?, ?, 1, ?, 0, ?, ?, ?)`,
+                        `INSERT INTO watch (watch_cid, name, description, enabled, created_at, is_dangling, source_logic)
+                         VALUES (?, ?, ?, 1, ?, 0, ?)`,
                         [
                             watch_cid,
-                            params.name.trim(),
-                            params.description?.trim() || null,
+                            AutoName.pending(params.name),
+                            params.description === undefined ? '*' : AutoName.pending(params.description),
                             now,
                             params.source_logic ?? 'or',
-                            params.auto_derived_name        ? 1 : 0,
-                            params.auto_derived_description ? 1 : 0,
                         ]
                     );
 
@@ -450,7 +432,12 @@ export function watchHandlers(app) {
             // Arm the first occurrence of any schedule sources (no-op otherwise).
             await app.ScheduleEngine?.rearm(watch_cid);
 
-            return { watch_cid };
+            // Now the sources and run-list exist, so an auto field can describe
+            // them. The derived text comes back so the client shows what was
+            // stored rather than guessing at it.
+            const text = await app.AutoName.refresh(ENTITY.WATCH, watch_cid);
+
+            return { watch_cid, ...text };
         },
 
         // Update name, enabled, mode modifier, linked routines, and sources.
@@ -462,27 +449,25 @@ export function watchHandlers(app) {
 
             await app.Database.transaction(async (tx) => {
                 if (params.name !== undefined || params.enabled !== undefined ||
-                    params.description !== undefined || params.source_logic !== undefined ||
-                    params.auto_derived_name !== undefined || params.auto_derived_description !== undefined) {
+                    params.description !== undefined || params.source_logic !== undefined) {
                     const existing = await tx.get(
-                        `SELECT name, description, enabled, source_logic,
-                                auto_derived_name, auto_derived_description
+                        `SELECT name, description, enabled, source_logic
                          FROM watch WHERE watch_cid = ?`,
                         [watch_cid]
                     );
                     if (!existing) throw new CommandError(ERRORS.WATCH_NOT_FOUND, `Watch not found: ${watch_cid}`);
 
+                    // A field the caller left out keeps whatever it has —
+                    // including its "*" if it was auto. One the caller sent is
+                    // normalized to "*" when marked or blank, then derived below.
                     await tx.run(
-                        `UPDATE watch SET name = ?, description = ?, enabled = ?, source_logic = ?,
-                                            auto_derived_name = ?, auto_derived_description = ?
+                        `UPDATE watch SET name = ?, description = ?, enabled = ?, source_logic = ?
                          WHERE watch_cid = ?`,
                         [
-                            params.name         !== undefined ? params.name.trim()                   : existing.name,
-                            params.description  !== undefined ? (params.description?.trim() || null)  : existing.description,
+                            params.name         !== undefined ? AutoName.pending(params.name)        : existing.name,
+                            params.description  !== undefined ? AutoName.pending(params.description) : existing.description,
                             params.enabled      !== undefined ? (params.enabled === 1 ? 1 : 0)        : existing.enabled,
                             params.source_logic !== undefined ? params.source_logic                   : existing.source_logic,
-                            params.auto_derived_name        !== undefined ? (params.auto_derived_name        ? 1 : 0) : existing.auto_derived_name,
-                            params.auto_derived_description !== undefined ? (params.auto_derived_description ? 1 : 0) : existing.auto_derived_description,
                             watch_cid,
                         ]
                     );
@@ -546,7 +531,11 @@ export function watchHandlers(app) {
             // fire times, and switches to/from the schedule type.
             await app.ScheduleEngine?.rearm(watch_cid);
 
-            return { watch_cid };
+            // Sources/modes/runs may have been replaced wholesale above, so
+            // re-derive from what is now stored rather than from what was sent.
+            const text = await app.AutoName.refresh(ENTITY.WATCH, watch_cid);
+
+            return { watch_cid, ...text };
         },
 
         // Delete a watch and all its linked rows. Errors if not found.

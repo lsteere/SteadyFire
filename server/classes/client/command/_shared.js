@@ -13,7 +13,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { ERRORS, CAP } from '../../../../shared/Shared.js';
-import { isProtocolCid, nodeCidOf } from '../../../../shared/cid.js';
+import { isProtocolCid, nodeCidOf, parseId } from '../../../../shared/cid.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
@@ -465,4 +465,33 @@ export async function unavailableCids(app, target_cids) {
         if (Node && Node.status !== 1) unavailable.push(cid);
     }
     return unavailable;
+}
+
+/**
+ * Resolve the display_value for a single `watch_source` row. Only device
+ * sources (cluster/group) carry a mappable value; schedule/moment sources have
+ * no value to resolve and return null.
+ *
+ * Shared by the watch projections (WATCH_GET / WATCH_GET_ALL) and the watch
+ * auto-name deriver, which must render a source exactly the way the client
+ * shows it — a second copy of this lookup would let the stored name and the
+ * on-screen source row disagree about the same condition.
+ */
+export async function resolveSourceDisplayValue(app, source) {
+    if (source.fire_mode === 'schedule' ||
+        (source.target_type && source.target_type !== 'cluster' && source.target_type !== 'group')) {
+        return null;
+    }
+    if (!source.target_cid || source.internal_value == null) return source.internal_value;
+    const { protocol, cluster_id, attribute_id, endpoint_cid } = parseId(source.target_cid);
+    const endpoint_type_id = app.DeviceService.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
+    const cadRow = await app.Database.get(
+        `SELECT internal_value FROM cluster_adapter_dict
+         WHERE protocol = ? AND cluster_id = ? AND attribute_id = ? AND internal_value = ?
+           AND (endpoint_type_id = ? OR endpoint_type_id = 0)
+         ORDER BY endpoint_type_id DESC
+         LIMIT 1`,
+        [protocol, cluster_id, attribute_id, source.internal_value, endpoint_type_id]
+    );
+    return cadRow?.internal_value ?? source.internal_value;
 }

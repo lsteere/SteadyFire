@@ -34,6 +34,73 @@ export function buildCid(type) {
 }
 
 // ============================================================================
+// AUTO-GENERATED NAMES
+// ============================================================================
+// A leading "*" IS the flag. A name or description that starts with one is
+// server-generated, and the server owns its wording. There is no companion
+// boolean column: one visible marker, one source of truth, and "find everything
+// that is auto-named" is `WHERE name LIKE '*%'` on any table that has a name.
+//
+// A user hands a field to the generator by typing a "*" in front of it, or by
+// clearing the field; they take it back by deleting the "*". Because the
+// generator owns the WHOLE string, everything after the "*" is discarded on
+// save — an auto name cannot be hand-tweaked, only adopted or abandoned. That
+// is what keeps the marker honest: text carrying a "*" always reflects the
+// current configuration, because it was rebuilt from it.
+//
+// "*" is therefore reserved — a custom name cannot begin with one. Deliberate:
+// the whole value of the convention is that the rule is obvious on sight.
+// ============================================================================
+
+export const AUTO_NAME_PREFIX = '*';
+
+/** True when the server owns this text — blank (never named) or "*"-marked. */
+export function isAutoName(text) {
+    if (text == null) return true;
+    const trimmed = String(text).trim();
+    return trimmed === '' || trimmed.startsWith(AUTO_NAME_PREFIX);
+}
+
+/**
+ * The text without its auto marker — for sorting and for anywhere the "*" would
+ * be noise. Safe on custom and blank values, which pass through unchanged.
+ */
+export function stripAutoName(text) {
+    if (text == null) return '';
+    const trimmed = String(text).trim();
+    return trimmed.startsWith(AUTO_NAME_PREFIX)
+        ? trimmed.slice(AUTO_NAME_PREFIX.length).trim()
+        : trimmed;
+}
+
+/** Stamp freshly derived text as auto-generated. Null in, null out. */
+export function markAutoName(text) {
+    return text == null ? null : AUTO_NAME_PREFIX + text;
+}
+
+// ============================================================================
+// QUALIFIED LABELS
+// ============================================================================
+
+/**
+ * The canonical "Name (Location)" display form, and the SYSTEM-WIDE standard for
+ * naming a device or service. The ONE place this punctuation lives, so every
+ * surface — cards, pickers, watch/routine summaries, auto-generated names, logs
+ * and alerts — renders it identically. Change the format here and it changes
+ * everywhere.
+ *
+ * Lives in shared/ because the server names devices too (see cidName below);
+ * the client re-exports it from utils/helpers.js.
+ *
+ * @param {string}  label
+ * @param {?string} location  - already-resolved location text (empty/null = none)
+ * @returns {string}
+ */
+export function qualifyLabel(label, location) {
+    return location ? `${label} (${location})` : (label ?? '');
+}
+
+// ============================================================================
 // CID NAME RESOLVER
 // ============================================================================
 // The one place any composite ID is turned into a human-readable name. CIDs are
@@ -41,13 +108,15 @@ export function buildCid(type) {
 // notifications go through here so they read in device terms.
 //
 //   cidName(app, "YoLink.<fab>.<node>.1.1030")
-//     → "Motion Sensor - Kitchen - OccupancySensing"
+//     → "Motion Sensor (Kitchen) - OccupancySensing"
 //
-// Each level of the CID contributes one " - "-joined segment, so the name
-// self-truncates to the CID's depth:
+// The device itself is named to the SYSTEM-WIDE standard — "Name (Location)" via
+// qualifyLabel — so a cid resolves to the same text the UI shows. Levels below
+// the device append as " - "-joined segments, so the name self-truncates to the
+// CID's depth:
 //   fabric    → protocol name                      "YoLink"
-//   node      → service type - location            "Motion Sensor - Kitchen"
-//   endpoint  → service type - location            "Motion Sensor - Kitchen"
+//   node      → service type (location)            "Motion Sensor (Kitchen)"
+//   endpoint  → service type (location)            "Motion Sensor (Kitchen)"
 //   cluster   → ... - cluster name                 "... - OccupancySensing"
 //   attribute → ... - attribute name               "... - OccupancySensing - Occupancy"
 //
@@ -76,7 +145,9 @@ function _endpointTypeLabel(Endpoint) {
 const _ENTITY_SOURCES = {
     [ENTITY.CURVE]:    (app, cid)       => app?.Curve?.CURVES?.[cid]?.name,
     [ENTITY.GROUP]:    (app, cid)       => app?.Group?.GROUPS?.[cid]?.name,
-    [ENTITY.MODE]:     async (app, cid) => (await app?.Mode?.getById?.(cid))?.name,
+    // Mode's accessor is getModeById, not getById — the optional call made the
+    // mismatch silent, so every mode cid fell through to the raw-cid fallback.
+    [ENTITY.MODE]:     async (app, cid) => (await app?.Mode?.getModeById?.(cid))?.name,
     [ENTITY.SCHEDULE]: async (app, cid) => (await app?.Schedule?.getById?.(cid))?.name,
     [ENTITY.LOCATION]: async (app, cid) => (await app?.Location?.getById?.(cid))?.name,
     [ENTITY.ROUTINE]:  async (app, cid) => (await app?.Routine?.getById?.(cid))?.name,
@@ -114,12 +185,13 @@ export async function cidName(app, cid) {
     const dict = app?.Dictionaries;
 
     const segments = [];
+    let identity;   // the device's own name, qualified with its location below
 
     // --- Identity segment: service type (endpoint) or node/fabric label ---
     if (depth >= 4) {
         const Endpoint = DS?.getEndpoint?.(endpoint_cid);
         if (!Endpoint) return cid;                       // not ours — leave untouched
-        segments.push(_endpointTypeLabel(Endpoint));
+        identity = _endpointTypeLabel(Endpoint);
     } else if (depth === 3) {
         if (!DS?.getNode?.(node_cid)) return cid;
         // A node self-labels from its first REPRESENTATIVE service's type —
@@ -131,10 +203,9 @@ export async function cidName(app, cid) {
         const Node = DS.getNode(node_cid);
         const Endpoint = DS.getEndpointsByNode?.(node_cid)
             ?.find(ep => dict?.isRepresentativeEndpointType?.(protocol, ep.endpoint_type_id));
-        segments.push(
+        identity =
             (Endpoint && _endpointTypeLabel(Endpoint) !== 'Service' && _endpointTypeLabel(Endpoint))
-            || Node.product_name || Node.vendor_name || protocol
-        );
+            || Node.product_name || Node.vendor_name || protocol;
     } else if (depth === 2) {
         // Fabric-level: only resolve when a node actually lives under this fabric,
         // so a stray "Matter.js" in a message is never rewritten.
@@ -146,9 +217,12 @@ export async function cidName(app, cid) {
         return cid;
     }
 
-    // --- Location segment (node's representative device) — one async read ---
+    // --- Location (node's representative device) — one async read ---
+    // Parenthesized onto the device's own name rather than appended as another
+    // " - " segment: "Motion Sensor (Kitchen)" is the system-wide standard for
+    // naming a device, so a cid must resolve to the same text the UI shows.
     const location = await app?.Location?.labelForNode?.(node_cid);
-    if (location) segments.push(location);
+    segments.push(qualifyLabel(identity, location));
 
     // --- Cluster segment (raw dictionary name) ---
     if (depth >= 5) {
