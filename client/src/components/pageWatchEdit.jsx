@@ -261,18 +261,16 @@ export default function WatchEditPage({
     const [programRows, setProgramRows] = useState(() => scheduleSourcesToRows(watch.sources, [], nextRowKey));
     const [holidayNames, setHolidayNames] = useState([]);   // for the program special-date picker
 
-    // Run picklist scoping (ask #3): when a program is authored against a device
-    // service (controlTarget), restrict its Run picklist to routines that act on
-    // that service — the only thing tying the program to the device. A "show all"
-    // escape hatch lifts the filter. No controlTarget ⇒ no filter (all routines).
-    const [showAllRuns, setShowAllRuns] = useState(false);
+    // Run picklist scoping: when a program is authored against a device service
+    // (controlTarget), restrict its Run picklist to routines that act on that
+    // service — the only thing tying the program to the device. Anything else is
+    // reachable through "New routine…". No controlTarget ⇒ no filter.
     const _routineMap = useMemo(() => new Map((routines || []).map(r => [r.routine_cid, r])), [routines]);
-    const deviceRoutines = useMemo(() => {
+    const gridRoutines = useMemo(() => {
         if (!controlTarget) return routines;
         return (routines || []).filter(r =>
             routinesControlEndpoint([r.routine_cid], [controlTarget], _routineMap, groups));
     }, [routines, controlTarget, _routineMap, groups]);
-    const gridRoutines = (controlTarget && !showAllRuns) ? deviceRoutines : routines;
 
     // ── One-tap quick actions for the target service ─────────────────────────
     // A freshly commissioned device has no routine yet, so the Run picklist would
@@ -1492,19 +1490,6 @@ export default function WatchEditPage({
 
                     {/* ── Program grid (schedule watch): Time → Run rows ── */}
                     {isProgram && (
-                        <>
-                        {controlTarget && (
-                            <div className="field row wrap">
-                                <span className="font-sm dim">
-                                    {showAllRuns ? t('watchedit.runs_all') : t('watchedit.runs_device')}
-                                </span>
-                                <button type="button" className="font-sm"
-                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--accent)' }}
-                                    onClick={() => setShowAllRuns(v => !v)}>
-                                    {showAllRuns ? t('watchedit.runs_only_device') : t('watchedit.runs_show_all')}
-                                </button>
-                            </div>
-                        )}
                         <ProgramGrid
                             rows={programRows}
                             onChange={setProgramRows}
@@ -1521,7 +1506,6 @@ export default function WatchEditPage({
                             quickActions={quickActions}
                             onQuickAction={ensureQuickRoutine}
                         />
-                        </>
                     )}
 
                     {/* ── When: condition source list (device-driven watch) ── */}
