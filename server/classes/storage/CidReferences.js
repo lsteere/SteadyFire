@@ -40,6 +40,11 @@
 //             which is why a transient outage could set it and an unrelated
 //             recovery could clear it; that meaning is derived from live node
 //             status now and owns no column (migration 0015).
+//             `flag_table` writes the flag on the record that OWNS the row: a
+//             watch source holds the broken cid, but a source is not a thing the
+//             user can see as broken — the watch is. Without it the only entry
+//             that could describe watch_source was "keep", which delegated to a
+//             flagger that only ran on node removal (see that entry).
 //   keep      the sweep must NOT touch it. It is history, or another owner
 //             already deletes it. The `note` says which — a "keep" entry is a
 //             decision on record, not an omission.
@@ -51,7 +56,23 @@
 
 import { log } from '../../../shared/Utils.js';
 import { parseId, isProtocolCid, ENTITY } from '../../../shared/cid.js';
-import { EVENTS } from '../../../shared/Shared.js';
+import { EVENTS, COMMANDS } from '../../../shared/Shared.js';
+
+// Commands that delete a record an AUTHORITY vouches for. Every one of them
+// leaves rows elsewhere pointing at something that no longer exists, so each is
+// a sweep trigger.
+//
+// A set walked by one hook, rather than a sweep call added to each handler: the
+// per-handler version is what the whole registry exists to replace. Node removal
+// is absent on purpose — it sweeps at the moment of removal (SyncService), where
+// it also knows which node went, and this hook cannot improve on that.
+const SWEEP_AFTER = new Set([
+    COMMANDS.GROUP_DELETE,
+    COMMANDS.KIT_DELETE,
+    COMMANDS.ROUTINE_DELETE,
+    COMMANDS.CURVE_DELETE,
+    COMMANDS.MODE_DELETE,
+]);
 
 // ============================================================================
 // AUTHORITIES — who decides whether a cid still exists
@@ -199,6 +220,19 @@ export const CID_REFERENCES = Object.freeze([
       flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'action running a removed routine' },
 
+    // A watch source's broken target is the WATCH's problem, so `keys` names the
+    // owning watch and the flag lands there. This used to be "keep", on the note
+    // that the owning watch was flagged elsewhere — true only for node removal
+    // (Watch.flagDanglingByNode). Delete a GROUP a watch watches and nothing
+    // flagged anything: the watch stayed enabled-looking and its auto-generated
+    // name rendered the dead group as a raw cid, because there was nothing left
+    // to resolve it to. The routine half of the same deletion WAS caught, by the
+    // entry above — the asymmetry is what made it read as "only groups break".
+    { table: 'watch_source',   column: 'target_cid', keys: ['watch_cid'],
+      policy: 'flag', accepts: ['endpoint', 'group'],
+      flag_table: 'watch', flag_column: 'is_dangling', broken_column: 'dangling_cid',
+      note: 'watch source aimed at something removed' },
+
     // ---- already owned by another record: nothing for the sweep to do -----
     { table: 'routine_action', column: 'dangling_cid',
       policy: 'keep', note: 'records WHAT broke — deliberately outlives its target' },
@@ -206,8 +240,6 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'keep', note: 'owned — deleted with its routine' },
     { table: 'watch',          column: 'dangling_cid',
       policy: 'keep', note: 'records WHAT broke — deliberately outlives its target' },
-    { table: 'watch_source',   column: 'target_cid',
-      policy: 'keep', note: 'flagged is_dangling on the owning watch' },
     { table: 'watch_source',   column: 'source_cid',
       policy: 'keep', note: 'identity of the source row itself' },
     { table: 'watch_source',   column: 'watch_cid',
@@ -296,9 +328,36 @@ export async function sweepCidReferences(App, { tables = null, reason = 'sweep' 
         const detail = [...summary].map(([table, n]) => `${table} -${n}`).join(', ');
         log(App, 'INFO', 'CidReferences', `Repaired orphaned references (${reason}): ${detail}`);
         await _refreshMemory(App, summary);
+
+        // A repaired row points somewhere new — or nowhere — and auto-generated
+        // names describe exactly that. Rebuilding them here is what stops a watch
+        // from keeping a name that quotes a record the sweep just declared gone.
+        try {
+            await App.AutoName?.refreshAll();
+        } catch (error) {
+            log(App, 'ERROR', 'CidReferences', 'Name refresh after sweep failed', error);
+        }
     }
 
     return summary;
+}
+
+/**
+ * Sweep if this command deleted something other records could be pointing at.
+ *
+ * Called from the one place every command passes through, for the same reason
+ * the name hook lives there: a delete command added later cannot forget.
+ *
+ * @param {AutoServer} App
+ * @param {string}     command
+ */
+export async function sweepAfterCommand(App, command) {
+    if (!SWEEP_AFTER.has(command)) return;
+    try {
+        await sweepCidReferences(App, { reason: command });
+    } catch (error) {
+        log(App, 'ERROR', 'CidReferences', `Sweep after ${command} failed`, error);
+    }
 }
 
 /**
@@ -374,15 +433,19 @@ async function _applyPolicy(App, Reference, row) {
             verb = 'Cleared';
             break;
 
-        case 'flag':
+        case 'flag': {
+            // The flag may live on the record that owns the row (flag_table), so
+            // `keys` are read from the row we found but applied to that table.
             // Only flag a row that isn't already flagged, so the count reports
             // what actually changed and a repeat sweep stays a true no-op.
-            sql = `UPDATE ${Reference.table}
+            const table = Reference.flag_table ?? Reference.table;
+            sql = `UPDATE ${table}
                       SET ${Reference.flag_column} = 1, ${Reference.broken_column} = ?
                     WHERE ${where} AND ${Reference.flag_column} = 0`;
             params = [row[Reference.column], ...keyParams];
             verb   = 'Flagged broken';
             break;
+        }
 
         default:
             return 0;

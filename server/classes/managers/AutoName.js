@@ -37,6 +37,12 @@ import { COMMANDS }                     from '../../../shared/Shared.js';
 import { ENTITY, parseId }              from '../../../shared/cid.js';
 import { log, cidName, isAutoName, markAutoName, stripAutoName } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
+import { cidExists }                    from '../storage/CidReferences.js';
+
+// What a name says when the thing it describes has been deleted. The record is
+// flagged dangling too (CID_REFERENCES), so this is the wording that flag reads
+// as in a list — deliberately plain, and never the raw cid.
+const _DELETED_TARGET = '(deleted)';
 
 // Commands after which auto-named text may no longer match reality. A derived
 // string quotes the names of OTHER records — a group, a mode, an alert, a
@@ -205,6 +211,39 @@ export class AutoName {
     // ------------------------------------------------------------------
 
     /**
+     * Turn "the name of this cid, or nothing" into text a NAME may contain.
+     *
+     * Every label in a derived name comes through here, because every resolver
+     * this class uses has the same fallback: when it cannot find the record, it
+     * hands back the cid. That is correct for its own callers — scrubbing
+     * free-form text must leave an unrecognised token alone — and wrong for a
+     * name, where the user ends up reading "Group.019f26da-7c0c-7e6d-…". A cid
+     * must never reach a user, so a resolver's fallback can never be a name.
+     *
+     * The two ways a lookup comes back empty are different facts, and this is
+     * where they are told apart:
+     *
+     *   gone         the authority says the record was deleted. Worth writing:
+     *                the name says so, and the record is flagged dangling by
+     *                CID_REFERENCES, which is what the wording reads as.
+     *   unresolvable the record exists but nothing can name it right now — an
+     *                index still loading, a protocol that has not come up. THROW,
+     *                so _refreshRow keeps the text the record already has. A cold
+     *                index used to rewrite every name in the database to raw cids
+     *                here; refusing to write is what makes that impossible.
+     *
+     * A name BORROWED from another record drops that record's own "*": the marker
+     * says "the server wrote this text" and belongs to the record it marks, not
+     * to every record mentioning it. Left in, a watch running an auto-named
+     * routine reads 'Runs "*Valve (Garage) — Off"', marking the wrong thing.
+     */
+    async _label(cid, resolved) {
+        if (resolved && resolved !== cid) return stripAutoName(resolved);
+        if (!(await cidExists(this.App, cid))) return _DELETED_TARGET;
+        throw new Error(`Nothing can name ${cid} yet`);
+    }
+
+    /**
      * The human label for whatever a source or action points at.
      *
      * Targets are stored at attribute depth ("…endpoint.cluster.attribute"), but
@@ -223,21 +262,15 @@ export class AutoName {
 
         const { endpoint_cid, depth } = parseId(cid);
         const resolvable = depth >= 4 ? endpoint_cid : cid;
-        // Groups resolve through cidName to their own record name, which could
-        // itself be auto-marked one day — borrowed names never carry the marker.
-        return stripAutoName(await cidName(this.App, resolvable)) || '?';
+        return this._label(resolvable, await cidName(this.App, resolvable));
     }
 
-    // A name BORROWED from another record drops that record's own "*" before it
-    // is quoted. The marker says "the server wrote this text"; it belongs to the
-    // record it marks, not to every record that mentions it. Left in, a watch
-    // running an auto-named routine reads 'Runs "*Valve - Garage - Off"', which
-    // marks the wrong thing twice over.
+    /** Name of a routine — see _label for what an empty lookup means. */
     async _routineName(routine_cid) {
         if (!routine_cid) return '?';
         const row = await this.App.Database.get(
             `SELECT name FROM routine WHERE routine_cid = ?`, [routine_cid]);
-        return row?.name ? stripAutoName(row.name) : routine_cid;
+        return this._label(routine_cid, row?.name);
     }
 
     /** Name of an alert, or its id when missing. */
@@ -248,11 +281,10 @@ export class AutoName {
         return row?.name ? stripAutoName(row.name) : alert_id;
     }
 
-    /** Name of a mode, or its cid when missing. */
+    /** Name of a mode — see _label for what an empty lookup means. */
     async _modeName(mode_cid) {
         if (!mode_cid) return '?';
-        const name = (await this.App.Mode?.getModeById?.(mode_cid))?.name;
-        return name ? stripAutoName(name) : mode_cid;
+        return this._label(mode_cid, (await this.App.Mode?.getModeById?.(mode_cid))?.name);
     }
 
     // ------------------------------------------------------------------

@@ -18,6 +18,7 @@
 import { ERRORS } from '../../../shared/Shared.js';
 import { log }    from '../../../shared/Utils.js';
 import { CommandError, validateParams, PUBLIC_COMMANDS } from './command/_shared.js';
+import { sweepAfterCommand } from '../storage/CidReferences.js';
 
 import { systemHandlers }        from './command/System.js';
 import { systemConfigHandlers }  from './command/SystemConfig.js';
@@ -197,6 +198,11 @@ export class Commands {
         }
 
         const result = await handler(params, user, token, onProgress);
+
+        // Deleting a group, kit, routine, curve or mode leaves every row that
+        // pointed at it aimed at nothing. Awaited before the name hook below so
+        // dangling flags are already set when names are rebuilt from them.
+        await sweepAfterCommand(this.app, command);
 
         // Auto-generated names quote the names of OTHER records, so a rename
         // anywhere can leave one describing a configuration that no longer
