@@ -788,8 +788,10 @@ header h1 {
 .drawer-item--stack        { flex-direction: column; align-items: flex-start; gap: var(--space-sm); }
 
 /* Behaviors lens: rows that directly act on the subject read bright, while the
-   supporting context rows (nested routines/alerts, invokers) are muted. Scoped
-   to the lens so the app-wide .drawer-item default is untouched.
+   supporting context rows around them are muted — which row that is depends on
+   the lens, not on its depth (in Controls the nested routine is bright and its
+   invoker above is muted). Scoped to the lens so the app-wide .drawer-item
+   default is untouched.
 
    :where() holds the row colour at a DEFAULT rather than an override — it adds
    no specificity, so this selector counts as one class (.behaviors-lens) and any

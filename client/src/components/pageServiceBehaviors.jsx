@@ -19,12 +19,13 @@
 //     nested beneath it (service changes → watch fires → routine runs).
 //
 //   • "Controls" — the subject as a TARGET (inbound edges): everything
-//     that drives it, ROUTINE-ROOTED (invoker(s) → routine → this service). The
-//     routine is what actually touches the service; watches and modes are just
-//     invokers of it, so we pivot on the routine: every invoker that runs the
-//     same routine stacks above it and the routine shows ONCE (a small kind
-//     glyph marks each invoker — schedule/device watch or mode). A routine with
-//     no invoker is run manually or by another routine ("(manual)").
+//     that drives it, INVOKER-ROOTED (invoker → routine(s) → this service), the
+//     same shape as the Watches lens above. A schedule (or mode, or device
+//     watch) that runs three routines over this service is ONE thing the user
+//     set up, so it names itself ONCE and every routine it runs nests beneath
+//     it; a small kind glyph marks the invoker (schedule/device watch or mode).
+//     A routine with no invoker at all is run manually or by another routine and
+//     stands as its own row ("(manual)").
 //
 //     Controls also leads with the subject's brightness time-curve, if it has
 //     one. A curve drives the service on a clock with no watch and no routine in
@@ -232,30 +233,33 @@ export default function ServiceBehaviorsPage({
     const scheduleAddCandidates = watches.filter(tg =>
         watchFireMode(tg) === 'schedule' && subjectRoutinesOf(watchRoutineCids(tg)).length === 0);
 
-    // ── "Control this" — routine-rooted hierarchy (invoker(s) → routine) ────
-    // Pivot on the ROUTINE (it's what actually touches the service) so several
-    // invokers that run the SAME routine stack together and the routine shows
-    // once. Each block: { routine, invokers:[{kind, record, schedule?}] }; a
-    // block with zero invokers is a DIRECT routine (manual run / Run-Routine).
-    const controlByRoutine = new Map();
-    const blockFor = (r) => {
-        if (!controlByRoutine.has(r.routine_cid)) controlByRoutine.set(r.routine_cid, { routine: r, invokers: [] });
-        return controlByRoutine.get(r.routine_cid);
+    // ── "Control this" — invoker-rooted hierarchy (invoker → routine(s)) ────
+    // Pivot on the INVOKER so every routine it runs over this subject sits under
+    // the one heading. Pivoting on the routine instead re-listed the same
+    // schedule once per routine it ran, which read as several unrelated things
+    // driving the service when it is one. Each block:
+    // { key, inv:{kind, record, schedule?} | null, routines:[] }; a block with a
+    // null invoker is a DIRECT routine (manual run / Run-Routine).
+    // Names are compared WITHOUT the auto marker — a leading "*" would sort
+    // every auto-named object ahead of the rest.
+    const byName = (a, b) => stripAutoName(a.name).localeCompare(stripAutoName(b.name));
+    const controlBlocks       = [];
+    const invokedRoutineCids  = new Set();
+    const addInvokerBlock = (inv, key, routine_cids) => {
+        const rs = subjectRoutinesOf(routine_cids).sort(byName);
+        if (rs.length === 0) return;
+        for (const r of rs) invokedRoutineCids.add(r.routine_cid);
+        controlBlocks.push({ key, inv, routines: rs });
     };
     for (const tg of watches)
-        for (const r of subjectRoutinesOf(watchRoutineCids(tg)))
-            blockFor(r).invokers.push({ kind: 'watch', record: tg, schedule: watchFireMode(tg) === 'schedule' });
+        addInvokerBlock({ kind: 'watch', record: tg, schedule: watchFireMode(tg) === 'schedule' },
+            `w-${tg.watch_cid}`, watchRoutineCids(tg));
     for (const m of (modes || []))
-        for (const r of subjectRoutinesOf(m.routine_cids))
-            blockFor(r).invokers.push({ kind: 'mode', record: m });
-    for (const r of (routines || []))
-        if (routineHitsSubject(r) && !controlByRoutine.has(r.routine_cid)) blockFor(r);
-    // Invoked blocks first, then direct; alphabetical by routine within each.
-    // Compared WITHOUT the auto marker — a leading "*" would sort every
-    // auto-named routine ahead of the rest.
-    const controlBlocks = [...controlByRoutine.values()].sort((a, b) =>
-        ((b.invokers.length > 0) - (a.invokers.length > 0)) ||
-        stripAutoName(a.routine.name).localeCompare(stripAutoName(b.routine.name)));
+        addInvokerBlock({ kind: 'mode', record: m }, `m-${m.mode_cid ?? m.name}`, m.routine_cids);
+    // Invoked blocks first (alphabetical by invoker), then the direct routines.
+    controlBlocks.sort((a, b) => byName(a.inv.record, b.inv.record));
+    for (const r of (routines || []).filter(r => routineHitsSubject(r) && !invokedRoutineCids.has(r.routine_cid)).sort(byName))
+        controlBlocks.push({ key: `rt-${r.routine_cid}`, inv: null, routines: [r] });
     const controlCount = controlBlocks.length;
 
     // ── Brightness time-curve — the subject's standing controller ────────────
@@ -377,10 +381,15 @@ export default function ServiceBehaviorsPage({
     // Nested routine rows under an invoker. `intent`/`controlTarget` only matter
     // when the routine is opened via its watch row (kept for parity); routines
     // edit through the routine editor directly.
-    const routineChildren = (rs, keyPrefix) => rs.map(r => linkRow(
+    //
+    // `counted` (bright) marks the row that ACTS on the subject, so it depends on
+    // the lens: in Watches the watch reads the subject and its routines are the
+    // downstream consequence (muted), while in Controls the routine is the thing
+    // touching the subject and its invoker is the context (muted).
+    const routineChildren = (rs, keyPrefix, counted = false) => rs.map(r => linkRow(
         `${keyPrefix}-${r.routine_cid}`, r.name,
         () => onOpenRoutineEdit?.(r.routine_cid),
-        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, disabled: r.enabled === 0 },
+        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted, disabled: r.enabled === 0 },
     ));
 
     // Alerts a watch fires — rendered exactly like routine children, but with the
@@ -463,32 +472,30 @@ export default function ServiceBehaviorsPage({
                             curve — that IS something controlling it. */}
                         {controlCount === 0 && !levelCurveCid && emptyHint(t('behaviors.control_none'))}
 
-                        {/* Each block = one routine, with the invoker(s) that run
-                            it stacked above and the routine shown once below. A
-                            block with no invokers is a routine run manually / by
-                            another routine. `.behavior-set` pulls the rows of one
-                            block tight and rules off the next, so two watches over
-                            one routine read as tied to it, not as a flat list. */}
-                        {controlBlocks.map(({ routine, invokers }) => (
-                            <div key={`blk-${routine.routine_cid}`} className="behavior-set">
-                                {invokers.map((inv, i) => inv.kind === 'watch'
-                                    ? linkRow(`inv-${routine.routine_cid}-w-${inv.record.watch_cid}-${i}`, inv.record.name,
+                        {/* Each block = one invoker, named once, with every routine
+                            it runs over this subject nested beneath it. A block
+                            with no invoker is a routine run manually / by another
+                            routine. `.behavior-set` pulls the rows of one block
+                            tight and rules off the next, so a schedule's routines
+                            read as tied to it, not as a flat list. */}
+                        {controlBlocks.map(({ key, inv, routines: rs }) => (
+                            <div key={`blk-${key}`} className="behavior-set">
+                                {inv && (inv.kind === 'watch'
+                                    ? linkRow(`inv-${key}`, inv.record.name,
                                         // A control invoker can be a schedule (program) OR a device-change
                                         // (condition) watch — match the editor intent to the watch's own
                                         // type, not a fixed 'program', so a condition watch (e.g. one whose
                                         // sources were removed) opens Edit Watch, not Edit Schedule.
                                         () => onOpenWatchEdit({ watch: inv.record, presetSource, intent: inv.schedule ? 'program' : 'condition', controlTarget }),
                                         { icon: inv.schedule ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, disabled: inv.record.enabled === 0 })
-                                    : linkRow(`inv-${routine.routine_cid}-m-${inv.record.mode_cid ?? inv.record.name}-${i}`, inv.record.name,
+                                    : linkRow(`inv-${key}`, inv.record.name,
                                         () => onOpenModeEdit?.(inv.record),
                                         { icon: <ModeIcon size={ICON_SIZE_SM} /> }))}
-                                {invokers.length > 0
-                                    ? linkRow(`rt-${routine.routine_cid}`, routine.name,
-                                        () => onOpenRoutineEdit?.(routine.routine_cid),
-                                        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted: true, disabled: routine.enabled === 0 })
-                                    : linkRow(`rt-${routine.routine_cid}`, routine.name,
-                                        () => onOpenRoutineEdit?.(routine.routine_cid),
-                                        { icon: <RunIcon size={ICON_SIZE_SM} />, suffix: t('behaviors.manual'), counted: true, disabled: routine.enabled === 0 })}
+                                {inv
+                                    ? routineChildren(rs, `blk-${key}`, true)
+                                    : linkRow(`rt-${rs[0].routine_cid}`, rs[0].name,
+                                        () => onOpenRoutineEdit?.(rs[0].routine_cid),
+                                        { icon: <RunIcon size={ICON_SIZE_SM} />, suffix: t('behaviors.manual'), counted: true, disabled: rs[0].enabled === 0 })}
                             </div>
                         ))}
                     </CollapseCard>
