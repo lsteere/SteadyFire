@@ -449,7 +449,7 @@
   "behaviors.control_curve_change": "Change or remove the brightness curve",
   "behaviors.control_curve_desc": "Ramp brightness through the day on a clock — no watch or routine needed.",
   "behaviors.via_group": "(via {name})",
-  "behaviors.manual": "(manual)",
+  "behaviors.manual": "Manual only",
   "alerts.none": "No alerts configured.",
   "alerts.delete_title": "Delete Alert?",
   "alerts.delete_q1": "Delete ",

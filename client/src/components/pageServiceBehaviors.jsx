@@ -24,8 +24,9 @@
 //     watch) that runs three routines over this service is ONE thing the user
 //     set up, so it names itself ONCE and every routine it runs nests beneath
 //     it; a small kind glyph marks the invoker (schedule/device watch or mode).
-//     A routine with no invoker at all is run manually or by another routine and
-//     stands as its own row ("(manual)").
+//     Routines nothing here invokes are run by hand (or by another routine), so
+//     they nest under a "Manual only" heading — by-hand is an execution method
+//     like the rest, and it appears only when nothing else executes them.
 //
 //     Controls also leads with the subject's brightness time-curve, if it has
 //     one. A curve drives the service on a clock with no watch and no routine in
@@ -71,14 +72,13 @@ import {
     routineControlsEndpoint,
     routineControlsGroup,
     pickLevelAttr,
-    CARD_TAG_STYLE,
 } from '../utils/helpers.js';
 import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import CurvePicker   from './_curvePicker.jsx';
 import OverrideCard  from './_overrideCard.jsx';
-import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, RunIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useUser }   from '../context/UserContext.js';
@@ -238,8 +238,11 @@ export default function ServiceBehaviorsPage({
     // the one heading. Pivoting on the routine instead re-listed the same
     // schedule once per routine it ran, which read as several unrelated things
     // driving the service when it is one. Each block:
-    // { key, inv:{kind, record, schedule?} | null, routines:[] }; a block with a
-    // null invoker is a DIRECT routine (manual run / Run-Routine).
+    // { key, inv:{kind, record?, schedule?}, routines:[] }. Routines nothing here
+    // invokes are run BY HAND (or by another routine), which is itself an
+    // execution method — so they gather under one 'manual' invoker heading rather
+    // than standing as bare tagged rows. Manual is listed only when it applies:
+    // a routine reached by a schedule/watch/mode appears under that instead.
     // Names are compared WITHOUT the auto marker — a leading "*" would sort
     // every auto-named object ahead of the rest.
     const byName = (a, b) => stripAutoName(a.name).localeCompare(stripAutoName(b.name));
@@ -256,10 +259,12 @@ export default function ServiceBehaviorsPage({
             `w-${tg.watch_cid}`, watchRoutineCids(tg));
     for (const m of (modes || []))
         addInvokerBlock({ kind: 'mode', record: m }, `m-${m.mode_cid ?? m.name}`, m.routine_cids);
-    // Invoked blocks first (alphabetical by invoker), then the direct routines.
+    // Invoked blocks first (alphabetical by invoker), then the manual block last.
     controlBlocks.sort((a, b) => byName(a.inv.record, b.inv.record));
-    for (const r of (routines || []).filter(r => routineHitsSubject(r) && !invokedRoutineCids.has(r.routine_cid)).sort(byName))
-        controlBlocks.push({ key: `rt-${r.routine_cid}`, inv: null, routines: [r] });
+    const manualRoutines = (routines || [])
+        .filter(r => routineHitsSubject(r) && !invokedRoutineCids.has(r.routine_cid)).sort(byName);
+    if (manualRoutines.length > 0)
+        controlBlocks.push({ key: 'manual', inv: { kind: 'manual' }, routines: manualRoutines });
     const controlCount = controlBlocks.length;
 
     // ── Brightness time-curve — the subject's standing controller ────────────
@@ -350,23 +355,38 @@ export default function ServiceBehaviorsPage({
 
     // ── Render helpers — names that link to the object's own edit page ───────
     // A tappable name row; `icon` is a leading kind glyph, `prefix` the ↳
-    // connector that marks a child row, `suffix` a muted trailing tag.
+    // connector that marks a child row. Pass a null `onClick` for a row with
+    // nothing to open (the Manual invoker heading): it renders the identical row,
+    // minus the tap, so an execution method without an editor still reads as the
+    // same kind of heading as the ones that have one.
+    //
+    // `counted` is the row's ONLY colour control: it picks the row's tint and the
+    // glyphs inherit it (see .behaviors-lens in index.css). Nothing in here names
+    // a colour of its own — a per-glyph .dim used to, which quietly beat the tint
+    // and left every counted row bright-text/dim-icon.
     //
     // `disabled` marks a row whose object is switched off. This is a reverse
     // index of live wiring, so a disabled watch/routine/alert sitting here
-    // silently reading as working is the whole problem — it gets a "Disabled"
-    // pill in words (the same neutral tag pill the cards use), never colour
-    // alone. Every row kind on this page funnels through here, so watches,
-    // their nested routines and alerts, and mode invokers all show it.
-    function linkRow(key, label, onClick, { icon = null, prefix = null, suffix = null, counted = false, disabled = false } = {}) {
+    // silently reading as working is the whole problem — it gets the pause glyph
+    // the rest of the app already uses for "switched off" (the swipe gutter, the
+    // editor banner and its Disable control), with the word on the tooltip. It
+    // deliberately does not touch the row's colour: that is `counted`'s single
+    // decision, and a second opinion here muted the name of a row the lens had
+    // just called bright. Every row kind on this page funnels through here, so
+    // watches, their nested routines and alerts, and mode invokers all show it.
+    function linkRow(key, label, onClick, { icon = null, prefix = null, counted = false, disabled = false } = {}) {
+        const Row = onClick ? 'button' : 'div';
         return (
-            <button key={key} className={`drawer-item${counted ? ' drawer-item--counted' : ''}`} onClick={onClick}>
-                {prefix && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{prefix}</span>}
-                {icon   && <span className="dim" style={{ flexShrink: 0, display: 'inline-flex' }}>{icon}</span>}
-                <span className={disabled ? 'dim' : undefined} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
-                {disabled && <span className="shrink-0 ml-xs" style={CARD_TAG_STYLE}>{t('editcard.disabled')}</span>}
-                {suffix && <span className="dim shrink-0 ml-xs">{suffix}</span>}
-            </button>
+            <Row key={key} className={`drawer-item${counted ? ' drawer-item--counted' : ''}`} onClick={onClick ?? undefined}>
+                {prefix && <span className="row-inline shrink-0">{prefix}</span>}
+                {icon   && <span className="row-inline shrink-0">{icon}</span>}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+                {disabled && (
+                    <span className="row-inline shrink-0 ml-xs" title={t('editcard.disabled')}>
+                        <PauseIcon size={ICON_SIZE_SM} />
+                    </span>
+                )}
+            </Row>
         );
     }
     const emptyHint = (msg) => (
@@ -391,6 +411,30 @@ export default function ServiceBehaviorsPage({
         () => onOpenRoutineEdit?.(r.routine_cid),
         { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted, disabled: r.enabled === 0 },
     ));
+
+    // The heading row of one Controls block: the EXECUTION METHOD that runs the
+    // routines nested under it. Every kind resolves here — schedule, device watch,
+    // mode, and by-hand — so they are one row rendered one way, differing only in
+    // glyph, name and what the name opens. Manual has no object behind it (a null
+    // onClick), which is the only thing that sets it apart.
+    const invokerRow = (inv, key) => {
+        const props = inv.kind === 'watch'
+            // A control invoker can be a schedule (program) OR a device-change
+            // (condition) watch — match the editor intent to the watch's own type,
+            // not a fixed 'program', so a condition watch (e.g. one whose sources
+            // were removed) opens Edit Watch, not Edit Schedule.
+            ? { label: inv.record.name,
+                icon:  inv.schedule ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />,
+                onClick: () => onOpenWatchEdit({ watch: inv.record, presetSource, intent: inv.schedule ? 'program' : 'condition', controlTarget }),
+                disabled: inv.record.enabled === 0 }
+            : inv.kind === 'mode'
+            ? { label: inv.record.name,
+                icon:  <ModeIcon size={ICON_SIZE_SM} />,
+                onClick: () => onOpenModeEdit?.(inv.record) }
+            : { label: t('behaviors.manual'), icon: <RunIcon size={ICON_SIZE_SM} />, onClick: null };
+        return linkRow(`inv-${key}`, props.label, props.onClick,
+            { icon: props.icon, disabled: !!props.disabled });
+    };
 
     // Alerts a watch fires — rendered exactly like routine children, but with the
     // alert glyph and routed to the alert editor.
@@ -472,30 +516,16 @@ export default function ServiceBehaviorsPage({
                             curve — that IS something controlling it. */}
                         {controlCount === 0 && !levelCurveCid && emptyHint(t('behaviors.control_none'))}
 
-                        {/* Each block = one invoker, named once, with every routine
-                            it runs over this subject nested beneath it. A block
-                            with no invoker is a routine run manually / by another
-                            routine. `.behavior-set` pulls the rows of one block
-                            tight and rules off the next, so a schedule's routines
-                            read as tied to it, not as a flat list. */}
+                        {/* Each block = one execution method, named once, with every
+                            routine it runs over this subject nested beneath it —
+                            "Manual only" included, since being run by hand is how
+                            those routines execute. `.behavior-set` pulls the rows of
+                            one block tight and rules off the next, so a schedule's
+                            routines read as tied to it, not as a flat list. */}
                         {controlBlocks.map(({ key, inv, routines: rs }) => (
                             <div key={`blk-${key}`} className="behavior-set">
-                                {inv && (inv.kind === 'watch'
-                                    ? linkRow(`inv-${key}`, inv.record.name,
-                                        // A control invoker can be a schedule (program) OR a device-change
-                                        // (condition) watch — match the editor intent to the watch's own
-                                        // type, not a fixed 'program', so a condition watch (e.g. one whose
-                                        // sources were removed) opens Edit Watch, not Edit Schedule.
-                                        () => onOpenWatchEdit({ watch: inv.record, presetSource, intent: inv.schedule ? 'program' : 'condition', controlTarget }),
-                                        { icon: inv.schedule ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, disabled: inv.record.enabled === 0 })
-                                    : linkRow(`inv-${key}`, inv.record.name,
-                                        () => onOpenModeEdit?.(inv.record),
-                                        { icon: <ModeIcon size={ICON_SIZE_SM} /> }))}
-                                {inv
-                                    ? routineChildren(rs, `blk-${key}`, true)
-                                    : linkRow(`rt-${rs[0].routine_cid}`, rs[0].name,
-                                        () => onOpenRoutineEdit?.(rs[0].routine_cid),
-                                        { icon: <RunIcon size={ICON_SIZE_SM} />, suffix: t('behaviors.manual'), counted: true, disabled: rs[0].enabled === 0 })}
+                                {invokerRow(inv, key)}
+                                {routineChildren(rs, `blk-${key}`, true)}
                             </div>
                         ))}
                     </CollapseCard>

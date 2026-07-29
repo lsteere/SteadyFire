@@ -418,7 +418,7 @@
   "behaviors.control_routine": "Ejecutar una rutina",
   "behaviors.control_routine_desc": "Crea una rutina que actúe sobre esto directamente.",
   "behaviors.via_group": "(vía {name})",
-  "behaviors.manual": "(manual)",
+  "behaviors.manual": "Solo manual",
 
   "alerts.none": "No hay alertas configuradas.",
   "alerts.delete_title": "¿Eliminar alerta?",

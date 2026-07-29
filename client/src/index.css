@@ -804,9 +804,18 @@ header h1 {
    action, .text-danger, …) wins on its own. Without it, a two-class selector
    silently beat every single-class colour utility and the lens repainted rows
    that had explicitly asked to be otherwise. The alternative — re-listing each
-   utility here — would copy its colour value to a second place. */
+   utility here — would copy its colour value to a second place.
+
+   The ROW owns the tint and its kind glyphs follow it (currentColor) — one
+   declaration decides both halves of a row, muted and counted alike. It used to
+   sit on the counted rule only, with the glyphs separately hard-muted in the
+   markup; that second opinion won, so a counted row read bright text with dim
+   icons and no flag could brighten it. Scoped to .behavior-set — the lens's own
+   rows — so cards that merely sit in this grid (User Override) keep the app-wide
+   glyph default for their chevrons. */
 .behaviors-lens :where(.drawer-item) { color: var(--text-muted); }
-.behaviors-lens .drawer-item--counted { color: var(--text); --icon-color: currentColor; }
+.behaviors-lens .drawer-item--counted { color: var(--text); }
+.behaviors-lens .behavior-set .drawer-item { --icon-color: currentColor; }
 
 /* The lens is a dense reverse index, not a nav menu: rows are pulled tight so a
    SET (the invoker(s) plus the routine/alerts they share) reads as one cluster
