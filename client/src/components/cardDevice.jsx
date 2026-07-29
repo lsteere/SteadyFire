@@ -13,13 +13,14 @@
 //   service = { endpoint_cid, endpoint_type_id, endpoint_type_name, icon_name,
 //               name, sort, primary_attrs: [...] }
 
-import { deviceLabel, serviceLabel, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, formatElapsedSince, locationPathFull, cardActivate } from '../utils/helpers.js';
+import { deviceLabel, serviceLabel, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, locationPathFull, cardActivate } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.jsx';
 import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
 import { CONTROL_REGISTRY }        from './controls/index.js';
 import ServiceCard                 from './_serviceCard.jsx';
+import OfflineLabel                from './_offlineLabel.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function DeviceSummary({ device, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, dragHandle = null, serviceCid = null }) {
@@ -115,11 +116,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                             {deviceLabel(device)}
                         </div>
                         {locationName && <div className="dim font-md text-left">{locationName}</div>}
-                        {!online && (
-                            <span className="primary-value font-md">
-                                Offline{device.offline_since && <span> · {formatElapsedSince(device.offline_since)}</span>}
-                            </span>
-                        )}
+                        {!online && <OfflineLabel since={device.offline_since} />}
                     </div>
                     {/* Badges sit on the header's top row, inline with the favorite,
                         so a wrapping device title can't drag them onto a second line. */}
@@ -276,12 +273,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         {(bridgeStatus || !online) && (
                             <div className="device-values-group mt-0">
                                 {!online
-                                    ? <span className="primary-value font-lg">
-                                          Offline
-                                          {device.offline_since && (
-                                              <span> · {formatElapsedSince(device.offline_since)}</span>
-                                          )}
-                                      </span>
+                                    ? <OfflineLabel since={device.offline_since} />
                                     : <span className="primary-value font-md">{bridgeStatus}</span>
                                 }
                             </div>

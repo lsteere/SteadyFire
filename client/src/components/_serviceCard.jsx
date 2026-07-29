@@ -36,7 +36,7 @@
 //   <ServiceCard … standalone={{ label, locationName, protocol, isThread,
 //       wifiRssi, battery, offlineSince, dragHandle }} />
 
-import { formatElapsedSince, serviceLabel, serviceTimestampLabel, cardActivate } from '../utils/helpers.js';
+import { serviceLabel, serviceTimestampLabel, cardActivate } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -44,6 +44,7 @@ import { PowerIcon, FavoriteButton } from '../utils/Icons.jsx';
 import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
 import { CONTROL_REGISTRY } from './controls/index.js';
 import { useT } from '../context/I18nContext.jsx';
+import OfflineLabel from './_offlineLabel.jsx';
 
 export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelAttr = null, online = true, send, onOpen = null, standalone = null, favorite = null, dragHandle = null }) {
     const { settings } = useUser();
@@ -112,11 +113,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
 
                     {sa && !online ? (
                         <div className="device-values-group mt-0">
-                            {/* Offline that carries no severity is normal — style it
-                                like the muted timestamp line. Only level 1+ stands out. */}
-                            <span className={warns ? 'primary-value font-lg' : 'dim font-md'}>
-                                Offline{sa.offlineSince && <span> · {formatElapsedSince(sa.offlineSince)}</span>}
-                            </span>
+                            <OfflineLabel since={sa.offlineSince} />
                         </div>
                     ) : (levelPct || lastChanged) && (
                         <div className="device-values-group mt-0">

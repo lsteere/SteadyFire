@@ -28,7 +28,6 @@ import {
     supportsOnOffActions,
     IMPORTANCE_LEVELS,
     importanceLevel,
-    formatElapsedSince,
     telemetryChartLabel,
 } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
@@ -50,6 +49,7 @@ import PageHero                     from './_pageHero.jsx';
 import { CONTROL_REGISTRY }           from './controls/index.js';
 import { useT }                      from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns, formatCountdown } from './_activeTimerCard.jsx';
+import OfflineLabel                 from './_offlineLabel.jsx';
 
 // (User Override and its hold indicator moved to the service's behaviors page —
 // a hold suppresses the watches/routines/modes listed there, so it belongs with
@@ -973,14 +973,8 @@ export default function ServiceDetailPage({
                     The favorite now lives in the page header, left of the menu. */}
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-sm) var(--space-md)', flexShrink: 0 }}>
                     {!online && (
-                        <span
-                            className="font-md"
-                            style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}
-                        >
-                            {t('status.offline')}
-                            {device?.offline_since && (
-                                <span className="dim font-sm"> · {formatElapsedSince(device.offline_since)}</span>
-                            )}
+                        <span style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>
+                            <OfflineLabel since={device?.offline_since} />
                         </span>
                     )}
                     <div className="row gap-xs">
