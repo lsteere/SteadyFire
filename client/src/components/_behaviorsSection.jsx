@@ -32,27 +32,26 @@
 import { useState } from 'react';
 import { serviceLabel, subjectBehaviorCounts } from '../utils/helpers.js';
 import CollapseCard from './_collapseCard.jsx';
-import { ChevyRightIcon, WatchIcon, ActionIcon, ICON_SIZE } from '../utils/Icons.jsx';
+import { ChevyRightIcon, WatchIcon, ScheduleIcon, ActionIcon, ICON_SIZE } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-// The two lens counts as icon + amber pill: WatchIcon (watch) = "when this
-// changes" sources, ActionIcon (routine) = routines that control it. A category
-// is shown only when non-zero; both zero renders nothing. Icons carry a title
-// tooltip in lieu of a text label.
-function CountPills({ watches, routines, t }) {
-    if (!watches && !routines) return null;
+// The lens counts as icon + amber pill, each icon naming the KIND of thing
+// counted: WatchIcon = "when this changes" sources, ScheduleIcon = control that
+// a schedule drives, ActionIcon = the remaining routines that control it. A
+// category is shown only when non-zero; all zero renders nothing. Icons carry a
+// title tooltip in lieu of a text label.
+function CountPills({ watches, schedules, routines, t }) {
+    if (!watches && !schedules && !routines) return null;
+    const pill = (icon, count, key) => count > 0 && (
+        <span className="row-inline gap-xs" title={t(key)}>
+            {icon}<span className="dim">=</span><span className="count-badge">{count}</span>
+        </span>
+    );
     return (
         <span className="row-inline gap-md shrink-0">
-            {watches > 0 && (
-                <span className="row-inline gap-xs" title={t('behaviors.count_watches')}>
-                    <WatchIcon size={ICON_SIZE} /><span className="dim">=</span><span className="count-badge">{watches}</span>
-                </span>
-            )}
-            {routines > 0 && (
-                <span className="row-inline gap-xs" title={t('behaviors.count_routines')}>
-                    <ActionIcon size={ICON_SIZE} /><span className="dim">=</span><span className="count-badge">{routines}</span>
-                </span>
-            )}
+            {pill(<WatchIcon    size={ICON_SIZE} />, watches,   'behaviors.count_watches')}
+            {pill(<ScheduleIcon size={ICON_SIZE} />, schedules, 'behaviors.count_schedules')}
+            {pill(<ActionIcon   size={ICON_SIZE} />, routines,  'behaviors.count_routines')}
         </span>
     );
 }

@@ -229,13 +229,17 @@ export function watchControlsGroup(watch, cluster_group_cid, routineMap) {
 
 // Behavior counts for a SUBJECT — the SINGLE source of truth shared by the
 // device-page Behaviors card and the behaviors page (pageServiceBehaviors), so
-// the two can never drift. Returns the two lens counts as distinct object kinds:
-//   watches  — watches with this subject as a SOURCE (the "When changes" lens);
-//              a service also inherits source-watches on groups it belongs to.
-//   routines — distinct routines that CONTROL this subject (the "Control" lens);
-//              every subject-acting routine counts once, however it's invoked.
-// The two count different objects in opposite directions, so nothing is double-
-// counted between them.
+// the two can never drift. Returns the lens counts as distinct object kinds:
+//   watches   — watches with this subject as a SOURCE (the "When changes" lens);
+//               a service also inherits source-watches on groups it belongs to.
+//   schedules — of the routines that CONTROL this subject, those a schedule
+//               watch runs: what drives the service there is the CLOCK, so it
+//               reports as a schedule rather than as a bare routine.
+//   routines  — the rest of the controlling routines (mode, device-change watch,
+//               manual / run-by-another-routine).
+// Every controlling routine lands in exactly ONE of the last two, so together
+// they still total the "Control" lens; and that lens counts the opposite
+// direction from `watches`, so nothing is double-counted between them.
 //   subject — { endpoint_cid } | { endpoint_cids:[...] } for a service (set), or
 //             { cluster_group_cid } for a group.
 export function subjectBehaviorCounts(subject, { watches = [], routines = [], groups = [] } = {}) {
@@ -257,7 +261,19 @@ export function subjectBehaviorCounts(subject, { watches = [], routines = [], gr
         ? routineControlsGroup(r, groupCid)
         : routineControlsEndpoint(r, epCids, groups);
 
-    return { watches: watchCount, routines: (routines || []).filter(hitsSubject).length };
+    // Split the controlling routines by their INVOKER: one run by a schedule
+    // watch is the clock driving this service, and the Controls lens already
+    // heads it with the schedule, so the card must say schedule too.
+    const scheduledCids = new Set((watches || [])
+        .filter(tg => watchFireMode(tg) === 'schedule')
+        .flatMap(watchRoutineCids));
+    const controlling = (routines || []).filter(hitsSubject);
+
+    return {
+        watches:   watchCount,
+        schedules: controlling.filter(r =>  scheduledCids.has(r.routine_cid)).length,
+        routines:  controlling.filter(r => !scheduledCids.has(r.routine_cid)).length,
+    };
 }
 
 // "Also affected by" for a MODE: does any routine it runs on select/deselect
