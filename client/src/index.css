@@ -2154,8 +2154,14 @@ textarea:focus { border-color: var(--accent); }
 
 /* ── Active tab — accent colour/underline/weight applied to the selected tab
    button. The .tab base layout stays per-component (the tab widgets differ);
-   only this active modifier was identical everywhere. ── */
-.tab-active {
+   only this active modifier was identical everywhere.
+
+   The doubled selector is deliberate. Each component's `.tab` base rule lives in
+   a CSS-module chunk the browser loads AFTER this stylesheet, so at equal
+   (single-class) specificity that base wins the tie on source order and the
+   current tab renders muted with no underline. Doubling lifts this modifier
+   above any single-class base, whatever the load order. ── */
+.tab-active.tab-active {
     color: var(--accent);
     border-bottom-color: var(--accent);
     font-weight: var(--font-weight-semibold);

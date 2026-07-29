@@ -15,9 +15,16 @@
     flex-shrink: 0;
 }
 
-.iconBtn:hover {
+.iconBtn:hover:not(:disabled) {
     color: var(--text);
     background: var(--surface2);
+}
+
+/* Same treatment .btn:disabled gives every other button in the app. */
+.iconBtn:disabled {
+    color: var(--text-muted);
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 /* Location Row */
@@ -73,7 +80,9 @@
     flex-shrink: 0;
     font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
-    color: var(--text);
+    /* Muted: the label only names the strip — the service tabs beside it are the
+       subject and carry the contrast. */
+    color: var(--text-muted);
 }
 
 .siblingTabs {

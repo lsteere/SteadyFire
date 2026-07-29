@@ -819,9 +819,14 @@ export default function ServiceDetailPage({
                     style={{ cursor: canRun(user, COMMANDS.DEVICE_UPDATE) ? 'pointer' : 'default' }}
                     onClick={canRun(user, COMMANDS.DEVICE_UPDATE) ? () => setLocationSheetOpen(true) : undefined}
                 >
-                    {online && hasIdentify ? (
+                    {/* Identify needs the device on the air, so offline the button
+                        renders disabled rather than silently doing nothing. The row
+                        itself stays tappable — reassigning a location is a local
+                        record change and works offline. */}
+                    {hasIdentify ? (
                         <button
                             className="btn btn-icon"
+                            disabled={!online}
                             title={identifying ? t('detail.identifying', { secs: identifySecs }) : t('detail.identify')}
                             style={{ color: identifying ? 'var(--accent)' : undefined }}
                             onPointerDown={e => e.stopPropagation()}
@@ -979,10 +984,14 @@ export default function ServiceDetailPage({
                         </span>
                     )}
                     <div className="row gap-xs">
-                        {/* Timer — opens the timer sheet; accent + countdown when one is set. */}
+                        {/* Timer — opens the timer sheet; accent + countdown when one is set.
+                            A timer fires a command at the device, so offline it can't
+                            do its job and the button is disabled. An already-running
+                            timer stays cancellable from the Active Timers card below. */}
                         {!isGroup && targetClusterCid && canRun(user, COMMANDS.TIMER_SET) && (
                             <button
                                 className={styles.iconBtn}
+                                disabled={!online}
                                 title={t('detail.timer')}
                                 style={{ color: adhocTimer ? 'var(--accent)' : undefined, background: 'transparent', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' }}
                                 onClick={() => { setTimerError(null); setTimerPanelOpen(true); }}
