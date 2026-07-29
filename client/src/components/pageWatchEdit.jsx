@@ -180,8 +180,9 @@ export default function WatchEditPage({
     onConsumeNewRoutine, onConsumeNewAlert,
     // Tapping a linked routine row in the Run list opens its editor.
     onOpenRoutine,
-    // Mode picker "＋ New mode…" flow (from App).
-    onCreateMode, newModeId, onConsumeNewMode,
+    // Mode picker "＋ New mode…" flow (from App). onOpenMode makes a listed mode
+    // row tappable, the same way onOpenRoutine does for a Run row.
+    onCreateMode, onOpenMode, newModeId, onConsumeNewMode,
     // Schedule modifier picker "＋ New schedule…" flow (from App).
     onCreateSchedule, newScheduleId, onConsumeNewSchedule,
 }) {
@@ -1499,6 +1500,7 @@ export default function WatchEditPage({
                             alerts={alerts}
                             onCreateRoutine={onCreateRoutine}
                             onCreateAlert={onCreateAlert}
+                            onOpenRoutine={onOpenRoutine}
                             newRoutineId={newRoutineId}
                             newAlertId={newAlertId}
                             onConsumeNewRoutine={onConsumeNewRoutine}
@@ -1639,7 +1641,12 @@ export default function WatchEditPage({
                                 <div key={cid}>
                                     <SwipeRow className="item-row item-row--compact" onDelete={() => toggleMode(cid)}>
                                         <div className="item-header">
-                                            <span className="font-md row-inline gap-sm">
+                                            {/* The name opens the mode's own editor — the same
+                                                stance as a Run row opening its routine. A mode
+                                                resolved by cid alone (deleted) has nothing to
+                                                open, so it stays inert. */}
+                                            <span className={`font-md row-inline gap-sm${mode && onOpenMode ? ' pointer' : ''}`}
+                                                onClick={mode && onOpenMode ? () => onOpenMode(mode) : undefined}>
                                                 <ModeGlyph mode={mode} />{mode?.name ?? cid}
                                             </span>
                                         </div>

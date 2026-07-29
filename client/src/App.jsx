@@ -1476,6 +1476,7 @@ export default function App() {
                         onCreateRoutine={() => openRoutineEdit(null, { hideWatches: true, presetTarget: d.controlTarget ?? null })}
                         onOpenRoutine={(routine_cid) => openRoutineEdit(routine_cid, { hideWatches: true })}
                         onCreateMode={() => openModeEdit()}
+                        onOpenMode={openModeEdit}
                         newModeId={lastCreatedModeId}
                         onConsumeNewMode={() => setLastCreatedModeId(null)}
                         onCreateSchedule={() => openScheduleEdit()}

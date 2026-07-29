@@ -4,12 +4,13 @@
 // ============================================================================
 // _programGrid.jsx
 // ============================================================================
-// The "program" presentation of a schedule watch: a list of Time → Run rows.
-// Each row is one schedule SOURCE — it fires on a clock moment (fixed time /
-// sunrise / sunset ± offset, optionally limited to certain days) and runs its
-// OWN routine/alert list (the per-source run that overrides the watch default).
-// The thermostat driver: row reads "6:00 → Morning (68°)" because that routine
-// sets the setpoint.
+// The "program" presentation of a schedule watch: a list of time-frames, each
+// with the routines/alerts it runs nested beneath it. Each row is one schedule
+// SOURCE — it fires on a clock moment (fixed time / sunrise / sunset ± offset,
+// optionally limited to certain days) and runs its OWN routine/alert list (the
+// per-source run that overrides the watch default). The thermostat driver: the
+// row reads "6:00 · every day" with "↳ Morning (68°)" under it, because that
+// routine sets the setpoint.
 //
 // A named reusable Schedule is deliberately NOT a firing option here: a Schedule
 // is a window/predicate (a blocker), used only to GATE a device-change watch, not
@@ -35,7 +36,7 @@ import { TimeSpecField, DayChips, specLabel, specValid, DAY_LABELS,
 import RoutineList    from './_routineList.jsx';
 import SwipeRow  from './_swipeRow.jsx';
 import BottomSheet    from './_bottomSheet.jsx';
-import { AddIcon }    from '../utils/Icons.jsx';
+import { AddIcon, ActionIcon, AlertIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useUser }    from '../context/UserContext.js';
 import { useT }       from '../context/I18nContext.jsx';
 
@@ -71,6 +72,9 @@ export default function ProgramGrid({
     holidayNames = [],
     routines = [], alerts = [],
     onCreateRoutine, onCreateAlert, newRoutineId, newAlertId, onConsumeNewRoutine, onConsumeNewAlert,
+    // Tapping a routine — nested under a time-frame, or in a row's Run list —
+    // opens that routine's editor. Receives the routine_cid.
+    onOpenRoutine,
     // One-tap quick actions for the program's target service (see RoutineList).
     quickActions = [], onQuickAction,
 }) {
@@ -95,10 +99,6 @@ export default function ProgramGrid({
 
     function timeSummary(row) {
         return specValid(row.spec) ? specLabel(row.spec, settings, t) : t('program.pick_time');
-    }
-    function runSummary(row) {
-        if (!row.run?.length) return t('program.no_run');
-        return row.run.map(a => a.name || '?').join(', ');
     }
     // What gates this row's days, for the collapsed summary. A special date
     // replaces the weekday set, so it is reported instead of it — never both.
@@ -146,10 +146,46 @@ export default function ProgramGrid({
                                 <span className="font-md flex-1 pointer"
                                     onClick={() => setExpandedKey(open ? null : row._key)}>
                                     <span className="fw-semibold text-accent">{timeSummary(row)}</span>
-                                    {' → '}{runSummary(row)}
                                     {daysSummary(row) && <span className="font-sm dim"> · {daysSummary(row)}</span>}
                                 </span>
                             </div>
+
+                            {/* What this time-frame runs, nested BENEATH it with the
+                                ↳ connector the Behaviors "Controls" lens uses, so the
+                                run reads as a consequence of the time rather than as
+                                a second thing on the same line. Inside the row, so the
+                                divider falls below the whole cluster and the routines
+                                read as tied to the time above them. Hidden while the
+                                row is open — the drawer's Run list is the editable
+                                copy, and both at once would list each routine twice. */}
+                            {!open && (row.run?.length
+                                ? row.run.map((a, i) => {
+                                    // A routine name opens the ROUTINE editor — it is the thing
+                                    // named, and the time-frame it hangs under is already open
+                                    // in front of the user. Alerts have no editor reachable
+                                    // from here, so they fall back to expanding the row.
+                                    const isAlert = (a.kind ?? 'routine') === 'alert';
+                                    const openIt  = !isAlert && onOpenRoutine
+                                        ? () => onOpenRoutine(a.routine_cid)
+                                        : () => setExpandedKey(row._key);
+                                    return (
+                                        <div key={a._key ?? `${row._key}-run-${i}`}
+                                            className="row-inline pl-md pointer" onClick={openIt}>
+                                            <CornerDownRightIcon size={ICON_SIZE_SM} className="shrink-0" />
+                                            {isAlert
+                                                ? <AlertIcon  size={ICON_SIZE_SM} className="shrink-0" />
+                                                : <ActionIcon size={ICON_SIZE_SM} className="shrink-0" />}
+                                            <span className="font-md grow ellipsis">{a.name || '?'}</span>
+                                        </div>
+                                    );
+                                })
+                                : (
+                                    <div className="row-inline pl-md pointer"
+                                        onClick={() => setExpandedKey(row._key)}>
+                                        <CornerDownRightIcon size={ICON_SIZE_SM} className="shrink-0" />
+                                        <span className="font-md dim">{t('program.no_run')}</span>
+                                    </div>
+                                ))}
                         </SwipeRow>
 
                         <div className={`drawer--inline${open ? ' open' : ''}`}>
@@ -218,6 +254,7 @@ export default function ProgramGrid({
                                             active={active}
                                             onCreateRoutine={onCreateRoutine}
                                             onCreateAlert={onCreateAlert}
+                                            onOpenRoutine={onOpenRoutine}
                                             newRoutineId={newRoutineId}
                                             newAlertId={newAlertId}
                                             onConsumeNewRoutine={onConsumeNewRoutine}

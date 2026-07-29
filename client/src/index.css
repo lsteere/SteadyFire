@@ -440,6 +440,11 @@
 .shrink-0 { flex-shrink: 0; }
 .w-full   { width: 100%; }
 .pointer  { cursor: pointer; }
+/* Clip a too-long single-line label with an ellipsis instead of letting it run
+   past its container. Pair with .grow/.min-w-0 when the cell is a flex child;
+   .ws-normal (late overrides, near the end of the file) opts one back into
+   wrapping. */
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* .ws-normal lives with the late overrides near the end of this file — see the
    note there for why it cannot be declared here. */
 

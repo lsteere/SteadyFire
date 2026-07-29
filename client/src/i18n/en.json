@@ -585,7 +585,7 @@
   "watchedit.fire_change": "Fire the moment it changes to {value}",
   "watchedit.fire_hold": "Fire after it stays {value} for a period of time",
   "watchedit.stays_badge": "(for {dur})",
-  "program.label": "Schedule",
+  "program.label": "Time-Frame",
   "program.add_time": "Add a time",
   "program.empty": "No times yet — add one to build the schedule.",
   "program.fires_at": "Fires at",
