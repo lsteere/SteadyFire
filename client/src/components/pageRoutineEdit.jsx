@@ -20,7 +20,7 @@
 //   onClose()        — dismiss the page (pop the nav stack)
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
-import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
@@ -186,9 +186,9 @@ export default function RoutineEditPage({
     // Representative service icon per group, read from the synthetic is_group
     // device DEVICE_GET_ALL emits alongside real devices. Shared by the action
     // picker and the Fired-by watch icons.
-    const groupIconByCid = new Map((devices || []).filter(d => d.is_group).map(d => [d.device_cid, d.services?.[0]?.icon_name ?? null]));
-    // Service-type icon per endpoint — resolves a watch source's device image.
-    const serviceIconByEp = new Map((devices || []).flatMap(d => (d.services || []).map(s => [s.endpoint_cid, s.icon_name ?? null])));
+    const groupImageByCid = new Map((devices || []).filter(d => d.is_group).map(d => [d.device_cid, serviceImageKey(d.services?.[0])]));
+    // Resolved service image per endpoint — resolves a watch source's device image.
+    const serviceImageByEp = new Map((devices || []).flatMap(d => (d.services || []).map(s => [s.endpoint_cid, serviceImageKey(s)])));
 
     // Flat action-target list: ONE entry per commandable SERVICE (labelled
     // "Service (Location)" via the shared resolver) plus each commandable group.
@@ -207,12 +207,12 @@ export default function RoutineEditPage({
                 if (!commandableEpCids.has(s.endpoint_cid)) continue;
                 // Picklist rows show the full location path (not the minimal suffix).
                 const { label, location } = labelService(s, d, { fullPath: true });
-                out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location, icon_name: s.icon_name ?? null });
+                out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location, image_key: serviceImageKey(s) });
             }
         }
         for (const g of (groups || [])) {
             if (!g.has_commands) continue;
-            out.push({ is_group: true, cluster_group_cid: g.cluster_group_cid, name: g.name, icon_name: groupIconByCid.get(g.cluster_group_cid) ?? null });
+            out.push({ is_group: true, cluster_group_cid: g.cluster_group_cid, name: g.name, image_key: groupImageByCid.get(g.cluster_group_cid) ?? null });
         }
         return out.sort(byDeviceName);
     })();
@@ -1010,7 +1010,7 @@ export default function RoutineEditPage({
                         {(() => {
                             if (pickerGroupCid) {
                                 const g = (routineSources || []).find(d => d.cluster_group_cid === pickerGroupCid);
-                                return <ServiceOptionLabel icon_name={g?.icon_name} isGroup
+                                return <ServiceOptionLabel image_key={g?.image_key} isGroup
                                     label={g?.name ?? (groups || []).find(x => x.cluster_group_cid === pickerGroupCid)?.name ?? pickerGroupCid} />;
                             }
                             if (pickerEpCid || pickerNodeCid) {
@@ -1019,7 +1019,7 @@ export default function RoutineEditPage({
                                 // action summaries keep the minimal suffix); icon from the flat
                                 // service entry.
                                 const svc = (routineSources || []).find(x => x.endpoint_cid === pickerEpCid);
-                                return <ServiceOptionLabel icon_name={svc?.icon_name}
+                                return <ServiceOptionLabel image_key={svc?.image_key}
                                     label={pickerEpCid ? fromCid(pickerEpCid, { fullPath: true }).qualified : pickerNodeCid} />;
                             }
                             return <span className="sheet-trigger-placeholder">{t('routineedit.select_device_group')}</span>;
@@ -1393,7 +1393,7 @@ export default function RoutineEditPage({
                                                 <div className="item-header">
                                                     <span className={`font-md row-inline gap-sm${watch ? ' pointer' : ''}`}
                                                         onClick={watch ? () => onOpenWatchEdit?.({ watch }) : undefined}>
-                                                        {getWatchIcon(watch, groupIconByCid, serviceIconByEp)}{watch?.name ?? cid}
+                                                        {getWatchIcon(watch, groupImageByCid, serviceImageByEp)}{watch?.name ?? cid}
                                                     </span>
                                                 </div>
                                             </SwipeRow>
@@ -1534,7 +1534,7 @@ export default function RoutineEditPage({
                 open={watchSheetOpen}
                 title={t('routineedit.run_by_title')}
                 options={[
-                    ...watches.map(tr => ({ value: tr.watch_cid, label: tr.name || tr.watch_cid, icon: getWatchIcon(tr, groupIconByCid, serviceIconByEp) })),
+                    ...watches.map(tr => ({ value: tr.watch_cid, label: tr.name || tr.watch_cid, icon: getWatchIcon(tr, groupImageByCid, serviceImageByEp) })),
                     ...newItemOption(ADD_WATCH, t('noun.watch'), !!onCreateWatch),
                 ]}
                 multiSelect

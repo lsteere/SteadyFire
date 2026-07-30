@@ -37,7 +37,7 @@ import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/S
 import { parseId, baseCid, splitAttrSuffix, withAttrSuffix } from '../../../shared/cid.js';
 import { nodeCidOf, brokenCauseCids, watchFireMode, routinesControlEndpoint, qualifyLabel, findAtomicCommandRoutine } from '../utils/helpers.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
-import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
 import Page                from './_page.jsx';
 import NameInput           from './_nameInput.jsx';
@@ -494,7 +494,7 @@ export default function WatchEditPage({
                 if (!watchableEpCids.has(s.endpoint_cid)) continue;
                 // Picklist rows show the full location path (not the minimal suffix).
                 const { label, location } = labelService(s, d, { fullPath: true });
-                out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location, icon_name: s.icon_name ?? null });
+                out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location, image_key: serviceImageKey(s) });
             }
         }
         return out;
@@ -829,13 +829,13 @@ export default function WatchEditPage({
         if (source.target_type === 'group') {
             const group_cid = baseCid(source.target_cid);
             return deviceOrGroupOption({ is_group: true, cluster_group_cid: group_cid, name: '',
-                icon_name: groupIconByCid.get(group_cid) ?? null }).icon;
+                image_key: groupImageByCid.get(group_cid) ?? null }).icon;
         }
         // target_cid is attribute-level — trim to the endpoint to find the service.
         const { endpoint_cid } = parseId(source.target_cid);
         const svc = watchServices.find(s => s.endpoint_cid === endpoint_cid);
         return deviceOrGroupOption({ endpoint_cid, name: '',
-            icon_name: svc?.icon_name ?? null }).icon;
+            image_key: svc?.image_key ?? null }).icon;
     }
 
     // ── Save-as-group (decision #16, Approach A) ──────────────────────────────
@@ -980,10 +980,10 @@ export default function WatchEditPage({
 
     // Representative service icon per group, read from the synthetic group
     // device (is_group) that DEVICE_GET_ALL emits alongside real devices.
-    const groupIconByCid = new Map(
+    const groupImageByCid = new Map(
         (devices || [])
             .filter(d => d.is_group)
-            .map(d => [d.device_cid, d.services?.[0]?.icon_name ?? null])
+            .map(d => [d.device_cid, serviceImageKey(d.services?.[0])])
     );
 
     const sourceOptions = [
@@ -991,7 +991,7 @@ export default function WatchEditPage({
             is_group:          true,
             cluster_group_cid: g.cluster_group_cid,
             name:              g.name,
-            icon_name:         groupIconByCid.get(g.cluster_group_cid) ?? null,
+            image_key:         groupImageByCid.get(g.cluster_group_cid) ?? null,
         })),
         ...watchServices,
     ].sort(byDeviceName).map(deviceOrGroupOption);
@@ -1264,7 +1264,7 @@ export default function WatchEditPage({
                     <label className="dim">{t('routineedit.device_or_group')}</label>
                     <button className="sheet-trigger" onClick={() => setDeviceSheetOpen(true)}>
                         {sourceType === 'group'
-                            ? <ServiceOptionLabel icon_name={groupIconByCid.get(pickerGroupCid)} isGroup
+                            ? <ServiceOptionLabel image_key={groupImageByCid.get(pickerGroupCid)} isGroup
                                 label={groups.find(g => g.cluster_group_cid === pickerGroupCid)?.name ?? pickerGroupCid} />
                             : (pickerEpCid || pickerNodeCid)
                                 ? (() => {
@@ -1273,7 +1273,7 @@ export default function WatchEditPage({
                                     // (the compact When rows keep the minimal suffix); icon from
                                     // the flat service entry.
                                     const svc = watchServices.find(x => x.endpoint_cid === pickerEpCid);
-                                    return <ServiceOptionLabel icon_name={svc?.icon_name}
+                                    return <ServiceOptionLabel image_key={svc?.image_key}
                                         label={pickerEpCid ? fromCid(pickerEpCid, { fullPath: true }).qualified : pickerNodeCid} />;
                                 })()
                                 : <span className="sheet-trigger-placeholder">{t('routineedit.select_device_group')}</span>}

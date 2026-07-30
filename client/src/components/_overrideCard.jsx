@@ -47,7 +47,7 @@ import BottomSheet  from './_bottomSheet.jsx';
 import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';
 import { ServiceOptionIcon } from './_deviceComponents.jsx';
 import { formatCountdown }   from './_activeTimerCard.jsx';
-import { ForwardIcon }       from '../utils/Icons.jsx';
+import { ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
@@ -154,7 +154,7 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
                 indicatorByCid.set(s.on_off_cluster_cid, {
                     value: s.on_off_cluster_cid,
                     label: fromCid(s.on_off_cluster_cid, { fullPath: true }).qualified,
-                    icon:  <ServiceOptionIcon icon_name={s.icon_name} />,
+                    icon:  <ServiceOptionIcon image_key={serviceImageKey(s)} />,
                 });
             }
         }

@@ -42,7 +42,7 @@ import SwipeRow from './_swipeRow.jsx';
 import BehaviorsSection from './_behaviorsSection.jsx';
 import { TelemetrySection } from './_telemetryChart.jsx';
 import EventLogSection from './_eventLogSection.jsx';
-import { AddIcon, DragIcon, SaveIcon, FavoriteButton } from '../utils/Icons.jsx';
+import { AddIcon, DragIcon, SaveIcon, FavoriteButton, serviceImageKey } from '../utils/Icons.jsx';
 import { ServiceOptionIcon } from './_deviceComponents.jsx';
 
 export default function ContainerDetailPage({
@@ -576,7 +576,7 @@ export default function ContainerDetailPage({
                     const label   = fullLoc ? `${name} · ${fullLoc}` : name;
                     // Cold (state 0) device-type image to the left, same picklist
                     // icon the device cards use.
-                    const icon    = <ServiceOptionIcon icon_name={svc?.icon_name} />;
+                    const icon    = <ServiceOptionIcon image_key={serviceImageKey(svc)} />;
                     // Group members are keyed by cluster_cid; kit members by endpoint_cid.
                     return { value: isKit ? c.endpoint_cid : c.cluster_cid, label, icon };
                 })}

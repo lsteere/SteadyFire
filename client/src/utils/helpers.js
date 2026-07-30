@@ -679,20 +679,6 @@ export function serviceLabel(svc) {
         || 'Service';
 }
 
-// endpoint_cid → { name, icon_name } across every device's services. Node-detail
-// endpoints (NODE_GET_DETAILS) carry neither the user-assigned service name nor
-// the icon key; this recovers both from the already-loaded device list so
-// service pickers can show the same name + image as the device cards.
-export function serviceMetaByEndpoint(devices) {
-    const map = new Map();
-    for (const d of (devices || [])) {
-        for (const s of (d.services || [])) {
-            if (s.endpoint_cid) map.set(s.endpoint_cid, { name: s.name ?? null, icon_name: s.icon_name ?? null });
-        }
-    }
-    return map;
-}
-
 /**
  * Pick the primary state attribute from a service's primary_attrs.
  * Prefers the explicit is_primary flag (set when endpoint_type_dict has a

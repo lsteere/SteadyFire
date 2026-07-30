@@ -13,6 +13,7 @@ import Page           from './_page.jsx';
 import BottomSheet    from './_bottomSheet.jsx';
 import CardLocation from './cardLocation.jsx';
 import { ServiceOptionIcon } from './_deviceComponents.jsx';
+import { serviceImageKey } from '../utils/Icons.jsx';
 import { deviceLabel } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -88,7 +89,7 @@ export default function LocationManagerPage({
                 // Surface a device's current home so toggling it on (which pulls
                 // it out of that location) isn't a silent surprise.
                 label: elsewhere ? `${deviceLabel(d)} · ${getFullPath(d.location_id)}` : deviceLabel(d),
-                icon: <ServiceOptionIcon icon_name={d.services?.[0]?.icon_name ?? null} />,
+                icon: <ServiceOptionIcon image_key={serviceImageKey(d.services?.[0])} />,
             };
         })
         .sort((a, b) => a.label.localeCompare(b.label));

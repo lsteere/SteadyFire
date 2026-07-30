@@ -7,7 +7,7 @@
 // Shared device-related components used across multiple pages.
 
 import { useState } from 'react';
-import { getServiceIcon, getEndpointIcon, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, ICON_SIZE_XS } from '../utils/Icons.jsx';
+import { getServiceIcon, getEndpointIcon, serviceImageKey, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
 import { deviceLabel, primaryAttrText, isHotValue, qualifyLabel, pickIdentityAttr } from '../utils/helpers.js';
@@ -17,7 +17,9 @@ import { useUser } from '../context/UserContext.js';
 // deviceOrGroupOption — single source of truth for "Device or Group" picklist
 // option shape used by the watch and routine editors.
 // Input entry (normalised, single shape):
-//   { name, type?, location?, icon_name?, is_group?, cluster_group_cid?, node_cid?, endpoint_cid? }
+//   { name, type?, location?, image_key?, is_group?, cluster_group_cid?, node_cid?, endpoint_cid? }
+// image_key is the RESOLVED service image name from Icons.serviceImageKey — never
+// a bare icon_name, or a service that overrides its image loses the override here.
 // Output: { value, label, icon } consumable by BottomSheet.
 //   • Group  → service image with a GroupIcon corner badge (falls back to plain
 //              GroupIcon), label = name
@@ -38,7 +40,7 @@ export function deviceOrGroupOption(entry) {
             value: entry.cluster_group_cid,
             label: entry.name,
             icon:  <ServiceOptionIcon
-                       icon_name={entry.icon_name}
+                       image_key={entry.image_key}
                        fallback={<GroupIcon />}
                        badge={<GroupIcon size={ICON_SIZE_XS} />}
                    />,
@@ -47,25 +49,27 @@ export function deviceOrGroupOption(entry) {
     return {
         value: entry.endpoint_cid ?? entry.node_cid,
         label: qualifyLabel(entry.name, entry.location),
-        icon:  <ServiceOptionIcon icon_name={entry.icon_name} />,
+        icon:  <ServiceOptionIcon image_key={entry.image_key} />,
     };
 }
 
 // Module-level set so it survives remounts — once an image 404s its URL is
 // remembered and future mounts skip straight to the text fallback. Keyed by the
-// fully-resolved image URL (NOT the bare icon_name): a service type has separate
-// -hot.svg / -cold.svg variants, so keying by icon_name let one missing variant
+// fully-resolved image URL (NOT the bare image key): a service type has separate
+// -hot.svg / -cold.svg variants, so keying by image key let one missing variant
 // poison the other state too (a motion sensor lost its image entirely after a
 // single hot-state 404). Per-URL keying confines the fallback to the variant
 // that's actually missing.
 const _missingIcons = new Set();
 
 // ServiceOptionIcon — small picklist image of a service, mirroring the device
-// card's icon. Falls back to `fallback` when there's no image or it 404s
-// (remembered in _missingIcons so future mounts skip the broken fetch). An
-// optional `badge` is overlaid in the bottom-right corner (used to mark groups).
-export function ServiceOptionIcon({ icon_name, fallback = <DeviceIcon />, badge }) {
-    const src = icon_name ? getEndpointIcon(icon_name, 0) : null;
+// card's icon. `image_key` is the resolved image name (Icons.serviceImageKey),
+// so an overridden service wears its override here too. Falls back to
+// `fallback` when there's no image or it 404s (remembered in _missingIcons so
+// future mounts skip the broken fetch). An optional `badge` is overlaid in the
+// bottom-right corner (used to mark groups).
+export function ServiceOptionIcon({ image_key, fallback = <DeviceIcon />, badge }) {
+    const src = image_key ? getEndpointIcon(image_key, 0) : null;
     const [failed, setFailed] = useState(() => !!src && _missingIcons.has(src));
     if (!src || failed) return fallback;
     return (
@@ -89,11 +93,11 @@ export function ServiceOptionIcon({ icon_name, fallback = <DeviceIcon />, badge 
 // groups) to the left of the selected label. Drop it inside a `sheet-trigger`
 // so the closed picker mirrors the open list. Callers keep their own
 // placeholder branch for the empty state.
-export function ServiceOptionLabel({ icon_name, label, isGroup = false }) {
+export function ServiceOptionLabel({ image_key, label, isGroup = false }) {
     return (
         <span className="row-inline">
             <ServiceOptionIcon
-                icon_name={icon_name}
+                image_key={image_key}
                 fallback={isGroup ? <GroupIcon /> : <DeviceIcon />}
                 badge={isGroup ? <GroupIcon size={ICON_SIZE_XS} /> : undefined}
             />
@@ -106,20 +110,21 @@ export function ServiceOptionLabel({ icon_name, label, isGroup = false }) {
 // Returns: the type image of the watch's first device source (group badge for
 // group sources), or a schedule glyph for time-only watches. Builds through the
 // shared deviceOrGroupOption so row and picker never diverge. Accepts optional
-// serviceIconMap (endpoint_cid → icon_name) to avoid re-deriving from devices.
-export function getWatchIcon(watch, groupIconByCid, serviceIconMap) {
+// serviceImageByEp (endpoint_cid → resolved image key) to avoid re-deriving from
+// devices; both maps hold serviceImageKey values, not bare type keys.
+export function getWatchIcon(watch, groupImageByCid, serviceImageByEp) {
     const src = (watch?.sources || []).find(s => s.target_cid);
     if (!src) return <ScheduleIcon />;
     if (src.target_type === 'group') {
         const group_cid = baseCid(src.target_cid);
         return deviceOrGroupOption({ is_group: true, cluster_group_cid: group_cid, name: '',
-            icon_name: groupIconByCid.get(group_cid) ?? null }).icon;
+            image_key: groupImageByCid.get(group_cid) ?? null }).icon;
     }
     // target_cid is attribute-level — trim to the endpoint to find the service.
     const { endpoint_cid } = parseId(src.target_cid);
-    const icon_name = serviceIconMap ? serviceIconMap.get(endpoint_cid) : null;
+    const image_key = serviceImageByEp ? serviceImageByEp.get(endpoint_cid) : null;
     return deviceOrGroupOption({ endpoint_cid, name: '',
-        icon_name }).icon;
+        image_key }).icon;
 }
 
 export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeight = 45, online, showValue = false }) {
@@ -140,7 +145,7 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
     // URL, so a missing variant only falls back for its own state (see
     // _missingIcons note). The first candidate not known to 404 wins; when all
     // variants are missing we fall through to the text rendering.
-    const candidates = svc.icon_name ? suffixes.map(sfx => getServiceIcon(svc, sfx)) : [];
+    const candidates = serviceImageKey(svc) ? suffixes.map(sfx => getServiceIcon(svc, sfx)) : [];
     const src        = candidates.find(u => !_missingIcons.has(u)) ?? null;
     const showText   = !src;
 

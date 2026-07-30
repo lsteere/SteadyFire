@@ -432,7 +432,8 @@ export function getModeIconChoices() {
 }
 
 // ── Endpoint icons ────────────────────────────────────────────────────────────
-// getEndpointIcon — resolves a variant SVG URL from a raw type key.
+// serviceImageKey — the ONE definition of which image a service wears.
+// getEndpointIcon — resolves a variant SVG URL from a raw image key.
 // getServiceIcon — service-aware entry point: use this at all call sites.
 // iconVariantSuffixes — ordered variant candidates from the identity attribute.
 
@@ -444,11 +445,26 @@ export function getEndpointIcon(typeKey, variant) {
     return new URL(`../../images/service_images/${safeName}-${suffix}.svg`, import.meta.url).href;
 }
 
+/**
+ * The image key a service wears — the only place this is decided.
+ *
+ * The server sends service_image already collapsed from the first two levels
+ * (service.service_image instance override → endpoint_type_dict.service_image
+ * type default); icon_name (the canonical type key) is the final fallback.
+ *
+ * Anything that shows a service image — a card, a picklist row, a collapsed
+ * picker trigger — must go through this, never `svc.icon_name` on its own.
+ * Reading the bare type key is exactly how overrides got lost in picklists.
+ *
+ * @param {object|null} svc - service POJO
+ * @returns {string|null} bare image name (no variant suffix), or null
+ */
+export function serviceImageKey(svc) {
+    return svc?.service_image ?? svc?.icon_name ?? null;
+}
+
 export function getServiceIcon(svc, variant) {
-    // The server sends service_image as the resolved three-level override:
-    // service.service_image (instance) → endpoint_type.service_image (type) → icon_name (fallback)
-    const imageKey = svc?.service_image ?? svc?.icon_name;
-    return getEndpointIcon(imageKey, variant);
+    return getEndpointIcon(serviceImageKey(svc), variant);
 }
 
 /**
