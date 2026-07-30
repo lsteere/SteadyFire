@@ -9,6 +9,10 @@
 // large + bright, identical everywhere. Losing contact with a device is the
 // most important thing a card can say — it never reads as a muted footnote,
 // and severity is carried by the ⚠ badge beside the name, not by this text.
+//
+// A block, because it is a LINE: on a card it is one of the flowing lines that
+// has to clear the floated corner icons (see .card-flow-text), and `clear` has
+// no effect on an inline box.
 
 import { useT } from '../context/I18nContext.jsx';
 import { formatElapsedSince } from '../utils/helpers.js';
@@ -16,9 +20,9 @@ import { formatElapsedSince } from '../utils/helpers.js';
 export default function OfflineLabel({ since }) {
     const { t } = useT();
     return (
-        <span className="font-lg bright">
+        <div className="font-lg bright">
             {t('status.offline')}
             {since && <span> · {formatElapsedSince(since)}</span>}
-        </span>
+        </div>
     );
 }

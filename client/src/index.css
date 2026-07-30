@@ -296,6 +296,12 @@
     --radius-round:     50%;      /* circles */
     --radius-pill:      9999px;   /* fully-rounded ends — toggles, count badges */
 
+    /* ── Card icon footprint (px; a fixed artwork size, NOT font-scaled) ──
+       The square a service card's icon (or live control) occupies, and so the
+       height of the card row it sits in. One value, so every row keeps the same
+       footprint whether its type resolves to an image or to a text value. */
+    --card-icon-size:   60px;
+
     /* ── Spacing scale (rem — so spacing scales with the user's font size) ──
        The canonical, ENFORCED spacing standard: every gap/padding/margin snaps
        to one of these rungs — no raw values. px equivalents at the default 16px
@@ -347,7 +353,7 @@
     --z-conn-notice: 1150;   /* connection banner — over any page or modal */
     --z-toast:       1200;   /* transient notifications — above everything */
 
-    /* --icon-size / --icon-size-sm are injected at boot by applyIconSizeVars()
+    /* --icon-size / --icon-size-sm / --icon-size-lg are injected at boot by applyIconSizeVars()
        (utils/Icons.jsx) — the JS constants are the single source of truth, so
        they are intentionally NOT defined here. Reference them via var(); never
        hardcode an icon size in this file. */
@@ -1225,9 +1231,10 @@ header h1 {
    transparently (see `.card`), so these rules set border-color and nothing else
    and a severity change can never move the layout.
 
-   .card-layout is left out on purpose: a tinted service card sits INSIDE a
-   .card carrying the same tint, and two concentric rings read as a box in a
-   box. The outer edge speaks for both. */
+   .card-flow (the service card) is left out on purpose: a tinted service card
+   sits INSIDE a .card carrying the same tint, and two concentric rings read as
+   a box in a box. The outer edge speaks for both. The one exception is a group
+   or kit MEMBER — see .card-flow--member. */
 .card[data-severity="1"],
 .drawer-container--fullscreen[data-severity="1"] { border-color: var(--severity-1-pip); }
 
@@ -1452,28 +1459,6 @@ header h1 {
     width: 100%;
 }
 
-/* A GROUP or KIT member paints its own severity edge (set by
-   standalone.member in _serviceCard).
-
-   ★ Why this is the exception to the .card-layout exclusion. A service card
-   normally must not paint: it sits inside a .card carrying the SAME tint — its
-   own device's — and two concentric rings read as a box in a box. A container
-   card is a different statement. It shows a ROLLUP of several unrelated
-   devices, so its edge says "something in here is wrong" and the member's edge
-   is the only thing that can say WHICH. The outer edge cannot speak for these.
-
-   The edge is reserved transparently, exactly as on .card, so a member's
-   geometry never depends on its severity. Padding is what keeps the content off
-   that edge — .card-layout is otherwise a bare flex row. */
-.card-layout--member {
-    border: var(--severity-edge) solid transparent;
-    border-radius: var(--radius);
-    padding: var(--space-sm);
-}
-.card-layout--member[data-severity="1"] { border-color: var(--severity-1-pip); }
-.card-layout--member[data-severity="2"] { border-color: var(--severity-2-pip); }
-.card-layout--member[data-severity="3"] { border-color: var(--severity-3-pip); }
-
 .card-left {
     display: flex;
     flex-direction: column;
@@ -1489,10 +1474,138 @@ header h1 {
     flex-shrink: 0;
 }
 
+/* ── Card FLOW layout — the card's text wraps AROUND its corner icons ───────
+   The alternative to the .card-layout flex row above, and what the device
+   family (device / service / group / kit card) uses. Two parts:
+
+     .card-flow-icon — the service artwork. A fixed column of its OWN, exactly
+       like before: it is a flex item, NOT a float, so nothing ever prints above
+       or below the image.
+
+     .card-flow-text — everything else, as ordinary block flow: name, location,
+       value line. The action cluster (.card-flow-actions) FLOATS into its
+       top-right corner, so the text shortens its lines beside the badges and
+       then continues FULL WIDTH underneath them. Same pattern as a to-do row's
+       floated icon cluster (pageNotes.module.css .todoIconFloat).
+
+   A flex row cannot do that last part: a flex item is a box, and a box can only
+   ever sit BESIDE its siblings — which is what pinned every line short of the
+   badges. Floats are the one layout mode where the surrounding text reclaims
+   the space below them. ★ The corollary, and the mistake worth not repeating:
+   the float must hug ONE ROW of icons. Give it a min-height and there is no
+   space left under it on a card this short, so nothing flows and the float is
+   just a flex column with extra steps. */
+.card-flow {
+    display: flex;
+    gap: var(--space-sm);
+}
+
+.card-flow-icon {
+    position: relative;
+    flex-shrink: 0;
+    width: var(--card-icon-size);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+}
+
+/* No width is declared on the text column beyond flex:1 — a block already fills
+   what it is given, which lets a .card-header--sticky row (which uses this class
+   on its own, with no icon column) keep the width:auto its pinned state needs.
+   position:relative makes it the containing block for the pegged power button;
+   the ::after clear makes it contain the float, so a one-line card is still as
+   tall as its badge row. */
+.card-flow-text {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+.card-flow-text::after {
+    content: '';
+    display: block;
+    clear: both;
+}
+
+/* Badges / favorite / drag — the top-right corner cluster the text wraps
+   around. Combine with .row-actions, which lays the icons out in their row;
+   this class only places that row. It comes FIRST in the DOM because a float
+   only affects the content that follows it. */
+.card-flow-actions {
+    float: right;
+    margin-left: var(--space-sm);
+    /* Keeps the first line that clears the float off the icons above it, so the
+       wrap reads as deliberate rather than as text crashing into them. */
+    margin-bottom: var(--space-xs);
+}
+
+/* On/off — pegged to the BOTTOM-RIGHT corner of the card, out of the flow, so
+   it stays put however many lines the text runs to. Its column is the full
+   height of the card row (the icon column sets that), so bottom:0 is the card's
+   bottom edge. */
+.card-flow-power {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+}
+
+/* The flowing lines must be BLOCKS OF INLINE TEXT. A flex (or grid) box
+   establishes its own formatting context, which is placed beside a float rather
+   than flowing under it — so .name, a flex row everywhere else, goes back to
+   block here and spaces its inline ⚠ badge with a margin instead of a gap. */
+.card-flow-text .name {
+    display: block;
+    /* The point of the layout is that the name WRAPS; a long unbroken word
+       would otherwise run out over the float instead. */
+    overflow-wrap: anywhere;
+}
+/* The pieces of the name row — ⚠ badge, a group/kit glyph, the name itself, any
+   chips after it — are spaced with a margin rather than a flex gap, because the
+   row has to stay INLINE content to wrap under the float. Every piece is an
+   element (the name text is wrapped) so one rule spaces them all. */
+.card-flow-text .name > * + * {
+    margin-left: var(--space-sm);
+}
+
+/* Everything under the name starts BELOW the corner cluster. The title is the
+   line that shares the top row with the icons; a location or value line that
+   merely half-overlaps the float gets a shortened line box and wraps for no
+   visible reason — it looks like it should fit, and it would, one line lower.
+   clear is used rather than a margin because the gap has to be however tall the
+   icons happen to be: a hardcoded space is right for one badge row and wrong
+   for the next. Only the FIRST line actually clears anything; the rest are
+   already past the float. */
+.card-flow-text .name ~ * {
+    clear: right;
+}
+
+/* A GROUP or KIT member paints its own severity edge (set by
+   standalone.member in _serviceCard).
+
+   ★ Why this is the exception to the "no tint on a service card" rule. A
+   service card normally must not paint: it sits inside a .card carrying the
+   SAME tint — its own device's — and two concentric rings read as a box in a
+   box. A container card is a different statement. It shows a ROLLUP of several
+   unrelated devices, so its edge says "something in here is wrong" and the
+   member's edge is the only thing that can say WHICH. The outer edge cannot
+   speak for these.
+
+   The edge is reserved transparently, exactly as on .card, so a member's
+   geometry never depends on its severity. Padding is what keeps the content off
+   that edge — a flow card is otherwise unpadded. */
+.card-flow--member {
+    border: var(--severity-edge) solid transparent;
+    border-radius: var(--radius);
+    padding: var(--space-sm);
+}
+.card-flow--member[data-severity="1"] { border-color: var(--severity-1-pip); }
+.card-flow--member[data-severity="2"] { border-color: var(--severity-2-pip); }
+.card-flow--member[data-severity="3"] { border-color: var(--severity-3-pip); }
+
 /* ── Endpoint icon (device cards) ── */
 .endpoint-icon-wrap {
     position: relative;
-    height: 60px;
+    height: var(--card-icon-size);
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -1500,9 +1613,9 @@ header h1 {
 
 .endpoint-text-wrap {
     /* Match .endpoint-icon-wrap's height so a device type WITHOUT an image
-       keeps the same 60px icon-column footprint — service rows stay the same
+       keeps the same icon-column footprint — service rows stay the same
        height whether they resolve to an image or a text value. */
-    height: 60px;
+    height: var(--card-icon-size);
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -1520,13 +1633,6 @@ header h1 {
     left: 50%;
     transform: translate(-50%, -50%);
     pointer-events: none;
-}
-
-.device-values-group {
-    margin-top: auto;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
 }
 
 /* ── CARD GRID ── */
@@ -1764,6 +1870,29 @@ header h1 {
     align-items: center;
     gap: var(--space-xs);
     flex-shrink: 0;
+}
+
+/* Fixed-width slot that CENTERS one icon (favorite, drag handle) in a stack of
+   them. The icons themselves differ in width, so right-aligning alone leaves
+   the column ragged; the slot is the widest icon rung so they line up with each
+   other and with the power button below. */
+.icon-slot {
+    width: var(--icon-size-lg);
+    display: flex;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+/* Chromeless icon button — the glyph IS the button (power toggle, card icon
+   actions). No background, border or padding to break the icon column's
+   alignment. */
+.btn-bare {
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
 }
 
 /* ── List row — clickable row with border-bottom ── */

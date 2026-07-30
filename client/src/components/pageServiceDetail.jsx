@@ -973,9 +973,9 @@ export default function ServiceDetailPage({
                     The favorite now lives in the page header, left of the menu. */}
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-sm) var(--space-md)', flexShrink: 0 }}>
                     {!online && (
-                        <span style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>
+                        <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>
                             <OfflineLabel since={device?.offline_since} />
-                        </span>
+                        </div>
                     )}
                     <div className="row gap-xs">
                         {/* Timer — opens the timer sheet; accent + countdown when one is set.

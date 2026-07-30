@@ -5,8 +5,11 @@
 // _card.jsx
 // ============================================================================
 // Ultra-thin card layout primitive — the universal skeleton every list card
-// shares: an optional left status slot, the card-left column (standard name
-// row + the caller's meta children), and a card-right actions region.
+// shares: an optional left status slot, then the text column (standard name row
+// + the caller's meta children) with the actions floated into its top-right
+// corner, so the name and the meta lines WRAP AROUND the actions and continue
+// full width underneath them rather than stopping at their edge. The layout
+// itself lives in .card-flow (index.css) and is shared with the device cards.
 //
 // The root element is polymorphic via `as` so a card can wrap itself in
 // SwipeRow (swipe-to-delete) or use a plain <div>; any prop not listed
@@ -19,7 +22,7 @@
 // Props:
 //   as          — root element/component (default 'div'); pass SwipeRow to
 //                 make the whole card swipe-to-delete.
-//   className    — extra class(es) appended after the base "card-layout".
+//   className    — extra class(es) appended after the base "card-flow".
 //   status       — left-edge slot (e.g. the enable/disable status indicator).
 //   name         — primary label rendered in the standard name row.
 //   broken       — when true, shows the ⚠ badge before the name.
@@ -27,8 +30,8 @@
 //   nameAccessories — optional node(s) rendered inline after the name (badges,
 //                  lock icon, …); when present the name row becomes a wrapping
 //                  flex row so the accessories sit beside the name.
-//   actions      — card-right contents; the region is omitted when falsy.
-//   children     — card-left meta lines rendered under the name.
+//   actions      — floated top-right corner contents; omitted when falsy.
+//   children     — meta lines rendered under the name.
 // ============================================================================
 
 import { useT } from '../context/I18nContext.jsx';
@@ -48,24 +51,28 @@ export default function Card({
     const { t } = useT();
     brokenTitle = brokenTitle ?? t('editcard.broken');
     return (
-        <Root className={`card-layout${className ? ' ' + className : ''}`} {...rootProps}>
+        <Root className={`card-flow${className ? ' ' + className : ''}`} {...rootProps}>
             {status}
-            <div className="card-left">
-                <div className="name font-lg"
-                     style={nameAccessories ? { display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', flexWrap: 'wrap' } : undefined}>
+            <div className="card-flow-text">
+                {/* Floated FIRST — a float only affects the content after it. */}
+                {actions != null && (
+                    <div className="card-flow-actions"
+                         onPointerDown={e => e.stopPropagation()}
+                         onClick={e => e.stopPropagation()}>
+                        {actions}
+                    </div>
+                )}
+                {/* One run of INLINE content — name and accessories alike. A flex
+                    row here would be a box, and a box can only sit beside the
+                    float; inline content wraps under it. Spacing comes from
+                    .card-flow-text .name, not a flex gap. */}
+                <div className="name font-lg">
                     {broken && <span className="broken-badge" title={brokenTitle}>⚠</span>}
                     <span className="font-lg">{name}</span>
                     {nameAccessories}
                 </div>
                 {children}
             </div>
-            {actions != null && (
-                <div className="card-right"
-                     onPointerDown={e => e.stopPropagation()}
-                     onClick={e => e.stopPropagation()}>
-                    {actions}
-                </div>
-            )}
         </Root>
     );
 }

@@ -85,15 +85,24 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     // which could disagree with the tint sitting right next to it.
     const warns = sevLevel > 0;
 
+    // The artwork keeps its own fixed column (nothing prints above or below it),
+    // and the corner cluster FLOATS into the top right of the text column — so
+    // the name, location and value lines wrap around the badges and continue
+    // full width underneath them. The power button is pegged to the card's
+    // bottom-right corner, out of the flow entirely. See .card-flow.
+    const handle = dragHandle ?? sa?.dragHandle;
+    const hasBadges = !!(sa && (sa.protocol || sa.isThread || (online && sa.wifiRssi != null) || (online && sa.battery != null)));
+    const hasTop = hasBadges || favorite || handle;
+    const hasPower = online && !!onOffAttr;
+
     return (
-        <div className={`card-layout${sa?.member ? ' card-layout--member' : ''}`} data-severity={sevLevel || undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
+        <div className={`card-flow${sa?.member ? ' card-flow--member' : ''}`} data-severity={sevLevel || undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
 
             {/* Icon column. A plain endpoint icon is just artwork, so it opens
                 the card like the rest of the row; only a live CustomControl
                 owns its own touches and opts out. */}
             <div
-                className="card-right"
-                style={{ position: 'relative', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', width: 60 }}
+                className="card-flow-icon"
                 data-no-activate={CustomControl ? '' : undefined}
             >
                 {CustomControl
@@ -101,67 +110,52 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} showValue />}
             </div>
 
-            <div className="card-left" style={{ flexDirection: 'row', gap: 'var(--space-sm)', alignItems: 'stretch' }}>
+            <div className="card-flow-text">
 
-                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                    <div className="name font-lg">
-                        {sa && !online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
-                        {name}
-                    </div>
-
-                    {sa?.locationName && <div className="dim font-md text-left">{sa.locationName}</div>}
-
-                    {sa && !online ? (
-                        <div className="device-values-group mt-0">
-                            <OfflineLabel since={sa.offlineSince} />
-                        </div>
-                    ) : (levelPct || lastChanged) && (
-                        <div className="device-values-group mt-0">
-                            <span className={`${isOn ? 'primary-value' : 'dim'} font-md`}>
-                                {levelPct && <span>{levelPct}</span>}
-                                {lastChanged && <span className="dim">{levelPct ? ' | ' : ''}{lastChanged}</span>}
+                {/* Corner cluster — badges + favorite/drag, floated top-right so
+                    the text below wraps around it. Badges live here, inline with
+                    the favorite, so a wrapping title can't drag them onto a
+                    second line. The drag handle can come in as a top-level prop
+                    (embedded member rows) or via standalone. */}
+                {hasTop && (
+                    <div className="row-actions card-flow-actions">
+                        {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} wifiRssi={sa.wifiRssi} battery={sa.battery} online={online} />}
+                        {favorite && (
+                            <span className="icon-slot">
+                                <FavoriteButton cid={favorite.cid} favorites={favorite.favorites} onToggle={() => favorite.onToggle(favorite.cid, { exclusiveWith: favorite.exclusiveWith })} />
                             </span>
-                        </div>
-                    )}
+                        )}
+                        {handle && (
+                            <span className="icon-slot">{handle}</span>
+                        )}
+                    </div>
+                )}
+
+                <div className="name font-lg">
+                    {sa && !online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
+                    <span>{name}</span>
                 </div>
 
-                {/* Right column: badges + favorite/drag pinned top, power pinned
-                    bottom (whichever are present). Badges live here — on the top
-                    row inline with the favorite — so a wrapping title can't drag
-                    them onto a second line. The drag handle can come in as a
-                    top-level prop (embedded member rows) or via standalone. */}
-                {(() => {
-                    const handle = dragHandle ?? sa?.dragHandle;
-                    const hasBadges = !!(sa && (sa.protocol || sa.isThread || (online && sa.wifiRssi != null) || (online && sa.battery != null)));
-                    const hasTop = hasBadges || favorite || handle;
-                    return (
-                    <div
-                        style={{ display: 'flex', flexDirection: 'column', justifyContent: hasTop ? 'space-between' : 'flex-end', alignItems: 'flex-end', flexShrink: 0 }}
+                {sa?.locationName && <div className="dim font-md text-left">{sa.locationName}</div>}
+
+                {sa && !online ? (
+                    <OfflineLabel since={sa.offlineSince} />
+                ) : (levelPct || lastChanged) && (
+                    <div className={`${isOn ? 'primary-value' : 'dim'} font-md`}>
+                        {levelPct && <span>{levelPct}</span>}
+                        {lastChanged && <span className="dim">{levelPct ? ' | ' : ''}{lastChanged}</span>}
+                    </div>
+                )}
+
+                {hasPower && (
+                    <button
+                        className="btn-bare card-flow-power"
+                        title={isOn ? t('device.turn_off') : t('device.turn_on')}
+                        onClick={e => { e.stopPropagation(); send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: onOffAttr.cluster_cid, command: 'Toggle' }).catch(() => {}); }}
                     >
-                    {hasTop && (
-                        <div className="row-actions">
-                            {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} wifiRssi={sa.wifiRssi} battery={sa.battery} online={online} />}
-                            {favorite && (
-                                <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
-                                    <FavoriteButton cid={favorite.cid} favorites={favorite.favorites} onToggle={() => favorite.onToggle(favorite.cid, { exclusiveWith: favorite.exclusiveWith })} />
-                                </span>
-                            )}
-                            {handle && (
-                                <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>{handle}</span>
-                            )}
-                        </div>
-                    )}
-                    {online && onOffAttr && (
-                        <button
-                            style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
-                            title={isOn ? t('device.turn_off') : t('device.turn_on')}
-                            onClick={e => { e.stopPropagation(); send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: onOffAttr.cluster_cid, command: 'Toggle' }).catch(() => {}); }}
-                        >
-                            <PowerIcon tone={isOn ? 'accent-amber' : 'muted'} />
-                        </button>
-                    )}
-                </div>
-                ); })()}
+                        <PowerIcon tone={isOn ? 'accent-amber' : 'muted'} />
+                    </button>
+                )}
 
             </div>
 

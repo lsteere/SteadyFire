@@ -104,38 +104,46 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
 
                 {/* Container header — the physical device / group identity.
                     Mirrors the settings (CollapseCard) header: dim title text and
-                    breathing room below before the member list. */}
-                <div className="card-header--sticky"
-                     style={{ display: 'flex', flexDirection: 'row', gap: 'var(--space-sm)', alignItems: 'flex-start', paddingBottom: 'var(--space-sm)', cursor: onControl ? 'pointer' : 'default' }}
+                    breathing room below before the member list.
+
+                    The badge cluster FLOATS into the top-right corner (see
+                    .card-flow) so a long device name wraps around it and its
+                    later lines run the full width of the header, rather than
+                    stopping at the badges. A container header has no artwork of
+                    its own, so it is a flow card whose icon column is absent. */}
+                <div className="card-header--sticky card-flow pb-sm"
+                     style={{ cursor: onControl ? 'pointer' : 'default' }}
                      onClick={cardActivate(onControl ? e => { e.stopPropagation(); onControl(); } : null)}>
-                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                    <div className="card-flow-text">
+                        {/* Badges sit on the header's top row, inline with the favorite,
+                            so a wrapping device title can't drag them onto a second line. */}
+                        {(onToggleFavorite || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.battery != null)) && (
+                            <div className="row-actions card-flow-actions">
+                                <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} battery={device.battery} online={online} />
+                                {onToggleFavorite && (
+                                    <span className="icon-slot">
+                                        {/* Whole-device favorite — mutually exclusive with its
+                                            services' favorites. Groups/kits have no per-service
+                                            stars, so nothing to exclude. */}
+                                        <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={() => onToggleFavorite(device.device_cid, { exclusiveWith: isMemberContainer ? [] : serviceEpCids })} />
+                                    </span>
+                                )}
+                                {dragHandle && (
+                                    <span className="icon-slot">{dragHandle}</span>
+                                )}
+                            </div>
+                        )}
+                        {/* Inline pieces, spaced by .card-flow-text .name — the row
+                            has to be inline content to wrap under the badges. */}
                         <div className="name font-lg dim">
                             {!online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
-                            {device.is_group && <GroupIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-xs)' }} />}
-                            {device.is_kit && <KitIcon style={{ verticalAlign: 'middle', marginRight: 'var(--space-xs)' }} />}
-                            {deviceLabel(device)}
+                            {device.is_group && <GroupIcon style={{ verticalAlign: 'middle' }} />}
+                            {device.is_kit && <KitIcon style={{ verticalAlign: 'middle' }} />}
+                            <span>{deviceLabel(device)}</span>
                         </div>
                         {locationName && <div className="dim font-md text-left">{locationName}</div>}
                         {!online && <OfflineLabel since={device.offline_since} />}
                     </div>
-                    {/* Badges sit on the header's top row, inline with the favorite,
-                        so a wrapping device title can't drag them onto a second line. */}
-                    {(onToggleFavorite || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.battery != null)) && (
-                        <div className="row-actions shrink-0">
-                            <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} battery={device.battery} online={online} />
-                            {onToggleFavorite && (
-                                <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
-                                    {/* Whole-device favorite — mutually exclusive with its
-                                        services' favorites. Groups/kits have no per-service
-                                        stars, so nothing to exclude. */}
-                                    <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={() => onToggleFavorite(device.device_cid, { exclusiveWith: isMemberContainer ? [] : serviceEpCids })} />
-                                </span>
-                            )}
-                            {dragHandle && (
-                                <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>{dragHandle}</span>
-                            )}
-                        </div>
-                    )}
                 </div>
 
                 {/* One ServiceCard per service — the leaf the user taps into.
@@ -224,93 +232,76 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     }
 
     // Bridge (or the rare device with no resolved services) — a device-level
-    // summary card: identity + online/offline status. Not a service, so it
-    // keeps its own bare layout rather than the ServiceCard.
+    // summary card: identity + online/offline status. Not a service, so it keeps
+    // its own bare layout rather than the ServiceCard — but the same flow one
+    // (see .card-flow): the artwork holds its own column, the badge cluster
+    // floats into the text's top-right corner so the name wraps around it, and
+    // the power button is pegged to the card's bottom-right. The whole card
+    // opens the device (cardActivate lets the power button, favorite and drag
+    // handle keep their own clicks).
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+        <div className="card-flow"
+             style={(onControl || onProperties) ? { cursor: 'pointer' } : undefined}
+             onClick={cardActivate(
+                 onControl ? e => { e.stopPropagation(); onControl(); }
+                     : (onProperties ? e => { e.stopPropagation(); onProperties(); } : null)
+             )}>
 
-            {/* Primary row — icon column left, name/location/status right. The
-                whole row opens the device (cardActivate lets the power button,
-                favorite and drag handle keep their own clicks). */}
-            <div className="card-layout"
-                 style={(onControl || onProperties) ? { cursor: 'pointer' } : undefined}
-                 onClick={cardActivate(
-                     onControl ? e => { e.stopPropagation(); onControl(); }
-                         : (onProperties ? e => { e.stopPropagation(); onProperties(); } : null)
-                 )}>
+            <div className="card-flow-icon">
+                {services
+                    .filter(({ svc }) => !device.is_bridge || svc.icon_name === 'Aggregator')
+                    .slice(0, 1)
+                    .map(({ svc, primaryAttr }) => {
+                        const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
+                        // A plain icon is artwork and opens the device with the
+                        // rest of the row; a live control owns its own touches.
+                        return CustomControl
+                            ? <span key={svc.endpoint_cid} data-no-activate="" className="row-inline">
+                                  <CustomControl service={svc} online={online} iconHeight={45} />
+                              </span>
+                            : <EndpointIcon key={svc.endpoint_cid} svc={svc} primaryAttr={primaryAttr} online={online} />;
+                    })}
+            </div>
 
-                <div
-                    className="card-right"
-                    style={{ position: 'relative', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', width: 60 }}
-                >
-                    {services
-                        .filter(({ svc }) => !device.is_bridge || svc.icon_name === 'Aggregator')
-                        .slice(0, 1)
-                        .map(({ svc, primaryAttr }) => {
-                            const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
-                            // A plain icon is artwork and opens the device with the
-                            // rest of the row; a live control owns its own touches.
-                            return CustomControl
-                                ? <span key={svc.endpoint_cid} data-no-activate="" style={{ display: 'inline-flex' }}>
-                                      <CustomControl service={svc} online={online} iconHeight={45} />
-                                  </span>
-                                : <EndpointIcon key={svc.endpoint_cid} svc={svc} primaryAttr={primaryAttr} online={online} />;
-                        })}
+            <div className="card-flow-text">
+
+                {/* Corner cluster — badges inline with the favorite and drag
+                    handle, out of the wrapping title. */}
+                <div className="row-actions card-flow-actions">
+                    <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} battery={device.battery} online={online} />
+                    {onToggleFavorite && (
+                        <span className="icon-slot">
+                            <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={onToggleFavorite} />
+                        </span>
+                    )}
+                    {dragHandle && (
+                        <span className="icon-slot">{dragHandle}</span>
+                    )}
                 </div>
 
-                <div className="card-left" style={{ flexDirection: 'row', gap: 'var(--space-sm)', alignItems: 'stretch' }}>
-
-                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                        <div className="name font-lg">
-                            {!online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
-                            {deviceLabel(device)}
-                        </div>
-
-                        {locationName && (
-                            <div className="dim font-md text-left">{locationName}</div>
-                        )}
-
-                        {(bridgeStatus || !online) && (
-                            <div className="device-values-group mt-0">
-                                {!online
-                                    ? <OfflineLabel since={device.offline_since} />
-                                    : <span className="primary-value font-md">{bridgeStatus}</span>
-                                }
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Right column: favorite/drag pinned TOP, power button pinned BOTTOM */}
-                    <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'flex-end', flexShrink: 0 }}>
-                        <div className="row-actions">
-                            {/* Badges inline with the favorite on the top row (out of the
-                                wrapping title). 30px box (= PowerIcon width) centers the
-                                icon over the power button below; the icon button itself is
-                                only 25px, so right-aligning alone leaves it skewed right. */}
-                            <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} battery={device.battery} online={online} />
-                            {onToggleFavorite && (
-                                <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
-                                    <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={onToggleFavorite} />
-                                </span>
-                            )}
-                            {dragHandle && (
-                                <span style={{ width: 30, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
-                                    {dragHandle}
-                                </span>
-                            )}
-                        </div>
-                        {online && primaryOnOff && (
-                            <button
-                                style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
-                                title={isOn ? t('device.turn_off') : t('device.turn_on')}
-                                onClick={e => { e.stopPropagation(); send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: primaryOnOff.cluster_cid, command: 'Toggle' }).catch(() => {}); }}
-                            >
-                            <PowerIcon tone={isOn ? 'accent-amber' : 'muted'} />
-                            </button>
-                        )}
-                    </div>
-
+                <div className="name font-lg">
+                    {!online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
+                    <span>{deviceLabel(device)}</span>
                 </div>
+
+                {locationName && (
+                    <div className="dim font-md text-left">{locationName}</div>
+                )}
+
+                {!online
+                    ? <OfflineLabel since={device.offline_since} />
+                    : bridgeStatus && <div className="primary-value font-md">{bridgeStatus}</div>
+                }
+
+                {online && primaryOnOff && (
+                    <button
+                        className="btn-bare card-flow-power"
+                        title={isOn ? t('device.turn_off') : t('device.turn_on')}
+                        onClick={e => { e.stopPropagation(); send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: primaryOnOff.cluster_cid, command: 'Toggle' }).catch(() => {}); }}
+                    >
+                        <PowerIcon tone={isOn ? 'accent-amber' : 'muted'} />
+                    </button>
+                )}
 
             </div>
 

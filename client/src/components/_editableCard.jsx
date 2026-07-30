@@ -28,10 +28,10 @@
 //   showMenu     — show the card menu (default true; false on embedded surfaces).
 //   swipe        — allow swipe-to-delete (default true; e.g. false on a
 //                  navigation row that doesn't own the entity).
-//   rightActions — extra card-right content placed before the menu (Run button,
+//   rightActions — extra corner content placed before the menu (Run button,
 //                  drag handle, navigation chevron, …).
 //   extraMenuItems(close) — optional extra menu items appended after Duplicate.
-//   children     — card-left meta lines rendered under the name.
+//   children     — meta lines rendered under the name.
 // ============================================================================
 
 import { useState } from 'react';
