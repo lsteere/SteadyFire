@@ -26,7 +26,7 @@ import NameInput    from './_nameInput.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import SwipeRow from './_swipeRow.jsx';
-import { DAY_LABELS, normalizeSpec, specValid, specLabel, TimeSpecField, DayChips,
+import { DAY_LABELS, normalizeSpec, specValid, specLabel, specMinutes, TimeSpecField, DayChips,
          HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.jsx';
 import { useUser }   from '../context/UserContext.js';
 import { formatClock } from '../utils/helpers.js';
@@ -35,6 +35,10 @@ import { useT }      from '../context/I18nContext.jsx';
 
 const ADD_SPECIFIC = '__specific_date__';
 const emptyFrame   = () => ({ start: null, end: null });
+
+// Frames read in time order (like the curve editor); unset starts sort last.
+const byTime     = (a, b) => specMinutes(a.start) - specMinutes(b.start);
+const sortFrames = frames => [...frames].sort(byTime);
 
 // Signature of the editable state, for dirty detection. State objects are
 // built with stable shapes (segmentsToState / literal spreads), so a plain
@@ -62,7 +66,10 @@ function segmentsToState(segments = []) {
             special.get(key).frames.push(frame);
         }
     }
-    return { groups: [...weekly.values()], specials: [...special.values()] };
+    return {
+        groups:   [...weekly.values()].map(g => ({ ...g, frames: sortFrames(g.frames) })),
+        specials: [...special.values()].map(s => ({ ...s, frames: sortFrames(s.frames) })),
+    };
 }
 
 function stateToSegments(groups, specials) {
@@ -235,6 +242,8 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
     function openGroupEditor(i) { setGroupsBackup(groups); setOpenGroup(i); }
     function closeGroup(commit) {
         if (!commit && groupsBackup) setGroups(groupsBackup);
+        else if (commit && openGroup !== null)
+            setGroups(prev => prev.map((g, j) => j === openGroup ? { ...g, frames: sortFrames(g.frames) } : g));
         setGroupsBackup(null);
         setOpenGroup(null);
     }
@@ -250,6 +259,8 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
     function openSpecialEditor(i) { setSpecialsBackup(specials); setOpenSpecial(i); }
     function closeSpecial(commit) {
         if (!commit && specialsBackup) setSpecials(specialsBackup);
+        else if (commit && openSpecial !== null)
+            setSpecials(prev => prev.map((s, j) => j === openSpecial ? { ...s, frames: sortFrames(s.frames) } : s));
         setSpecialsBackup(null);
         setOpenSpecial(null);
     }
