@@ -1170,6 +1170,10 @@ header h1 {
 
 .card {
     --card-bg: var(--surface);
+    /* Published, like --card-bg, because a FULL-BLEED child has to cancel this
+       exact value to reach the card's inner edge — see .card-flow--member. A
+       child reading the token can never drift from what the card actually pads. */
+    --card-pad: var(--space-md);
     background: var(--card-bg);
     /* The severity edge is RESERVED, not added on demand: every card carries
        this border at every level and only its COLOUR changes, so a tinted card
@@ -1190,7 +1194,7 @@ header h1 {
        The border was never guilty. Do not re-blame it. */
     border: var(--severity-edge) solid transparent;
     border-radius: var(--radius);
-    padding: var(--space-md);
+    padding: var(--card-pad);
     display: flex;
     flex-direction: column;
     gap: var(--space-sm);
@@ -1591,12 +1595,21 @@ header h1 {
    speak for these.
 
    The edge is reserved transparently, exactly as on .card, so a member's
-   geometry never depends on its severity. Padding is what keeps the content off
-   that edge — a flow card is otherwise unpadded. */
+   geometry never depends on its severity.
+
+   ★ The band is FULL BLEED: its edge reaches the card's inner edge instead of
+   stopping short at the card's padding, so a down member reads as a band across
+   the whole container rather than a small box floating inside one. The negative
+   inline margin cancels exactly the padding the card published as --card-pad,
+   and the SAME token pads the content back onto the card's content line — so a
+   member's artwork still starts where the container header's title does, with no
+   dead inset on either side. Both fall back gracefully (0 / --space-sm) for a
+   member rendered outside a .card. */
 .card-flow--member {
     border: var(--severity-edge) solid transparent;
     border-radius: var(--radius);
-    padding: var(--space-sm);
+    margin-inline: calc(-1 * var(--card-pad, 0px));
+    padding: var(--space-sm) var(--card-pad, var(--space-sm));
 }
 .card-flow--member[data-severity="1"] { border-color: var(--severity-1-pip); }
 .card-flow--member[data-severity="2"] { border-color: var(--severity-2-pip); }
