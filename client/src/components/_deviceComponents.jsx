@@ -7,7 +7,7 @@
 // Shared device-related components used across multiple pages.
 
 import { useState } from 'react';
-import { getServiceIcon, getEndpointIcon, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { getServiceIcon, getEndpointIcon, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
 import { deviceLabel, primaryAttrText, isHotValue, qualifyLabel, pickIdentityAttr } from '../utils/helpers.js';
@@ -40,7 +40,7 @@ export function deviceOrGroupOption(entry) {
             icon:  <ServiceOptionIcon
                        icon_name={entry.icon_name}
                        fallback={<GroupIcon />}
-                       badge={<GroupIcon size={ICON_SIZE_SM} />}
+                       badge={<GroupIcon size={ICON_SIZE_XS} />}
                    />,
         };
     }
@@ -69,20 +69,17 @@ export function ServiceOptionIcon({ icon_name, fallback = <DeviceIcon />, badge 
     const [failed, setFailed] = useState(() => !!src && _missingIcons.has(src));
     if (!src || failed) return fallback;
     return (
-        <span style={{ position: 'relative', display: 'inline-flex' }}>
+        <span className="option-icon">
             <img
                 src={src}
                 alt=""
                 style={{ width: 30, height: 30, objectFit: 'contain' }}
                 onError={() => { _missingIcons.add(src); setFailed(true); }}
             />
-            {badge &&
-                <span style={{
-                    position: 'absolute', right: -3, bottom: -3,
-                    display: 'inline-flex', borderRadius: 'var(--radius-round)',
-                    background: 'var(--surface)', padding: 'var(--space-xs)',
-                }}>{badge}</span>
-            }
+            {/* Corner marker — the shared .status-pip disc, so it matches every
+                other pip in the app instead of being a second, larger idea of
+                one. Its glyph must come in at ICON_SIZE_XS to fit the disc. */}
+            {badge && <span className="status-pip">{badge}</span>}
         </span>
     );
 }
@@ -98,7 +95,7 @@ export function ServiceOptionLabel({ icon_name, label, isGroup = false }) {
             <ServiceOptionIcon
                 icon_name={icon_name}
                 fallback={isGroup ? <GroupIcon /> : <DeviceIcon />}
-                badge={isGroup ? <GroupIcon size={ICON_SIZE_SM} /> : undefined}
+                badge={isGroup ? <GroupIcon size={ICON_SIZE_XS} /> : undefined}
             />
             {label}
         </span>

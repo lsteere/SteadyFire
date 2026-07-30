@@ -33,6 +33,10 @@
 // the matching --icon-size / --icon-size-sm / --icon-size-lg custom properties
 // at boot — that is the ONLY definition of those CSS vars, so they can never
 // drift apart.
+//   • ICON_SIZE_XS — glyphs sitting INSIDE a corner pip. The .status-pip disc is
+//                    itself sized off ICON_SIZE_SM, so anything it CONTAINS has
+//                    to sit a rung below it: the Thread repeater pip, the
+//                    group/kit marker on a picklist option.
 //   • ICON_SIZE    — the default: standalone/tappable icons, identity-row
 //                    badges (protocol / thread / wifi / battery), buttons.
 //   • ICON_SIZE_SM — icons sitting inline with text: count pills, corner
@@ -42,6 +46,7 @@
 //                    e.g. the Server Config subsystem-status row.
 // Only the service/device-type artwork (getServiceIcon / getEndpointIcon) sits
 // outside this set — those are photographic-style images, not UI glyphs.
+export const ICON_SIZE_XS = 10;
 export const ICON_SIZE    = 23;
 export const ICON_SIZE_SM = 18;
 export const ICON_SIZE_LG = 30;
@@ -57,6 +62,7 @@ const _PROTO_STROKE = 2.5;
 // Called once at boot from main.jsx — no CSS-side literal exists, so there's
 // nothing to keep in sync.
 export function applyIconSizeVars(root = document.documentElement) {
+    root.style.setProperty('--icon-size-xs', `${ICON_SIZE_XS}px`);
     root.style.setProperty('--icon-size', `${ICON_SIZE}px`);
     root.style.setProperty('--icon-size-sm', `${ICON_SIZE_SM}px`);
     root.style.setProperty('--icon-size-lg', `${ICON_SIZE_LG}px`);
@@ -380,7 +386,7 @@ export function ThreadBadge({ isThread, repeaterRole = null, size = ICON_SIZE, c
         <span className={`thread-badge--repeater thread-badge--repeater-${repeaterRole}`} title={label} aria-label={label}>
             <Glyph d={_d('ThreadLogo')} size={size} strokeWidth={_PROTO_STROKE} className={className} />
             <span className="status-pip thread-repeater-pip" aria-hidden="true">
-                <Glyph d={_d('Repeat')} size={10} strokeWidth={2.5} />
+                <Glyph d={_d('Repeat')} size={ICON_SIZE_XS} strokeWidth={2.5} />
             </span>
         </span>
     );

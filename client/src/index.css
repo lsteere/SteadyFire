@@ -353,7 +353,7 @@
     --z-conn-notice: 1150;   /* connection banner — over any page or modal */
     --z-toast:       1200;   /* transient notifications — above everything */
 
-    /* --icon-size / --icon-size-sm / --icon-size-lg are injected at boot by applyIconSizeVars()
+    /* --icon-size-xs / --icon-size / --icon-size-sm / --icon-size-lg are injected at boot by applyIconSizeVars()
        (utils/Icons.jsx) — the JS constants are the single source of truth, so
        they are intentionally NOT defined here. Reference them via var(); never
        hardcode an icon size in this file. */
@@ -1453,6 +1453,20 @@ header h1 {
 .thread-repeater-pip {
     --pip-ring:   var(--card-bg, var(--surface));
     --icon-color: var(--palette-ink);
+}
+
+/* ── Picklist option icon: service artwork + optional corner pip ──
+   The anchor for the .status-pip that marks a container in a "Device or Group"
+   picklist (the group/kit glyph over the artwork). GEOMETRY is not restated
+   here — it comes from .status-pip, so this pip can never drift from the
+   subsystem-strip and Thread ones; only the colours are local. The disc reads as
+   a cutout in the artwork, so it takes the surface it sits on and shows no ring:
+   both the open sheet and the closed trigger sit on --surface. */
+.option-icon {
+    position: relative;
+    display: inline-flex;
+    --pip-bg:   var(--surface);
+    --pip-ring: var(--surface);
 }
 
 /* ── Card left/right layout ── */
