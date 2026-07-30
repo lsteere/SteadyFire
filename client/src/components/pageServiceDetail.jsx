@@ -30,7 +30,7 @@ import {
     importanceLevel,
     telemetryChartLabel,
 } from '../utils/helpers.js';
-import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
+import { EndpointIcon, DeviceBadges, ServiceArtwork } from './_deviceComponents.jsx';
 import Header                          from './_header.jsx';
 import BottomSheet, { ADD_LOCATION, locationOptions }  from './_bottomSheet.jsx';
 import Sheet                           from './_sheet.jsx';
@@ -901,11 +901,13 @@ export default function ServiceDetailPage({
                                 const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t);
                                 return (
                                     <div key={svc.endpoint_cid} className={styles.serviceColumn}>
-                                        <CustomControl
-                                            service={svc}
-                                            online={online}
-                                            send={send}
-                                        />
+                                        <ServiceArtwork online={online}>
+                                            <CustomControl
+                                                service={svc}
+                                                online={online}
+                                                send={send}
+                                            />
+                                        </ServiceArtwork>
                                         {lastChanged && (
                                             <span className="font-md dim">
                                                 {lastChanged}
@@ -930,13 +932,15 @@ export default function ServiceDetailPage({
                             const badgeAttrs = infoBadgeAttrs(svc.primary_attrs);
                             return (
                                 <div key={svc.endpoint_cid} className={styles.serviceColumn} style={{ position: 'relative' }}>
-                                    <EndpointIcon
-                                        svc={svc}
-                                        primaryAttr={primaryAttr}
-                                        iconHeight={80}
-                                        online={online}
-                                        showValue
-                                    />
+                                    <ServiceArtwork online={online}>
+                                        <EndpointIcon
+                                            svc={svc}
+                                            primaryAttr={primaryAttr}
+                                            iconHeight={80}
+                                            online={online}
+                                            showValue
+                                        />
+                                    </ServiceArtwork>
 
                                     {badgeAttrs.length > 0 && (
                                         <div className="row">

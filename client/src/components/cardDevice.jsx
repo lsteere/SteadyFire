@@ -17,7 +17,7 @@ import { deviceLabel, serviceLabel, pickPrimaryAttr, pickToggleAttr, pickLevelAt
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.jsx';
-import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
+import { EndpointIcon, DeviceBadges, ServiceArtwork } from './_deviceComponents.jsx';
 import { CONTROL_REGISTRY }        from './controls/index.js';
 import ServiceCard                 from './_serviceCard.jsx';
 import OfflineLabel                from './_offlineLabel.jsx';
@@ -254,11 +254,15 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
                         // A plain icon is artwork and opens the device with the
                         // rest of the row; a live control owns its own touches.
-                        return CustomControl
-                            ? <span key={svc.endpoint_cid} data-no-activate="" className="row-inline">
-                                  <CustomControl service={svc} online={online} iconHeight={45} />
-                              </span>
-                            : <EndpointIcon key={svc.endpoint_cid} svc={svc} primaryAttr={primaryAttr} online={online} />;
+                        return (
+                            <ServiceArtwork key={svc.endpoint_cid} online={online}>
+                                {CustomControl
+                                    ? <span data-no-activate="" className="row-inline">
+                                          <CustomControl service={svc} online={online} iconHeight={45} />
+                                      </span>
+                                    : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} />}
+                            </ServiceArtwork>
+                        );
                     })}
             </div>
 

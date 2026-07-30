@@ -475,10 +475,14 @@ export function getServiceIcon(svc, variant) {
  *      value_category 'mapped') — the display symbol IS the variant name:
  *      PowerMode 'AC' → 'ac' (AlternatingCurrent-ac.svg). Pure convention, no
  *      mapping data; a missing file falls through to the next candidate via
- *      the caller's 404 cache. Online only — offline always reads cold.
- *   2. The classic hot/cold axis (unchanged): explicit hot_value when the
- *      attribute has one; otherwise (or when the type pins icon_always_hot)
- *      hot while online, cold while offline.
+ *      the caller's 404 cache.
+ *   2. The classic hot/cold axis: the attribute's hot_value, or hot when the
+ *      type pins icon_always_hot / has no hot/cold concept at all.
+ *
+ * OFFLINE short-circuits both: the artwork always reads cold. What is on file
+ * is only the LAST state we heard, so a light that went offline while on must
+ * not keep glowing — the card bands the cold image "State Unknown" instead
+ * (ServiceArtwork).
  *
  * Emphasis (bright/dim text via isHotValue) stays a separate concern — this
  * names image FILES only.
@@ -488,12 +492,14 @@ export function getServiceIcon(svc, variant) {
  * @returns {string[]} suffix candidates, most specific first
  */
 export function iconVariantSuffixes(attr, { iconAlwaysHot = false, online = true } = {}) {
+    if (!online) return ['cold'];
+
     const rawHot    = attr?.hot_value ?? null;
-    const effective = (iconAlwaysHot || rawHot === null) ? (online ? 1 : null) : rawHot;
+    const effective = (iconAlwaysHot || rawHot === null) ? 1 : rawHot;
     const hotCold   = effective === 1 ? 'hot' : 'cold';
 
     const candidates = [];
-    if (online && attr && attr.hot_value == null && attr.value_category === 'mapped'
+    if (attr && attr.hot_value == null && attr.value_category === 'mapped'
         && typeof attr.display_value === 'string') {
         const sym = attr.display_value.toLowerCase().replace(/[^a-z0-9_-]/g, '');
         if (sym && sym !== hotCold) candidates.push(sym);

@@ -220,6 +220,7 @@
   "common.no": "No",
   "status.online": "Online",
   "status.offline": "Offline",
+  "status.state_unknown": "State Unknown",
   "status.removed": "Removed",
   "status.pending": "Pending",
   "device.service": "Service",

@@ -12,6 +12,7 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
 import { deviceLabel, primaryAttrText, isHotValue, qualifyLabel, pickIdentityAttr } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
+import { useT } from '../context/I18nContext.jsx';
 
 // ----------------------------------------------------------------------------
 // deviceOrGroupOption — single source of truth for "Device or Group" picklist
@@ -125,6 +126,23 @@ export function getWatchIcon(watch, groupImageByCid, serviceImageByEp) {
     const image_key = serviceImageByEp ? serviceImageByEp.get(endpoint_cid) : null;
     return deviceOrGroupOption({ endpoint_cid, name: '',
         image_key }).icon;
+}
+
+// ServiceArtwork — the wrapper every piece of service artwork sits in, whether
+// that artwork is an EndpointIcon image or a live control from CONTROL_REGISTRY.
+// Its one job is the OFFLINE treatment: a cold image (iconVariantSuffixes forces
+// that) banded diagonally "State Unknown", because a stored reading from a
+// device we can no longer reach says nothing about the state it is in now.
+// Every artwork call site wraps in this, so the band can never be present on one
+// surface and missing on another.
+export function ServiceArtwork({ online = true, children }) {
+    const { t } = useT();
+    return (
+        <span className="artwork">
+            {children}
+            {!online && <span className="artwork-band font-xs">{t('status.state_unknown')}</span>}
+        </span>
+    );
 }
 
 export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeight = 45, online, showValue = false }) {

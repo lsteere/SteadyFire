@@ -41,7 +41,7 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton } from '../utils/Icons.jsx';
-import { EndpointIcon, DeviceBadges } from './_deviceComponents.jsx';
+import { EndpointIcon, DeviceBadges, ServiceArtwork } from './_deviceComponents.jsx';
 import { CONTROL_REGISTRY } from './controls/index.js';
 import { useT } from '../context/I18nContext.jsx';
 import OfflineLabel from './_offlineLabel.jsx';
@@ -105,9 +105,11 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                 className="card-flow-icon"
                 data-no-activate={CustomControl ? '' : undefined}
             >
-                {CustomControl
-                    ? <CustomControl service={svc} online={online} iconHeight={45} send={send} />
-                    : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} showValue />}
+                <ServiceArtwork online={online}>
+                    {CustomControl
+                        ? <CustomControl service={svc} online={online} iconHeight={45} send={send} />
+                        : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} showValue />}
+                </ServiceArtwork>
             </div>
 
             <div className="card-flow-text">

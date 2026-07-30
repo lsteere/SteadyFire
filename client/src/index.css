@@ -1662,6 +1662,51 @@ header h1 {
     pointer-events: none;
 }
 
+/* ── Offline artwork band (ServiceArtwork) ──
+   An unreachable device's artwork always reads cold, and this band says why:
+   the reading on file is the last one we HEARD, not the state the device is in.
+   Stamped diagonally across the image like a rubber stamp.
+
+   .artwork is the positioning parent, and it is inline-flex + width:100% so it
+   takes the artwork's own box on a card (a fixed 60px icon column) and on the
+   detail hero alike, without adding a layout box of its own.
+
+   The band wraps INSIDE that width (max-width + normal wrapping, so it breaks
+   to two lines over a card icon) — an overhanging band would print on the name
+   text beside it. It is decoration, so it never takes a touch. */
+.artwork {
+    position: relative;
+    display: inline-flex;
+    width: 100%;
+    justify-content: center;
+}
+
+.artwork-band {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    /* Laid out at the smallest type rung, then scaled down as a whole: the
+       stamp has to sit INSIDE a 45px image, which is below what the enforced
+       font scale goes to. Scaling the box keeps the type on-scale (no off-rung
+       font-size) and shrinks border, padding and text together. The scale comes
+       last so it works about the centre, leaving the translate that centres the
+       box untouched. */
+    transform: translate(-50%, -50%) rotate(-20deg) scale(0.72);
+    max-width: 100%;
+    /* Tight, so the two-line card case ("State" / "Unknown" at font-xs) still
+       fits inside a 60px icon column instead of spilling out of the box. */
+    padding: var(--space-xs);
+    /* 2px, not the usual hairline: the box is rendered at 0.72 scale, so a 1px
+       rule came out sub-pixel and read as a smudge rather than a stamp edge. */
+    border: 2px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--card-bg, var(--surface));
+    color: var(--text-bright);
+    text-align: center;
+    line-height: 1.1;
+    pointer-events: none;
+}
+
 /* ── CARD GRID ── */
 
 .grid-toolbar {
