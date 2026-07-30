@@ -300,6 +300,80 @@ export async function cidExists(App, cid) {
     return !!row;
 }
 
+/**
+ * Re-derive ONE watch's dangling flag from the sources currently stored for it.
+ *
+ * A watch dangles when any source aims at something that no longer exists. This
+ * is the single definition of that, shared by the write path (insertSources, so
+ * CREATE and UPDATE both derive) and the sweep (so a watch heals without anyone
+ * having to save it). It reads the sources back from the database rather than
+ * taking them as an argument, so it always answers about what is STORED.
+ *
+ * ★ This CLEARS as well as sets, which the `flag` policy deliberately does not.
+ * That policy is set-only for a good reason — it used to double as "target
+ * offline", so an unrelated recovery could wipe a genuine flag. Since migration
+ * 0015 the column means exactly one thing, "the target is GONE", and it is
+ * derived from the full source list rather than from the single cid that happened
+ * to be recorded in dangling_cid. Both of those are what make clearing safe now:
+ * there is one meaning to re-derive, and re-deriving considers every source, so a
+ * second still-broken source cannot be lost by healing the first.
+ *
+ * Without a clear path the flag was a one-way ratchet: nothing anywhere reset it,
+ * and `routine/Watch.js` loads only `is_dangling = 0` — so a watch flagged once,
+ * rightly or wrongly, was retired from the engine permanently.
+ *
+ * @param {AutoServer} App
+ * @param {string}     watch_cid
+ * @param {object}     [db] - transaction to write inside, defaults to App.Database
+ * @returns {Promise<boolean>} whether the stored flag CHANGED
+ */
+export async function deriveWatchDangling(App, watch_cid, db = App.Database) {
+    const [current, sources] = await Promise.all([
+        db.get(`SELECT is_dangling, dangling_cid FROM watch WHERE watch_cid = ?`, [watch_cid]),
+        db.all(`SELECT target_cid FROM watch_source WHERE watch_cid = ?`, [watch_cid]),
+    ]);
+    if (!current) return false;
+
+    let dangling_cid = null;
+    for (const source of sources) {
+        if (!source.target_cid) continue;
+        if (!await cidExists(App, source.target_cid)) { dangling_cid = source.target_cid; break; }
+    }
+
+    const is_dangling = dangling_cid ? 1 : 0;
+    if (current.is_dangling === is_dangling && (current.dangling_cid ?? null) === dangling_cid) {
+        return false;
+    }
+
+    await db.run(
+        `UPDATE watch SET is_dangling = ?, dangling_cid = ? WHERE watch_cid = ?`,
+        [is_dangling, dangling_cid, watch_cid]
+    );
+    // WARN on a CLEAR: the flag was wrong, and something set it that should not
+    // have. Silence is what let a retired watch look like a configuration choice.
+    log(App, is_dangling ? 'INFO' : 'WARN', 'CidReferences',
+        is_dangling
+            ? `Watch ${watch_cid} dangles — source aims at ${dangling_cid}`
+            : `Watch ${watch_cid} no longer dangles (was ${current.dangling_cid}) — flag cleared`);
+    return true;
+}
+
+/**
+ * Re-derive the dangling flag for EVERY watch. Part of the sweep, so a watch
+ * whose target came back — or was never really gone — recovers on its own.
+ *
+ * @param {AutoServer} App
+ * @returns {Promise<number>} how many watches changed
+ */
+async function _deriveAllWatchDangling(App) {
+    const rows = await App.Database.all(`SELECT watch_cid FROM watch`);
+    let changed = 0;
+    for (const row of rows) {
+        if (await deriveWatchDangling(App, row.watch_cid)) changed++;
+    }
+    return changed;
+}
+
 // ============================================================================
 // SWEEP
 // ============================================================================
@@ -332,6 +406,20 @@ export async function sweepCidReferences(App, { tables = null, reason = 'sweep' 
         } catch (error) {
             log(App, 'ERROR', 'CidReferences',
                 `Sweep failed on ${Reference.table}.${Reference.column}`, error);
+        }
+    }
+
+    // AFTER the registry walk, so it derives from the repaired state: a sweep that
+    // just deleted the last member of a group has changed the answer for any watch
+    // watching it. Not part of CID_REFERENCES because it is not a per-column
+    // orphan repair — it re-derives one record's flag from a whole child table, and
+    // it is the only entry allowed to CLEAR (see deriveWatchDangling).
+    if (!tables || tables.includes('watch')) {
+        try {
+            const changed = await _deriveAllWatchDangling(App);
+            if (changed > 0) summary.set('watch', (summary.get('watch') ?? 0) + changed);
+        } catch (error) {
+            log(App, 'ERROR', 'CidReferences', 'Sweep failed re-deriving watch dangling flags', error);
         }
     }
 

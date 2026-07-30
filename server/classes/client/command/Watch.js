@@ -6,7 +6,7 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, _buildWatchAttrs
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid } from '../../../../shared/Utils.js';
-import { cidExists } from '../../storage/CidReferences.js';
+import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
 
 // ============================================================================
@@ -169,32 +169,14 @@ export function watchHandlers(app) {
         }
 
         // The watch's dangling flag is DERIVED from the sources just written, the
-        // same way a routine action's is (see Routine.js _danglingFields). It used
-        // to be write-once: flagDanglingByNode and the CidReferences sweep set it,
-        // and NOTHING ever cleared it — so a watch flagged for any reason, right or
-        // wrong, was excluded from the engine's load query (`is_dangling = 0`) for
-        // good. A false flag therefore didn't just mislabel a watch, it silently
-        // retired it, and re-saving could not bring it back.
+        // same way a routine action's is (see Routine.js _danglingFields). Same
+        // derivation the sweep runs, so the write path and the periodic repair can
+        // never disagree about whether a watch dangles.
         //
-        // Deriving here fixes both directions at the seam where sources change: a
-        // repaired watch heals on save, and one whose target really is gone cannot
-        // launder itself clean by being opened and saved.
-        await _writeDanglingFlag(tx, watch_cid, sources);
-    }
-
-    // Flag the watch if ANY of its sources aims at something that no longer
-    // exists. Existence is asked through cidExists — the same authority the sweep
-    // reads — so the two can never disagree about the same cid.
-    async function _writeDanglingFlag(tx, watch_cid, sources) {
-        let dangling_cid = null;
-        for (const s of (sources ?? [])) {
-            if (!s.target_cid) continue;
-            if (!await cidExists(app, s.target_cid)) { dangling_cid = s.target_cid; break; }
-        }
-        await tx.run(
-            `UPDATE watch SET is_dangling = ?, dangling_cid = ? WHERE watch_cid = ?`,
-            [dangling_cid ? 1 : 0, dangling_cid, watch_cid]
-        );
+        // Saving is not the only way it heals — that would make the repair depend
+        // on the user knowing to open and save the watch, which nothing tells them.
+        // The sweep re-derives every watch at boot and every 6h.
+        await deriveWatchDangling(app, watch_cid, tx);
     }
 
     return {
