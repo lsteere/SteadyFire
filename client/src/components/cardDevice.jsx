@@ -52,7 +52,6 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     const isMemberContainer = device.is_group || device.is_kit;
     const primaryOnOff    = isMemberContainer ? null : (services.find(s => s.onOffAttr)?.onOffAttr ?? null);
     const isOn            = primaryOnOff?.is_active === true;
-    const bridgeStatus = device.is_bridge ? (online ? t('status.online') : t('status.offline')) : null;
     const serviceEpCids = services.map(s => s.svc.endpoint_cid);
 
     // serviceCid → render ONE service of this (multi-service) device as a
@@ -288,10 +287,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     <div className="dim font-md text-left">{locationName}</div>
                 )}
 
-                {!online
-                    ? <OfflineLabel since={device.offline_since} />
-                    : bridgeStatus && <div className="primary-value font-md">{bridgeStatus}</div>
-                }
+                {!online && <OfflineLabel since={device.offline_since} />}
 
                 {online && primaryOnOff && (
                     <button
