@@ -13,7 +13,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { ERRORS, CAP } from '../../../../shared/Shared.js';
-import { isProtocolCid, nodeCidOf, parseId } from '../../../../shared/cid.js';
+import { isProtocolCid, nodeCidOf, parseId, baseCid } from '../../../../shared/cid.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
@@ -438,7 +438,11 @@ export async function unavailableCids(app, target_cids) {
     const targets = [...new Set((target_cids || []).filter(Boolean))];
     if (targets.length === 0) return [];
 
-    const groupCids = targets.filter(cid => !isProtocolCid(cid));
+    // A group watch source stores "Group.<uuid>:<attribute_id>", so the group cid
+    // has to come out of the composite before it can be matched against
+    // cluster_group_member — otherwise the IN () matches nothing and a group whose
+    // member is offline reports as fully reachable.
+    const groupCids = [...new Set(targets.filter(cid => !isProtocolCid(cid)).map(baseCid))];
     const concrete  = new Set(targets.filter(isProtocolCid));
 
     if (groupCids.length > 0) {

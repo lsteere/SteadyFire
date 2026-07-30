@@ -55,7 +55,7 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
-import { parseId, isProtocolCid, ENTITY } from '../../../shared/cid.js';
+import { parseId, isProtocolCid, baseCid, ENTITY } from '../../../shared/cid.js';
 import { EVENTS, COMMANDS } from '../../../shared/Shared.js';
 
 // Commands that delete a record an AUTHORITY vouches for. Every one of them
@@ -109,21 +109,32 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
  * keeps OFFLINE nodes intact — their device_service rows survive, so nothing
  * belonging to a node that is merely unreachable is ever treated as orphaned.
  *
+ * The ":<attribute_id>" suffix a group watch source carries is stripped FIRST
+ * (baseCid): the attribute lives in memory and has no authority, and probing the
+ * suffixed string asks cluster_group for a key it never stores — so every
+ * group-based watch source read as pointing at a deleted group and was flagged
+ * dangling while the group sat there with all its members. The strip belongs here
+ * rather than at each call site because this is the one place a stored cid is
+ * turned into a lookup key.
+ *
  * @param {string} cid
  * @returns {{authority: string, key: string}|null} null = not a cid we track
  */
 export function referenceOf(cid) {
     if (typeof cid !== 'string' || cid === '') return null;
 
-    if (isProtocolCid(cid)) {
-        const { endpoint_cid, node_cid } = parseId(cid);
+    const key = baseCid(cid);
+    if (key === '') return null;
+
+    if (isProtocolCid(key)) {
+        const { endpoint_cid, node_cid } = parseId(key);
         if (endpoint_cid) return { authority: 'endpoint', key: endpoint_cid };
         if (node_cid)     return { authority: 'node',     key: node_cid };
         return null;                    // fabric cid — nothing below it to orphan
     }
 
-    const authority = _AUTHORITY_BY_PREFIX[cid.split('.', 1)[0]];
-    return authority ? { authority, key: cid } : null;
+    const authority = _AUTHORITY_BY_PREFIX[key.split('.', 1)[0]];
+    return authority ? { authority, key } : null;
 }
 
 // ============================================================================

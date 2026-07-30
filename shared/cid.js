@@ -84,6 +84,60 @@ export function isProtocolCid(cid) {
     return !_ENTITY_PREFIXES.has(prefix) && !RETIRED_ENTITY_PREFIXES.includes(prefix);
 }
 
+// ============================================================================
+// THE ":<attribute_id>" SUFFIX
+// ============================================================================
+// A watch source aimed at a GROUP has to name both the group and the attribute
+// being watched, and a group cid has no dotted depth to hang an attribute on —
+// so it is stored as "Group.<uuid>:<attribute_id>". The colon is the seam: to
+// the left is a cid an authority can resolve, to the right is the attribute.
+//
+// The format is DEFINED here and nowhere else. It used to be inlined at eleven
+// call sites as `indexOf(':')` plus a pair of slices, and the copies did not
+// agree: some guarded a missing colon and some did not (slice(0, -1) quietly
+// chops the last character of a cid that has no suffix), and the one place that
+// mattered most — the existence check behind the dangling flag — never stripped
+// it at all, so every group-based watch source read as pointing at a deleted
+// group. One splitter and one builder is what makes that class of disagreement
+// impossible.
+// ============================================================================
+
+/**
+ * Split the ":<attribute_id>" suffix off a cid. Safe on cids that have none.
+ *
+ * @param {string} cid
+ * @returns {{cid: string, attribute_id: string|null}} left/right of the colon
+ */
+export function splitAttrSuffix(cid) {
+    if (typeof cid !== 'string') return { cid: '', attribute_id: null };
+    const colon = cid.indexOf(':');
+    if (colon < 0) return { cid, attribute_id: null };
+    return { cid: cid.slice(0, colon), attribute_id: cid.slice(colon + 1) || null };
+}
+
+/**
+ * The resolvable cid inside a possibly ":<attribute_id>"-suffixed reference.
+ * Anything asking "does this cid still name something?" goes through here first.
+ */
+export function baseCid(cid) {
+    return splitAttrSuffix(cid).cid;
+}
+
+/** The attribute_id pinned to a cid, or null. String — it is compared as text. */
+export function attrSuffixOf(cid) {
+    return splitAttrSuffix(cid).attribute_id;
+}
+
+/** Build the suffixed form — the inverse of splitAttrSuffix. */
+export function withAttrSuffix(cid, attribute_id) {
+    return `${cid}:${attribute_id}`;
+}
+
+/** True when `cid` is the suffixed or bare form of `base`. */
+export function isAttrSuffixOf(cid, base) {
+    return baseCid(cid) === base;
+}
+
 /**
  * Build a composite dot-separated ID from parts.
  *

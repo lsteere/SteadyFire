@@ -47,11 +47,23 @@ function locationName(device, locations) {
 
 // One light row under an issue header — name + type. `depth` indents nested
 // rows (a routine shown under the watch that runs it).
-function IssueRow({ kind, name, depth = 1 }) {
+//
+// The row is a LINK to the record it names. Every issue the Home page lists is
+// something the user has to go and fix, so naming it without offering the way
+// there is a dead end — these rows were plain text, so the whole Current Issues
+// list, watches and routines alike, was untappable. Routing goes through
+// onNavigateToCid so the row does not need to know which editor a cid opens.
+function IssueRow({ kind, name, cid, onOpen, depth = 1 }) {
     const { t } = useT();
+    const open = cid && onOpen ? () => onOpen(cid) : undefined;
     return (
-        <div className="font-sm dim" style={{ padding: `3px 0 3px ${depth * 16}px` }}>
-            ↳ {kind}: {name || t('common.unnamed')}
+        <div
+            className={`font-sm dim row gap-xs${open ? ' pointer' : ''}`}
+            style={{ padding: `3px 0 3px ${depth * 16}px` }}
+            onClick={open}
+        >
+            <span>↳ {kind}: {name || t('common.unnamed')}</span>
+            {open && <span className="ml-auto shrink-0"><ForwardIcon /></span>}
         </div>
     );
 }
@@ -146,7 +158,7 @@ export default function HomePage({
     onRoutinesChange,
     onWatchesChange,
     onOpenRoutineEdit,
-    onOpenNotification,
+    onNavigateToCid,
     onOpenSubsystem,
     user,
     discovered,
@@ -590,7 +602,7 @@ export default function HomePage({
             <main className="card-grid">
                 {modeBar}
                 {healthStrip}
-                <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onOpenNotification} />
+                <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} />
                 <div className="empty-state">
                     <h2>{t('home.no_favourites')}</h2>
                     <p>{t('home.fav_hint_1')}<FavoriteIcon />{t('home.fav_hint_2')}</p>
@@ -606,7 +618,9 @@ export default function HomePage({
             {modeBar}
             {healthStrip}
 
-            <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} />
+            {/* onOpen was missing here while the empty-state copy above had it, so
+                a notification was tappable only on a home page with nothing on it. */}
+            <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} />
 
             {/* ── Active Timers + hold-watch countdowns + manual holds ── */}
             {(activeTimers.length > 0 || holdCountdowns.length > 0 || manualHolds.length > 0) && (
@@ -682,11 +696,11 @@ export default function HomePage({
                                         <div className="drawer-divider" />
                                         {watches.map(({ watch, routines: kids }) => (
                                             <div key={watch.watch_cid}>
-                                                <IssueRow kind={t('home.kind_watch')} name={watch.name} />
-                                                {kids.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} depth={2} />)}
+                                                <IssueRow kind={t('home.kind_watch')} name={watch.name} cid={watch.watch_cid} onOpen={onNavigateToCid} />
+                                                {kids.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} depth={2} />)}
                                             </div>
                                         ))}
-                                        {looseRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} />)}
+                                        {looseRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} />)}
                                     </>
                                 )}
                             </div>
@@ -703,8 +717,8 @@ export default function HomePage({
                         ]) || undefined}>
                             <span className="font-md">{t('home.other_issues')}</span>
                             <div className="drawer-divider" />
-                            {issueGroups.otherRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} />)}
-                            {issueGroups.otherWatches.map(tr => <IssueRow key={tr.watch_cid} kind={t('home.kind_watch')} name={tr.name} />)}
+                            {issueGroups.otherRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} />)}
+                            {issueGroups.otherWatches.map(tr => <IssueRow key={tr.watch_cid} kind={t('home.kind_watch')} name={tr.name} cid={tr.watch_cid} onOpen={onNavigateToCid} />)}
                         </div>
                     )}
                 </>

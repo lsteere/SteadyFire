@@ -10,7 +10,7 @@
 //
 //   const { forDevice, forRecord, of, rollup } = useSeverity();
 //   forDevice(device)                  → { level, situation_key }
-//   forRecord(watch, devices, routines)→ { level, situation_key, reasonKey }
+//   forRecord(watch, devices, routines)→ { level, situation_key, reasonKey, reasonVars }
 //
 // ★ The provider now holds NO CONFIGURATION AT ALL. It began life owning a
 // 24-cell matrix, then a table of per-subsystem responses; both are gone
@@ -33,12 +33,19 @@ import {
     LEVEL,
 } from '../../../shared/Severity.js';
 import { recordSituations } from '../utils/helpers.js';
+import { useLabel } from './LabelContext.jsx';
 
 const SeverityContext = createContext(null);
 
 const NOMINAL = Object.freeze({ level: LEVEL.NOMINAL, situation_key: null });
+const NO_VARS = Object.freeze({});
 
 export function SeverityProvider({ children }) {
+    // Reason lines name the devices behind a breakage, so resolution needs the
+    // label engine. SeverityProvider is mounted INSIDE LabelProvider (App.jsx)
+    // for exactly that reason.
+    const label = useLabel();
+
     const value = useMemo(() => {
 
         function of(situations, response) {
@@ -64,13 +71,26 @@ export function SeverityProvider({ children }) {
             // A watch or routine. reasonKey rides along so the card can explain
             // itself in words as well as colour — the payoff of deriving severity
             // from two named operands instead of hardcoding a tint.
+            //
+            // reasonVars carries the {devices} the reason line interpolates, and
+            // {count} so the message can go plural. Built here rather than in the
+            // cards so every surface names the same devices the same way; a card
+            // passes it straight to t(reasonKey, reasonVars) and needs to know
+            // nothing about which situations have names to give.
             forRecord(record, devices, routines) {
-                if (!record) return { ...NOMINAL, reasonKey: null };
-                const { situations, response, reasonKey } = recordSituations(record, devices, routines);
-                return { ...of(situations, response), reasonKey };
+                if (!record) return { ...NOMINAL, reasonKey: null, reasonVars: NO_VARS };
+                const { situations, response, reasonKey, causeCids } = recordSituations(record, devices, routines);
+                const names = label.fromCids(causeCids);
+                return {
+                    ...of(situations, response),
+                    reasonKey,
+                    reasonVars: names.length
+                        ? { devices: names.join(', '), count: names.length }
+                        : NO_VARS,
+                };
             },
         };
-    }, []);
+    }, [label]);
 
     return <SeverityContext.Provider value={value}>{children}</SeverityContext.Provider>;
 }

@@ -136,8 +136,8 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
     // this surfaces WHY inline. Suppressed for unsaved drafts still being built.
     // The reason line takes its tone from the LEVEL, so an inert watch on an
     // unimportant device doesn't read as loudly as a dangling critical one.
-    const { reasonKey, level } = isNew
-        ? { reasonKey: null, level: 0 }
+    const { reasonKey, reasonVars, level } = isNew
+        ? { reasonKey: null, reasonVars: {}, level: 0 }
         : severity.forRecord(watch, devices, routines);
 
     return (
@@ -171,7 +171,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                 </div>
             )}
             {reasonKey && (
-                <div className="font-sm severity-text" data-severity={level}>{t(reasonKey)}</div>
+                <div className="font-sm severity-text" data-severity={level}>{t(reasonKey, reasonVars)}</div>
             )}
             {viaGroup && (
                 <div className="font-sm dim row gap-xs">

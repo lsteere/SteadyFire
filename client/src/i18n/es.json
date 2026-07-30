@@ -356,7 +356,8 @@
   "watch.next": "Siguiente: {time}",
   "watch.broken_no_source": "Sin fuentes. ¡Esta vigilancia no está vigilando nada!",
   "watch.broken_no_routine": "Sin rutina asignada — esta vigilancia no hace nada",
-  "watch.broken_orphaned": "Falta un dispositivo que usa esta vigilancia",
+  "watch.broken_orphaned": "Falta un dispositivo que usa esta vigilancia: {devices}",
+  "watch.broken_orphaned_plural": "Faltan dispositivos que usa esta vigilancia: {devices}",
 
   "routines.running": "Ejecutando…",
   "routines.running_dry": "Ejecutando simulación…",
@@ -370,7 +371,8 @@
   "cardroutine.watch_count": "{count} disparador",
   "cardroutine.watch_count_plural": "{count} disparadores",
   "cardroutine.broken_no_action": "Sin acciones — esta rutina no hace nada",
-  "cardroutine.broken_orphaned": "Falta un dispositivo que usa esta rutina",
+  "cardroutine.broken_orphaned": "Falta un dispositivo que usa esta rutina: {devices}",
+  "cardroutine.broken_orphaned_plural": "Faltan dispositivos que usa esta rutina: {devices}",
 
   "editcard.broken": "Roto",
   "editcard.disable": "Desactivar",

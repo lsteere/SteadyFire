@@ -60,7 +60,7 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import { parseId } from '../../../shared/cid.js';
+import { parseId, baseCid, isAttrSuffixOf } from '../../../shared/cid.js';
 import { stripAutoName } from '../../../shared/Utils.js';
 import {
     deviceFromCid,
@@ -303,8 +303,7 @@ export default function ServiceBehaviorsPage({
         const out = [];
         for (const s of (tg.sources || [])) {
             if (s.target_type !== 'group' || !s.target_cid) continue;
-            const colon     = s.target_cid.indexOf(':');
-            const group_cid = colon >= 0 ? s.target_cid.slice(0, colon) : s.target_cid;
+            const group_cid = baseCid(s.target_cid);
             if (out.some(o => o.group.cluster_group_cid === group_cid)) continue;
             const group = (groups || []).find(g => g.cluster_group_cid === group_cid);
             if (!group) continue;
@@ -313,7 +312,7 @@ export default function ServiceBehaviorsPage({
             const cluster_cid = `${endpoint_cid}.${groupClusterId}`;
             if ((group.members || []).includes(cluster_cid)) continue;  // already in
             const count = watches.filter(t => (t.sources || []).some(x =>
-                x.target_type === 'group' && (x.target_cid || '').startsWith(group_cid + ':'))).length;
+                x.target_type === 'group' && isAttrSuffixOf(x.target_cid || '', group_cid))).length;
             out.push({ group, cluster_cid, count });
         }
         return out;

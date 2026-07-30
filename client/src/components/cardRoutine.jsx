@@ -44,9 +44,9 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
     // is_dangling flag resolves without them. Suppressed for unsaved drafts.
     // The reason line takes its tone from the LEVEL, so an inert routine reads
     // as quietly as the importance of what it touches says it should.
-    const { reasonKey, level } = auto.routine_cid
+    const { reasonKey, reasonVars, level } = auto.routine_cid
         ? severity.forRecord(auto)
-        : { reasonKey: null, level: 0 };
+        : { reasonKey: null, reasonVars: {}, level: 0 };
 
     async function handleToggle() {
         const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
@@ -107,7 +107,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
                 </div>
             )}
             {reasonKey && (
-                <div className="font-sm severity-text" data-severity={level}>{t(reasonKey)}</div>
+                <div className="font-sm severity-text" data-severity={level}>{t(reasonKey, reasonVars)}</div>
             )}
             {auto.description && (
                 <div className="item-desc">

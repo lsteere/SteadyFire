@@ -8,7 +8,7 @@
 
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { qualifyLabel } from '../../../shared/Utils.js';
-import { parseId, nodeCidOf } from '../../../shared/cid.js';
+import { parseId, nodeCidOf, isAttrSuffixOf } from '../../../shared/cid.js';
 import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from '../../../shared/Severity.js';
 
 // i18n key per node status — resolve with t() at the usage site
@@ -153,10 +153,11 @@ export function watchWatchesEndpoint(watch, epCids) {
 }
 
 // True if `watch` has a group source covering `cluster_group_cid` (group
-// sources target `cluster_group_cid:attribute_id`).
+// sources target `cluster_group_cid:attribute_id` — see isAttrSuffixOf, which
+// matches the bare form too rather than requiring the colon to be present).
 export function watchWatchesGroup(watch, cluster_group_cid) {
     return (watch.sources || []).some(s =>
-        s.target_type === 'group' && (s.target_cid || '').startsWith(cluster_group_cid + ':'));
+        s.target_type === 'group' && isAttrSuffixOf(s.target_cid || '', cluster_group_cid));
 }
 
 // The routine_cids a watch runs: its watch-default routines plus any per-source
@@ -370,12 +371,17 @@ export function unavailableCauseCids(record, routines) {
 // something already deleted, so it has no device left to inherit from and falls
 // back to the default importance, which is the honest answer rather than a guess.
 //
-// @returns {{situations: string[], importance: string}}
+// `causeCids` rides along so the reason line can NAME what broke the record
+// instead of asserting that something did — the two lists are already computed
+// here, and a message that says "a device is missing" without saying which one
+// is unfalsifiable from the user's side.
+//
+// @returns {{situations: string[], response: object, causeCids: string[]}}
 export function brokenSituations(record, devices, routines) {
     const dangling    = danglingCauseCids(record, routines);
     const unavailable = unavailableCauseCids(record, routines);
     if (dangling.length === 0 && unavailable.length === 0) {
-        return { situations: [], response: DEFAULT_RESPONSE };
+        return { situations: [], response: DEFAULT_RESPONSE, causeCids: [] };
     }
 
     const byNode = devices instanceof Map
@@ -398,7 +404,11 @@ export function brokenSituations(record, devices, routines) {
         if (d) importances.push(d.importance);
     }
 
-    return { situations: [...situations], response: inheritResponse(importances) };
+    return {
+        situations: [...situations],
+        response:   inheritResponse(importances),
+        causeCids:  [...new Set([...dangling, ...unavailable])],
+    };
 }
 
 // True when `list` has items and EVERY one is individually disabled — the
@@ -450,7 +460,11 @@ function _watchRunsAllDisabled(record) {
 // explanation). Precedence for the LEVEL is none — every detected situation goes
 // to the matrix and the worst one wins, which is order-independent.
 //
-// @returns {{situations: string[], importance: string, reasonKey: string|null}}
+// `causeCids` names the targets behind a BROKEN reason line (empty for every
+// other situation, which references nothing that can be listed). Resolving those
+// cids to labels is the caller's job — see SeverityContext.forRecord().
+//
+// @returns {{situations: string[], response: object, reasonKey: string|null, causeCids: string[]}}
 export function recordSituations(record, devices, routines) {
     if (record.watch_cid) {
         const sourceCount = record.source_count ?? (record.sources || []).length;
@@ -479,14 +493,14 @@ export function recordSituations(record, devices, routines) {
         }
     }
 
-    return { situations: [], response: DEFAULT_RESPONSE, reasonKey: null };
+    return { situations: [], response: DEFAULT_RESPONSE, reasonKey: null, causeCids: [] };
 }
 
 // A record that does nothing carries no referenced device to inherit from, so it
 // resolves at the default importance. That is the honest answer: a watch with no
 // sources references nothing, so there is nothing for it to be as important as.
 function _doesNothing(reasonKey) {
-    return { situations: [SITUATIONS.RECORD_NOT_CONFIGURED], response: DEFAULT_RESPONSE, reasonKey };
+    return { situations: [SITUATIONS.RECORD_NOT_CONFIGURED], response: DEFAULT_RESPONSE, reasonKey, causeCids: [] };
 }
 
 // ----------------------------------------------------------------------------

@@ -9,7 +9,7 @@
 import { useState } from 'react';
 import { getServiceIcon, getEndpointIcon, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
-import { parseId } from '../../../shared/cid.js';
+import { parseId, baseCid } from '../../../shared/cid.js';
 import { deviceLabel, primaryAttrText, isHotValue, qualifyLabel, pickIdentityAttr } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 
@@ -114,8 +114,7 @@ export function getWatchIcon(watch, groupIconByCid, serviceIconMap) {
     const src = (watch?.sources || []).find(s => s.target_cid);
     if (!src) return <ScheduleIcon />;
     if (src.target_type === 'group') {
-        const colon     = src.target_cid.indexOf(':');
-        const group_cid = colon >= 0 ? src.target_cid.slice(0, colon) : src.target_cid;
+        const group_cid = baseCid(src.target_cid);
         return deviceOrGroupOption({ is_group: true, cluster_group_cid: group_cid, name: '',
             icon_name: groupIconByCid.get(group_cid) ?? null }).icon;
     }

@@ -977,14 +977,24 @@ export default function App() {
         controlTarget: opts?.controlTarget ?? null,
         _editKey:     Date.now(),
     });
-    // Open whatever a notification is "about" (its target_cid): a device/service,
-    // a group, or a routine — the client twin of the server's
-    // _targetCidFromContext. Routes by cid kind (Rout./Group./protocol-prefixed
-    // device cid). Silently no-ops for an absent or no-longer-existing target so
-    // a stale notification can never land on a blank page.
+    // Open whatever a cid is "about": a device/service, a group, a routine, or a
+    // watch — the client twin of the server's _targetCidFromContext. Routes by cid
+    // kind (Wtch./Rout./Group./protocol-prefixed device cid). Silently no-ops for
+    // an absent or no-longer-existing target so a stale reference can never land
+    // on a blank page.
+    //
+    // This is the ONE "take me to the source" resolver. Anything that shows the
+    // user a record and lets them tap through to it routes here rather than
+    // picking an opener itself — a surface that chose its own was how the Home
+    // page's issue rows ended up inert while notifications worked.
     const navigateToCid = (cid) => {
         if (!cid) return;
         const { type_id, node_cid, endpoint_cid } = parseId(cid);
+        if (type_id === ENTITY.WATCH) {
+            const watch = (watches || []).find(w => w.watch_cid === cid);
+            if (watch) openWatchEdit({ watch });
+            return;
+        }
         if (type_id === ENTITY.ROUTINE) {
             if ((routines || []).some(r => r.routine_cid === cid)) openRoutineEdit(cid);
             return;
@@ -1222,7 +1232,7 @@ export default function App() {
                         onRoutinesChange={setRoutines}
                         onWatchesChange={setWatches}
                         onOpenRoutineEdit={openRoutineEdit}
-                        onOpenNotification={navigateToCid}
+                        onNavigateToCid={navigateToCid}
                         onOpenSubsystem={openSubsystem}
                         user={user}
                         discovered={discovered}

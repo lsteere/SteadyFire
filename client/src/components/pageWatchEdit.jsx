@@ -34,7 +34,7 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId }         from '../../../shared/cid.js';
+import { parseId, baseCid, splitAttrSuffix, withAttrSuffix } from '../../../shared/cid.js';
 import { nodeCidOf, brokenCauseCids, watchFireMode, routinesControlEndpoint, qualifyLabel, findAtomicCommandRoutine } from '../utils/helpers.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph } from '../utils/Icons.jsx';
@@ -651,8 +651,7 @@ export default function WatchEditPage({
         setPickerHoldMax(source.max_repeats != null ? String(source.max_repeats) : '');
 
         if (source.target_type === 'group') {
-            const colon    = source.target_cid.indexOf(':');
-            const group_cid = colon >= 0 ? source.target_cid.slice(0, colon) : source.target_cid;
+            const group_cid = baseCid(source.target_cid);
             setPickerGroupCid(group_cid);
             await loadGroupAttrs(group_cid);
             setPickerAttrCid(source.target_cid);
@@ -810,9 +809,8 @@ export default function WatchEditPage({
         if (!source.target_cid) return '?';
         const value = source.display_value ?? source.internal_value ?? '?';
         if (source.target_type === 'group') {
-            const colon    = source.target_cid.indexOf(':');
-            const group_cid = colon >= 0 ? source.target_cid.slice(0, colon) : source.target_cid;
-            const group    = groups.find(g => g.cluster_group_cid === group_cid);
+            const group_cid = baseCid(source.target_cid);
+            const group     = groups.find(g => g.cluster_group_cid === group_cid);
             return `${withGroupPrefix ? t('watchedit.group_prefix') : ''}${group?.name ?? group_cid ?? '?'} → ${value}`;
         }
         // The source targets a specific SERVICE (endpoint). The centralized
@@ -829,8 +827,7 @@ export default function WatchEditPage({
     // deviceOrGroupOption so the row and the picker never diverge.
     function sourceIcon(source) {
         if (source.target_type === 'group') {
-            const colon     = source.target_cid.indexOf(':');
-            const group_cid = colon >= 0 ? source.target_cid.slice(0, colon) : source.target_cid;
+            const group_cid = baseCid(source.target_cid);
             return deviceOrGroupOption({ is_group: true, cluster_group_cid: group_cid, name: '',
                 icon_name: groupIconByCid.get(group_cid) ?? null }).icon;
         }
@@ -928,7 +925,7 @@ export default function WatchEditPage({
             const groupSource = {
                 _key:                       nextSourceKey(),
                 target_type:                'group',
-                target_cid:                 `${gcid}:${attribute_id}`,
+                target_cid:                 withAttrSuffix(gcid, attribute_id),
                 internal_value:             rep.internal_value ?? null,
                 comparison_operator:        rep.comparison_operator ?? 'eq',
                 threshold_value:            rep.threshold_value ?? null,
@@ -956,10 +953,9 @@ export default function WatchEditPage({
     function detachSource(index) {
         const source = editSources[index];
         if (!source || source.target_type !== 'group') return;
-        const colon     = source.target_cid.indexOf(':');
-        const group_cid = colon >= 0 ? source.target_cid.slice(0, colon) : source.target_cid;
-        const attr_id   = colon >= 0 ? source.target_cid.slice(colon + 1) : '';
-        const members   = groups.find(g => g.cluster_group_cid === group_cid)?.members ?? [];
+        const { cid: group_cid, attribute_id } = splitAttrSuffix(source.target_cid);
+        const attr_id = attribute_id ?? '';
+        const members = groups.find(g => g.cluster_group_cid === group_cid)?.members ?? [];
         if (members.length === 0) return;
         const individuals = members.map(cluster_cid => ({
             _key:                       nextSourceKey(),

@@ -34,7 +34,7 @@
 // ============================================================================
 
 import { COMMANDS }                     from '../../../shared/Shared.js';
-import { ENTITY, parseId }              from '../../../shared/cid.js';
+import { ENTITY, parseId, baseCid }     from '../../../shared/cid.js';
 import { log, cidName, isAutoName, markAutoName, stripAutoName } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
@@ -257,8 +257,7 @@ export class AutoName {
         if (!target_cid) return '?';
 
         // "Group.<uuid>:<attribute_id>" — trim the pinned attribute.
-        const colon = target_cid.indexOf(':');
-        const cid   = colon >= 0 ? target_cid.slice(0, colon) : target_cid;
+        const cid = baseCid(target_cid);
 
         const { endpoint_cid, depth } = parseId(cid);
         const resolvable = depth >= 4 ? endpoint_cid : cid;

@@ -25,7 +25,7 @@
 // ============================================================================
 
 import { log, buildCid }        from '../../../shared/Utils.js';
-import { parseId, ENTITY } from '../../../shared/cid.js';
+import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, ENTITY } from '../../../shared/cid.js';
 import { formatDurationHMS } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 
@@ -260,15 +260,13 @@ export class Watch {
 
     /**
      * The group_cid a source targets, or null for a direct cluster source.
-     * A group source's target_cid is "group_cid:attribute_id".
+     * A group source's target_cid is "group_cid:attribute_id" (see baseCid).
      *
      * @param {object} source - watch_source row
      * @returns {string|null}
      */
     _sourceGroupCid(source) {
-        return source.target_type === 'group'
-            ? source.target_cid.slice(0, source.target_cid.indexOf(':'))
-            : null;
+        return source.target_type === 'group' ? baseCid(source.target_cid) : null;
     }
 
     // ========================================================================
@@ -467,9 +465,7 @@ export class Watch {
         }
         if (source.target_type === 'group') {
             const { cluster_cid: fired_cluster_cid, attribute_id: fired_attribute_id } = parseId(attribute_cid);
-            const colon     = source.target_cid.indexOf(':');
-            const group_cid = source.target_cid.slice(0, colon);
-            const attr_id   = source.target_cid.slice(colon + 1);
+            const { cid: group_cid, attribute_id: attr_id } = splitAttrSuffix(source.target_cid);
             // target_cid's attr_id is a string; parseId's attribute_id is numeric — compare as strings.
             return String(attr_id) === String(fired_attribute_id) &&
                 (this.app.Group.getGroup(group_cid)?.members ?? []).includes(fired_cluster_cid);
@@ -512,10 +508,9 @@ export class Watch {
     _getCurrentValue(target_cid, target_type) {
         if (target_type === 'group') {
             // target_cid format: "cluster_group_cid:attribute_id"
-            const colon    = target_cid.indexOf(':');
-            const group_cid = target_cid.slice(0, colon);
-            const attr_id   = parseInt(target_cid.slice(colon + 1), 10);
-            const group     = this.app.Group.getGroup(group_cid);
+            const { cid: group_cid, attribute_id } = splitAttrSuffix(target_cid);
+            const attr_id = parseInt(attribute_id, 10);
+            const group   = this.app.Group.getGroup(group_cid);
             if (!group?.members?.length) return null;
             // Use the first member as a representative for AND-logic checks
             return this.app.DeviceService.CLUSTERS[group.members[0]]?.getAttribute(attr_id) ?? null;
@@ -668,7 +663,7 @@ export class Watch {
      */
     _holdAttributeId(source) {
         if (source.target_type === 'group') {
-            return source.target_cid.slice(source.target_cid.indexOf(':') + 1);
+            return attrSuffixOf(source.target_cid) ?? '';
         }
         // Cluster hold sources store the attribute_cid (depth 6) as target_cid.
         return String(parseId(source.target_cid).attribute_id);
@@ -905,11 +900,19 @@ export class Watch {
             [`${node_cid}.%`]
         );
 
+        // A group source stores "Group.<uuid>:<attribute_id>", so the join has to
+        // accept the suffixed form as well as the bare cid — matching on equality
+        // alone silently never matched, and removing a node left every group-based
+        // watch pointing at services that no longer existed. Written as a portable
+        // OR + LIKE rather than a substring-index call, which spells differently on
+        // every SQL server.
         await db.run(
             `UPDATE watch
              SET is_dangling = 1, dangling_cid = cgm.cluster_cid
              FROM watch_source ts
-             INNER JOIN cluster_group_member cgm ON cgm.cluster_group_cid = ts.target_cid
+             INNER JOIN cluster_group_member cgm
+                     ON cgm.cluster_group_cid = ts.target_cid
+                     OR ts.target_cid LIKE cgm.cluster_group_cid || ':%'
              WHERE ts.watch_cid = watch.watch_cid
                AND ts.target_type = 'group'
                AND cgm.cluster_cid LIKE ?`,
