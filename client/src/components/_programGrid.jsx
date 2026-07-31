@@ -221,7 +221,7 @@ export default function ProgramGrid({
                                                 </div>
 
                                                 <div className="field">
-                                                    <label className="dim">{t('schededit.holidays')}</label>
+                                                    <label className="dim">{t('timespec.holidays')}</label>
                                                     <button className="sheet-trigger" onClick={() => setRuleSheetFor(row._key)}>
                                                         <span>{holidayRuleLabel(row.holidays, t)}</span>
                                                         <span className="sheet-trigger-arrow">▾</span>
@@ -282,7 +282,7 @@ export default function ProgramGrid({
 
             <BottomSheet
                 open={ruleSheetFor !== null}
-                title={t('schededit.holidays')}
+                title={t('timespec.holidays')}
                 options={HOLIDAY_RULES.map(r => ({ value: r.value, label: t(r.labelKey) }))}
                 value={sheetRow(ruleSheetFor)?.holidays ?? 'ignore'}
                 onSelect={v => { patchRow(ruleSheetFor, { holidays: v }); setRuleSheetFor(null); }}

@@ -1263,7 +1263,7 @@ export default function WatchEditPage({
                     pre-fills the first condition (see openAddSourceForm); a watch
                     can mix conditions across devices. */}
                 <div className="field">
-                    <label className="dim">{t('routineedit.device_or_group')}</label>
+                    <label className="dim">{t('common.device_or_group')}</label>
                     <button className="sheet-trigger" onClick={() => setDeviceSheetOpen(true)}>
                         {sourceType === 'group'
                             ? <ServiceOptionLabel image_key={groupImageByCid.get(pickerGroupCid)} isGroup
@@ -1278,7 +1278,7 @@ export default function WatchEditPage({
                                     return <ServiceOptionLabel image_key={svc?.image_key}
                                         label={pickerEpCid ? fromCid(pickerEpCid, { fullPath: true }).qualified : pickerNodeCid} />;
                                 })()
-                                : <span className="sheet-trigger-placeholder">{t('routineedit.select_device_group')}</span>}
+                                : <span className="sheet-trigger-placeholder">{t('common.select_device_group')}</span>}
                         <span className="sheet-trigger-arrow">▾</span>
                     </button>
                 </div>
@@ -1301,11 +1301,11 @@ export default function WatchEditPage({
 
                         {pickerAttrCid && selectedGroupAttrCategory === 'discrete' && groupValueOptions.length > 0 && (
                             <div className="field">
-                                <label className="dim">{t('routineedit.value')}</label>
+                                <label className="dim">{t('common.value')}</label>
                                 <button className="sheet-trigger" onClick={() => setValueSheetOpen(true)}>
                                     {pickerValue
                                         ? <span>{groupValueOptions.find(o => o.value === pickerValue)?.label ?? pickerValue}</span>
-                                        : <span className="sheet-trigger-placeholder">{t('routineedit.select_value')}</span>}
+                                        : <span className="sheet-trigger-placeholder">{t('common.select_value')}</span>}
                                     <span className="sheet-trigger-arrow">▾</span>
                                 </button>
                             </div>
@@ -1322,7 +1322,7 @@ export default function WatchEditPage({
                                 </div>
                                 {pickerOperator && (
                                     <div className="field">
-                                        <label className="dim">{needsHi ? t('watchedit.from') : t('routineedit.value')}</label>
+                                        <label className="dim">{needsHi ? t('watchedit.from') : t('common.value')}</label>
                                         <input type="number" className="name-edit" value={pickerNumericValue}
                                             onChange={e => setPickerNumericValue(e.target.value)} placeholder={t('watchedit.enter_value')} />
                                     </div>
@@ -1357,11 +1357,11 @@ export default function WatchEditPage({
 
                     {pickerAttrCid && selectedAttrCategory === 'discrete' && valueOptions.length > 0 && (
                         <div className="field">
-                            <label className="dim">{t('routineedit.value')}</label>
+                            <label className="dim">{t('common.value')}</label>
                             <button className="sheet-trigger" onClick={() => setValueSheetOpen(true)}>
                                 {pickerValue
                                     ? <span>{valueOptions.find(o => o.value === pickerValue)?.label ?? pickerValue}</span>
-                                    : <span className="sheet-trigger-placeholder">{t('routineedit.select_value')}</span>}
+                                    : <span className="sheet-trigger-placeholder">{t('common.select_value')}</span>}
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
                         </div>
@@ -1378,7 +1378,7 @@ export default function WatchEditPage({
                             </div>
                             {pickerOperator && (
                                 <div className="field">
-                                    <label className="dim">{needsHi ? t('watchedit.from') : t('routineedit.value')}</label>
+                                    <label className="dim">{needsHi ? t('watchedit.from') : t('common.value')}</label>
                                     <input type="number" className="name-edit" value={pickerNumericValue}
                                         onChange={e => setPickerNumericValue(e.target.value)} placeholder={t('watchedit.enter_value')} />
                                 </div>
@@ -1449,7 +1449,7 @@ export default function WatchEditPage({
     return (
         <Page open={open}
             title={isProgram
-                ? (isNew ? t('schededit.title_new') : t('schededit.title_edit'))
+                ? (isNew ? t('program.title_new') : t('program.title_edit'))
                 : (isNew ? t('watchedit.title_new') : t('watchedit.title_edit'))}
             onClose={onClose}
             actions={
@@ -1560,7 +1560,7 @@ export default function WatchEditPage({
                                                     }}>{source.evaluation_order}: {sourceIcon(source)}{sourceSummary(source)}{source.fire_mode === 'hold' ? ` ${t('watchedit.stays_badge', { dur: formatDurationHMS(Math.floor(source.hold_duration_seconds || 0)) })}` : ''}</span>
                                                 <div className="row-actions">
                                                     {editSources.length > 1 && !sourceForm && (
-                                                        <span className="btn btn-icon drag-handle" title={t('home.drag_reorder')}
+                                                        <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}
                                                             onPointerDown={e => onSourceDragDown(e, index)}
                                                             onPointerMove={onSourceDragMove}
                                                             onPointerUp={onSourceDragUp}
@@ -1570,7 +1570,7 @@ export default function WatchEditPage({
                                             </div>
                                             {srcBroken && (
                                                 <div className="pl-xs">
-                                                    <span className="font-sm text-amber">{t('routinelist.broken_missing', { refs: source.target_cid })}</span>
+                                                    <span className="font-sm text-amber">{t('common.broken_missing', { refs: source.target_cid })}</span>
                                                 </div>
                                             )}
                                         </SwipeRow>

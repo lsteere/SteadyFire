@@ -355,7 +355,7 @@ export default function HomePage({
         return (
             <span
                 className="btn btn-icon drag-handle"
-                title={t('home.drag_reorder')}
+                title={t('common.drag_reorder')}
                 onPointerDown={e => drag.onPointerDown(e, index)}
                 onPointerMove={drag.onPointerMove}
                 onPointerUp={drag.onPointerUp}

@@ -205,7 +205,7 @@ export default function RoutineList({
         if (!full) return null;
         const refs = (full.actions || []).filter(a => a.is_dangling && a.dangling_cid).map(a => a.dangling_cid);
         if (full.is_dangling !== 1 && refs.length === 0) return null;
-        return refs.length > 0 ? refs.join(', ') : t('routinelist.unknown_ref');
+        return refs.length > 0 ? refs.join(', ') : t('common.unknown_ref');
     }
 
     const options = [
@@ -267,7 +267,7 @@ export default function RoutineList({
                             </span>
                             <div className="row-actions">
                                 {linked.length > 1 && (
-                                    <span className="btn btn-icon drag-handle" title={t('home.drag_reorder')}
+                                    <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}
                                         onPointerDown={e => onPointerDown(e, index)}
                                         onPointerMove={onPointerMove}
                                         onPointerUp={onPointerUp}
@@ -277,7 +277,7 @@ export default function RoutineList({
                         </div>
                         {missing && (
                             <div className="pl-xs">
-                                <span className="font-sm text-amber">{t('routinelist.broken_missing', { refs: missing })}</span>
+                                <span className="font-sm text-amber">{t('common.broken_missing', { refs: missing })}</span>
                             </div>
                         )}
                     </SwipeRow>

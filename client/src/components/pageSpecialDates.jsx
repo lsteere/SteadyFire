@@ -120,7 +120,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                         value={form.name} onChange={e => setFormField({ name: e.target.value })} />
                 </div>
                 <div className="field">
-                    <label className="dim">{t('schededit.date')}</label>
+                    <label className="dim">{t('common.date')}</label>
                     <div className="row wrap">
                         <input className="name-edit" type="number" min="1" max="12" style={{ width: 70 }} placeholder="MM"
                             value={form.month} onChange={e => setFormField({ month: e.target.value })} />

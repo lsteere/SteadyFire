@@ -506,7 +506,7 @@ export default function ContainerDetailPage({
                                     dragHandle={(
                                         <span
                                             className="btn btn-icon drag-handle"
-                                            title={t('home.drag_reorder')}
+                                            title={t('common.drag_reorder')}
                                             onPointerDown={e => memberDrag.onPointerDown(e, i)}
                                             onPointerMove={memberDrag.onPointerMove}
                                             onPointerUp={memberDrag.onPointerUp}

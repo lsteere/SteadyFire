@@ -26,13 +26,13 @@ export const DAY_LABELS = ['weekday.su', 'weekday.mo', 'weekday.tu', 'weekday.we
 // wording and the stored values stay identical on both sides of the wire.
 // Mirrors Calendar.passesHolidayRule on the server.
 export const HOLIDAY_RULES = [
-    { value: 'ignore', labelKey: 'schededit.holiday_ignore' },
-    { value: 'skip',   labelKey: 'schededit.holiday_skip' },
-    { value: 'only',   labelKey: 'schededit.holiday_only' },
+    { value: 'ignore', labelKey: 'timespec.holiday_ignore' },
+    { value: 'skip',   labelKey: 'timespec.holiday_skip' },
+    { value: 'only',   labelKey: 'timespec.holiday_only' },
 ];
 
 export const holidayRuleLabel = (v, t) =>
-    t(HOLIDAY_RULES.find(r => r.value === v)?.labelKey ?? 'schededit.holiday_ignore');
+    t(HOLIDAY_RULES.find(r => r.value === v)?.labelKey ?? 'timespec.holiday_ignore');
 
 export function normalizeSpec(spec) {
     if (!spec) return null;

@@ -104,7 +104,7 @@ function FrameList({ frames, onChange, settings }) {
             {frames.map((f, i) => (
                 <div key={i} className="item-row" style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 'var(--space-sm)', marginTop: 'var(--space-sm)' }}>
                     <div className="grow">
-                        <label className="font-sm dim">{t('watchedit.from')}</label>
+                        <label className="font-sm dim">{t('schededit.from')}</label>
                         <TimeSpecField allowNone settings={settings} value={f.start} onChange={s => set(i, { ...f, start: s })} />
                     </div>
                     <div className="grow">
@@ -389,7 +389,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                                         <DayChips value={g.days} mutedMask={mutedFor(i)} onToggle={bit => toggleDay(i, bit)} />
                                                     </div>
                                                     <div className="field">
-                                                        <label className="dim">{t('schededit.holidays')}</label>
+                                                        <label className="dim">{t('timespec.holidays')}</label>
                                                         <button className="sheet-trigger" onClick={() => setRuleSheetFor(i)}>
                                                             <span>{holidayRuleLabel(g.holidays, t)}</span>
                                                             <span className="sheet-trigger-arrow">▾</span>
@@ -457,7 +457,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
 
                                                     {s.recurrence.type === 'date' && (
                                                         <div className="field">
-                                                            <label className="dim">{t('schededit.date')}</label>
+                                                            <label className="dim">{t('common.date')}</label>
                                                             <div className="row wrap">
                                                                 <input className="name-edit" type="number" min="1" max="12" style={{ width: 70 }}
                                                                     placeholder="MM" value={s.recurrence.month}
@@ -534,7 +534,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
             <BottomSheet open={holidaySheet} title={t('schededit.add_special')} options={holidayOptions}
                 onSelect={addSpecialDate} onClose={() => setHolidaySheet(false)} />
 
-            <BottomSheet open={ruleSheetFor !== null} title={t('schededit.holidays')} options={HOLIDAY_RULES}
+            <BottomSheet open={ruleSheetFor !== null} title={t('timespec.holidays')} options={HOLIDAY_RULES}
                 value={ruleSheetFor !== null ? (groups[ruleSheetFor]?.holidays ?? 'ignore') : 'ignore'}
                 onSelect={v => { setGroup(ruleSheetFor, { holidays: v }); setRuleSheetFor(null); }}
                 onClose={() => setRuleSheetFor(null)} />

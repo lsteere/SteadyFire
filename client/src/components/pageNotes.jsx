@@ -175,7 +175,7 @@ function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, o
                         {canReorder && (
                             <span
                                 className={`${styles.todoCheck} drag-handle`}
-                                title={t('home.drag_reorder')}
+                                title={t('common.drag_reorder')}
                                 onPointerDown={e => { e.stopPropagation(); dnd.onPointerDown(e, index); }}
                                 onPointerMove={dnd.onPointerMove}
                                 onPointerUp={dnd.onPointerUp}
@@ -373,7 +373,7 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
                 {canReorderCards && (
                     <span
                         className="btn btn-icon drag-handle shrink-0"
-                        title={t('home.drag_reorder')}
+                        title={t('common.drag_reorder')}
                         onPointerDown={e => { e.stopPropagation(); cardDnd.onPointerDown(e, index); }}
                         onPointerMove={cardDnd.onPointerMove}
                         onPointerUp={cardDnd.onPointerUp}

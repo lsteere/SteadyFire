@@ -1005,7 +1005,7 @@ export default function RoutineEditPage({
         return (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
                 <div className="field">
-                    <label className="dim">{t('routineedit.device_or_group')}</label>
+                    <label className="dim">{t('common.device_or_group')}</label>
                     <button className="sheet-trigger" onClick={() => setDeviceSheetOpen(true)}>
                         {(() => {
                             if (pickerGroupCid) {
@@ -1022,7 +1022,7 @@ export default function RoutineEditPage({
                                 return <ServiceOptionLabel image_key={svc?.image_key}
                                     label={pickerEpCid ? fromCid(pickerEpCid, { fullPath: true }).qualified : pickerNodeCid} />;
                             }
-                            return <span className="sheet-trigger-placeholder">{t('routineedit.select_device_group')}</span>;
+                            return <span className="sheet-trigger-placeholder">{t('common.select_device_group')}</span>;
                         })()}
                         <span className="sheet-trigger-arrow">▾</span>
                     </button>
@@ -1049,11 +1049,11 @@ export default function RoutineEditPage({
 
                 {draft.kind === 'attribute' && draft.attribute_id !== '' && draft.attr_value_category === 'discrete' && (
                     <div className="field">
-                        <label className="dim">{t('routineedit.value')}</label>
+                        <label className="dim">{t('common.value')}</label>
                         <button className="sheet-trigger" onClick={() => setAttrValueSheetOpen(true)}>
                             {draft.attr_value !== ''
                                 ? <span>{draft.attr_value_options.find(o => String(o.internal_value) === String(draft.attr_value))?.display_name ?? draft.attr_value}</span>
-                                : <span className="sheet-trigger-placeholder">{t('routineedit.select_value')}</span>}
+                                : <span className="sheet-trigger-placeholder">{t('common.select_value')}</span>}
                             <span className="sheet-trigger-arrow">▾</span>
                         </button>
                     </div>
@@ -1061,7 +1061,7 @@ export default function RoutineEditPage({
 
                 {draft.kind === 'attribute' && draft.attribute_id !== '' && draft.attr_value_category === 'numeric' && (
                     <div className="field">
-                        <label className="dim">{t('routineedit.value')}</label>
+                        <label className="dim">{t('common.value')}</label>
                         <input type="number" step="1" value={draft.attr_value}
                             onChange={e => updateDraft('attr_value', e.target.value)} />
                     </div>
@@ -1337,12 +1337,12 @@ export default function RoutineEditPage({
                                                             {action.execution_order}: {(ACTION_TYPE_LABEL_KEYS[action.action_type] ? t(ACTION_TYPE_LABEL_KEYS[action.action_type]) : action.action_type).toUpperCase()}
                                                         </span>
                                                         <div className="row-actions">
-                                                            {editActions.length > 1 && !actionForm && <span className="btn btn-icon drag-handle" title={t('home.drag_reorder')} onPointerDown={e => onActionDragDown(e, index)} onPointerMove={onActionDragMove} onPointerUp={onActionDragUp} onPointerCancel={onActionDragCancel}><DragIcon /></span>}
+                                                            {editActions.length > 1 && !actionForm && <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')} onPointerDown={e => onActionDragDown(e, index)} onPointerMove={onActionDragMove} onPointerUp={onActionDragUp} onPointerCancel={onActionDragCancel}><DragIcon /></span>}
                                                         </div>
                                                     </div>
                                                     <div className="pl-xs">
                                                         {action.is_dangling
-                                                            ? <span className={styles.broken}>{t('routinelist.broken_missing', { refs: action.dangling_cid || t('routinelist.unknown_ref') })}</span>
+                                                            ? <span className={styles.broken}>{t('common.broken_missing', { refs: action.dangling_cid || t('common.unknown_ref') })}</span>
                                                             : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, alertList, modes, { labelFor: fromCid }, t)}</span>
                                                         }
                                                         {action.on_error === 'abort' && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
@@ -1457,7 +1457,7 @@ export default function RoutineEditPage({
             />
             <BottomSheet
                 open={deviceSheetOpen}
-                title={t('routineedit.device_or_group')}
+                title={t('common.device_or_group')}
                 options={routineSources.map(deviceOrGroupOption)}
                 value={pickerGroupCid || pickerEpCid}
                 onSelect={v => onPickerNodeChange(v)}
@@ -1513,7 +1513,7 @@ export default function RoutineEditPage({
             />
             <BottomSheet
                 open={attrValueSheetOpen}
-                title={t('routineedit.value')}
+                title={t('common.value')}
                 options={(actionForm?.draft?.attr_value_options ?? []).map(o => ({
                     value: String(o.internal_value),
                     label: o.display_name || String(o.internal_value),
