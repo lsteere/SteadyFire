@@ -102,13 +102,15 @@ export const COMMANDS = {
     LOCATION_DELETE:        'location.delete',
     LOCATION_MOVE:          'location.move',
 
-    // Schedules (reusable time-predicate definitions)
-    SCHEDULE_GET_ALL:       'schedule.getAll',
-    SCHEDULE_GET:           'schedule.get',
-    SCHEDULE_CREATE:        'schedule.create',
-    SCHEDULE_UPDATE:        'schedule.update',
-    SCHEDULE_DELETE:        'schedule.delete',
-    SCHEDULE_STATUS:        'schedule.status',
+    // Allow schedules — the reusable time-predicate definitions that GATE a
+    // watch. The other kind of schedule (Do) is a watch whose sources fire on a
+    // clock moment, so it is created and read through the WATCH_* commands.
+    SCHEDULE_ALLOW_GET_ALL: 'schedule_allow.getAll',
+    SCHEDULE_ALLOW_GET:     'schedule_allow.get',
+    SCHEDULE_ALLOW_CREATE:  'schedule_allow.create',
+    SCHEDULE_ALLOW_UPDATE:  'schedule_allow.update',
+    SCHEDULE_ALLOW_DELETE:  'schedule_allow.delete',
+    SCHEDULE_ALLOW_STATUS:  'schedule_allow.status',
 
     // Curves (reusable time-lookup definitions — brightness by time of day, etc.)
     CURVE_GET_ALL:          'curve.getAll',
@@ -344,10 +346,11 @@ export const EVENTS = {
     WATCH_HOLD_CLEARED:   'watch.hold.cleared',
     WATCH_HOLD_FIRED:     'watch.hold.fired',
 
-    // Schedule sources (fire_mode='schedule') — armed/re-armed with the next
-    // fire time { watch_cid, source_cid, fire_at }. Sent on startup, after
-    // saves, and after each fire.
-    SCHEDULE_ARMED:         'schedule.armed',
+    // Do sources (fire_mode='schedule_do') — armed/re-armed with the next fire
+    // time { watch_cid, source_cid, fire_at }. Sent on startup, after saves,
+    // and after each fire. An Allow schedule has no armed event: it gates, it
+    // never fires.
+    SCHEDULE_DO_ARMED:      'schedule_do.armed',
 };
 
 // ========================================================================

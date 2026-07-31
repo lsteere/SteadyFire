@@ -88,7 +88,7 @@ const SWEEP_AFTER = new Set([
     COMMANDS.ROUTINE_DELETE,
     COMMANDS.CURVE_DELETE,
     COMMANDS.MODE_DELETE,
-    COMMANDS.SCHEDULE_DELETE,
+    COMMANDS.SCHEDULE_ALLOW_DELETE,
 ]);
 
 // ============================================================================
@@ -104,7 +104,7 @@ const AUTHORITIES = Object.freeze({
     routine:  { table: 'routine',        column: 'routine_cid'       },
     curve:    { table: 'curve',          column: 'curve_cid'         },
     mode:     { table: 'mode',           column: 'mode_cid'          },
-    schedule: { table: 'schedule',       column: 'schedule_cid'      },
+    schedule_allow: { table: 'schedule_allow', column: 'schedule_allow_cid' },
 });
 
 // Entity cid prefix → authority. Prefixes absent here name records nothing
@@ -114,9 +114,9 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
     [ENTITY.GROUP]:   'group',
     [ENTITY.KIT]:     'kit',
     [ENTITY.ROUTINE]: 'routine',
-    [ENTITY.CURVE]:    'curve',
-    [ENTITY.MODE]:     'mode',
-    [ENTITY.SCHEDULE]: 'schedule',
+    [ENTITY.CURVE]:          'curve',
+    [ENTITY.MODE]:           'mode',
+    [ENTITY.SCHEDULE_ALLOW]: 'schedule_allow',
 });
 
 /**
@@ -281,9 +281,9 @@ export const CID_REFERENCES = Object.freeze([
     // to say what it means needs its own storage, not a second shape in here.
     { table: 'watch_mod',      column: 'ref_cid', keys: ['watch_cid'],
       set_keys: ['watch_cid', 'modifier'],
-      policy: 'or_member', accepts: ['mode', 'schedule'],
+      policy: 'or_member', accepts: ['mode', 'schedule_allow'],
       flag_table: 'watch', flag_column: 'is_dangling', broken_column: 'dangling_cid',
-      note: 'watch gated on a mode or schedule that was removed' },
+      note: 'watch gated on a mode or Allow schedule that was removed' },
 
     // ---- already owned by another record: nothing for the sweep to do -----
     { table: 'routine_action', column: 'dangling_cid',
@@ -298,8 +298,8 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'keep', note: 'owned — deleted with its watch' },
     { table: 'watch_mod',      column: 'watch_cid',
       policy: 'keep', note: 'owned — deleted with its watch' },
-    { table: 'schedule_segment', column: 'schedule_cid',
-      policy: 'keep', note: 'owned — deleted with its schedule' },
+    { table: 'schedule_allow_segment', column: 'schedule_allow_cid',
+      policy: 'keep', note: 'owned — deleted with its Allow schedule' },
     { table: 'action',         column: 'owner_cid',
       policy: 'keep', note: 'owned — deleted with its watch / source' },
     { table: 'action',         column: 'action_cid',

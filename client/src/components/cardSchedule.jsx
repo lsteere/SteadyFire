@@ -13,7 +13,7 @@
 // and nothing to "run", so onToggle / a Run button are intentionally omitted.
 //
 // Props:
-//   schedule     — schedule summary (schedule_cid, name, description, segments)
+//   schedule     — schedule summary (schedule_allow_cid, name, description, segments)
 //   send         — server comms function
 //   onOpenEdit(schedule)  — open the editor page for this schedule
 //   onDelete(cid)         — request delete confirm in the parent
@@ -40,28 +40,28 @@ export default function CardSchedule({ schedule, send, onOpenEdit, onDelete, onD
     const { t } = useT();
 
     async function duplicate() {
-        const { schedule: full } = await send(COMMANDS.SCHEDULE_GET, { schedule_cid: schedule.schedule_cid });
+        const { schedule_allow: full } = await send(COMMANDS.SCHEDULE_ALLOW_GET, { schedule_allow_cid: schedule.schedule_allow_cid });
         const segments = (full.segments || []).map(s => ({
             recurrence: s.recurrence,
             start_spec: s.start_spec ?? null,
             end_spec:   s.end_spec   ?? null,
             label:      s.label      ?? null,
         }));
-        const { schedule: created } = await send(COMMANDS.SCHEDULE_CREATE, {
+        const { schedule_allow: created } = await send(COMMANDS.SCHEDULE_ALLOW_CREATE, {
             name:        t('common.copy_of', { name: full.name }),
             description: full.description ?? null,
             segments,
         });
-        onDuplicate?.({ ...created, _local_key: `dup-${created.schedule_cid}` });
+        onDuplicate?.({ ...created, _local_key: `dup-${created.schedule_allow_cid}` });
     }
 
     return (
         <EditableCard
-            saved={!!schedule.schedule_cid}
+            saved={!!schedule.schedule_allow_cid}
             name={schedule.name}
             nameAccessories={tag ? <span style={CARD_TAG_STYLE}>{tag}</span> : null}
-            onOpen={() => { if (schedule.schedule_cid) onOpenEdit(schedule); }}
-            onDelete={() => onDelete(schedule.schedule_cid)}
+            onOpen={() => { if (schedule.schedule_allow_cid) onOpenEdit(schedule); }}
+            onDelete={() => onDelete(schedule.schedule_allow_cid)}
             onDuplicate={duplicate}
             duplicateTitle={t('schedule.duplicate_title')}
             duplicateBody={t('schedule.duplicate_body', { name: schedule.name })}

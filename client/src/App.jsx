@@ -131,8 +131,8 @@ const PAGE_COMMAND = {
     service_behaviors: COMMANDS.ROUTINE_GET_WATCHES,
     watches:           COMMANDS.WATCH_GET_ALL,
     watch_edit:        COMMANDS.WATCH_GET_ALL,
-    schedules:         COMMANDS.SCHEDULE_GET_ALL,
-    schedule_edit:     COMMANDS.SCHEDULE_GET_ALL,
+    schedules:         COMMANDS.SCHEDULE_ALLOW_GET_ALL,
+    schedule_edit:     COMMANDS.SCHEDULE_ALLOW_GET_ALL,
     curves:            COMMANDS.CURVE_GET_ALL,
     curve_edit:        COMMANDS.CURVE_GET_ALL,
     special_dates:     COMMANDS.CALENDAR_GET_ALL,
@@ -645,14 +645,14 @@ export default function App() {
             event === EVENTS.WATCH_HOLD_STARTED  ||
             event === EVENTS.WATCH_HOLD_CLEARED  ||
             event === EVENTS.WATCH_HOLD_FIRED    ||
-            event === EVENTS.SCHEDULE_ARMED
+            event === EVENTS.SCHEDULE_DO_ARMED
         ) {
             // Hold countdowns and schedule next-fires live on watches — refresh
             // so countdown lists and "next fire" labels stay current.
             if (event === EVENTS.WATCH_HOLD_STARTED ||
                 event === EVENTS.WATCH_HOLD_CLEARED ||
                 event === EVENTS.WATCH_HOLD_FIRED   ||
-                event === EVENTS.SCHEDULE_ARMED) {
+                event === EVENTS.SCHEDULE_DO_ARMED) {
                 send(COMMANDS.WATCH_GET_ALL)
                     .then(result => setWatches(result.watches || []))
                     .catch(() => {});
@@ -1551,7 +1551,7 @@ export default function App() {
                         open
                         initialSchedule={d.schedule ?? null}
                         send={send}
-                        onSaved={saved => { if (saved) setLastCreatedScheduleId(saved.schedule_cid); }}
+                        onSaved={saved => { if (saved) setLastCreatedScheduleId(saved.schedule_allow_cid); }}
                         onClose={popPage}
                         navGuardRef={navGuardRef}
                         active={active}

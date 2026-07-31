@@ -5,62 +5,66 @@ import { requireParams } from './_shared.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
 
 // ============================================================================
-// SCHEDULE HANDLERS — reusable time-predicate definitions + calendar dates
+// ALLOW-SCHEDULE HANDLERS — reusable time predicates + calendar dates
 // ============================================================================
+// These serve the Allow kind of schedule only: the reusable predicate that GATES
+// a watch. The Do kind is a watch whose sources fire on a clock moment, so it is
+// created and read through the WATCH_* commands and never reaches this file.
 
 export function scheduleHandlers(app) {
     return {
 
-        [COMMANDS.SCHEDULE_GET_ALL]: async (_params, _user) => {
-            return { schedules: app.Schedule ? await app.Schedule.getAll() : [] };
+        [COMMANDS.SCHEDULE_ALLOW_GET_ALL]: async (_params, _user) => {
+            return { schedule_allows: app.Schedule ? await app.Schedule.getAll() : [] };
         },
 
-        [COMMANDS.SCHEDULE_GET]: async (params, _user) => {
-            requireParams(params, ['schedule_cid']);
-            return { schedule: await app.Schedule.getById(params.schedule_cid) };
+        [COMMANDS.SCHEDULE_ALLOW_GET]: async (params, _user) => {
+            requireParams(params, ['schedule_allow_cid']);
+            return { schedule_allow: await app.Schedule.getById(params.schedule_allow_cid) };
         },
 
-        [COMMANDS.SCHEDULE_CREATE]: async (params, _user) => {
+        [COMMANDS.SCHEDULE_ALLOW_CREATE]: async (params, _user) => {
             requireParams(params, ['name']);
-            const schedule = await app.Schedule.create(
+            const schedule_allow = await app.Schedule.create(
                 params.name,
                 params.description ?? null,
                 params.segments ?? []
             );
-            return { schedule };
+            return { schedule_allow };
         },
 
-        [COMMANDS.SCHEDULE_UPDATE]: async (params, _user) => {
-            requireParams(params, ['schedule_cid', 'name']);
-            const schedule = await app.Schedule.update(
-                params.schedule_cid,
+        [COMMANDS.SCHEDULE_ALLOW_UPDATE]: async (params, _user) => {
+            requireParams(params, ['schedule_allow_cid', 'name']);
+            const schedule_allow = await app.Schedule.update(
+                params.schedule_allow_cid,
                 params.name,
                 params.description ?? null,
                 params.segments ?? []
             );
-            return { schedule };
+            return { schedule_allow };
         },
 
-        [COMMANDS.SCHEDULE_DELETE]: async (params, _user) => {
-            requireParams(params, ['schedule_cid']);
+        [COMMANDS.SCHEDULE_ALLOW_DELETE]: async (params, _user) => {
+            requireParams(params, ['schedule_allow_cid']);
 
             const force = params.force ?? true;
 
-            // Probe: which watches reference this schedule as a gating modifier
-            // (watch_mod 'schedule'). A Schedule can no longer be a fire source —
-            // it only gates a device-change watch.
+            // Probe: which watches reference this Allow schedule as a gating
+            // modifier (watch_mod 'schedule_allow'). An Allow schedule can never
+            // be a fire source — it only gates.
             if (!force) {
-                const watches = await app.Watch.watchesReferencingMod('schedule', params.schedule_cid);
+                const watches = await app.Watch.watchesReferencingMod(
+                    'schedule_allow', params.schedule_allow_cid);
                 return { confirm_required: watches.length > 0, watches };
             }
 
-            await app.Schedule.delete(params.schedule_cid);
-            return { schedule_cid: params.schedule_cid };
+            await app.Schedule.delete(params.schedule_allow_cid);
+            return { schedule_allow_cid: params.schedule_allow_cid };
         },
 
-        [COMMANDS.SCHEDULE_STATUS]: async (params, _user) => {
-            requireParams(params, ['schedule_cid']);
-            return await app.Schedule.status(params.schedule_cid);
+        [COMMANDS.SCHEDULE_ALLOW_STATUS]: async (params, _user) => {
+            requireParams(params, ['schedule_allow_cid']);
+            return await app.Schedule.status(params.schedule_allow_cid);
         },
 
         // ── Curves (reusable time-lookup library) ────────────────────────────

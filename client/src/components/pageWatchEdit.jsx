@@ -192,7 +192,7 @@ export default function WatchEditPage({
     // The source list is device-only (change/hold); a schedule source is surfaced
     // through the "Fires on" picker, so it's filtered out here.
     const [editSources, setEditSources] = useState(
-        () => (watch.sources || []).filter(s => s.fire_mode !== 'schedule').slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }))
+        () => (watch.sources || []).filter(s => s.fire_mode !== 'schedule_do').slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }))
     );
     const [sourceForm,             setSourceForm]             = useState(null);
     const [closingSourceIndex,     setClosingSourceIndex]     = useState(null);
@@ -210,7 +210,7 @@ export default function WatchEditPage({
 
     const [editorMode] = useState(
         () => (watch.sources?.length
-            ? (watchFireMode(watch) === 'schedule' ? 'do' : 'condition')
+            ? (watchFireMode(watch) === 'schedule_do' ? 'do' : 'condition')
             : (intent === 'do' ? 'do' : 'condition'))
     );
     const isScheduleDo = editorMode === 'do';
@@ -321,7 +321,7 @@ export default function WatchEditPage({
     // Buffered picks in the open mode sheet — committed on Done, discarded on
     // Cancel (the Kit member / Run buffered multi-select pattern). Reset each open.
     const [pendingModeCids, setPendingModeCids] = useState([]);
-    const [selectedScheduleAllowCids, setSelectedScheduleAllowCids] = useState(() => watch.schedule_cids ?? []);
+    const [selectedScheduleAllowCids, setSelectedScheduleAllowCids] = useState(() => watch.schedule_allow_cids ?? []);
     const [editRoutines, setEditRoutines] = useState([]);
 
     // Armed while the user is off creating a new mode in its editor; baseline is
@@ -385,10 +385,10 @@ export default function WatchEditPage({
                     // carrying its own fire_mode + hold params; schedule sources
                     // become Do-grid rows instead. editorMode was fixed at
                     // init (inferred from these same sources).
-                    const deviceSrcs = (full.sources || []).filter(s => s.fire_mode !== 'schedule');
+                    const deviceSrcs = (full.sources || []).filter(s => s.fire_mode !== 'schedule_do');
                     const sortedSources = deviceSrcs.slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }));
                     const modeCids     = (full.mode_modifier || []).map(m => m.mode_cid);
-                    const scheduleAllowCids = full.schedule_cids ?? [];
+                    const scheduleAllowCids = full.schedule_allow_cids ?? [];
                     const rows         = scheduleDoRowsFromSources(full.sources, acts, nextRowKey);
 
                     setNameValue(full.name || '');
@@ -1098,7 +1098,7 @@ export default function WatchEditPage({
                     enabled:      enabled ? 1 : 0,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModeCids,
-                    schedule_cids: selectedScheduleAllowCids,
+                    schedule_allow_cids: selectedScheduleAllowCids,
                     actions,
                     sources,
                 });
@@ -1107,7 +1107,7 @@ export default function WatchEditPage({
                     name, description,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModeCids,
-                    schedule_cids: selectedScheduleAllowCids,
+                    schedule_allow_cids: selectedScheduleAllowCids,
                     actions,
                     sources,
                 });

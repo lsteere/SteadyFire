@@ -90,7 +90,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
             mode_cids:    (full.mode_modifier || []).map(m => m.mode_cid),
             actions,
             sources,
-            schedule_cids: full.schedule_cids ?? [],
+            schedule_allow_cids: full.schedule_allow_cids ?? [],
         });
         if (onDuplicate) {
             onDuplicate({
@@ -123,7 +123,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
     // ── Render ────────────────────────────────────────────────────────────────
     const srcCount   = watch.sources?.length ?? 0;
     const autoCount  = watch.routine_count ?? (watch.routines || []).length;
-    const isSchedule = watchFireMode(watch) === 'schedule';
+    const isSchedule = watchFireMode(watch) === 'schedule_do';
 
     // The armed next fire of a schedule watch, honoring the user's date/time
     // format + timezone (e.g. "Today, 8:26 PM").

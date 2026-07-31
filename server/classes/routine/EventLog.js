@@ -47,7 +47,7 @@ export class EventLog {
      * @param {string|null}  entry.target_cid
      * @param {*|null}       entry.old_value
      * @param {*|null}       entry.new_value
-     * @param {string}       entry.initiated_by    - origin actor: 'physical' | 'ui' | 'timer' | 'watch' | 'schedule' | 'mode' | 'routine' | 'device'; defaults to 'device'
+     * @param {string}       entry.initiated_by    - origin actor: 'physical' | 'ui' | 'timer' | 'watch' | 'schedule_do' | 'mode' | 'routine' | 'device'; defaults to 'device'
      * @param {string|null}  entry.session_id
      * @param {string|null}  entry.ip_address
      * @param {object|null}  entry.metadata        - stored as JSON string

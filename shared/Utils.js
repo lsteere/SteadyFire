@@ -148,7 +148,7 @@ const _ENTITY_SOURCES = {
     // Mode's accessor is getModeById, not getById — the optional call made the
     // mismatch silent, so every mode cid fell through to the raw-cid fallback.
     [ENTITY.MODE]:     async (app, cid) => (await app?.Mode?.getModeById?.(cid))?.name,
-    [ENTITY.SCHEDULE]: async (app, cid) => (await app?.Schedule?.getById?.(cid))?.name,
+    [ENTITY.SCHEDULE_ALLOW]: async (app, cid) => (await app?.Schedule?.getById?.(cid))?.name,
     [ENTITY.LOCATION]: async (app, cid) => (await app?.Location?.getById?.(cid))?.name,
     [ENTITY.ROUTINE]:  async (app, cid) => (await app?.Routine?.getById?.(cid))?.name,
     [ENTITY.WATCH]:    async (app, cid) => (await app?.Watch?.getById?.(cid))?.name,

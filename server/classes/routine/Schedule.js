@@ -4,7 +4,7 @@
 // ============================================================================
 // SCHEDULE ENGINE (schedule-source armer)
 // ============================================================================
-// Arms the clock-driven SOURCES of watches (watch_source.fire_mode='schedule').
+// Arms the clock-driven SOURCES of watches (watch_source.fire_mode='schedule_do').
 // A schedule source fires on an inline clock moment (target_type='moment',
 // time_spec=<TimeSpec JSON> — a fixed time / sunrise / sunset ± offset, optionally
 // gated to certain weekdays, to a holiday rule, or anchored to a named special
@@ -56,7 +56,7 @@ export class Schedule {
             `SELECT DISTINCT ts.watch_cid
              FROM watch_source ts
              JOIN watch t ON t.watch_cid = ts.watch_cid
-             WHERE ts.fire_mode = 'schedule' AND ts.enabled = 1 AND t.enabled = 1`,
+             WHERE ts.fire_mode = 'schedule_do' AND ts.enabled = 1 AND t.enabled = 1`,
             []
         );
         for (const row of rows) await this.rearm(row.watch_cid);
@@ -79,7 +79,7 @@ export class Schedule {
                     t.name
              FROM watch_source ts
              JOIN watch t ON t.watch_cid = ts.watch_cid
-             WHERE ts.watch_cid = ? AND ts.fire_mode = 'schedule'
+             WHERE ts.watch_cid = ? AND ts.fire_mode = 'schedule_do'
                AND ts.enabled = 1 AND t.enabled = 1`,
             [watch_cid]
         );
@@ -107,7 +107,7 @@ export class Schedule {
         const rows = await this.app.Database.all(
             `SELECT DISTINCT ts.watch_cid
              FROM watch_source ts
-             WHERE ts.fire_mode = 'schedule'`,
+             WHERE ts.fire_mode = 'schedule_do'`,
             []
         );
         for (const row of rows) await this.rearm(row.watch_cid);
@@ -177,7 +177,7 @@ export class Schedule {
         log(this.app, 'INFO', 'ScheduleEngine',
             `Schedule source on "${watch.name}" armed (${label}) — fires at ${fire_at}`);
 
-        this.app.broadcastEvent(EVENTS.SCHEDULE_ARMED, {
+        this.app.broadcastEvent(EVENTS.SCHEDULE_DO_ARMED, {
             watch_cid: watch.watch_cid,
             source_cid:  source.source_cid,
             fire_at,
@@ -264,7 +264,7 @@ export class Schedule {
                     ts.watch_cid, t.name
              FROM watch_source ts
              JOIN watch t ON t.watch_cid = ts.watch_cid
-             WHERE ts.source_cid = ? AND ts.fire_mode = 'schedule'
+             WHERE ts.source_cid = ? AND ts.fire_mode = 'schedule_do'
                AND ts.enabled = 1 AND t.enabled = 1`,
             [source_cid]
         );

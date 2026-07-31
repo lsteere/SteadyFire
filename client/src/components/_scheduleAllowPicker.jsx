@@ -5,13 +5,13 @@
 // _scheduleAllowPicker.jsx
 // ============================================================================
 // Reusable picker for attaching one or more reusable Schedules (by
-// schedule_cid) to anything — watch modifiers, notes, etc. Self-contained:
+// schedule_allow_cid) to anything — watch modifiers, notes, etc. Self-contained:
 // fetches the schedule list, renders a sheet-trigger + multi-select BottomSheet,
 // and handles the "＋ New schedule…" round-trip (push the editor, auto-select
 // the schedule on return) when the host wires the create callbacks.
 //
 // Props:
-//   value                 array of selected schedule_cids
+//   value                 array of selected schedule_allow_cids
 //   onChange(cids)        selection changed
 //   send                  command sender
 //   active                truthy when this surface is on top (drives reload +
@@ -43,15 +43,15 @@ export default function ScheduleAllowPicker({
     const { t } = useT();
     label       = label ?? t('schedallowpicker.default_label');
     placeholder = placeholder ?? t('schedallowpicker.any_time');
-    const [schedules, setSchedules] = useState([]);
+    const [scheduleAllows, setScheduleAllows] = useState([]);
     const [sheetOpen, setSheetOpen] = useState(false);
     const [awaiting,  setAwaiting]  = useState(false);
     const baselineRef = useRef(null);
 
     async function load() {
         try {
-            const res = await send(COMMANDS.SCHEDULE_GET_ALL);
-            setSchedules(res.schedules || []);
+            const res = await send(COMMANDS.SCHEDULE_ALLOW_GET_ALL);
+            setScheduleAllows(res.schedule_allows || []);
         } catch { /* leave list empty */ }
     }
 
@@ -86,10 +86,10 @@ export default function ScheduleAllowPicker({
         onChange(value.includes(v) ? value.filter(c => c !== v) : [...value, v]);
     }
 
-    const nameOf = cid => schedules.find(s => s.schedule_cid === cid)?.name ?? cid;
+    const nameOf = cid => scheduleAllows.find(s => s.schedule_allow_cid === cid)?.name ?? cid;
 
     const options = [
-        ...schedules.map(s => ({ value: s.schedule_cid, label: s.name })),
+        ...scheduleAllows.map(s => ({ value: s.schedule_allow_cid, label: s.name })),
         ...newItemOption(ADD_SCHEDULE, t('noun.schedule'), !!onCreateSchedule),
     ];
 

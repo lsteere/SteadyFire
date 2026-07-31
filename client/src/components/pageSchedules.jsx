@@ -31,7 +31,7 @@ export default function ScheduleManagerPage({
     onOpenScheduleEdit, onOpenWatchEdit,
 }) {
     const { t } = useT();
-    const [schedules,   setSchedules]   = useState([]);
+    const [scheduleAllows, setScheduleAllows] = useState([]);
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
 
@@ -47,7 +47,7 @@ export default function ScheduleManagerPage({
 
     // The "Do" group is the schedule-fired watches; they live in the
     // App-owned watch list (kept fresh by the editor's onSaved), like pageWatches.
-    const doSchedules = watches.filter(tr => watchFireMode(tr) === 'schedule');
+    const doSchedules = watches.filter(tr => watchFireMode(tr) === 'schedule_do');
 
     // Reload whenever this page becomes the active (top) pane — covers the
     // initial open and returning from an editor. The page stays mounted while
@@ -60,8 +60,8 @@ export default function ScheduleManagerPage({
         setListLoading(true);
         setListError(null);
         try {
-            const result = await send(COMMANDS.SCHEDULE_GET_ALL);
-            setSchedules(result.schedules || []);
+            const result = await send(COMMANDS.SCHEDULE_ALLOW_GET_ALL);
+            setScheduleAllows(result.schedule_allows || []);
         } catch (e) {
             setListError(e.message);
         } finally {
@@ -72,7 +72,7 @@ export default function ScheduleManagerPage({
     function updateWatches(updater) {
         const next = typeof updater === 'function' ? updater(doSchedules) : updater;
         // Splice the Do schedule changes back into the full App watch list.
-        const others = watches.filter(tr => watchFireMode(tr) !== 'schedule');
+        const others = watches.filter(tr => watchFireMode(tr) !== 'schedule_do');
         onWatchesChange?.([...others, ...next]);
     }
 
@@ -90,7 +90,7 @@ export default function ScheduleManagerPage({
         try {
             const result = kind === 'do'
                 ? await send(COMMANDS.WATCH_DELETE,  { watch_cid: record.watch_cid,   force: false })
-                : await send(COMMANDS.SCHEDULE_DELETE, { schedule_cid: record.schedule_cid, force: false });
+                : await send(COMMANDS.SCHEDULE_ALLOW_DELETE, { schedule_allow_cid: record.schedule_allow_cid, force: false });
             setDeleteImpacts(result);
         } catch {
             setDeleteImpacts({});
@@ -107,8 +107,8 @@ export default function ScheduleManagerPage({
                 await send(COMMANDS.WATCH_DELETE, { watch_cid: deleteTarget.watch_cid, force: true });
                 updateWatches(prev => prev.filter(tr => tr.watch_cid !== deleteTarget.watch_cid));
             } else {
-                await send(COMMANDS.SCHEDULE_DELETE, { schedule_cid: deleteTarget.schedule_cid, force: true });
-                setSchedules(prev => prev.filter(s => s.schedule_cid !== deleteTarget.schedule_cid));
+                await send(COMMANDS.SCHEDULE_ALLOW_DELETE, { schedule_allow_cid: deleteTarget.schedule_allow_cid, force: true });
+                setScheduleAllows(prev => prev.filter(s => s.schedule_allow_cid !== deleteTarget.schedule_allow_cid));
             }
         } catch {}
         setDeleteTarget(null);
@@ -140,12 +140,12 @@ export default function ScheduleManagerPage({
     }
 
     function renderWindows() {
-        if (listLoading && schedules.length === 0) return <p className="status-loading">{t('common.loading')}</p>;
+        if (listLoading && scheduleAllows.length === 0) return <p className="status-loading">{t('common.loading')}</p>;
         if (listError)   return <p className="status-error">{listError}</p>;
-        if (schedules.length === 0) return <p className="status-loading">{t('schedules.none_allow')}</p>;
+        if (scheduleAllows.length === 0) return <p className="status-loading">{t('schedules.none_allow')}</p>;
 
-        return schedules.map((schedule) => {
-            const key = schedule._local_key ?? schedule.schedule_cid;
+        return scheduleAllows.map((schedule) => {
+            const key = schedule._local_key ?? schedule.schedule_allow_cid;
             return (
                 <IssueCard key={key} record={schedule} devices={devices} routines={routines}>
                     <CardSchedule
@@ -153,8 +153,8 @@ export default function ScheduleManagerPage({
                         send={send}
                         tag={t('schedules.allow_header')}
                         onOpenEdit={s => onOpenScheduleEdit({ schedule: s })}
-                        onDelete={cid => { const s = schedules.find(x => x.schedule_cid === cid); if (s) probeDelete('allow', s); }}
-                        onDuplicate={dup => setSchedules(prev => [...prev, dup])}
+                        onDelete={cid => { const s = scheduleAllows.find(x => x.schedule_allow_cid === cid); if (s) probeDelete('allow', s); }}
+                        onDuplicate={dup => setScheduleAllows(prev => [...prev, dup])}
                     />
                 </IssueCard>
             );

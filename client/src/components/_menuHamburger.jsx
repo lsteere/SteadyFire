@@ -68,7 +68,7 @@ export default function MenuHamburger() {
             <Gate run={COMMANDS.CURVE_GET_ALL}>
                 <div className="drawer-item" onClick={() => go(onCurvesManager)}><CurveIcon />{t('menu.curves')}</div>
             </Gate>
-            <Gate run={COMMANDS.SCHEDULE_GET_ALL}>
+            <Gate run={COMMANDS.SCHEDULE_ALLOW_GET_ALL}>
                 <div className="drawer-item" onClick={() => go(onSchedulesManager)}><ScheduleIcon />{t('menu.schedules')}</div>
             </Gate>
             <div className="drawer-divider" />

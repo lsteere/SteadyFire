@@ -114,7 +114,7 @@ function _specOnly(spec) {
 // (s.run) wins; a migrated single-source watch with no per-source run folds the
 // watch-default run into its one row. `keyOf` mints the row's _key.
 export function scheduleDoRowsFromSources(sources, watchDefaultRun, keyOf) {
-    const sched = (sources || []).filter(s => s.fire_mode === 'schedule')
+    const sched = (sources || []).filter(s => s.fire_mode === 'schedule_do')
         .slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0));
     return sched.map(s => {
         const spec = _parseSpec(s.time_spec);
@@ -146,7 +146,7 @@ export function scheduleDoRowsToSources(rows) {
         const days = (!special && mask && mask !== 0x7F) ? maskToDays(mask) : undefined;
         const rule = (!special && r.holidays && r.holidays !== 'ignore') ? r.holidays : undefined;
         return {
-            fire_mode:        'schedule',
+            fire_mode:        'schedule_do',
             target_type:      'moment',
             target_cid:       null,
             time_spec: {

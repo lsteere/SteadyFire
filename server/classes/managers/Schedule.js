@@ -6,7 +6,7 @@
 // ============================================================================
 // A Schedule is a first-class, reusable PREDICATE OVER TIME: "is instant T
 // inside this schedule?" Every consumer (watches, notes, …) just holds a
-// schedule_cid and asks two questions:
+// schedule_allow_cid and asks two questions:
 //
 //   isActive(cid, at)   -> bool                 gating: show a note? allow now?
 //   nextEdge(cid, after)-> { at, kind }         firing: arm a timer on on/off
@@ -60,12 +60,12 @@ export class Schedule {
      * anchored on `at`'s day and the day before (to catch overnight windows
      * that have wrapped past midnight).
      *
-     * @param {string} schedule_cid
+     * @param {string} schedule_allow_cid
      * @param {Date}   [at=now]
      * @returns {Promise<boolean>}
      */
-    async isActive(schedule_cid, at = new Date()) {
-        const segments = await this._loadSegments(schedule_cid);
+    async isActive(schedule_allow_cid, at = new Date()) {
+        const segments = await this._loadSegments(schedule_allow_cid);
         if (segments.length === 0) return false;
 
         const today = this._startOfDay(at);
@@ -81,13 +81,13 @@ export class Schedule {
      * found within the lookahead. Days are scanned in order, so the first day
      * yielding any edge holds the earliest.
      *
-     * @param {string}      schedule_cid
+     * @param {string}      schedule_allow_cid
      * @param {Date}        [after=now]
      * @param {'on'|'off'}  [kind=null]  restrict to on- or off-edges only
      * @returns {Promise<{at: Date, kind: 'on'|'off'}|null>}
      */
-    async nextEdge(schedule_cid, after = new Date(), kind = null) {
-        const segments = await this._loadSegments(schedule_cid);
+    async nextEdge(schedule_allow_cid, after = new Date(), kind = null) {
+        const segments = await this._loadSegments(schedule_allow_cid);
         if (segments.length === 0) return null;
 
         const base = this._startOfDay(after);
@@ -110,12 +110,12 @@ export class Schedule {
     /**
      * Whether the schedule is active now and when that state next changes.
      *
-     * @param {string} schedule_cid
+     * @param {string} schedule_allow_cid
      * @returns {Promise<{active: boolean, until: Date|null}>}
      */
-    async status(schedule_cid) {
+    async status(schedule_allow_cid) {
         const now      = new Date();
-        const segments = await this._loadSegments(schedule_cid);
+        const segments = await this._loadSegments(schedule_allow_cid);
 
         const today = this._startOfDay(now);
         const around = [
@@ -125,7 +125,7 @@ export class Schedule {
         const current = around.find(i => now >= i.from && now < i.to);
         if (current) return { active: true, until: current.to };
 
-        const next = await this.nextEdge(schedule_cid, now);
+        const next = await this.nextEdge(schedule_allow_cid, now);
         return { active: false, until: next ? next.at : null };
     }
 
@@ -135,21 +135,21 @@ export class Schedule {
 
     async getAll() {
         const rows = await this.App.Database.all(
-            `SELECT schedule_cid, name, description, created_at FROM schedule ORDER BY name`
+            `SELECT schedule_allow_cid, name, description, created_at FROM schedule_allow ORDER BY name`
         );
         for (const row of rows) {
-            row.segments = await this._loadSegments(row.schedule_cid);
+            row.segments = await this._loadSegments(row.schedule_allow_cid);
         }
         return rows;
     }
 
-    async getById(schedule_cid) {
+    async getById(schedule_allow_cid) {
         const row = await this.App.Database.get(
-            `SELECT schedule_cid, name, description, created_at FROM schedule WHERE schedule_cid = ?`,
-            [schedule_cid]
+            `SELECT schedule_allow_cid, name, description, created_at FROM schedule_allow WHERE schedule_allow_cid = ?`,
+            [schedule_allow_cid]
         );
         if (!row) return null;
-        row.segments = await this._loadSegments(schedule_cid);
+        row.segments = await this._loadSegments(schedule_allow_cid);
         return row;
     }
 
@@ -157,46 +157,46 @@ export class Schedule {
         if (!name?.trim()) throw new Error('Schedule name cannot be empty');
         segments.forEach(s => this._validateSegment(s));
 
-        const schedule_cid = buildCid(ENTITY.SCHEDULE);
+        const schedule_allow_cid = buildCid(ENTITY.SCHEDULE_ALLOW);
         await this.App.Database.run(
-            `INSERT INTO schedule (schedule_cid, name, description, created_at) VALUES (?, ?, ?, ?)`,
-            [schedule_cid, name.trim(), description ?? null, new Date().toISOString()]
+            `INSERT INTO schedule_allow (schedule_allow_cid, name, description, created_at) VALUES (?, ?, ?, ?)`,
+            [schedule_allow_cid, name.trim(), description ?? null, new Date().toISOString()]
         );
-        await this._writeSegments(schedule_cid, segments);
+        await this._writeSegments(schedule_allow_cid, segments);
 
         log(this.App, 'INFO', 'Schedule', `Schedule created: ${name}`);
-        return await this.getById(schedule_cid);
+        return await this.getById(schedule_allow_cid);
     }
 
-    async update(schedule_cid, name, description = null, segments = []) {
-        const existing = await this.getById(schedule_cid);
-        if (!existing) throw new Error(`Schedule not found: ${schedule_cid}`);
+    async update(schedule_allow_cid, name, description = null, segments = []) {
+        const existing = await this.getById(schedule_allow_cid);
+        if (!existing) throw new Error(`Schedule not found: ${schedule_allow_cid}`);
         if (!name?.trim()) throw new Error('Schedule name cannot be empty');
         segments.forEach(s => this._validateSegment(s));
 
         await this.App.Database.run(
-            `UPDATE schedule SET name = ?, description = ? WHERE schedule_cid = ?`,
-            [name.trim(), description ?? null, schedule_cid]
+            `UPDATE schedule_allow SET name = ?, description = ? WHERE schedule_allow_cid = ?`,
+            [name.trim(), description ?? null, schedule_allow_cid]
         );
 
         // Segments are replaced wholesale, like watch_mod.
         await this.App.Database.run(
-            `DELETE FROM schedule_segment WHERE schedule_cid = ?`, [schedule_cid]
+            `DELETE FROM schedule_allow_segment WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
         );
-        await this._writeSegments(schedule_cid, segments);
+        await this._writeSegments(schedule_allow_cid, segments);
 
         log(this.App, 'INFO', 'Schedule', `Schedule updated: ${name}`);
-        return await this.getById(schedule_cid);
+        return await this.getById(schedule_allow_cid);
     }
 
-    async delete(schedule_cid) {
+    async delete(schedule_allow_cid) {
         await this.App.Database.run(
-            `DELETE FROM schedule_segment WHERE schedule_cid = ?`, [schedule_cid]
+            `DELETE FROM schedule_allow_segment WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
         );
         await this.App.Database.run(
-            `DELETE FROM schedule WHERE schedule_cid = ?`, [schedule_cid]
+            `DELETE FROM schedule_allow WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
         );
-        log(this.App, 'INFO', 'Schedule', `Schedule deleted: ${schedule_cid}`);
+        log(this.App, 'INFO', 'Schedule', `Schedule deleted: ${schedule_allow_cid}`);
     }
 
     // ========================================================================
@@ -259,37 +259,37 @@ export class Schedule {
     // PRIVATE — persistence + helpers
     // ========================================================================
 
-    async _loadSegments(schedule_cid) {
+    async _loadSegments(schedule_allow_cid) {
         const rows = await this.App.Database.all(
             `SELECT segment_id, recurrence, start_spec, end_spec, label
-             FROM schedule_segment WHERE schedule_cid = ?`,
-            [schedule_cid]
+             FROM schedule_allow_segment WHERE schedule_allow_cid = ?`,
+            [schedule_allow_cid]
         );
 
         const segments = [];
         for (const row of rows) {
-            const recurrence = this._parse(row.recurrence, schedule_cid);
+            const recurrence = this._parse(row.recurrence, schedule_allow_cid);
             if (!recurrence) continue;   // malformed — already logged
             segments.push({
                 segment_id: row.segment_id,
                 recurrence,
-                start_spec: row.start_spec != null ? this._parse(row.start_spec, schedule_cid) : null,
-                end_spec:   row.end_spec   != null ? this._parse(row.end_spec,   schedule_cid) : null,
+                start_spec: row.start_spec != null ? this._parse(row.start_spec, schedule_allow_cid) : null,
+                end_spec:   row.end_spec   != null ? this._parse(row.end_spec,   schedule_allow_cid) : null,
                 label:      row.label ?? null,
             });
         }
         return segments;
     }
 
-    async _writeSegments(schedule_cid, segments) {
+    async _writeSegments(schedule_allow_cid, segments) {
         for (const seg of segments) {
             await this.App.Database.run(
-                `INSERT INTO schedule_segment
-                   (segment_id, schedule_cid, recurrence, start_spec, end_spec, label)
+                `INSERT INTO schedule_allow_segment
+                   (segment_id, schedule_allow_cid, recurrence, start_spec, end_spec, label)
                  VALUES (?, ?, ?, ?, ?, ?)`,
                 [
                     buildCid(ENTITY.SEGMENT),
-                    schedule_cid,
+                    schedule_allow_cid,
                     JSON.stringify(seg.recurrence),
                     seg.start_spec != null ? JSON.stringify(seg.start_spec) : null,
                     seg.end_spec   != null ? JSON.stringify(seg.end_spec)   : null,
@@ -315,12 +315,12 @@ export class Schedule {
         }
     }
 
-    _parse(json, schedule_cid) {
+    _parse(json, schedule_allow_cid) {
         try {
             return JSON.parse(json);
         } catch {
             log(this.App, 'ERROR', 'Schedule',
-                `Invalid JSON in schedule_segment for ${schedule_cid}: ${json}`);
+                `Invalid JSON in schedule_allow_segment for ${schedule_allow_cid}: ${json}`);
             return null;
         }
     }

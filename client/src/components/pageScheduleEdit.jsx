@@ -172,8 +172,8 @@ function groupSummary(g, settings, t) {
 }
 
 export default function ScheduleEditPage({ open, initialSchedule = null, send, onSaved, onClose, navGuardRef, active }) {
-    const isNew        = !initialSchedule?.schedule_cid;
-    const schedule_cid = initialSchedule?.schedule_cid ?? null;
+    const isNew        = !initialSchedule?.schedule_allow_cid;
+    const schedule_allow_cid = initialSchedule?.schedule_allow_cid ?? null;
 
     const { settings } = useUser();
     const { t } = useT();
@@ -214,8 +214,8 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
 
             if (!isNew) {
                 try {
-                    const res  = await send(COMMANDS.SCHEDULE_GET, { schedule_cid });
-                    const full = res.schedule;
+                    const res  = await send(COMMANDS.SCHEDULE_ALLOW_GET, { schedule_allow_cid });
+                    const full = res.schedule_allow;
                     if (full) {
                         const { groups: g, specials: s } = segmentsToState(full.segments);
                         const gg = g.length ? g : [{ days: DAYS.ALL, holidays: 'ignore', frames: [emptyFrame()] }];
@@ -313,9 +313,9 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
         const params = { name: nameValue.trim(), description: null, segments: stateToSegments(groups, specials) };
         try {
             const res = isNew
-                ? await send(COMMANDS.SCHEDULE_CREATE, params)
-                : await send(COMMANDS.SCHEDULE_UPDATE, { schedule_cid, ...params });
-            onSaved?.(res.schedule);
+                ? await send(COMMANDS.SCHEDULE_ALLOW_CREATE, params)
+                : await send(COMMANDS.SCHEDULE_ALLOW_UPDATE, { schedule_allow_cid, ...params });
+            onSaved?.(res.schedule_allow);
             if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
             onClose();
         } catch (e) {
@@ -519,8 +519,8 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                     {!isNew && (
                         <EditorFooter
                             send={send}
-                            command={COMMANDS.SCHEDULE_DELETE}
-                            idParams={{ schedule_cid }}
+                            command={COMMANDS.SCHEDULE_ALLOW_DELETE}
+                            idParams={{ schedule_allow_cid }}
                             itemName={nameValue || initialSchedule?.name}
                             label={t('schedallow.delete')}
                             title={t('schedules.delete_title')}

@@ -482,7 +482,7 @@ export async function unavailableCids(app, target_cids) {
  * on-screen source row disagree about the same condition.
  */
 export async function resolveSourceDisplayValue(app, source) {
-    if (source.fire_mode === 'schedule' ||
+    if (source.fire_mode === 'schedule_do' ||
         (source.target_type && source.target_type !== 'cluster' && source.target_type !== 'group')) {
         return null;
     }

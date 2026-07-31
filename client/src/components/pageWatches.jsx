@@ -28,7 +28,7 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
     // Do schedules (all schedule-fired) now live on the Schedules page (the "Do"
     // group); the Watches page is condition-only. We still keep the full list
     // for delete/update bookkeeping, but only render the condition watches.
-    const watches = allWatches.filter(tr => watchFireMode(tr) !== 'schedule');
+    const watches = allWatches.filter(tr => watchFireMode(tr) !== 'schedule_do');
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
 

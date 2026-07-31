@@ -222,7 +222,7 @@ export default function ServiceBehaviorsPage({
     // Fan-out tier 2 (decision #6): existing condition watches this service is
     // NOT already part of — "add to existing" grows their inline source set.
     const addExistingCandidates = watches.filter(tg =>
-        watchFireMode(tg) !== 'schedule' && !seenWhen.has(tg.watch_cid));
+        watchFireMode(tg) !== 'schedule_do' && !seenWhen.has(tg.watch_cid));
 
     // The control-side twin of addExistingCandidates: existing Do SCHEDULES
     // (schedule-fired watches) that don't already control this service, offered
@@ -231,7 +231,7 @@ export default function ServiceBehaviorsPage({
     // driving this service runs a routine that hits it (subjectRoutinesOf
     // non-empty), so those are excluded — you'd edit it from the Controls list.
     const scheduleAddCandidates = watches.filter(tg =>
-        watchFireMode(tg) === 'schedule' && subjectRoutinesOf(watchRoutineCids(tg)).length === 0);
+        watchFireMode(tg) === 'schedule_do' && subjectRoutinesOf(watchRoutineCids(tg)).length === 0);
 
     // ── "Control this" — invoker-rooted hierarchy (invoker → routine(s)) ────
     // Pivot on the INVOKER so every routine it runs over this subject sits under
@@ -255,7 +255,7 @@ export default function ServiceBehaviorsPage({
         controlBlocks.push({ key, inv, routines: rs });
     };
     for (const tg of watches)
-        addInvokerBlock({ kind: 'watch', record: tg, schedule: watchFireMode(tg) === 'schedule' },
+        addInvokerBlock({ kind: 'watch', record: tg, schedule: watchFireMode(tg) === 'schedule_do' },
             `w-${tg.watch_cid}`, watchRoutineCids(tg));
     for (const m of (modes || []))
         addInvokerBlock({ kind: 'mode', record: m }, `m-${m.mode_cid ?? m.name}`, m.routine_cids);
@@ -554,7 +554,7 @@ export default function ServiceBehaviorsPage({
                                         presetSource: gc ? { cluster_group_cid: gc } : presetSource,
                                         intent: 'condition',
                                     }),
-                                    { icon: watchFireMode(watch) === 'schedule' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true, disabled: watch.enabled === 0 },
+                                    { icon: watchFireMode(watch) === 'schedule_do' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true, disabled: watch.enabled === 0 },
                                 )}
                                 {routineChildren(rs, `w-${watch.watch_cid}`)}
                                 {alertChildren(as, `w-${watch.watch_cid}`)}
@@ -614,7 +614,7 @@ export default function ServiceBehaviorsPage({
                             <span className="font-sm dim">{t('behaviors.control_device_desc')}</span>
                         </span>
                     ) },
-                    { value: 'schedule', label: (
+                    { value: 'schedule_do', label: (
                         <span className="col gap-xs text-left">
                             <span>{t('behaviors.control_schedule')}</span>
                             <span className="font-sm dim">{t('behaviors.control_schedule_desc')}</span>
@@ -632,7 +632,7 @@ export default function ServiceBehaviorsPage({
                     if      (kind === 'curve')    setCurveSheetOpen(true);
                     // Offer existing Do schedules to add this service to (list + New),
                     // unless there are none — then go straight to a new one.
-                    else if (kind === 'schedule') {
+                    else if (kind === 'schedule_do') {
                         if (scheduleAddCandidates.length > 0) setScheduleAddOpen(true);
                         else onOpenWatchEdit({ watch: null, presetSource, intent: 'do', controlTarget });
                     }

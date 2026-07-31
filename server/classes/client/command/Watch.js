@@ -16,14 +16,14 @@ import { AutoName } from '../../managers/AutoName.js';
 export function watchHandlers(app) {
 
     // Attach every modifier row to a watch projection: mode_modifier (with
-    // resolved names) and schedule_cids. Shared by GET and GET_ALL.
+    // resolved names) and schedule_allow_cids. Shared by GET and GET_ALL.
     async function attachWatchMods(watch, modeMap = null) {
         const Mods = await app.Watch.readMods(watch.watch_cid);
 
-        const mode_cids     = Mods.get('mode')     ?? [];
-        const schedule_cids = Mods.get('schedule') ?? [];
+        const mode_cids           = Mods.get('mode')           ?? [];
+        const schedule_allow_cids = Mods.get('schedule_allow') ?? [];
 
-        watch.schedule_cids = schedule_cids.length > 0 ? schedule_cids : null;
+        watch.schedule_allow_cids = schedule_allow_cids.length > 0 ? schedule_allow_cids : null;
         watch.mode_modifier = null;
 
         if (mode_cids.length > 0) {
@@ -36,19 +36,19 @@ export function watchHandlers(app) {
     }
 
     // Attach the watch's headline next fire: the earliest armed edge across its
-    // schedule sources (null if it has none). Per-source next fires are attached
+    // Do sources (null if it has none). Per-source next fires are attached
     // alongside the source rows.
     async function attachScheduleTimes(watch) {
         watch.next_fire_at = app.ScheduleEngine?.nextFireAt(watch.watch_cid) ?? null;
     }
 
     // Enrich loaded watch_source rows for the client: a display_value for
-    // device sources, and the armed next_fire_at for schedule sources.
+    // device sources, and the armed next_fire_at for Do sources.
     async function projectSources(sourceRows) {
         return await Promise.all(sourceRows.map(async s => ({
             ...s,
             display_value: await resolveSourceDisplayValue(app, s),
-            next_fire_at:  s.fire_mode === 'schedule'
+            next_fire_at:  s.fire_mode === 'schedule_do'
                 ? (app.ScheduleEngine?.nextFireForSource(s.source_cid) ?? null)
                 : null,
         })));
@@ -114,9 +114,9 @@ export function watchHandlers(app) {
 
     // Replace one modifier type's rows wholesale — one row per referenced cid,
     // which is what watch_mod's primary key (watch_cid, modifier, ref_cid) has
-    // always described. The wire still carries `mode_cids` / `schedule_cids` as
-    // an array; only the storage differs. Shared by CREATE and UPDATE so the two
-    // paths cannot drift into writing different shapes.
+    // always described. The wire still carries `mode_cids` / `schedule_allow_cids`
+    // as an array; only the storage differs. Shared by CREATE and UPDATE so the
+    // two paths cannot drift into writing different shapes.
     async function replaceMods(tx, watch_cid, modifier, cids, now) {
         await tx.run(
             `DELETE FROM watch_mod WHERE watch_cid = ? AND modifier = ?`,
@@ -133,11 +133,11 @@ export function watchHandlers(app) {
 
     // Insert a watch's sources, each with a server-assigned surrogate source_cid
     // and its own per-source fire_mode:
-    //   'change'   — device condition, fires on the rising edge (default)
-    //   'hold'     — device condition held N seconds (hold_* params)
-    //   'schedule' — a clock edge: an inline moment (target_type='moment',
-    //                time_spec=<TimeSpec JSON>). A named reusable Schedule is a
-    //                gating modifier, never a fire source.
+    //   'change'      — device condition, fires on the rising edge (default)
+    //   'hold'        — device condition held N seconds (hold_* params)
+    //   'schedule_do' — a clock edge: an inline moment (target_type='moment',
+    //                   time_spec=<TimeSpec JSON>). An Allow schedule is a gating
+    //                   modifier, never a fire source.
     // A source may carry its own run-list (`actions`) — the Do grid per-row
     // Run — stored in `action` with owner_cid = source_cid (overrides the watch
     // default at fire time). Shared by CREATE and UPDATE.
@@ -145,9 +145,9 @@ export function watchHandlers(app) {
         for (let i = 0; i < (sources?.length ?? 0); i++) {
             const s          = sources[i];
             const source_cid = buildCid(ENTITY.WATCH_SOURCE);
-            const fire_mode  = ['change', 'hold', 'schedule'].includes(s.fire_mode) ? s.fire_mode : 'change';
+            const fire_mode  = ['change', 'hold', 'schedule_do'].includes(s.fire_mode) ? s.fire_mode : 'change';
             const isHold     = fire_mode === 'hold';
-            const isSchedule = fire_mode === 'schedule';
+            const isSchedule = fire_mode === 'schedule_do';
             const holdInt    = (v) => isHold && v != null ? parseInt(v, 10) : null;
             const time_spec  = s.time_spec == null ? null
                 : (typeof s.time_spec === 'string' ? s.time_spec : JSON.stringify(s.time_spec));
@@ -423,8 +423,8 @@ export function watchHandlers(app) {
 
                     await insertSources(tx, watch_cid, params.sources, now);
 
-                    await replaceMods(tx, watch_cid, 'mode',     params.mode_cids,     now);
-                    await replaceMods(tx, watch_cid, 'schedule', params.schedule_cids, now);
+                    await replaceMods(tx, watch_cid, 'mode',           params.mode_cids,           now);
+                    await replaceMods(tx, watch_cid, 'schedule_allow', params.schedule_allow_cids, now);
 
                     // Linked actions — routines AND alerts in one ordered list.
                     // Falls back to routine_cids for older callers.
@@ -487,8 +487,8 @@ export function watchHandlers(app) {
                     await replaceMods(tx, watch_cid, 'mode', params.mode_cids, new Date().toISOString());
                 }
 
-                if (params.schedule_cids !== undefined) {
-                    await replaceMods(tx, watch_cid, 'schedule', params.schedule_cids, new Date().toISOString());
+                if (params.schedule_allow_cids !== undefined) {
+                    await replaceMods(tx, watch_cid, 'schedule_allow', params.schedule_allow_cids, new Date().toISOString());
                 }
 
                 if (params.actions !== undefined || params.routine_cids !== undefined) {

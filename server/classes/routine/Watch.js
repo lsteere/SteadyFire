@@ -687,20 +687,20 @@ export class Watch {
     }
 
     // ========================================================================
-    // SCHEDULE SOURCES (fire_mode='schedule')
+    // DO SOURCES (fire_mode='schedule_do')
     // ========================================================================
     // Clock-driven sources with no device condition. ScheduleEngine owns
-    // occurrence computation and arming (per schedule source); it calls this on
-    // each fire. Modifiers are evaluated at fire time, so the mode / schedule
+    // occurrence computation and arming (per Do source); it calls this on each
+    // fire. Modifiers are evaluated at fire time, so the mode / Allow-schedule
     // modifiers gate which occurrences actually run — one code path with
-    // change/hold sources. A schedule source carries its own run-list (the
-    // Do-grid per-row Run), which overrides the watch default.
+    // change/hold sources. A Do source carries its own run-list (the Do-grid
+    // per-row Run), which overrides the watch default.
 
     /**
-     * Fire a schedule source (ScheduleEngine's onFire callback).
+     * Fire a Do source (ScheduleEngine's onFire callback).
      *
      * @param {object} watch     - the owning watch row
-     * @param {object} source      - the schedule source (fire_mode='schedule')
+     * @param {object} source      - the Do source (fire_mode='schedule_do')
      * @param {string} fired_label - human label of the occurrence ("21:30",
      *                               "sunset -30m") for the event log
      * @returns {Promise<boolean>} true if actions ran (modifiers passed)
@@ -722,19 +722,20 @@ export class Watch {
             source:          'system',
             target_cid:      source.source_cid,
             new_value:       fired_label,
-            // A clock-driven fire is attributed to 'schedule' (not 'watch'), so the
-            // event log shows the schedule icon on the routine's device changes.
-            // 'schedule' is an autonomous origin — see DeviceService._AUTONOMOUS_ORIGINS.
-            initiated_by:    'schedule',
+            // A clock-driven fire is attributed to 'schedule_do' (not 'watch'), so
+            // the event log shows the schedule icon on the routine's device changes.
+            // 'schedule_do' is an autonomous origin — see
+            // DeviceService._AUTONOMOUS_ORIGINS.
+            initiated_by:    'schedule_do',
             metadata:        { watch_name: watch.name, schedule: fired_label },
         });
 
-        // No firing device/attribute exists for a schedule, so the context
+        // No firing device/attribute exists for a Do source, so the context
         // is built inline rather than via _buildContext (which needs one). A
         // Do schedule acts on its target set via groups, not '@watch'.
         const context = {
             routine_cid:             null,
-            origin:                  'schedule',
+            origin:                  'schedule_do',
             run_by:            watch.watch_cid,
             source_cluster_cid:  null,
             source_attribute_id: null,
@@ -799,8 +800,8 @@ export class Watch {
      * fire.
      *
      * Supported modifier types:
-     *   'mode'     — active mode must be one of the listed mode cids/names
-     *   'schedule' — now must be inside one of the listed reusable Schedules
+     *   'mode'           — active mode must be one of the listed mode cids/names
+     *   'schedule_allow' — now must be inside one of the listed Allow schedules
      *
      * Every type names a record by cid, which is what lets ONE registry entry
      * police the whole column. A future modifier that needs more than a cid to
@@ -829,8 +830,8 @@ export class Watch {
                     passed = await this._checkModeMod(cids);
                     break;
 
-                case 'schedule':
-                    passed = await this._checkScheduleMod(cids);
+                case 'schedule_allow':
+                    passed = await this._checkScheduleAllowMod(cids);
                     break;
 
                 default:
@@ -861,12 +862,12 @@ export class Watch {
      * word "watch" never appears on it — so a dialog listing one under "these
      * watches" is naming something the user has never seen called that. The
      * rule mirrors watchFireMode() in client/src/utils/helpers.js (all sources
-     * 'schedule' ⇒ schedule); it is asked in SQL here because the delete dialog
-     * has nothing but this result to render from.
+     * 'schedule_do' ⇒ schedule_do); it is asked in SQL here because the delete
+     * dialog has nothing but this result to render from.
      *
-     * @param {string} modifier - 'mode' | 'schedule'
+     * @param {string} modifier - 'mode' | 'schedule_allow'
      * @param {string} cid      - the referenced cid about to be deleted
-     * @returns {Promise<Array<{watch_cid, name, sole: boolean, kind: 'watch'|'schedule'}>>}
+     * @returns {Promise<Array<{watch_cid, name, sole: boolean, kind: 'watch'|'schedule_do'}>>}
      */
     async watchesReferencingMod(modifier, cid) {
         const rows = await this.app.Database.all(
@@ -876,7 +877,7 @@ export class Watch {
                     (SELECT COUNT(*) FROM watch_source s
                       WHERE s.watch_cid = w.watch_cid) AS source_count,
                     (SELECT COUNT(*) FROM watch_source s
-                      WHERE s.watch_cid = w.watch_cid AND s.fire_mode = 'schedule') AS clock_sources
+                      WHERE s.watch_cid = w.watch_cid AND s.fire_mode = 'schedule_do') AS clock_sources
                FROM watch w
                JOIN watch_mod m ON m.watch_cid = w.watch_cid
               WHERE m.modifier = ? AND m.ref_cid = ?
@@ -890,7 +891,7 @@ export class Watch {
             sole:      Number(row.mod_count) === 1,
             kind:      Number(row.source_count) > 0 &&
                        Number(row.clock_sources) === Number(row.source_count)
-                           ? 'schedule' : 'watch',
+                           ? 'schedule_do' : 'watch',
         }));
     }
 
@@ -913,16 +914,16 @@ export class Watch {
     }
 
     /**
-     * Schedule modifier: pass if the current time is inside at least one of the
-     * referenced reusable Schedules (App.Schedule predicate). OR logic — any
-     * listed schedule being active is sufficient.
+     * Allow-schedule modifier: pass if the current time is inside at least one
+     * of the referenced Allow schedules (App.Schedule predicate). OR logic — any
+     * listed Allow schedule being active is sufficient.
      *
-     * @param {string[]} scheduleCids
+     * @param {string[]} scheduleAllowCids
      * @returns {Promise<boolean>}
      */
-    async _checkScheduleMod(scheduleCids) {
-        if (!Array.isArray(scheduleCids) || scheduleCids.length === 0) return false;
-        for (const cid of scheduleCids) {
+    async _checkScheduleAllowMod(scheduleAllowCids) {
+        if (!Array.isArray(scheduleAllowCids) || scheduleAllowCids.length === 0) return false;
+        for (const cid of scheduleAllowCids) {
             if (await this.app.Schedule?.isActive(cid)) return true;
         }
         return false;

@@ -304,7 +304,7 @@ export class AutoName {
             `SELECT * FROM watch_source WHERE watch_cid = ?
              ORDER BY evaluation_order, created_at`, [watch_cid]
         );
-        const isScheduleDo = sources.some(s => s.fire_mode === 'schedule');
+        const isScheduleDo = sources.some(s => s.fire_mode === 'schedule_do');
 
         // ── Name ──────────────────────────────────────────────────────────
         // A condition watch names itself after the condition that fires it; a

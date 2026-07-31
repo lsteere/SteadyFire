@@ -81,7 +81,7 @@ export function WatchImpacts({ watches, soleHeading, sharedHeading }) {
     const list  = watches ?? [];
 
     const label = record =>
-        `${record.name} (${t(record.kind === 'schedule' ? 'common.kind_schedule' : 'common.kind_watch')})`;
+        `${record.name} (${t(record.kind === 'schedule_do' ? 'common.kind_schedule' : 'common.kind_watch')})`;
 
     return (
         <>

@@ -44,8 +44,8 @@ export const ENTITY = Object.freeze({
     NOTE:         'Note',
     NOTIF_LOG:    'NotifLog',
     ROUTINE:      'Rout',
-    SCHEDULE:     'Sch',
-    SEGMENT:      'Seg',       // schedule segment
+    SCHEDULE_ALLOW: 'SchAllow', // the reusable predicate that gates a watch
+    SEGMENT:      'Seg',       // one segment of an Allow schedule
     TIMER:        'Timer',
     TOKEN:        'Token',
     USER:         'User',
@@ -58,7 +58,9 @@ export const ENTITY = Object.freeze({
 // drifted apart" — and so none of these is ever reused for a new entity kind.
 //   Auto  → routine, renamed to Rout
 //   Trig/Tsrc → watch / watch source, renamed to Wtch / Wsrc
-export const RETIRED_ENTITY_PREFIXES = Object.freeze(['Auto', 'Trig', 'Tsrc']);
+//   Sch   → the Allow schedule, renamed to SchAllow once "schedule" alone
+//           stopped being enough to say which kind was meant
+export const RETIRED_ENTITY_PREFIXES = Object.freeze(['Auto', 'Trig', 'Tsrc', 'Sch']);
 
 const _ENTITY_PREFIXES = new Set(Object.values(ENTITY));
 

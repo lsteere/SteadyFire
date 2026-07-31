@@ -126,12 +126,12 @@ export function firstServiceEpFilter(devices, node_cid) {
 // The watch's overall "type" derived from its sources' per-source fire_mode.
 // (The server dissolved the watch-level watch_type into per-source fire_mode;
 // this is the client's single point of truth for the legacy single-type view —
-// 'hold' if any source holds, 'schedule' if all sources are clock-driven, else
-// 'change'. Mixed watches read as their dominant device behaviour.)
+// 'hold' if any source holds, 'schedule_do' if all sources are clock-driven,
+// else 'change'. Mixed watches read as their dominant device behaviour.)
 export function watchFireMode(watch) {
     const sources = watch?.sources || [];
     if (sources.some(s => s.fire_mode === 'hold')) return 'hold';
-    if (sources.length > 0 && sources.every(s => s.fire_mode === 'schedule')) return 'schedule';
+    if (sources.length > 0 && sources.every(s => s.fire_mode === 'schedule_do')) return 'schedule_do';
     return 'change';
 }
 
@@ -143,11 +143,11 @@ export function watchFireMode(watch) {
 // device page and the manager page share one definition of each relationship.
 
 // True if `watch` has a device-condition source (change/hold) reading an
-// attribute on any of `epCids`. Schedule sources have no device target, so they
-// never match here. This is the "When this changes" lens.
+// attribute on any of `epCids`. Do sources have no device target, so they never
+// match here. This is the "When this changes" lens.
 export function watchWatchesEndpoint(watch, epCids) {
     return (watch.sources || []).some(s =>
-        (s.fire_mode ?? 'change') !== 'schedule'
+        (s.fire_mode ?? 'change') !== 'schedule_do'
         && (s.target_type ?? 'cluster') === 'cluster'
         && epCids.some(ep => (s.target_cid || '').startsWith(ep + '.')));
 }
@@ -277,11 +277,11 @@ export function subjectBehaviorCounts(subject, { watches = [], routines = [], gr
         ? routineControlsGroup(r, groupCid)
         : routineControlsEndpoint(r, epCids, groups);
 
-    // Split the controlling routines by their INVOKER: one run by a schedule
-    // watch is the clock driving this service, and the Controls lens already
-    // heads it with the schedule, so the card must say schedule too.
+    // Split the controlling routines by their INVOKER: one run by a Do schedule
+    // is the clock driving this service, and the Controls lens already heads it
+    // with the schedule, so the card must say schedule too.
     const scheduledCids = new Set((watches || [])
-        .filter(tg => watchFireMode(tg) === 'schedule')
+        .filter(tg => watchFireMode(tg) === 'schedule_do')
         .flatMap(watchRoutineCids));
     const controlling = (routines || []).filter(hitsSubject);
 
