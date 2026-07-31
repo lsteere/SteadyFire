@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// pageScheduleEdit.jsx
+// pageScheduleAllowEdit.jsx
 // ============================================================================
 // Full-screen editor for one Schedule of the ALLOW kind (a reusable time
 // predicate — a window that GATES a watch), the half of the Schedule Manager
@@ -171,7 +171,7 @@ function groupSummary(g, settings, t) {
     return `${daysLabel(g.days, t)} · ${framesLabel(g.frames, settings, t)}${rule}`;
 }
 
-export default function ScheduleEditPage({ open, initialSchedule = null, send, onSaved, onClose, navGuardRef, active }) {
+export default function ScheduleAllowEditPage({ open, initialSchedule = null, send, onSaved, onClose, navGuardRef, active }) {
     const isNew        = !initialSchedule?.schedule_allow_cid;
     const schedule_allow_cid = initialSchedule?.schedule_allow_cid ?? null;
 

@@ -34,7 +34,7 @@
 
 import { log } from '../../../shared/Utils.js';
 
-const _LOOKAHEAD_DAYS = 366;   // matches App.Schedule: resolve up to a year out
+const _LOOKAHEAD_DAYS = 366;   // matches App.ScheduleAllow: resolve up to a year out
 
 export class CurveFollower {
     constructor(app) {

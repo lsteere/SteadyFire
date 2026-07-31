@@ -8,7 +8,7 @@
 //   • Do    — proactive "timed actions" (a Do schedule = an all-schedule Watch that
 //             fires routines at set times). Rendered with CardWatch.
 //   • Allow — reusable time "windows" that other watches require as a gate.
-//             Rendered with CardSchedule.
+//             Rendered with CardScheduleAllow.
 // (The third role — a value that follows the clock — lives inline on a routine
 //  action argument, not here.)
 // Each card opens its own full-screen editor; "+ New" offers the Do/Allow fork.
@@ -17,7 +17,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import IssueCard    from './_issueCard.jsx';
 import Page         from './_page.jsx';
-import CardSchedule from './cardSchedule.jsx';
+import CardScheduleAllow from './cardScheduleAllow.jsx';
 import CardWatch    from './cardWatch.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
@@ -148,7 +148,7 @@ export default function ScheduleManagerPage({
             const key = schedule._local_key ?? schedule.schedule_allow_cid;
             return (
                 <IssueCard key={key} record={schedule} devices={devices} routines={routines}>
-                    <CardSchedule
+                    <CardScheduleAllow
                         schedule={schedule}
                         send={send}
                         tag={t('schedules.allow_header')}

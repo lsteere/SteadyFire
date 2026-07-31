@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// SCHEDULE
+// SCHEDULE — ALLOW
 // ============================================================================
-// A Schedule is a first-class, reusable PREDICATE OVER TIME: "is instant T
+// An Allow schedule is a first-class, reusable PREDICATE OVER TIME: "is instant T
 // inside this schedule?" Every consumer (watches, notes, …) just holds a
 // schedule_allow_cid and asks two questions:
 //
@@ -28,8 +28,8 @@
 // fire arm their own generic Timer off nextEdge() and re-arm. This keeps the
 // predicate pure and Watch the sole evaluator.
 //
-// Mounted on App.Schedule. (The legacy schedule-watch arming engine lives
-// on App.ScheduleEngine until Phase 3 folds it into Watch.)
+// Mounted on App.ScheduleAllow. (The Do-source arming engine lives
+// on App.ScheduleDoEngine — see routine/ScheduleDoEngine.js.)
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
@@ -46,7 +46,7 @@ const _DAY_BITS = [
 // a holiday-anchored segment fires once a year), so a full year plus slack.
 const _LOOKAHEAD_DAYS = 370;
 
-export class Schedule {
+export class ScheduleAllow {
     constructor(App) {
         this.App = App;
     }

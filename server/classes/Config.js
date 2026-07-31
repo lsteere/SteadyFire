@@ -184,7 +184,7 @@ export class Config {
         if (patch.location) {
             // Armed sun-relative schedule fire times were computed with the
             // old coordinates — recompute them all.
-            await this.App.ScheduleEngine?.reloadAll();
+            await this.App.ScheduleDoEngine?.reloadAll();
             this.App.CurveFollower?.reloadAll();   // curve rows can use sun anchors too
             reloaded.push('location');
         }
@@ -193,7 +193,7 @@ export class Config {
             // Enabled holiday sets changed — drop the computed cache so the new
             // union resolves, then re-arm holiday-relative schedule fires.
             await this.App.Calendar?.reload();
-            await this.App.ScheduleEngine?.reloadAll();
+            await this.App.ScheduleDoEngine?.reloadAll();
             reloaded.push('holiday_sets');
         }
 

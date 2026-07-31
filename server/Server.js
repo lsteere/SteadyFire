@@ -56,7 +56,7 @@ import { ValueResolver }     from './classes/domain/ValueResolver.js';
 import { Watch }           from './classes/routine/Watch.js';
 import { Routine }           from './classes/routine/Routine.js';
 import { Timer }             from './classes/routine/Timer.js';
-import { Schedule as ScheduleEngine } from './classes/routine/Schedule.js';
+import { ScheduleDoEngine } from './classes/routine/ScheduleDoEngine.js';
 import { CurveFollower }  from './classes/routine/CurveFollower.js';
 import { EventLog }          from './classes/routine/EventLog.js';
 import { TelemetryLog }      from './classes/routine/TelemetryLog.js';
@@ -74,7 +74,7 @@ import { Location }          from './classes/managers/Location.js';
 import { Mode }              from './classes/managers/Mode.js';
 import { Sun }               from './classes/managers/Sun.js';
 import { Calendar }          from './classes/managers/Calendar.js';
-import { Schedule }          from './classes/managers/Schedule.js';
+import { ScheduleAllow }    from './classes/managers/ScheduleAllow.js';
 import { Curve }             from './classes/managers/Curve.js';
 import { Device }            from './classes/managers/Device.js';
 import { UserService }       from './classes/managers/UserService.js';
@@ -212,9 +212,9 @@ class AutoServer {
         this.Watch         = null;
         this.Routine         = null;
         this.Timer           = null;
-        this.Schedule        = null;   // schedule definitions + predicate (managers/Schedule.js)
+        this.ScheduleAllow   = null;   // Allow definitions + predicate (managers/ScheduleAllow.js)
         this.Curve           = null;   // reusable time-curve definitions + lookup (managers/Curve.js)
-        this.ScheduleEngine  = null;   // legacy schedule-watch arming (routine/Schedule.js) — retired in Phase 3
+        this.ScheduleDoEngine = null;  // Do-source arming (routine/ScheduleDoEngine.js)
         this.CurveFollower   = null;   // clock-driven level-curve re-assertion (routine/CurveFollower.js)
         this.EventLog        = null;
         this.TelemetryLog    = null;
@@ -300,7 +300,7 @@ class AutoServer {
             this.Sun      = new Sun(this);
             this.Calendar = new Calendar(this);
             await this.Calendar.load();
-            this.Schedule = new Schedule(this);   // definitions + predicate (no load — DB-backed, on demand)
+            this.ScheduleAllow = new ScheduleAllow(this);   // definitions + predicate (no load — DB-backed, on demand)
             this.Curve    = new Curve(this);      // reusable time-curve library (loaded into memory)
             await this.Curve.load();
             this.Device   = new Device(this);
@@ -342,8 +342,8 @@ class AutoServer {
 
             // Arm schedule-type watches (next future occurrence only — fires
             // missed while the server was down are skipped).
-            this.ScheduleEngine = new ScheduleEngine(this);
-            await this.ScheduleEngine.load();
+            this.ScheduleDoEngine = new ScheduleDoEngine(this);
+            await this.ScheduleDoEngine.load();
 
             // Initialize the Matter protocol adapter and connect.
             // connect() creates the Fabric domain object and calls start_listening.
@@ -639,7 +639,7 @@ class AutoServer {
         this.Health?.stop();
         this.Maintenance?.stop();
         this.TelemetryPoller?.stop();
-        this.ScheduleEngine?.shutdown();
+        this.ScheduleDoEngine?.shutdown();
         this.CurveFollower?.shutdown();
         this.Timer?.shutdown();
         this.SyncService?.stopVerification();

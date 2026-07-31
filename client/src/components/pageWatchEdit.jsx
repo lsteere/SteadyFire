@@ -19,7 +19,7 @@
 // mode modifier, Allow gating modifier, and linked routines/alerts.
 //
 // HEADS UP: in Do mode this page IS the "New/Edit Schedule" screen — a Schedule
-// of the Do kind is a watch, so it is edited here. pageScheduleEdit.jsx is the
+// of the Do kind is a watch, so it is edited here. pageScheduleAllowEdit.jsx is the
 // other kind (Allow: a reusable window that GATES a watch); both are titled
 // "Edit Schedule" because that is the user's word for both. Everything about a
 // Do row — shape, order, validity, wire translation — is in _scheduleDoGrid.jsx.

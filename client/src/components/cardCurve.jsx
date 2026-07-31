@@ -7,7 +7,7 @@
 // Curve summary card for the curves library list. Tapping it opens the
 // full-screen editor (pageCurveEdit.jsx) via onOpenEdit; the card renders the
 // row summary plus the duplicate affordance. Built on <EditableCard> (swipe-to-
-// delete + card menu + duplicate-confirm), mirroring cardSchedule. A curve has
+// delete + card menu + duplicate-confirm), mirroring cardScheduleAllow. A curve has
 // no enable/disable state and nothing to "run".
 //
 // Props:

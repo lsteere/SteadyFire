@@ -14,7 +14,7 @@
 // the following edge.
 //
 // A named reusable Schedule is NOT a watch source: a Schedule is a window /
-// predicate used to GATE a device-change watch (App.Schedule.isActive), never to
+// predicate used to GATE a device-change watch (App.ScheduleAllow.isActive), never to
 // drive one. The "On a schedule" watch fork offers only moments.
 //
 // Division of labour:
@@ -27,7 +27,7 @@
 // restart simply re-derives. Fires missed while the server was down are skipped
 // (only future edges are armed).
 //
-// Mounted on App.ScheduleEngine. Commands.js calls rearm(watch_cid) after any
+// Mounted on App.ScheduleDoEngine. Commands.js calls rearm(watch_cid) after any
 // save/toggle/delete of a watch; Config calls reloadAll() when the home location
 // or holiday sets change (sun/holiday-relative edges shift). The per-watch ARMED
 // index lets rearm/cancel work by watch_cid even though arming is per source
@@ -37,9 +37,9 @@
 import { log }    from '../../../shared/Utils.js';
 import { EVENTS } from '../../../shared/Shared.js';
 
-const _LOOKAHEAD_DAYS = 366;   // matches App.Schedule: resolve up to a year out
+const _LOOKAHEAD_DAYS = 366;   // matches App.ScheduleAllow: resolve up to a year out
 
-export class Schedule {
+export class ScheduleDoEngine {
     constructor(app) {
         this.app = app;
         // watch_cid → Set(source_cid) of its currently armed schedule sources.
@@ -192,7 +192,7 @@ export class Schedule {
      */
     async _nextEdge(source) {
         // A schedule source fires only on an inline clock moment. (A named Schedule
-        // is a gating predicate, never a watch — App.Schedule.isActive.)
+        // is a gating predicate, never a watch — App.ScheduleAllow.isActive.)
         if (source.time_spec) {
             return this._nextMomentEdge(this._parseSpec(source.time_spec), new Date());
         }

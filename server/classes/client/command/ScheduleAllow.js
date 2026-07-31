@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+import { requireParams } from './_shared.js';
+import { COMMANDS } from '../../../../shared/Shared.js';
+
+// ============================================================================
+// ALLOW-SCHEDULE HANDLERS — the reusable time predicates that gate a watch
+// ============================================================================
+// These serve the Allow kind of schedule only: the reusable predicate that GATES
+// a watch. The Do kind is a watch whose sources fire on a clock moment, so it is
+// created and read through the WATCH_* commands and never reaches this file.
+
+export function scheduleAllowHandlers(app) {
+    return {
+
+        [COMMANDS.SCHEDULE_ALLOW_GET_ALL]: async (_params, _user) => {
+            return { schedule_allows: app.ScheduleAllow ? await app.ScheduleAllow.getAll() : [] };
+        },
+
+        [COMMANDS.SCHEDULE_ALLOW_GET]: async (params, _user) => {
+            requireParams(params, ['schedule_allow_cid']);
+            return { schedule_allow: await app.ScheduleAllow.getById(params.schedule_allow_cid) };
+        },
+
+        [COMMANDS.SCHEDULE_ALLOW_CREATE]: async (params, _user) => {
+            requireParams(params, ['name']);
+            const schedule_allow = await app.ScheduleAllow.create(
+                params.name,
+                params.description ?? null,
+                params.segments ?? []
+            );
+            return { schedule_allow };
+        },
+
+        [COMMANDS.SCHEDULE_ALLOW_UPDATE]: async (params, _user) => {
+            requireParams(params, ['schedule_allow_cid', 'name']);
+            const schedule_allow = await app.ScheduleAllow.update(
+                params.schedule_allow_cid,
+                params.name,
+                params.description ?? null,
+                params.segments ?? []
+            );
+            return { schedule_allow };
+        },
+
+        [COMMANDS.SCHEDULE_ALLOW_DELETE]: async (params, _user) => {
+            requireParams(params, ['schedule_allow_cid']);
+
+            const force = params.force ?? true;
+
+            // Probe: which watches reference this Allow schedule as a gating
+            // modifier (watch_mod 'schedule_allow'). An Allow schedule can never
+            // be a fire source — it only gates.
+            if (!force) {
+                const watches = await app.Watch.watchesReferencingMod(
+                    'schedule_allow', params.schedule_allow_cid);
+                return { confirm_required: watches.length > 0, watches };
+            }
+
+            await app.ScheduleAllow.delete(params.schedule_allow_cid);
+            return { schedule_allow_cid: params.schedule_allow_cid };
+        },
+
+        [COMMANDS.SCHEDULE_ALLOW_STATUS]: async (params, _user) => {
+            requireParams(params, ['schedule_allow_cid']);
+            return await app.ScheduleAllow.status(params.schedule_allow_cid);
+        },
+
+    };
+}

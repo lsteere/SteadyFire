@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// cardSchedule.jsx
+// cardScheduleAllow.jsx
 // ============================================================================
 // Schedule summary card for the schedules list. Tapping it opens the full-screen
-// editor (pageScheduleEdit.jsx) via onOpenEdit; the card itself only renders the
+// editor (pageScheduleAllowEdit.jsx) via onOpenEdit; the card itself only renders the
 // summary plus the duplicate affordance.
 //
 // Built on <EditableCard> (same as cardRoutine), which owns swipe-to-delete +
@@ -36,7 +36,7 @@ function summarize(schedule, t) {
     return parts.join(' · ') || t('schedule.no_times');
 }
 
-export default function CardSchedule({ schedule, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true, tag = null }) {
+export default function CardScheduleAllow({ schedule, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true, tag = null }) {
     const { t } = useT();
 
     async function duplicate() {

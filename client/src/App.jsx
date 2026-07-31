@@ -53,7 +53,7 @@ const RoutineEditPage      = lazy(() => import('./components/pageRoutineEdit.jsx
 const WatchEditPage        = lazy(() => import('./components/pageWatchEdit.jsx'));
 const ServiceBehaviorsPage = lazy(() => import('./components/pageServiceBehaviors.jsx'));
 const ScheduleManagerPage  = lazy(() => import('./components/pageSchedules.jsx'));
-const ScheduleEditPage     = lazy(() => import('./components/pageScheduleEdit.jsx'));
+const ScheduleAllowEditPage = lazy(() => import('./components/pageScheduleAllowEdit.jsx'));
 const CurvesPage           = lazy(() => import('./components/pageCurves.jsx'));
 const CurveEditPage        = lazy(() => import('./components/pageCurveEdit.jsx'));
 const SpecialDatesPage     = lazy(() => import('./components/pageSpecialDates.jsx'));
@@ -1547,7 +1547,7 @@ export default function App() {
 
             case 'schedule_edit':
                 return (
-                    <ScheduleEditPage
+                    <ScheduleAllowEditPage
                         open
                         initialSchedule={d.schedule ?? null}
                         send={send}

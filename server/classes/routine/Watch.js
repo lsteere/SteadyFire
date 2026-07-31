@@ -127,7 +127,7 @@ export class Watch {
         //   change sources — fire the instant a rising edge passes the watch's
         //                    source_logic (AND/OR applies among change sources only).
         //   schedule sources — never matched by a device attribute change; they
-        //                    fire through ScheduleEngine → fireScheduleSource().
+        //                    fire through ScheduleDoEngine → fireScheduleSource().
         const changedHoldSources = sources.filter(s =>
             s.fire_mode === 'hold' && this._sourceMatchesAttribute(s, attribute_cid));
         for (const source of changedHoldSources) {
@@ -689,7 +689,7 @@ export class Watch {
     // ========================================================================
     // DO SOURCES (fire_mode='schedule_do')
     // ========================================================================
-    // Clock-driven sources with no device condition. ScheduleEngine owns
+    // Clock-driven sources with no device condition. ScheduleDoEngine owns
     // occurrence computation and arming (per Do source); it calls this on each
     // fire. Modifiers are evaluated at fire time, so the mode / Allow-schedule
     // modifiers gate which occurrences actually run — one code path with
@@ -697,7 +697,7 @@ export class Watch {
     // per-row Run), which overrides the watch default.
 
     /**
-     * Fire a Do source (ScheduleEngine's onFire callback).
+     * Fire a Do source (ScheduleDoEngine's onFire callback).
      *
      * @param {object} watch     - the owning watch row
      * @param {object} source      - the Do source (fire_mode='schedule_do')
@@ -915,7 +915,7 @@ export class Watch {
 
     /**
      * Allow-schedule modifier: pass if the current time is inside at least one
-     * of the referenced Allow schedules (App.Schedule predicate). OR logic — any
+     * of the referenced Allow schedules (App.ScheduleAllow predicate). OR logic — any
      * listed Allow schedule being active is sufficient.
      *
      * @param {string[]} scheduleAllowCids
@@ -924,7 +924,7 @@ export class Watch {
     async _checkScheduleAllowMod(scheduleAllowCids) {
         if (!Array.isArray(scheduleAllowCids) || scheduleAllowCids.length === 0) return false;
         for (const cid of scheduleAllowCids) {
-            if (await this.app.Schedule?.isActive(cid)) return true;
+            if (await this.app.ScheduleAllow?.isActive(cid)) return true;
         }
         return false;
     }

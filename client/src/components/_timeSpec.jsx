@@ -5,7 +5,7 @@
 // _timeSpec.jsx
 // ============================================================================
 // Shared time-spec + day-of-week building blocks, used by the watch editor
-// (pageWatchEdit.jsx) and the schedule editor (pageScheduleEdit.jsx).
+// (pageWatchEdit.jsx) and the schedule editor (pageScheduleAllowEdit.jsx).
 //
 // Time spec — the shared vocabulary with the server (Sun.js):
 //   { type:'fixed', time:'HH:MM' } | { type:'sunrise'|'sunset', offset_minutes }
@@ -22,7 +22,7 @@ import { useT } from '../context/I18nContext.jsx';
 export const DAY_LABELS = ['weekday.su', 'weekday.mo', 'weekday.tu', 'weekday.we', 'weekday.th', 'weekday.fr', 'weekday.sa'];
 
 // How a day-of-week rule treats holidays. Shared by both scheduler substrates —
-// "Allow" spans (pageScheduleEdit) and "Do" grids (_scheduleDoGrid) — so the
+// "Allow" spans (pageScheduleAllowEdit) and "Do" grids (_scheduleDoGrid) — so the
 // wording and the stored values stay identical on both sides of the wire.
 // Mirrors Calendar.passesHolidayRule on the server.
 export const HOLIDAY_RULES = [

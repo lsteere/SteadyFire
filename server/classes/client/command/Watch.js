@@ -39,7 +39,7 @@ export function watchHandlers(app) {
     // Do sources (null if it has none). Per-source next fires are attached
     // alongside the source rows.
     async function attachScheduleTimes(watch) {
-        watch.next_fire_at = app.ScheduleEngine?.nextFireAt(watch.watch_cid) ?? null;
+        watch.next_fire_at = app.ScheduleDoEngine?.nextFireAt(watch.watch_cid) ?? null;
     }
 
     // Enrich loaded watch_source rows for the client: a display_value for
@@ -49,7 +49,7 @@ export function watchHandlers(app) {
             ...s,
             display_value: await resolveSourceDisplayValue(app, s),
             next_fire_at:  s.fire_mode === 'schedule_do'
-                ? (app.ScheduleEngine?.nextFireForSource(s.source_cid) ?? null)
+                ? (app.ScheduleDoEngine?.nextFireForSource(s.source_cid) ?? null)
                 : null,
         })));
     }
@@ -440,7 +440,7 @@ export function watchHandlers(app) {
             }
 
             // Arm the first occurrence of any schedule sources (no-op otherwise).
-            await app.ScheduleEngine?.rearm(watch_cid);
+            await app.ScheduleDoEngine?.rearm(watch_cid);
 
             // Now the sources and run-list exist, so an auto field can describe
             // them. The derived text comes back so the client shows what was
@@ -519,7 +519,7 @@ export function watchHandlers(app) {
 
             // Recompute the armed occurrence — covers enable/disable, edited
             // fire times, and switches to/from the schedule type.
-            await app.ScheduleEngine?.rearm(watch_cid);
+            await app.ScheduleDoEngine?.rearm(watch_cid);
 
             // Sources/modes/runs may have been replaced wholesale above, so
             // re-derive from what is now stored rather than from what was sent.
@@ -575,7 +575,7 @@ export function watchHandlers(app) {
             });
 
             app.Timer?.cancelHoldsForWatch?.(watch_cid);
-            app.ScheduleEngine?.cancel(watch_cid);
+            app.ScheduleDoEngine?.cancel(watch_cid);
 
             return { watch_cid };
         },
@@ -598,7 +598,7 @@ export function watchHandlers(app) {
             // A disabled watch must not keep an in-progress hold countdown
             // alive; a schedule arms/disarms with its enabled state.
             app.Timer?.cancelHoldsForWatch?.(watch_cid);
-            await app.ScheduleEngine?.rearm(watch_cid);
+            await app.ScheduleDoEngine?.rearm(watch_cid);
 
             return { watch_cid, enabled };
         },
