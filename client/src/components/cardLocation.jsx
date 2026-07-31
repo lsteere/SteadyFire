@@ -37,13 +37,15 @@ import { useT } from '../context/I18nContext.jsx';
 //
 // The name owns its own tap because useLongPress suppresses the native click on
 // touch (it preventDefaults touchstart to kill the context menu), so a tap on
-// the text would never reach the row. data-no-activate keeps the row's own
-// handler off this span — otherwise a mouse tap would fire both and cancel out.
+// the text would never reach the row. data-own-tap keeps the row's own handler
+// off this span — otherwise a mouse tap would fire both and cancel out. It is
+// deliberately NOT data-no-activate: the span is flex:1, so calling it a control
+// would hand it every pixel of the row and leave nowhere to start a swipe.
 function LocName({ name, count = 0, showArrow, arrowOpen = false, onTap, onRename, className, style }) {
     const { t } = useT();
     const longPress = useLongPress(onRename, { onTap });
     return (
-        <span className={className} data-no-activate="" style={{ display: 'inline-flex', alignItems: 'center', ...style }} title={t('location.long_press_rename')} {...longPress}>
+        <span className={className} data-own-tap="" style={{ display: 'inline-flex', alignItems: 'center', ...style }} title={t('location.long_press_rename')} {...longPress}>
             {name}
             {count > 0 && <span className="count-badge ml-sm">{count}</span>}
             {showArrow && (

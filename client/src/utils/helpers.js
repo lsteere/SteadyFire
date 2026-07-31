@@ -76,6 +76,14 @@ export function importanceLevel(key) {
 // (e.g. an icon column hosting a live control).
 const _CONTROL_SELECTOR = 'button, input, textarea, select, a, .drag-handle, [data-no-activate]';
 
+// "I answer my own tap" — NOT the same claim as being a control. A name span
+// that long-presses to rename must keep the row's tap handler off itself (the
+// suppressed native click would otherwise fire both, or neither), but it is
+// still ordinary row content as far as a SWIPE is concerned. Marking such a
+// span as a control instead is what silently killed slide-to-delete on rows
+// whose name spans the full width: the gesture never armed anywhere.
+const _OWN_TAP_SELECTOR = '[data-own-tap]';
+
 // Does this event start on a nested control rather than on the card itself?
 // Shared by BOTH row-level gestures — the tap (cardActivate below) and the
 // swipe (useSwipeRow's pointerdown). Keeping one selector for both is what lets
@@ -91,7 +99,9 @@ export function isControlTarget(e) {
 export function cardActivate(handler) {
     if (!handler) return undefined;
     return (e) => {
-        if (isControlTarget(e)) return;
+        // A control's event isn't the card's, and neither is one that landed on
+        // a child owning its own tap — but only the former blocks the swipe.
+        if (isControlTarget(e) || e?.target?.closest?.(_OWN_TAP_SELECTOR)) return;
         handler(e);
     };
 }

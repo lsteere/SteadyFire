@@ -330,7 +330,7 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
                         }}
                     />
                 ) : (
-                    <span className={`font-lg dim ${styles.noteTitle}`} data-no-activate="" title={t('location.long_press_rename')} {...longPress}>
+                    <span className={`font-lg dim ${styles.noteTitle}`} data-own-tap="" title={t('location.long_press_rename')} {...longPress}>
                         {card.title}
                     </span>
                 )}
