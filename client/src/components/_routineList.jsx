@@ -35,6 +35,24 @@ const itemId   = (item) => (itemKind(item) === 'alert' ? item.alert_id : item.ro
 // round-trip a picked value back to an item.
 const encodeItem = (item) => (itemKind(item) === 'alert' ? `a:${itemId(item)}` : `r:${itemId(item)}`);
 
+// ── Linked item ⇄ server `actions` shape ────────────────────────────────────
+// This list owns the linked-item shape documented above, so the translation to
+// and from the server's `actions` payload lives here too — anything that edits a
+// run list (watch, program row, mode) converts through these rather than
+// open-coding the mapping and drifting from the shape.
+export function linkedFromAction(a) {
+    return itemKind(a) === 'alert'
+        ? { kind: 'alert',   alert_id:    a.action_cid ?? a.alert_id,    name: a.name, execution_order: a.execution_order, enabled: a.enabled }
+        : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order, enabled: a.enabled };
+}
+export function actionsFromLinked(linked) {
+    return (linked || []).map(it => ({
+        kind:    itemKind(it),
+        id:      itemId(it),
+        enabled: it.enabled === 0 ? 0 : 1,
+    }));
+}
+
 // Sentinel option values for the "create a new …" rows in the add sheet.
 const ADD_ROUTINE = '__add_routine__';
 const ADD_ALERT   = '__add_alert__';

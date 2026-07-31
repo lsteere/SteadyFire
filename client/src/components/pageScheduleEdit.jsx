@@ -4,8 +4,12 @@
 // ============================================================================
 // pageScheduleEdit.jsx
 // ============================================================================
-// Full-screen editor for one Schedule (a reusable time predicate). A schedule
-// is an OR of segments; the editor surfaces them as:
+// Full-screen editor for one Schedule (a reusable time predicate) — the "Allow"
+// substrate: a window that GATES a watch. It is not the editor a user reaches by
+// tapping a schedule on Behaviors: that is a program (a "Do" moment list), and
+// it lives in pageWatchEdit.jsx + _programGrid.jsx under the same on-screen word.
+//
+// A schedule is an OR of segments; the editor surfaces them as:
 //   - Active times : weekly day-groups, each with one or more time frames.
 //                    Days are DISJOINT across groups (tapping a day moves it),
 //                    so "what does Monday do?" is always one place.

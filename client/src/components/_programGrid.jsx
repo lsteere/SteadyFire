@@ -26,6 +26,12 @@
 // one named special date ± an offset. A special date IS the anchor, so it
 // replaces the weekday gate rather than narrowing it.
 //
+// This file owns the row: how one is made (newProgramRow), ordered
+// (sortProgramRows), checked (programRowsError), signed for dirty tracking
+// (programRowSig) and translated to/from the watch's schedule sources
+// (programRowsFromSources / programRowsToSources). An editor renders the grid
+// and calls those — it never spells a row out itself.
+//
 // Reuses TimeSpecField + DayChips + HOLIDAY_RULES (_timeSpec) and RoutineList
 // (one per row, scoped by a unique dragKey).
 // ============================================================================
@@ -33,7 +39,7 @@
 import { useState } from 'react';
 import { TimeSpecField, DayChips, specLabel, specValid, specMinutes, DAY_LABELS,
          HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.jsx';
-import RoutineList    from './_routineList.jsx';
+import RoutineList, { linkedFromAction, actionsFromLinked } from './_routineList.jsx';
 import SwipeRow  from './_swipeRow.jsx';
 import BottomSheet    from './_bottomSheet.jsx';
 import { AddIcon, ActionIcon, AlertIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
@@ -70,9 +76,92 @@ export function sortProgramRows(rows) {
     return (rows || []).slice().sort((a, b) => specMinutes(a.spec) - specMinutes(b.spec));
 }
 
-// Whether a row is complete enough to fire (a resolvable time + at least one run).
-export function programRowValid(row) {
-    return specValid(row.spec) && (row.run?.length ?? 0) > 0;
+// What a set of rows is missing, as the i18n key of the message to show — the
+// caller owns the wording, this owns the rules. null = ready to save.
+export function programRowsError(rows) {
+    if (!rows?.length) return 'program.need_row';
+    for (const r of rows) {
+        if (!specValid(r.spec))     return 'program.need_time';
+        if (!(r.run?.length))       return 'program.need_run';
+    }
+    return null;
+}
+
+// ── Program rows ⇄ the watch's schedule sources ─────────────────────────────
+// The row shape is defined at the top of this file, so its wire translation
+// belongs here too: an editor hands over sources and gets rows back, and never
+// has to know how a row is spelled on the server.
+
+function _parseSpec(time_spec) {
+    if (time_spec == null) return null;
+    if (typeof time_spec === 'object') return time_spec;
+    try { return JSON.parse(time_spec); } catch { return null; }
+}
+
+// The day-gate fields ride on the row, not on the time spec — strip them so a
+// round-trip through the editor can't smuggle a stale copy back into the spec.
+function _specOnly(spec) {
+    if (!spec) return { type: 'fixed', time: '' };
+    const { days, holidays, special_date, ...rest } = spec;
+    return rest;
+}
+
+// Build rows from a watch's schedule sources. A source's own per-source run
+// (s.run) wins; a migrated single-source watch with no per-source run folds the
+// watch-default run into its one row. `keyOf` mints the row's _key.
+export function programRowsFromSources(sources, watchDefaultRun, keyOf) {
+    const sched = (sources || []).filter(s => s.fire_mode === 'schedule')
+        .slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0));
+    return sched.map(s => {
+        const spec = _parseSpec(s.time_spec);
+        const own  = (s.run && s.run.length) ? s.run.map(linkedFromAction) : null;
+        return {
+            _key:         keyOf(),
+            spec:         _specOnly(spec),
+            days:         spec?.days ? daysToMask(spec.days) : 0,
+            holidays:     spec?.holidays ?? 'ignore',
+            special_date: spec?.special_date?.name
+                ? { name: spec.special_date.name, offset_days: spec.special_date.offset_days ?? 0 }
+                : null,
+            run:          own ?? (sched.length === 1 ? (watchDefaultRun || []) : []),
+        };
+    });
+}
+
+// Each row → one schedule source carrying its own run, emitted in the same time
+// order the grid shows so evaluation_order matches what the user read.
+export function programRowsToSources(rows) {
+    return sortProgramRows(rows).map((r, i) => {
+        // A special date anchors the row outright — the weekday gate and its
+        // holiday rule don't apply, so they're left off the spec entirely
+        // rather than stored as dead fields.
+        const special = r.special_date?.name
+            ? { name: r.special_date.name, offset_days: r.special_date.offset_days || 0 }
+            : null;
+        const mask = r.days || 0;
+        const days = (!special && mask && mask !== 0x7F) ? maskToDays(mask) : undefined;
+        const rule = (!special && r.holidays && r.holidays !== 'ignore') ? r.holidays : undefined;
+        return {
+            fire_mode:        'schedule',
+            target_type:      'moment',
+            target_cid:       null,
+            time_spec: {
+                ...r.spec,
+                ...(days    ? { days }                  : {}),
+                ...(rule    ? { holidays: rule }        : {}),
+                ...(special ? { special_date: special } : {}),
+            },
+            evaluation_order: i + 1,
+            actions:          actionsFromLinked(r.run),   // per-row run (override)
+        };
+    });
+}
+
+// Serialize a row for an editor's dirty signature (time + day gate + run identity).
+export function programRowSig(r) {
+    return [JSON.stringify(r.spec ?? null), r.days || 0,
+            r.holidays || 'ignore', JSON.stringify(r.special_date ?? null),
+            (r.run || []).map(a => [a.kind ?? 'routine', a.kind === 'alert' ? a.alert_id : a.routine_cid])];
 }
 
 export default function ProgramGrid({

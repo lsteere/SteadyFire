@@ -18,6 +18,12 @@
 // Owns: name, source condition(s) with per-source fire mode + hold, the program
 // grid, mode modifier, schedule gating modifier, and linked routines/alerts.
 //
+// HEADS UP: in program mode this page is titled "New/Edit Schedule" on screen —
+// the user's word for a program is "schedule". It is NOT pageScheduleEdit.jsx,
+// which edits the reusable Schedule entity ("Allow" windows that GATE a watch).
+// Everything about a program row — its shape, order, validity and its
+// translation to schedule sources — lives in _programGrid.jsx.
+//
 // Props:
 //   open           — whether the page is visible
 //   initialWatch — watch summary to edit (with watch_cid), or null for new
@@ -46,24 +52,18 @@ import ModalConfirm        from './_modalConfirm.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
-import RoutineList         from './_routineList.jsx';
+import RoutineList, { actionsFromLinked } from './_routineList.jsx';
 import SwipeRow       from './_swipeRow.jsx';
 import DurationPicker      from './_durationPicker.jsx';
 import SchedulePicker      from './_schedulePicker.jsx';
-import ProgramGrid, { maskToDays, daysToMask, sortProgramRows } from './_programGrid.jsx';
+import ProgramGrid, { programRowsFromSources, programRowsToSources, programRowsError,
+         programRowSig } from './_programGrid.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }            from '../context/I18nContext.jsx';
 import { useLabel }        from '../context/LabelContext.jsx';
 
 // Sentinel option value for the "＋ New mode…" row in the mode picker.
 const ADD_MODE = '__add_mode__';
-
-// Serialize a program row for the dirty signature (time + days + run identity).
-function rowSig(r) {
-    return [JSON.stringify(r.spec ?? null), r.days || 0,
-            r.holidays || 'ignore', JSON.stringify(r.special_date ?? null),
-            (r.run || []).map(a => [a.kind ?? 'routine', a.kind === 'alert' ? a.alert_id : a.routine_cid])];
-}
 
 // Dirty signature — a stable JSON snapshot of every editable field. Captured
 // once after the initial load (loadedSig) and recomputed each render; a
@@ -80,7 +80,7 @@ function sigOf({ name, description, mode, sources, sourceLogic, modeCids, schedu
         modes:    [...(modeCids || [])].sort(),
         scheds:   [...(scheduleCids || [])].sort(),
         routines: (routines || []).map(r => [r.kind ?? 'routine', r.kind === 'alert' ? r.alert_id : r.routine_cid, r.enabled === 0 ? 0 : 1]),
-        program:  (programRows || []).map(rowSig),
+        program:  (programRows || []).map(programRowSig),
     });
 }
 
@@ -95,48 +95,6 @@ const OPERATORS = [
     { value: 'outside', labelKey: 'watchedit.op_outside' },
 ];
 const NEEDS_HI = new Set(['between', 'outside']);
-
-// ── Schedule source ⇄ program row helpers ────────────────────────────────────
-function _parseSpec(time_spec) {
-    if (time_spec == null) return null;
-    if (typeof time_spec === 'object') return time_spec;
-    try { return JSON.parse(time_spec); } catch { return null; }
-}
-// Strip the `days` key (the row tracks it separately as a bitmask) so it can't
-// leak back into the TimeSpec passed to TimeSpecField.
-// The day-gate fields ride on the row, not on the time spec — strip them so a
-// round-trip through the editor can't smuggle a stale copy back into the spec.
-function _specOnly(spec) {
-    if (!spec) return { type: 'fixed', time: '' };
-    const { days, holidays, special_date, ...rest } = spec;
-    return rest;
-}
-function _runItemToLinked(a) {
-    return a.kind === 'alert'
-        ? { kind: 'alert',   alert_id:    a.action_cid ?? a.alert_id,    name: a.name, execution_order: a.execution_order, enabled: a.enabled }
-        : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order, enabled: a.enabled };
-}
-// Build program rows from a watch's schedule sources. A schedule source's own
-// per-source run (s.run) wins; a migrated single-source watch with no per-source
-// run folds the watch-default run into its one row.
-function scheduleSourcesToRows(sources, watchDefaultRun, keyOf) {
-    const sched = (sources || []).filter(s => s.fire_mode === 'schedule')
-        .slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0));
-    return sched.map(s => {
-        const spec = _parseSpec(s.time_spec);
-        const own  = (s.run && s.run.length) ? s.run.map(_runItemToLinked) : null;
-        return {
-            _key:         keyOf(),
-            spec:         _specOnly(spec),
-            days:         spec?.days ? daysToMask(spec.days) : 0,
-            holidays:     spec?.holidays ?? 'ignore',
-            special_date: spec?.special_date?.name
-                ? { name: spec.special_date.name, offset_days: spec.special_date.offset_days ?? 0 }
-                : null,
-            run:          own ?? (sched.length === 1 ? (watchDefaultRun || []) : []),
-        };
-    });
-}
 
 function numericDisplayValue(op, lo, hi) {
     switch (op) {
@@ -259,7 +217,7 @@ export default function WatchEditPage({
 
     // Program rows (one per schedule source). Seeded from the summary for the
     // pre-load view; the full-detail load effect re-seeds with per-row runs.
-    const [programRows, setProgramRows] = useState(() => scheduleSourcesToRows(watch.sources, [], nextRowKey));
+    const [programRows, setProgramRows] = useState(() => programRowsFromSources(watch.sources, [], nextRowKey));
     const [holidayNames, setHolidayNames] = useState([]);   // for the program special-date picker
 
     // Run picklist scoping: when a program is authored against a device service
@@ -431,7 +389,7 @@ export default function WatchEditPage({
                     const sortedSources = deviceSrcs.slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }));
                     const modeCids     = (full.mode_modifier || []).map(m => m.mode_cid);
                     const scheduleCids = full.schedule_cids ?? [];
-                    const rows         = scheduleSourcesToRows(full.sources, acts, nextRowKey);
+                    const rows         = programRowsFromSources(full.sources, acts, nextRowKey);
 
                     setNameValue(full.name || '');
                     setDescriptionValue(full.description || '');
@@ -1063,13 +1021,6 @@ export default function WatchEditPage({
     // fire-timing option labels and their picklist.
     const fireValueText = pickerAttrCid ? (buildSourceFromForm().display_value ?? pickerValue ?? '') : '';
 
-    // Map a row's linked run items → the server `actions` shape.
-    const toActions = (list) => (list || []).map(it => ({
-        kind:    it.kind ?? 'routine',
-        id:      (it.kind === 'alert') ? it.alert_id : it.routine_cid,
-        enabled: it.enabled === 0 ? 0 : 1,
-    }));
-
     // ── Enable / disable ──────────────────────────────────────────────────────
     // Writes through immediately (same command the card slide/menu uses) rather
     // than riding the dirty draft: it is a record-level flag, not editor content,
@@ -1105,41 +1056,10 @@ export default function WatchEditPage({
         let sources, actions;
 
         if (isProgram) {
-            // Each program row → a schedule source carrying its own run. Validate
-            // every row resolves to a time + runs at least one thing.
-            if (programRows.length === 0) { setSaveError(t('program.need_row')); return; }
-            for (const r of programRows) {
-                const timeOk = !!(r.spec && r.spec.type && (r.spec.type !== 'fixed' || r.spec.time));
-                if (!timeOk)            { setSaveError(t('program.need_time')); return; }
-                if (!(r.run?.length))   { setSaveError(t('program.need_run'));  return; }
-            }
-            // Saved in the same time order the grid shows, so evaluation_order
-            // (and the next load's row order) matches what the user read.
-            sources = sortProgramRows(programRows).map((r, i) => {
-                // A special date anchors the row outright — the weekday gate and
-                // its holiday rule don't apply, so they're left off the spec
-                // entirely rather than stored as dead fields.
-                const special = r.special_date?.name
-                    ? { name: r.special_date.name, offset_days: r.special_date.offset_days || 0 }
-                    : null;
-                const mask = r.days || 0;
-                const days = (!special && mask && mask !== 0x7F) ? maskToDays(mask) : undefined;
-                const rule = (!special && r.holidays && r.holidays !== 'ignore') ? r.holidays : undefined;
-                const spec = {
-                    ...r.spec,
-                    ...(days    ? { days }                  : {}),
-                    ...(rule    ? { holidays: rule }        : {}),
-                    ...(special ? { special_date: special } : {}),
-                };
-                return {
-                    fire_mode:     'schedule',
-                    target_type:   'moment',
-                    target_cid:    null,
-                    time_spec:     spec,
-                    evaluation_order: i + 1,
-                    actions:       toActions(r.run),   // per-row run (override)
-                };
-            });
+            // The grid owns what a complete row is; the page owns the wording.
+            const problem = programRowsError(programRows);
+            if (problem) { setSaveError(t(problem)); return; }
+            sources = programRowsToSources(programRows);
             // Program runs are per-row, so the watch-level run list is cleared.
             actions = [];
         } else {
@@ -1156,7 +1076,7 @@ export default function WatchEditPage({
                 max_repeats:                s.fire_mode === 'hold' ? (s.max_repeats ?? null) : null,
                 enabled:                    s.enabled === 0 ? 0 : 1,
             }));
-            actions = toActions(editRoutines);
+            actions = actionsFromLinked(editRoutines);
         }
 
         // Name and description go up exactly as typed. A blank field, or one
