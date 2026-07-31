@@ -30,7 +30,7 @@ import { COMMANDS, DAYS } from '../../../shared/Shared.js';
 import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
-import EditorFooter, { ImpactList } from './_editorFooter.jsx';
+import EditorFooter, { WatchImpacts } from './_editorFooter.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, specMinutes, TimeSpecField, DayChips,
@@ -525,8 +525,9 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                             label={t('schedallow.delete')}
                             title={t('schedules.delete_title')}
                             renderImpacts={r => (
-                                <ImpactList heading={t('schedules.used_by_watches')}
-                                    items={r.watches} keyOf={x => x.watch_cid} />
+                                <WatchImpacts watches={r.watches}
+                                    soleHeading={t('schedules.impact_sole')}
+                                    sharedHeading={t('schedules.impact_shared')} />
                             )}
                             navGuardRef={navGuardRef}
                             onDeleted={onClose}

@@ -41,7 +41,8 @@
 //   onDeleted()   — called after a successful delete
 //
 // `ImpactList` is a companion export: the standard styled "these will break"
-// block, so each editor's renderImpacts stays a one-liner.
+// block, so each editor's renderImpacts stays a one-liner. `WatchImpacts` is the
+// two-bucket version for anything watches GATE on — see the note above it.
 // ============================================================================
 
 import { useState } from 'react';
@@ -56,6 +57,39 @@ export function ImpactList({ heading, items, keyOf, nameOf }) {
             <p><strong>{heading}</strong></p>
             <ul>{items.map((it, i) => <li key={keyOf ? keyOf(it) : i}>{nameOf ? nameOf(it) : it.name}</li>)}</ul>
         </div>
+    );
+}
+
+// Deleting something records GATE on — a Mode, a Schedule — has two possible
+// outcomes per record, and they are not the same news:
+//
+//   sole   — its only entry of that kind. Nothing is left for it to pass, so it
+//            goes silent for good.
+//   shared — it lists others too. It loses this one and keeps running.
+//
+// Announcing both as "permanently suppressed" is what made the Mode delete
+// dialog read as nonsense: a record gating on four modes was listed as doomed
+// by losing one of them.
+//
+// Each row also carries `kind`, because a watch whose sources are all clock
+// edges is a Do SCHEDULE everywhere the user can see it — calling it a watch in
+// a dialog names something that appears nowhere in the UI. So the headings name
+// no type at all and each row says what it is. Both fields come from
+// Watch.watchesReferencingMod().
+export function WatchImpacts({ watches, soleHeading, sharedHeading }) {
+    const { t } = useT();
+    const list  = watches ?? [];
+
+    const label = record =>
+        `${record.name} (${t(record.kind === 'schedule' ? 'common.kind_schedule' : 'common.kind_watch')})`;
+
+    return (
+        <>
+            <ImpactList heading={soleHeading}   items={list.filter(r =>  r.sole)}
+                        keyOf={r => r.watch_cid} nameOf={label} />
+            <ImpactList heading={sharedHeading} items={list.filter(r => !r.sole)}
+                        keyOf={r => r.watch_cid} nameOf={label} />
+        </>
     );
 }
 

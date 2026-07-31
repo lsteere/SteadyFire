@@ -18,27 +18,20 @@ export function watchHandlers(app) {
     // Attach every modifier row to a watch projection: mode_modifier (with
     // resolved names) and schedule_cids. Shared by GET and GET_ALL.
     async function attachWatchMods(watch, modeMap = null) {
-        const rows = await app.Database.all(
-            `SELECT modifier, value FROM watch_mod WHERE watch_cid = ?`,
-            [watch.watch_cid]
-        );
+        const Mods = await app.Watch.readMods(watch.watch_cid);
 
+        const mode_cids     = Mods.get('mode')     ?? [];
+        const schedule_cids = Mods.get('schedule') ?? [];
+
+        watch.schedule_cids = schedule_cids.length > 0 ? schedule_cids : null;
         watch.mode_modifier = null;
-        watch.schedule_cids = null;
 
-        for (const row of rows) {
-            let value;
-            try { value = JSON.parse(row.value); } catch { continue; }
-
-            if (row.modifier === 'mode') {
-                if (!modeMap) {
-                    const allModes = app.Mode ? await app.Mode.getAllModes() : [];
-                    modeMap = new Map(allModes.map(m => [m.mode_cid, m.name]));
-                }
-                watch.mode_modifier = value.map(cid => ({ mode_cid: cid, name: modeMap.get(cid) ?? cid }));
-            } else if (row.modifier === 'schedule') {
-                watch.schedule_cids = value;
+        if (mode_cids.length > 0) {
+            if (!modeMap) {
+                const allModes = app.Mode ? await app.Mode.getAllModes() : [];
+                modeMap = new Map(allModes.map(m => [m.mode_cid, m.name]));
             }
+            watch.mode_modifier = mode_cids.map(cid => ({ mode_cid: cid, name: modeMap.get(cid) ?? cid }));
         }
     }
 
@@ -115,6 +108,25 @@ export function watchHandlers(app) {
                 `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled)
                  VALUES (?, ?, ?, ?, ?)`,
                 [owner_cid, a.id, on_event, ++order, a.enabled === 0 ? 0 : 1]
+            );
+        }
+    }
+
+    // Replace one modifier type's rows wholesale — one row per referenced cid,
+    // which is what watch_mod's primary key (watch_cid, modifier, ref_cid) has
+    // always described. The wire still carries `mode_cids` / `schedule_cids` as
+    // an array; only the storage differs. Shared by CREATE and UPDATE so the two
+    // paths cannot drift into writing different shapes.
+    async function replaceMods(tx, watch_cid, modifier, cids, now) {
+        await tx.run(
+            `DELETE FROM watch_mod WHERE watch_cid = ? AND modifier = ?`,
+            [watch_cid, modifier]
+        );
+        for (const cid of cids ?? []) {
+            await tx.run(
+                `INSERT INTO watch_mod (watch_cid, modifier, ref_cid, created_at)
+                 VALUES (?, ?, ?, ?)`,
+                [watch_cid, modifier, cid, now]
             );
         }
     }
@@ -411,21 +423,8 @@ export function watchHandlers(app) {
 
                     await insertSources(tx, watch_cid, params.sources, now);
 
-                    if (params.mode_cids?.length > 0) {
-                        await tx.run(
-                            `INSERT INTO watch_mod (watch_cid, modifier, value, created_at)
-                             VALUES (?, 'mode', ?, ?)`,
-                            [watch_cid, JSON.stringify(params.mode_cids), now]
-                        );
-                    }
-
-                    if (params.schedule_cids?.length > 0) {
-                        await tx.run(
-                            `INSERT INTO watch_mod (watch_cid, modifier, value, created_at)
-                             VALUES (?, 'schedule', ?, ?)`,
-                            [watch_cid, JSON.stringify(params.schedule_cids), now]
-                        );
-                    }
+                    await replaceMods(tx, watch_cid, 'mode',     params.mode_cids,     now);
+                    await replaceMods(tx, watch_cid, 'schedule', params.schedule_cids, now);
 
                     // Linked actions — routines AND alerts in one ordered list.
                     // Falls back to routine_cids for older callers.
@@ -485,31 +484,11 @@ export function watchHandlers(app) {
                 }
 
                 if (params.mode_cids !== undefined) {
-                    await tx.run(
-                        `DELETE FROM watch_mod WHERE watch_cid = ? AND modifier = 'mode'`,
-                        [watch_cid]
-                    );
-                    if (params.mode_cids.length > 0) {
-                        await tx.run(
-                            `INSERT INTO watch_mod (watch_cid, modifier, value, created_at)
-                             VALUES (?, 'mode', ?, ?)`,
-                            [watch_cid, JSON.stringify(params.mode_cids), new Date().toISOString()]
-                        );
-                    }
+                    await replaceMods(tx, watch_cid, 'mode', params.mode_cids, new Date().toISOString());
                 }
 
                 if (params.schedule_cids !== undefined) {
-                    await tx.run(
-                        `DELETE FROM watch_mod WHERE watch_cid = ? AND modifier = 'schedule'`,
-                        [watch_cid]
-                    );
-                    if (params.schedule_cids.length > 0) {
-                        await tx.run(
-                            `INSERT INTO watch_mod (watch_cid, modifier, value, created_at)
-                             VALUES (?, 'schedule', ?, ?)`,
-                            [watch_cid, JSON.stringify(params.schedule_cids), new Date().toISOString()]
-                        );
-                    }
+                    await replaceMods(tx, watch_cid, 'schedule', params.schedule_cids, new Date().toISOString());
                 }
 
                 if (params.actions !== undefined || params.routine_cids !== undefined) {

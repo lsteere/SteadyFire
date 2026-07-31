@@ -353,13 +353,8 @@ export class AutoName {
 
     /** The mode cids on a watch's mode modifier ([] when it has none). */
     async _watchModeCids(watch_cid) {
-        const row = await this.App.Database.get(
-            `SELECT value FROM watch_mod WHERE watch_cid = ? AND modifier = 'mode'`, [watch_cid]);
-        if (!row?.value) return [];
-        try {
-            const parsed = JSON.parse(row.value);
-            return Array.isArray(parsed) ? parsed : [];
-        } catch { return []; }
+        const Mods = await this.App.Watch.readMods(watch_cid);
+        return Mods.get('mode') ?? [];
     }
 
     /** "Motion Sensor - Kitchen → Occupied" — one condition, as the user set it. */

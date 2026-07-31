@@ -21,6 +21,7 @@ import CardSchedule from './cardSchedule.jsx';
 import CardWatch    from './cardWatch.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
+import { WatchImpacts } from './_editorFooter.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { watchFireMode } from '../utils/helpers.js';
 
@@ -214,11 +215,12 @@ export default function ScheduleManagerPage({
                                     <ul>{deleteImpacts.routines.map(r => <li key={r.routine_cid}>{r.name}</li>)}</ul>
                                 </div>
                             )}
-                            {deleteKind === 'allow' && deleteImpacts.watches?.length > 0 && (
-                                <div style={impactStyle}>
-                                    <p><strong>{t('schedules.used_by_watches')}</strong></p>
-                                    <ul>{deleteImpacts.watches.map(tr => <li key={tr.watch_cid}>{tr.name}</li>)}</ul>
-                                </div>
+                            {deleteKind === 'allow' && (
+                                <WatchImpacts
+                                    watches={deleteImpacts.watches}
+                                    soleHeading={t('schedules.impact_sole')}
+                                    sharedHeading={t('schedules.impact_shared')}
+                                />
                             )}
                         </>
                     );

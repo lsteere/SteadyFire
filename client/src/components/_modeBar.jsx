@@ -19,6 +19,7 @@ import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { useLongPress }      from '../hooks/useLongPress.js';
 import { getModeIcon, EditIcon, AddIcon, SaveIcon } from '../utils/Icons.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
+import { WatchImpacts } from './_editorFooter.jsx';
 import Gate         from './_gate.jsx';
 import styles       from './_modeBar.module.css';
 import { useT }     from '../context/I18nContext.jsx';
@@ -184,12 +185,11 @@ export default function ModeBar({
                 body={
                     <>
                         <p>{t('modebar.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('modebar.delete_q2')}</p>
-                        {deleteImpacts.watches?.length > 0 && (
-                            <div className="font-md dim mt-md">
-                                <p><strong>{t('modebar.watches_suppressed')}</strong></p>
-                                <ul>{deleteImpacts.watches.map(tr => <li key={tr.watch_cid}>{tr.name}</li>)}</ul>
-                            </div>
-                        )}
+                        <WatchImpacts
+                            watches={deleteImpacts.watches}
+                            soleHeading={t('modebar.impact_sole')}
+                            sharedHeading={t('modebar.impact_shared')}
+                        />
                     </>
                 }
                 confirmLabel={t('common.delete')}

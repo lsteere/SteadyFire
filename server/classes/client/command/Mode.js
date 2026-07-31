@@ -69,17 +69,11 @@ export function modeHandlers(app) {
 
             const force = params.force ?? true;
 
+            // Probe: which watches gate on this mode, and which of them this
+            // deletion actually silences. A watch listing several modes keeps
+            // firing in the others — only one whose sole mode this is goes quiet.
             if (!force) {
-                const watchRows = await app.Database.all(
-                    `SELECT DISTINCT t.watch_cid, t.name
-                     FROM watch t
-                     JOIN watch_mod tm ON tm.watch_cid = t.watch_cid
-                     WHERE tm.modifier = 'mode'
-                       AND tm.value LIKE ?`,
-                    [`%${params.mode_cid}%`]
-                );
-
-                const watches = watchRows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
+                const watches = await app.Watch.watchesReferencingMod('mode', params.mode_cid);
 
                 return {
                     confirm_required: watches.length > 0,

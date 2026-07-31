@@ -6,7 +6,7 @@
 // ============================================================================
 // Owns the full watch evaluation pipeline:
 //   1. Match incoming endpoint events to enabled watches (direct or group)
-//   2. Evaluate all modifiers (mode, schedule, endpoint_state)
+//   2. Evaluate all modifiers (mode, schedule)
 //   3. Build rich context for downstream routine execution
 //   4. Hand off to Routine for each watch that passes
 //
@@ -17,6 +17,7 @@
 // Modifier logic:
 //   - AND between modifier types  (mode AND schedule must both pass)
 //   - OR  within a modifier type  (any listed mode passes; any schedule active)
+//   - one watch_mod ROW per named record; the OR-set is the rows of one type
 //
 // Does NOT know about:
 //   - Protocol wire formats
@@ -760,14 +761,54 @@ export class Watch {
     // ========================================================================
 
     /**
-     * Evaluate every modifier row for a watch.
+     * Every modifier row a watch owns, grouped by modifier type.
+     *
+     * One row holds ONE referenced cid — the table's primary key
+     * (watch_cid, modifier, ref_cid) has always said so. Grouping here is what
+     * turns those rows back into the OR-set a modifier check takes, and it is
+     * the single place that reads watch_mod, so no caller has to know the
+     * storage shape.
+     *
+     * @param {string} watch_cid
+     * @param {object} [db] - transaction to read inside, when there is one
+     * @returns {Promise<Map<string, string[]>>} modifier type → the cids it names
+     */
+    async readMods(watch_cid, db = this.app.Database) {
+        const rows = await db.all(
+            `SELECT modifier, ref_cid FROM watch_mod WHERE watch_cid = ? ORDER BY modifier, ref_cid`,
+            [watch_cid]
+        );
+
+        const Mods = new Map();
+        for (const row of rows) {
+            if (!Mods.has(row.modifier)) Mods.set(row.modifier, []);
+            Mods.get(row.modifier).push(row.ref_cid);
+        }
+        return Mods;
+    }
+
+    /**
+     * Evaluate every modifier a watch owns.
      * All modifier types must pass (AND logic between types).
      * Within a single type, OR logic applies (any entry passing is sufficient).
      *
+     * Both halves of that come from the grouping: the AND is the loop over
+     * types, the OR is inside each check. Iterating raw rows instead would
+     * silently AND the entries of a single type together — four mode rows
+     * would demand four simultaneously-active modes, and the watch could never
+     * fire.
+     *
      * Supported modifier types:
-     *   'mode'           — active mode must be one of the listed mode_cids/names
-     *   'schedule'       — now must be inside one of the listed reusable Schedules
-     *   'endpoint_state' — at least one listed endpoint must match the condition
+     *   'mode'     — active mode must be one of the listed mode cids/names
+     *   'schedule' — now must be inside one of the listed reusable Schedules
+     *
+     * Every type names a record by cid, which is what lets ONE registry entry
+     * police the whole column. A future modifier that needs more than a cid to
+     * express itself — "state of another device" needs an endpoint, an
+     * attribute and a value — belongs in its own storage, not smuggled into
+     * this one as JSON. There was such a type here ('endpoint_state'); nothing
+     * could ever create one, and its second payload shape is what kept the
+     * column invisible to the boot audit. Migration 0024 removed it.
      *
      * Unknown modifier types log a warning but do NOT block the watch,
      * keeping the system forward-compatible as new types are added.
@@ -776,41 +817,25 @@ export class Watch {
      * @returns {Promise<boolean>} true if all modifiers pass (or none exist)
      */
     async _evaluateModifiers(watch_cid) {
-        const mods = await this.app.Database.all(
-            `SELECT modifier, value FROM watch_mod WHERE watch_cid = ?`,
-            [watch_cid]
-        );
+        const Mods = await this.readMods(watch_cid);
 
-        if (mods.length === 0) return true;
+        if (Mods.size === 0) return true;
 
-        for (const mod of mods) {
-            let values;
-            try {
-                values = JSON.parse(mod.value);
-            } catch {
-                log(this.app, 'ERROR', 'Watch',
-                    `Invalid JSON in watch_mod for ${watch_cid}: ${mod.value}`);
-                continue;  // Malformed modifier — don't block
-            }
-
+        for (const [modifier, cids] of Mods) {
             let passed = false;
 
-            switch (mod.modifier) {
+            switch (modifier) {
                 case 'mode':
-                    passed = await this._checkModeMod(values);
+                    passed = await this._checkModeMod(cids);
                     break;
 
                 case 'schedule':
-                    passed = await this._checkScheduleMod(values);
-                    break;
-
-                case 'endpoint_state':
-                    passed = this._checkEndpointStateMod(values);
+                    passed = await this._checkScheduleMod(cids);
                     break;
 
                 default:
                     log(this.app, 'WARN', 'Watch',
-                        `Unknown modifier type: "${mod.modifier}" on watch ${watch_cid} — ignoring`);
+                        `Unknown modifier type: "${modifier}" on watch ${watch_cid} — ignoring`);
                     passed = true;  // Unknown types don't block — forward-compatible
             }
 
@@ -818,6 +843,55 @@ export class Watch {
         }
 
         return true;
+    }
+
+    /**
+     * Which watches reference `cid` as a modifier of `modifier` type, and would
+     * deleting it silence them outright.
+     *
+     * `sole` is the whole point: a watch that lists four modes keeps firing in
+     * the other three, and telling the user it will be "permanently suppressed"
+     * is simply false. Only the watch whose entire OR-set is this one value
+     * goes quiet. Asking that took a normalized column — over a JSON array the
+     * best available question was LIKE '%cid%', which cannot tell the two
+     * apart, and both delete dialogs claimed the harsher answer for everything.
+     *
+     * `kind` is what the USER calls each record. A watch whose every source is
+     * clock-driven is a Do Schedule — it lives on the Schedule Manager and the
+     * word "watch" never appears on it — so a dialog listing one under "these
+     * watches" is naming something the user has never seen called that. The
+     * rule mirrors watchFireMode() in client/src/utils/helpers.js (all sources
+     * 'schedule' ⇒ schedule); it is asked in SQL here because the delete dialog
+     * has nothing but this result to render from.
+     *
+     * @param {string} modifier - 'mode' | 'schedule'
+     * @param {string} cid      - the referenced cid about to be deleted
+     * @returns {Promise<Array<{watch_cid, name, sole: boolean, kind: 'watch'|'schedule'}>>}
+     */
+    async watchesReferencingMod(modifier, cid) {
+        const rows = await this.app.Database.all(
+            `SELECT w.watch_cid, w.name,
+                    (SELECT COUNT(*) FROM watch_mod m2
+                      WHERE m2.watch_cid = w.watch_cid AND m2.modifier = ?) AS mod_count,
+                    (SELECT COUNT(*) FROM watch_source s
+                      WHERE s.watch_cid = w.watch_cid) AS source_count,
+                    (SELECT COUNT(*) FROM watch_source s
+                      WHERE s.watch_cid = w.watch_cid AND s.fire_mode = 'schedule') AS clock_sources
+               FROM watch w
+               JOIN watch_mod m ON m.watch_cid = w.watch_cid
+              WHERE m.modifier = ? AND m.ref_cid = ?
+              ORDER BY w.name`,
+            [modifier, modifier, cid]
+        );
+
+        return rows.map(row => ({
+            watch_cid: row.watch_cid,
+            name:      row.name,
+            sole:      Number(row.mod_count) === 1,
+            kind:      Number(row.source_count) > 0 &&
+                       Number(row.clock_sources) === Number(row.source_count)
+                           ? 'schedule' : 'watch',
+        }));
     }
 
     // ========== Individual modifier checks ==================================
@@ -851,26 +925,6 @@ export class Watch {
         for (const cid of scheduleCids) {
             if (await this.app.Schedule?.isActive(cid)) return true;
         }
-        return false;
-    }
-
-    /**
-     * Endpoint-state modifier: pass if at least one listed endpoint currently
-     * has the specified attribute value. OR logic across conditions.
-     *
-     * @param {Array<{endpoint_cid: string, attribute: string, value: *}>} conditions
-     * @returns {boolean}
-     */
-    _checkEndpointStateMod(conditions) {
-        for (const condition of conditions) {
-            const ep = this.app.DeviceService.getEndpoint(condition.endpoint_cid);
-            if (!ep) continue;
-
-            if (String(ep.state[condition.attribute]) === String(condition.value)) {
-                return true;
-            }
-        }
-
         return false;
     }
 

@@ -50,15 +50,7 @@ export function scheduleHandlers(app) {
             // (watch_mod 'schedule'). A Schedule can no longer be a fire source —
             // it only gates a device-change watch.
             if (!force) {
-                const rows = await app.Database.all(
-                    `SELECT DISTINCT t.watch_cid, t.name
-                     FROM watch t
-                     JOIN watch_mod tm
-                       ON tm.watch_cid = t.watch_cid AND tm.modifier = 'schedule'
-                     WHERE tm.value LIKE ?`,
-                    [`%${params.schedule_cid}%`]
-                );
-                const watches = rows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
+                const watches = await app.Watch.watchesReferencingMod('schedule', params.schedule_cid);
                 return { confirm_required: watches.length > 0, watches };
             }
 

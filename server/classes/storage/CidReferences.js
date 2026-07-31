@@ -48,6 +48,22 @@
 //   keep      the sweep must NOT touch it. It is history, or another owner
 //             already deletes it. The `note` says which — a "keep" entry is a
 //             decision on record, not an omission.
+//   or_member the row is ONE member of an OR-set, where the set as a whole is
+//             the user's logic and a single member is not (the modes a watch may
+//             fire in). Deleting a member while siblings remain changes nothing
+//             — the target is gone, so that member could never pass again — so
+//             the row goes and the watch keeps running on the rest. Deleting the
+//             LAST member is a different act entirely: an empty set is not "no
+//             constraint", it reads as no modifier at all, which would widen the
+//             watch to every mode. So the last member is FLAGGED instead, using
+//             the same flag_table/flag_column fields as `flag`.
+//             `set_keys` names the columns that scope one set.
+//             Both halves matter. Flagging every member makes deleting a mode
+//             disable watches that gate on three others and were fine — the
+//             engine loads only is_dangling = 0, so a flag is a shutdown, not a
+//             note. Deleting every member silently rewrites what the user asked
+//             for. Neither is a safe default for the whole column, which is why
+//             the count decides per row.
 //
 // Safety rule: an authority table that is entirely empty is read as "unknown",
 // never as "everything is gone". A protocol that failed to start or a partly
@@ -72,6 +88,7 @@ const SWEEP_AFTER = new Set([
     COMMANDS.ROUTINE_DELETE,
     COMMANDS.CURVE_DELETE,
     COMMANDS.MODE_DELETE,
+    COMMANDS.SCHEDULE_DELETE,
 ]);
 
 // ============================================================================
@@ -87,6 +104,7 @@ const AUTHORITIES = Object.freeze({
     routine:  { table: 'routine',        column: 'routine_cid'       },
     curve:    { table: 'curve',          column: 'curve_cid'         },
     mode:     { table: 'mode',           column: 'mode_cid'          },
+    schedule: { table: 'schedule',       column: 'schedule_cid'      },
 });
 
 // Entity cid prefix → authority. Prefixes absent here name records nothing
@@ -96,8 +114,9 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
     [ENTITY.GROUP]:   'group',
     [ENTITY.KIT]:     'kit',
     [ENTITY.ROUTINE]: 'routine',
-    [ENTITY.CURVE]:   'curve',
-    [ENTITY.MODE]:    'mode',
+    [ENTITY.CURVE]:    'curve',
+    [ENTITY.MODE]:     'mode',
+    [ENTITY.SCHEDULE]: 'schedule',
 });
 
 /**
@@ -244,6 +263,28 @@ export const CID_REFERENCES = Object.freeze([
       flag_table: 'watch', flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'watch source aimed at something removed' },
 
+    // The gating half of the same watch: delete a Mode or a Schedule and every
+    // watch that gated on it is pointing at something gone. An OR-set, so which
+    // member it was decides everything — see `or_member` above.
+    //
+    // `keys` is the owning watch alone, because that is the record a flag lands
+    // on — same shape as the entry above. `set_keys` is what scopes one OR-set:
+    // this watch's rows OF THIS MODIFIER TYPE, so a watch losing its only mode
+    // is not saved from flagging by owning an unrelated schedule row.
+    //
+    // This column is why the leak lasted: it was called `value` and held a JSON
+    // array, and auditCidCoverage finds cid columns by NAME (`cid` or `*_cid`,
+    // see listCidColumns) — so the boot check built to demand an entry here
+    // could not see the column, and an array has no single target to resolve
+    // even if it had. Migration 0024 fixed both halves: one cid per row, in a
+    // column named `ref_cid`. Keep it a cid. A modifier needing more than a cid
+    // to say what it means needs its own storage, not a second shape in here.
+    { table: 'watch_mod',      column: 'ref_cid', keys: ['watch_cid'],
+      set_keys: ['watch_cid', 'modifier'],
+      policy: 'or_member', accepts: ['mode', 'schedule'],
+      flag_table: 'watch', flag_column: 'is_dangling', broken_column: 'dangling_cid',
+      note: 'watch gated on a mode or schedule that was removed' },
+
     // ---- already owned by another record: nothing for the sweep to do -----
     { table: 'routine_action', column: 'dangling_cid',
       policy: 'keep', note: 'records WHAT broke — deliberately outlives its target' },
@@ -301,13 +342,19 @@ export async function cidExists(App, cid) {
 }
 
 /**
- * Re-derive ONE watch's dangling flag from the sources currently stored for it.
+ * Re-derive ONE watch's dangling flag from what is currently stored for it.
  *
- * A watch dangles when any source aims at something that no longer exists. This
- * is the single definition of that, shared by the write path (insertSources, so
- * CREATE and UPDATE both derive) and the sweep (so a watch heals without anyone
- * having to save it). It reads the sources back from the database rather than
- * taking them as an argument, so it always answers about what is STORED.
+ * A watch dangles when anything it names no longer exists — either a SOURCE
+ * (what it watches) or a MODIFIER (what gates it: a mode, a schedule). Both
+ * halves belong here: this function runs last in the sweep and is the only
+ * thing allowed to CLEAR, so a half that it does not read is a half whose flag
+ * it silently wipes moments after the registry sets it. That is exactly what
+ * would have happened to a deleted mode, whose cid the registry now flags.
+ *
+ * This is the single definition of dangling, shared by the write path
+ * (insertSources, so CREATE and UPDATE both derive) and the sweep (so a watch
+ * heals without anyone having to save it). It reads back from the database
+ * rather than taking arguments, so it always answers about what is STORED.
  *
  * ★ This CLEARS as well as sets, which the `flag` policy deliberately does not.
  * That policy is set-only for a good reason — it used to double as "target
@@ -328,16 +375,25 @@ export async function cidExists(App, cid) {
  * @returns {Promise<boolean>} whether the stored flag CHANGED
  */
 export async function deriveWatchDangling(App, watch_cid, db = App.Database) {
-    const [current, sources] = await Promise.all([
+    const [current, sources, mods] = await Promise.all([
         db.get(`SELECT is_dangling, dangling_cid FROM watch WHERE watch_cid = ?`, [watch_cid]),
         db.all(`SELECT target_cid FROM watch_source WHERE watch_cid = ?`, [watch_cid]),
+        db.all(`SELECT ref_cid FROM watch_mod WHERE watch_cid = ?`, [watch_cid]),
     ]);
     if (!current) return false;
 
+    // Every modifier row holds one bare cid — that is what the column is named
+    // for. A value naming nothing an authority vouches for (a legacy mode NAME,
+    // say) answers "exists" in cidExists and cannot flag a working watch.
+    const referenced = [
+        ...sources.map(source => source.target_cid),
+        ...mods.map(mod => mod.ref_cid),
+    ];
+
     let dangling_cid = null;
-    for (const source of sources) {
-        if (!source.target_cid) continue;
-        if (!await cidExists(App, source.target_cid)) { dangling_cid = source.target_cid; break; }
+    for (const cid of referenced) {
+        if (!cid) continue;
+        if (!await cidExists(App, cid)) { dangling_cid = cid; break; }
     }
 
     const is_dangling = dangling_cid ? 1 : 0;
@@ -353,7 +409,7 @@ export async function deriveWatchDangling(App, watch_cid, db = App.Database) {
     // have. Silence is what let a retired watch look like a configuration choice.
     log(App, is_dangling ? 'INFO' : 'WARN', 'CidReferences',
         is_dangling
-            ? `Watch ${watch_cid} dangles — source aims at ${dangling_cid}`
+            ? `Watch ${watch_cid} dangles — names ${dangling_cid}, which no longer exists`
             : `Watch ${watch_cid} no longer dangles (was ${current.dangling_cid}) — flag cleared`);
     return true;
 }
@@ -466,7 +522,11 @@ export async function sweepAfterCommand(App, command) {
  * enough to run unchanged on every database.
  */
 async function _repairReference(App, Reference) {
-    const columns = [...new Set([...(Reference.keys ?? []), Reference.column])];
+    const columns = [...new Set([
+        ...(Reference.keys ?? []),
+        ...(Reference.set_keys ?? []),
+        Reference.column,
+    ])];
     const where   = Reference.where ? ` WHERE ${Reference.where}` : '';
 
     const rows = await App.Database.all(
@@ -521,7 +581,37 @@ async function _applyPolicy(App, Reference, row) {
     let params = keyParams;
     let verb;
 
-    switch (Reference.policy) {
+    // One member of an OR-set: drop it while siblings survive, flag once it is
+    // the last one standing. Resolved to a concrete policy here so the branches
+    // below stay the plain three.
+    let policy = Reference.policy;
+    if (policy === 'or_member') {
+        const scopeWhere  = Reference.set_keys.map(key => `${key} = ?`).join(' AND ');
+        const scopeParams = Reference.set_keys.map(key => row[key]);
+        const remaining   = await App.Database.get(
+            `SELECT COUNT(*) AS members FROM ${Reference.table} WHERE ${scopeWhere}`,
+            scopeParams
+        );
+
+        if (Number(remaining?.members ?? 0) > 1) {
+            const result = await App.Database.run(
+                `DELETE FROM ${Reference.table}
+                  WHERE ${scopeWhere} AND ${Reference.column} = ?`,
+                [...scopeParams, row[Reference.column]]
+            );
+            const changes = result?.changes ?? 0;
+            if (changes > 0) {
+                log(App, 'WARN', 'CidReferences',
+                    `Removed ${Reference.note} — ${Reference.table}.${Reference.column} = ` +
+                    `${row[Reference.column]} (siblings remain, so the record still runs)`);
+            }
+            return changes;
+        }
+
+        policy = 'flag';   // the last member — losing it would widen the record
+    }
+
+    switch (policy) {
         case 'delete':
             sql  = `DELETE FROM ${Reference.table} WHERE ${where}`;
             verb = 'Removed';
