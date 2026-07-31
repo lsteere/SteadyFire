@@ -50,7 +50,7 @@ import RoutineList         from './_routineList.jsx';
 import SwipeRow       from './_swipeRow.jsx';
 import DurationPicker      from './_durationPicker.jsx';
 import SchedulePicker      from './_schedulePicker.jsx';
-import ProgramGrid, { maskToDays, daysToMask } from './_programGrid.jsx';
+import ProgramGrid, { maskToDays, daysToMask, sortProgramRows } from './_programGrid.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }            from '../context/I18nContext.jsx';
 import { useLabel }        from '../context/LabelContext.jsx';
@@ -1113,7 +1113,9 @@ export default function WatchEditPage({
                 if (!timeOk)            { setSaveError(t('program.need_time')); return; }
                 if (!(r.run?.length))   { setSaveError(t('program.need_run'));  return; }
             }
-            sources = programRows.map((r, i) => {
+            // Saved in the same time order the grid shows, so evaluation_order
+            // (and the next load's row order) matches what the user read.
+            sources = sortProgramRows(programRows).map((r, i) => {
                 // A special date anchors the row outright — the weekday gate and
                 // its holiday rule don't apply, so they're left off the spec
                 // entirely rather than stored as dead fields.

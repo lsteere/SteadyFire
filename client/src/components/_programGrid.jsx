@@ -31,7 +31,7 @@
 // ============================================================================
 
 import { useState } from 'react';
-import { TimeSpecField, DayChips, specLabel, specValid, DAY_LABELS,
+import { TimeSpecField, DayChips, specLabel, specValid, specMinutes, DAY_LABELS,
          HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.jsx';
 import RoutineList    from './_routineList.jsx';
 import SwipeRow  from './_swipeRow.jsx';
@@ -60,6 +60,14 @@ export function newProgramRow() {
         _key: `pr-${++_seq}`, spec: { type: 'fixed', time: '' }, days: 0,
         holidays: 'ignore', special_date: null, run: [],
     };
+}
+
+// A program reads down the clock, so rows are shown — and saved — in time order
+// rather than the order they were typed. Rows with no time yet sort last (a
+// freshly added row stays at the bottom until it gets one). Sort is stable, so
+// rows firing at the same moment keep their relative order.
+export function sortProgramRows(rows) {
+    return (rows || []).slice().sort((a, b) => specMinutes(a.spec) - specMinutes(b.spec));
 }
 
 // Whether a row is complete enough to fire (a resolvable time + at least one run).
@@ -137,7 +145,9 @@ export default function ProgramGrid({
 
             {rows.length === 0 && <p className="detail-empty">{t('program.empty')}</p>}
 
-            {rows.map((row) => {
+            {/* Sorted at the render so the list is time-ordered no matter which
+                path changed a row (add, time edit, delete). */}
+            {sortProgramRows(rows).map((row) => {
                 const open = expandedKey === row._key;
                 return (
                     <div key={row._key}>
