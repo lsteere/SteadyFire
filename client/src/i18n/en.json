@@ -906,7 +906,7 @@
   "yolink.mqtt_url": "MQTT URL",
   "yolink.endpoints_hint": "Defaults work for most regions — change only if YoLink support directs you to.",
   "serverconfig.title": "Server Config",
-  "serverconfig.subsystems_title": "Subsystem Monitor",
+  "serverconfig.subsystems_title": "System Monitor",
   "serverconfig.sub_thread": "Thread",
   "serverconfig.sub_network": "Network",
   "serverconfig.sub_wifi": "Wi-Fi",
