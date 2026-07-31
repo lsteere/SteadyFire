@@ -38,7 +38,7 @@ const encodeItem = (item) => (itemKind(item) === 'alert' ? `a:${itemId(item)}` :
 // ── Linked item ⇄ server `actions` shape ────────────────────────────────────
 // This list owns the linked-item shape documented above, so the translation to
 // and from the server's `actions` payload lives here too — anything that edits a
-// run list (watch, program row, mode) converts through these rather than
+// run list (watch, Do row, mode) converts through these rather than
 // open-coding the mapping and drifting from the shape.
 export function linkedFromAction(a) {
     return itemKind(a) === 'alert'
@@ -71,7 +71,7 @@ export default function RoutineList({
     // routine_cid. Alerts are not affected.
     onOpenRoutine,
     // Unique drag scope. Defaults to `label`; pass an explicit key when several
-    // RoutineLists share one label (e.g. one "Run" per program-grid row) so their
+    // RoutineLists share one label (e.g. one "Run" per Do-grid row) so their
     // drag data-attributes don't collide.
     dragKey,
     // "＋ New …" flow (optional — rows appear only when the callback is given):

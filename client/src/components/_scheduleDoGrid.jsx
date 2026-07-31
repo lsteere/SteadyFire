@@ -2,19 +2,23 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _programGrid.jsx
+// _scheduleDoGrid.jsx
 // ============================================================================
-// The "program" presentation of a schedule watch: a list of time-frames, each
-// with the routines/alerts it runs nested beneath it. Each row is one schedule
-// SOURCE — it fires on a clock moment (fixed time / sunrise / sunset ± offset,
+// The editing surface for a Schedule of the DO kind — "make something happen at
+// a time", the Schedule Manager's "Do" header. A Do schedule is not its own
+// record: it is a watch whose sources all fire on the clock, so this grid is
+// rendered inside pageWatchEdit and the rows are that watch's sources.
+//
+// Each row is one time-frame, with the routines/alerts it runs nested beneath
+// it: it fires on a clock moment (fixed time / sunrise / sunset ± offset,
 // optionally limited to certain days) and runs its OWN routine/alert list (the
 // per-source run that overrides the watch default). The thermostat driver: the
 // row reads "6:00 · every day" with "↳ Morning (68°)" under it, because that
 // routine sets the setpoint.
 //
-// A named reusable Schedule is deliberately NOT a firing option here: a Schedule
-// is a window/predicate (a blocker), used only to GATE a device-change watch, not
-// to drive one. The program fires on explicit moments instead.
+// An ALLOW schedule is deliberately NOT a firing option here: it is a window
+// (a gate on a device-change watch), never a driver. A Do fires on explicit
+// moments instead.
 //
 // Row shape (client):
 //   { _key, spec:{type,time|offset_minutes}, days:bitmask,
@@ -26,10 +30,10 @@
 // one named special date ± an offset. A special date IS the anchor, so it
 // replaces the weekday gate rather than narrowing it.
 //
-// This file owns the row: how one is made (newProgramRow), ordered
-// (sortProgramRows), checked (programRowsError), signed for dirty tracking
-// (programRowSig) and translated to/from the watch's schedule sources
-// (programRowsFromSources / programRowsToSources). An editor renders the grid
+// This file owns the row: how one is made (newScheduleDoRow), ordered
+// (sortScheduleDoRows), checked (scheduleDoRowsError), signed for dirty tracking
+// (scheduleDoRowSig) and translated to/from the watch's schedule sources
+// (scheduleDoRowsFromSources / scheduleDoRowsToSources). An editor renders the grid
 // and calls those — it never spells a row out itself.
 //
 // Reuses TimeSpecField + DayChips + HOLIDAY_RULES (_timeSpec) and RoutineList
@@ -61,33 +65,33 @@ export function daysToMask(arr) {
 }
 
 let _seq = 0;
-export function newProgramRow() {
+export function newScheduleDoRow() {
     return {
         _key: `pr-${++_seq}`, spec: { type: 'fixed', time: '' }, days: 0,
         holidays: 'ignore', special_date: null, run: [],
     };
 }
 
-// A program reads down the clock, so rows are shown — and saved — in time order
+// A Do schedule reads down the clock, so rows are shown — and saved — in time order
 // rather than the order they were typed. Rows with no time yet sort last (a
 // freshly added row stays at the bottom until it gets one). Sort is stable, so
 // rows firing at the same moment keep their relative order.
-export function sortProgramRows(rows) {
+export function sortScheduleDoRows(rows) {
     return (rows || []).slice().sort((a, b) => specMinutes(a.spec) - specMinutes(b.spec));
 }
 
 // What a set of rows is missing, as the i18n key of the message to show — the
 // caller owns the wording, this owns the rules. null = ready to save.
-export function programRowsError(rows) {
-    if (!rows?.length) return 'program.need_row';
+export function scheduleDoRowsError(rows) {
+    if (!rows?.length) return 'scheddo.need_row';
     for (const r of rows) {
-        if (!specValid(r.spec))     return 'program.need_time';
-        if (!(r.run?.length))       return 'program.need_run';
+        if (!specValid(r.spec))     return 'scheddo.need_time';
+        if (!(r.run?.length))       return 'scheddo.need_run';
     }
     return null;
 }
 
-// ── Program rows ⇄ the watch's schedule sources ─────────────────────────────
+// ── Do rows ⇄ the watch's schedule sources ─────────────────────────────
 // The row shape is defined at the top of this file, so its wire translation
 // belongs here too: an editor hands over sources and gets rows back, and never
 // has to know how a row is spelled on the server.
@@ -109,7 +113,7 @@ function _specOnly(spec) {
 // Build rows from a watch's schedule sources. A source's own per-source run
 // (s.run) wins; a migrated single-source watch with no per-source run folds the
 // watch-default run into its one row. `keyOf` mints the row's _key.
-export function programRowsFromSources(sources, watchDefaultRun, keyOf) {
+export function scheduleDoRowsFromSources(sources, watchDefaultRun, keyOf) {
     const sched = (sources || []).filter(s => s.fire_mode === 'schedule')
         .slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0));
     return sched.map(s => {
@@ -130,8 +134,8 @@ export function programRowsFromSources(sources, watchDefaultRun, keyOf) {
 
 // Each row → one schedule source carrying its own run, emitted in the same time
 // order the grid shows so evaluation_order matches what the user read.
-export function programRowsToSources(rows) {
-    return sortProgramRows(rows).map((r, i) => {
+export function scheduleDoRowsToSources(rows) {
+    return sortScheduleDoRows(rows).map((r, i) => {
         // A special date anchors the row outright — the weekday gate and its
         // holiday rule don't apply, so they're left off the spec entirely
         // rather than stored as dead fields.
@@ -158,13 +162,13 @@ export function programRowsToSources(rows) {
 }
 
 // Serialize a row for an editor's dirty signature (time + day gate + run identity).
-export function programRowSig(r) {
+export function scheduleDoRowSig(r) {
     return [JSON.stringify(r.spec ?? null), r.days || 0,
             r.holidays || 'ignore', JSON.stringify(r.special_date ?? null),
             (r.run || []).map(a => [a.kind ?? 'routine', a.kind === 'alert' ? a.alert_id : a.routine_cid])];
 }
 
-export default function ProgramGrid({
+export default function ScheduleDoGrid({
     rows, onChange, active,
     holidayNames = [],
     routines = [], alerts = [],
@@ -172,7 +176,7 @@ export default function ProgramGrid({
     // Tapping a routine — nested under a time-frame, or in a row's Run list —
     // opens that routine's editor. Receives the routine_cid.
     onOpenRoutine,
-    // One-tap quick actions for the program's target service (see RoutineList).
+    // One-tap quick actions for the Do schedule's target service (see RoutineList).
     quickActions = [], onQuickAction,
 }) {
     const { t } = useT();
@@ -185,7 +189,7 @@ export default function ProgramGrid({
         onChange(rows.map(r => r._key === key ? { ...r, ...patch } : r));
     }
     function addRow() {
-        const row = newProgramRow();
+        const row = newScheduleDoRow();
         onChange([...rows, row]);
         setExpandedKey(row._key);
     }
@@ -195,7 +199,7 @@ export default function ProgramGrid({
     }
 
     function timeSummary(row) {
-        return specValid(row.spec) ? specLabel(row.spec, settings, t) : t('program.pick_time');
+        return specValid(row.spec) ? specLabel(row.spec, settings, t) : t('scheddo.pick_time');
     }
     // What gates this row's days, for the collapsed summary. A special date
     // replaces the weekday set, so it is reported instead of it — never both.
@@ -208,7 +212,7 @@ export default function ProgramGrid({
         }
         const mask = row.days;
         const base = (!mask || mask === 0x7F)
-            ? t('program.every_day')
+            ? t('scheddo.every_day')
             : maskToDays(mask).map(i => t(DAY_LABELS[i])).join(', ');
         const rule = row.holidays && row.holidays !== 'ignore'
             ? ` · ${holidayRuleLabel(row.holidays, t)}`
@@ -218,7 +222,7 @@ export default function ProgramGrid({
 
     const sheetRow    = key => rows.find(r => r._key === key) ?? null;
     const specialOpts = [
-        { value: NO_SPECIAL, label: t('program.special_none') },
+        { value: NO_SPECIAL, label: t('scheddo.special_none') },
         ...holidayNames.map(n => ({ value: n, label: n })),
     ];
 
@@ -226,17 +230,17 @@ export default function ProgramGrid({
         <div className="separator-line">
             <div className="section-header">
                 <div className="name font-lg dim">
-                    {t('program.label')}
-                    <button className="btn btn-icon btn-icon--small ml-sm" title={t('program.add_time')}
+                    {t('scheddo.label')}
+                    <button className="btn btn-icon btn-icon--small ml-sm" title={t('scheddo.add_time')}
                         onClick={addRow}><AddIcon /></button>
                 </div>
             </div>
 
-            {rows.length === 0 && <p className="detail-empty">{t('program.empty')}</p>}
+            {rows.length === 0 && <p className="detail-empty">{t('scheddo.empty')}</p>}
 
             {/* Sorted at the render so the list is time-ordered no matter which
                 path changed a row (add, time edit, delete). */}
-            {sortProgramRows(rows).map((row) => {
+            {sortScheduleDoRows(rows).map((row) => {
                 const open = expandedKey === row._key;
                 return (
                     <div key={row._key}>
@@ -282,7 +286,7 @@ export default function ProgramGrid({
                                     <div className="row-inline pl-md pointer"
                                         onClick={() => setExpandedKey(row._key)}>
                                         <CornerDownRightIcon size={ICON_SIZE_SM} className="shrink-0" />
-                                        <span className="font-md dim">{t('program.no_run')}</span>
+                                        <span className="font-md dim">{t('scheddo.no_run')}</span>
                                     </div>
                                 ))}
                         </SwipeRow>
@@ -293,7 +297,7 @@ export default function ProgramGrid({
                                     <div className="editor-form">
                                         {/* When this row fires: a clock moment (time / sunrise / sunset) */}
                                         <div className="field">
-                                            <label className="dim">{t('program.fires_at')}</label>
+                                            <label className="dim">{t('scheddo.fires_at')}</label>
                                             <TimeSpecField value={row.spec} onChange={spec => patchRow(row._key, { spec })} settings={settings} />
                                         </div>
 
@@ -303,10 +307,10 @@ export default function ProgramGrid({
                                         {!row.special_date?.name && (
                                             <>
                                                 <div className="field">
-                                                    <label className="dim">{t('program.on_days')}</label>
+                                                    <label className="dim">{t('scheddo.on_days')}</label>
                                                     <DayChips value={row.days}
                                                         onToggle={bit => patchRow(row._key, { days: row.days ^ bit })} />
-                                                    <p className="font-sm dim mt-xs">{t('program.days_hint')}</p>
+                                                    <p className="font-sm dim mt-xs">{t('scheddo.days_hint')}</p>
                                                 </div>
 
                                                 <div className="field">
@@ -320,9 +324,9 @@ export default function ProgramGrid({
                                         )}
 
                                         <div className="field">
-                                            <label className="dim">{t('program.special_date')}</label>
+                                            <label className="dim">{t('scheddo.special_date')}</label>
                                             <button className="sheet-trigger" onClick={() => setSpecialSheetFor(row._key)}>
-                                                <span>{row.special_date?.name ?? t('program.special_none')}</span>
+                                                <span>{row.special_date?.name ?? t('scheddo.special_none')}</span>
                                                 <span className="sheet-trigger-arrow">▾</span>
                                             </button>
                                             {row.special_date?.name && (
@@ -337,7 +341,7 @@ export default function ProgramGrid({
                                                             },
                                                         })}
                                                     />
-                                                    <span className="font-sm dim">{t('program.offset_hint')}</span>
+                                                    <span className="font-sm dim">{t('scheddo.offset_hint')}</span>
                                                 </div>
                                             )}
                                         </div>
@@ -347,7 +351,7 @@ export default function ProgramGrid({
                                             routines={routines}
                                             alerts={alerts}
                                             linked={row.run}
-                                            label={t('program.run')}
+                                            label={t('scheddo.run')}
                                             dragKey={row._key}
                                             onChange={run => patchRow(row._key, { run })}
                                             active={active}
@@ -380,7 +384,7 @@ export default function ProgramGrid({
 
             <BottomSheet
                 open={specialSheetFor !== null}
-                title={t('program.special_date')}
+                title={t('scheddo.special_date')}
                 options={specialOpts}
                 value={sheetRow(specialSheetFor)?.special_date?.name ?? NO_SPECIAL}
                 onSelect={v => {

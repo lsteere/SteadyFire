@@ -304,12 +304,12 @@ export class AutoName {
             `SELECT * FROM watch_source WHERE watch_cid = ?
              ORDER BY evaluation_order, created_at`, [watch_cid]
         );
-        const isProgram = sources.some(s => s.fire_mode === 'schedule');
+        const isScheduleDo = sources.some(s => s.fire_mode === 'schedule');
 
         // ── Name ──────────────────────────────────────────────────────────
         // A condition watch names itself after the condition that fires it; a
-        // program watch has no single condition to name, so it says what it is.
-        const name = isProgram
+        // Do schedule has no single condition to name, so it says what it is.
+        const name = isScheduleDo
             ? 'Schedule'
             : (sources[0] ? await this._sourceSummary(sources[0]) : null);
 
@@ -318,9 +318,9 @@ export class AutoName {
 
         // The "when <condition>" clause is deliberately absent for a condition
         // watch: the NAME is already that condition, so repeating it here would
-        // make every such watch describe itself twice. A program keeps its
+        // make every such watch describe itself twice. A Do schedule keeps its
         // schedule line, which is not a condition and so does not repeat.
-        if (isProgram) {
+        if (isScheduleDo) {
             parts.push(`runs a ${sources.length}-step schedule`);
         }
 
@@ -331,9 +331,9 @@ export class AutoName {
             parts.push(`in ${names.join('/')} mode`);
         }
 
-        // A program's runs are per-row, so only a condition watch has a single
+        // A Do schedule's runs are per-row, so only a condition watch has a single
         // shared run list worth naming here.
-        if (!isProgram) {
+        if (!isScheduleDo) {
             const runs = await this.App.Database.all(
                 `SELECT r.name FROM action a
                  JOIN routine r ON r.routine_cid = a.action_cid

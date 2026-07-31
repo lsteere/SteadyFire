@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _schedulePicker.jsx
+// _scheduleAllowPicker.jsx
 // ============================================================================
 // Reusable picker for attaching one or more reusable Schedules (by
 // schedule_cid) to anything — watch modifiers, notes, etc. Self-contained:
@@ -30,19 +30,19 @@ import { useT } from '../context/I18nContext.jsx';
 
 const ADD_SCHEDULE = '__add_schedule__';
 
-export default function SchedulePicker({
+export default function ScheduleAllowPicker({
     value = [],
     onChange,
     send,
     active,
     single = false,
-    label,         // defaults to t('schedpicker.default_label') below
-    placeholder,   // defaults to t('schedpicker.any_time') below
+    label,         // defaults to t('schedallowpicker.default_label') below
+    placeholder,   // defaults to t('schedallowpicker.any_time') below
     onCreateSchedule, newScheduleId, onConsumeNewSchedule,
 }) {
     const { t } = useT();
-    label       = label ?? t('schedpicker.default_label');
-    placeholder = placeholder ?? t('schedpicker.any_time');
+    label       = label ?? t('schedallowpicker.default_label');
+    placeholder = placeholder ?? t('schedallowpicker.any_time');
     const [schedules, setSchedules] = useState([]);
     const [sheetOpen, setSheetOpen] = useState(false);
     const [awaiting,  setAwaiting]  = useState(false);

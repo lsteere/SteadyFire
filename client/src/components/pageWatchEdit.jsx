@@ -13,23 +13,23 @@
 //
 // There is no in-editor type toggle: the editor mode is INFERRED from context.
 // On a new watch the entry-point `intent` decides ('condition' = watch a device
-// changing, with per-source change/hold; 'program' = run on a schedule, shown as
+// changing, with per-source change/hold; 'do' = run on a schedule, shown as
 // a Time→Run grid); on edit it is derived from the saved sources' fire_mode.
-// Owns: name, source condition(s) with per-source fire mode + hold, the program
-// grid, mode modifier, schedule gating modifier, and linked routines/alerts.
+// Owns: name, source condition(s) with per-source fire mode + hold, the Do grid,
+// mode modifier, Allow gating modifier, and linked routines/alerts.
 //
-// HEADS UP: in program mode this page is titled "New/Edit Schedule" on screen —
-// the user's word for a program is "schedule". It is NOT pageScheduleEdit.jsx,
-// which edits the reusable Schedule entity ("Allow" windows that GATE a watch).
-// Everything about a program row — its shape, order, validity and its
-// translation to schedule sources — lives in _programGrid.jsx.
+// HEADS UP: in Do mode this page IS the "New/Edit Schedule" screen — a Schedule
+// of the Do kind is a watch, so it is edited here. pageScheduleEdit.jsx is the
+// other kind (Allow: a reusable window that GATES a watch); both are titled
+// "Edit Schedule" because that is the user's word for both. Everything about a
+// Do row — shape, order, validity, wire translation — is in _scheduleDoGrid.jsx.
 //
 // Props:
 //   open           — whether the page is visible
 //   initialWatch — watch summary to edit (with watch_cid), or null for new
 //   presetSource   — { node_cid, endpoint_cid } | { cluster_group_cid } to lock
 //                    the source device/group (device page); null for the free picker
-//   intent         — 'condition' | 'program' creation intent for a NEW watch
+//   intent         — 'condition' | 'do' creation intent for a NEW watch
 //                    (ignored on edit — the saved sources decide the mode)
 //   send           — WebSocket send(command, params)
 //   devices, endpoints, locations, modes, routines — picker context
@@ -55,9 +55,9 @@ import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import RoutineList, { actionsFromLinked } from './_routineList.jsx';
 import SwipeRow       from './_swipeRow.jsx';
 import DurationPicker      from './_durationPicker.jsx';
-import SchedulePicker      from './_schedulePicker.jsx';
-import ProgramGrid, { programRowsFromSources, programRowsToSources, programRowsError,
-         programRowSig } from './_programGrid.jsx';
+import ScheduleAllowPicker      from './_scheduleAllowPicker.jsx';
+import ScheduleDoGrid, { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
+         scheduleDoRowSig } from './_scheduleDoGrid.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }            from '../context/I18nContext.jsx';
 import { useLabel }        from '../context/LabelContext.jsx';
@@ -68,7 +68,7 @@ const ADD_MODE = '__add_mode__';
 // Dirty signature — a stable JSON snapshot of every editable field. Captured
 // once after the initial load (loadedSig) and recomputed each render; a
 // mismatch means the user has unsaved changes (drives the back-navigation guard).
-function sigOf({ name, description, mode, sources, sourceLogic, modeCids, scheduleCids, routines, programRows }) {
+function sigOf({ name, description, mode, sources, sourceLogic, modeCids, scheduleAllowCids, routines, scheduleDoRows }) {
     return JSON.stringify({
         name:     (name || '').trim(),
         desc:     (description || '').trim(),
@@ -78,9 +78,9 @@ function sigOf({ name, description, mode, sources, sourceLogic, modeCids, schedu
                                              s.enabled === 0 ? 0 : 1]),
         logic:    sourceLogic,
         modes:    [...(modeCids || [])].sort(),
-        scheds:   [...(scheduleCids || [])].sort(),
+        scheds:   [...(scheduleAllowCids || [])].sort(),
         routines: (routines || []).map(r => [r.kind ?? 'routine', r.kind === 'alert' ? r.alert_id : r.routine_cid, r.enabled === 0 ? 0 : 1]),
-        program:  (programRows || []).map(programRowSig),
+        do:       (scheduleDoRows || []).map(scheduleDoRowSig),
     });
 }
 
@@ -114,15 +114,15 @@ export default function WatchEditPage({
     initialWatch = null,
     presetSource = null,
     // Creation intent from the entry point (no in-editor type toggle): 'condition'
-    // (watch a device changing — change/hold sources) or 'program' (run on a
+    // (watch a device changing — change/hold sources) or 'do' (run on a
     // schedule). On edit the mode is inferred from the saved sources instead.
     intent = 'condition',
     // "Add to existing" entry: open an EXISTING watch with the add-source form
     // pre-seeded to the preset device (fan-out tier 2 — grow the inline set).
     addSource = false,
-    // When a program is authored from a device's "Control" lens, the endpoint it
-    // controls. The program's run picklist is then filtered to routines that act
-    // on this service — the only thing linking the program to the device.
+    // When a Do schedule is authored from a device's "Control" lens, the endpoint it
+    // controls. The Do schedule's run picklist is then filtered to routines that act
+    // on this service — the only thing linking the Do schedule to the device.
     controlTarget = null,
     send,
     devices = [], endpoints = [], locations = [], modes = [], routines = [], alerts = [],
@@ -202,7 +202,7 @@ export default function WatchEditPage({
     const [sourceLogicSheetOpen, setSourceLogicSheetOpen] = useState(false);
 
     // ── Editor mode (inferred from context — no in-editor type toggle) ────────
-    // 'condition' = watch a device changing (change/hold sources); 'program' =
+    // 'condition' = watch a device changing (change/hold sources); 'do' =
     // run on a schedule (schedule sources rendered as a Time→Run grid). On a NEW
     // watch the entry-point `intent` decides; on EDIT the saved sources decide.
     const rowKeyRef = useRef(0);
@@ -210,19 +210,19 @@ export default function WatchEditPage({
 
     const [editorMode] = useState(
         () => (watch.sources?.length
-            ? (watchFireMode(watch) === 'schedule' ? 'program' : 'condition')
-            : (intent === 'program' ? 'program' : 'condition'))
+            ? (watchFireMode(watch) === 'schedule' ? 'do' : 'condition')
+            : (intent === 'do' ? 'do' : 'condition'))
     );
-    const isProgram = editorMode === 'program';
+    const isScheduleDo = editorMode === 'do';
 
-    // Program rows (one per schedule source). Seeded from the summary for the
+    // Do rows (one per schedule source). Seeded from the summary for the
     // pre-load view; the full-detail load effect re-seeds with per-row runs.
-    const [programRows, setProgramRows] = useState(() => programRowsFromSources(watch.sources, [], nextRowKey));
-    const [holidayNames, setHolidayNames] = useState([]);   // for the program special-date picker
+    const [scheduleDoRows, setScheduleDoRows] = useState(() => scheduleDoRowsFromSources(watch.sources, [], nextRowKey));
+    const [holidayNames, setHolidayNames] = useState([]);   // for the Do schedule special-date picker
 
-    // Run picklist scoping: when a program is authored against a device service
+    // Run picklist scoping: when a Do schedule is authored against a device service
     // (controlTarget), restrict its Run picklist to routines that act on that
-    // service — the only thing tying the program to the device. Anything else is
+    // service — the only thing tying the Do schedule to the device. Anything else is
     // reachable through "New routine…". No controlTarget ⇒ no filter.
     const _routineMap = useMemo(() => new Map((routines || []).map(r => [r.routine_cid, r])), [routines]);
     const gridRoutines = useMemo(() => {
@@ -321,7 +321,7 @@ export default function WatchEditPage({
     // Buffered picks in the open mode sheet — committed on Done, discarded on
     // Cancel (the Kit member / Run buffered multi-select pattern). Reset each open.
     const [pendingModeCids, setPendingModeCids] = useState([]);
-    const [selectedScheduleCids, setSelectedScheduleCids] = useState(() => watch.schedule_cids ?? []);
+    const [selectedScheduleAllowCids, setSelectedScheduleAllowCids] = useState(() => watch.schedule_cids ?? []);
     const [editRoutines, setEditRoutines] = useState([]);
 
     // Armed while the user is off creating a new mode in its editor; baseline is
@@ -365,8 +365,8 @@ export default function WatchEditPage({
         (async () => {
             send(COMMANDS.GROUP_GET_ALL).then(r => setGroups(r.groups || [])).catch(() => {});
 
-            // Named dates a program row can anchor to (same list the Allow editor
-            // offers). Failure just leaves the picker with "None" — a program can
+            // Named dates a Do row can anchor to (same list the Allow editor
+            // offers). Failure just leaves the picker with "None" — a Do schedule can
             // always fall back to weekdays.
             send(COMMANDS.CALENDAR_GET_ALL, {})
                 .then(cal => setHolidayNames([...new Set((cal.dates || []).map(d => d.name))]))
@@ -383,34 +383,34 @@ export default function WatchEditPage({
                     ].sort((x, y) => (x.execution_order ?? 0) - (y.execution_order ?? 0)).map(it => ({ ...it, _key: nextAutoKey() }));
                     // The source list holds DEVICE sources (change/hold) each
                     // carrying its own fire_mode + hold params; schedule sources
-                    // become program-grid rows instead. editorMode was fixed at
+                    // become Do-grid rows instead. editorMode was fixed at
                     // init (inferred from these same sources).
                     const deviceSrcs = (full.sources || []).filter(s => s.fire_mode !== 'schedule');
                     const sortedSources = deviceSrcs.slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }));
                     const modeCids     = (full.mode_modifier || []).map(m => m.mode_cid);
-                    const scheduleCids = full.schedule_cids ?? [];
-                    const rows         = programRowsFromSources(full.sources, acts, nextRowKey);
+                    const scheduleAllowCids = full.schedule_cids ?? [];
+                    const rows         = scheduleDoRowsFromSources(full.sources, acts, nextRowKey);
 
                     setNameValue(full.name || '');
                     setDescriptionValue(full.description || '');
                     setEnabled(full.enabled !== 0);
                     setSelectedModeCids(modeCids);
-                    setSelectedScheduleCids(scheduleCids);
+                    setSelectedScheduleAllowCids(scheduleAllowCids);
                     setEditRoutines(acts);
                     setEditSources(sortedSources);
-                    setProgramRows(rows);
+                    setScheduleDoRows(rows);
                     setSourceLogic(full.source_logic ?? 'or');
 
                     loadedSig.current = sigOf({
                         name: full.name || '', description: full.description || '',
                         mode: editorMode, sources: sortedSources,
                         sourceLogic: full.source_logic ?? 'or',
-                        modeCids, scheduleCids, routines: acts, programRows: rows,
+                        modeCids, scheduleAllowCids, routines: acts, scheduleDoRows: rows,
                     });
 
                     // "Add to existing": jump straight into the add-source form,
                     // seeded to the preset device, so the user only picks attr+value.
-                    if (addSource && sourceLocked && editorMode !== 'program') {
+                    if (addSource && sourceLocked && editorMode !== 'do') {
                         await openAddSourceForm(true);
                     }
                 } catch {}
@@ -418,9 +418,9 @@ export default function WatchEditPage({
                 // New watch — baseline is the empty initial state.
                 loadedSig.current = sigOf({
                     name: '', description: '', mode: editorMode, sources: [], sourceLogic,
-                    modeCids: [], scheduleCids: [], routines: [], programRows: [],
+                    modeCids: [], scheduleAllowCids: [], routines: [], scheduleDoRows: [],
                 });
-                if (!isProgram && sourceLocked && (watch.sources || []).length === 0) {
+                if (!isScheduleDo && sourceLocked && (watch.sources || []).length === 0) {
                     // New condition watch on a device page — open the source form
                     // pre-seeded to the locked device so the user only picks attr + value.
                     openAddSourceForm();
@@ -810,9 +810,9 @@ export default function WatchEditPage({
     }
 
     // Map(conditionKey → sources[]) for cluster sources, keeping only keys with
-    // ≥2 members. Empty while a source form is open or in program mode.
+    // ≥2 members. Empty while a source form is open or in Do mode.
     function promotableGroups() {
-        if (sourceForm || isProgram) return new Map();
+        if (sourceForm || isScheduleDo) return new Map();
         const byKey = new Map();
         for (const s of editSources) {
             const key = _conditionKey(s);
@@ -1039,9 +1039,9 @@ export default function WatchEditPage({
     async function saveEditor() {
         // Auto-commit a pending condition form so the user doesn't have to tap the
         // inner ✓ first (the device page auto-opens this form for new watches).
-        // Program mode has no source form — a leftover open form is ignored.
+        // Do mode has no source form — a leftover open form is ignored.
         let workingSources = editSources;
-        if (sourceForm && !isProgram) {
+        if (sourceForm && !isScheduleDo) {
             if (!canSaveSource) {
                 setSaveError(t('watchedit.finish_condition'));
                 return;
@@ -1055,12 +1055,12 @@ export default function WatchEditPage({
 
         let sources, actions;
 
-        if (isProgram) {
+        if (isScheduleDo) {
             // The grid owns what a complete row is; the page owns the wording.
-            const problem = programRowsError(programRows);
+            const problem = scheduleDoRowsError(scheduleDoRows);
             if (problem) { setSaveError(t(problem)); return; }
-            sources = programRowsToSources(programRows);
-            // Program runs are per-row, so the watch-level run list is cleared.
+            sources = scheduleDoRowsToSources(scheduleDoRows);
+            // Do runs are per-row, so the watch-level run list is cleared.
             actions = [];
         } else {
             // Condition watch — device sources, each with its own fire_mode/hold.
@@ -1098,7 +1098,7 @@ export default function WatchEditPage({
                     enabled:      enabled ? 1 : 0,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModeCids,
-                    schedule_cids: selectedScheduleCids,
+                    schedule_cids: selectedScheduleAllowCids,
                     actions,
                     sources,
                 });
@@ -1107,7 +1107,7 @@ export default function WatchEditPage({
                     name, description,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModeCids,
-                    schedule_cids: selectedScheduleCids,
+                    schedule_cids: selectedScheduleAllowCids,
                     actions,
                     sources,
                 });
@@ -1141,8 +1141,8 @@ export default function WatchEditPage({
     // ── Unsaved-changes guard ─────────────────────────────────────────────────
     const currentSig = sigOf({
         name: nameValue, description: descriptionValue, mode: editorMode, sources: editSources, sourceLogic,
-        modeCids: selectedModeCids, scheduleCids: selectedScheduleCids,
-        routines: editRoutines, programRows,
+        modeCids: selectedModeCids, scheduleAllowCids: selectedScheduleAllowCids,
+        routines: editRoutines, scheduleDoRows,
     });
     // Also dirty when a source form is open with committable content — on the
     // device page a new watch auto-opens a seeded form that saveEditor commits,
@@ -1368,8 +1368,8 @@ export default function WatchEditPage({
 
     return (
         <Page open={open}
-            title={isProgram
-                ? (isNew ? t('program.title_new') : t('program.title_edit'))
+            title={isScheduleDo
+                ? (isNew ? t('scheddo.title_new') : t('scheddo.title_edit'))
                 : (isNew ? t('watchedit.title_new') : t('watchedit.title_edit'))}
             onClose={onClose}
             actions={
@@ -1385,7 +1385,7 @@ export default function WatchEditPage({
                         everything else so it can't be missed. */}
                     <DisabledBanner
                         disabled={!isNew && !enabled}
-                        message={t(isProgram ? 'disabled.schedule' : 'disabled.watch')}
+                        message={t(isScheduleDo ? 'disabled.schedule' : 'disabled.watch')}
                         onEnable={toggleEnabled}
                     />
 
@@ -1407,11 +1407,11 @@ export default function WatchEditPage({
                         </div>
                     </div>
 
-                    {/* ── Program grid (schedule watch): Time → Run rows ── */}
-                    {isProgram && (
-                        <ProgramGrid
-                            rows={programRows}
-                            onChange={setProgramRows}
+                    {/* ── Do grid (schedule watch): Time → Run rows ── */}
+                    {isScheduleDo && (
+                        <ScheduleDoGrid
+                            rows={scheduleDoRows}
+                            onChange={setScheduleDoRows}
                             active={active}
                             holidayNames={holidayNames}
                             routines={gridRoutines}
@@ -1429,7 +1429,7 @@ export default function WatchEditPage({
                     )}
 
                     {/* ── When: condition source list (device-driven watch) ── */}
-                    {!isProgram && (
+                    {!isScheduleDo && (
                     <div className="separator-line">
                         <div className="section-header">
                             <div className="name font-lg dim">
@@ -1517,8 +1517,8 @@ export default function WatchEditPage({
                         form; there is no watch-level hold section. */}
 
                     {/* ── Run: linked routines + alerts (one ordered list). Hidden
-                        in program mode — each program row carries its own run. ── */}
-                    {!isProgram && (
+                        in Do mode — each Do row carries its own run. ── */}
+                    {!isScheduleDo && (
                         <RoutineList
                             routines={routines}
                             alerts={alerts}
@@ -1576,12 +1576,12 @@ export default function WatchEditPage({
                     )}
 
                     {/* ── Schedule modifier — gate firing to a reusable Schedule.
-                        Hidden in program mode: a program already fires on its own
+                        Hidden in Do mode: a Do schedule already fires on its own
                         moments, so an "only during" window would be confusing. ── */}
-                    {!isProgram && (
-                        <SchedulePicker
-                            value={selectedScheduleCids}
-                            onChange={setSelectedScheduleCids}
+                    {!isScheduleDo && (
+                        <ScheduleAllowPicker
+                            value={selectedScheduleAllowCids}
+                            onChange={setSelectedScheduleAllowCids}
                             send={send}
                             active={active}
                             single
@@ -1599,8 +1599,8 @@ export default function WatchEditPage({
                             command={COMMANDS.WATCH_DELETE}
                             idParams={{ watch_cid: watch.watch_cid }}
                             itemName={nameValue || watch.name}
-                            label={t(isProgram ? 'schededit.delete' : 'watchedit.delete')}
-                            title={t(isProgram ? 'schedules.delete_title' : 'watches.delete_title')}
+                            label={t(isScheduleDo ? 'schedallow.delete' : 'watchedit.delete')}
+                            title={t(isScheduleDo ? 'schedules.delete_title' : 'watches.delete_title')}
                             enabled={enabled}
                             onDisable={toggleEnabled}
                             renderImpacts={r => (

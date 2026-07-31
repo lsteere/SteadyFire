@@ -4,10 +4,13 @@
 // ============================================================================
 // pageScheduleEdit.jsx
 // ============================================================================
-// Full-screen editor for one Schedule (a reusable time predicate) — the "Allow"
-// substrate: a window that GATES a watch. It is not the editor a user reaches by
-// tapping a schedule on Behaviors: that is a program (a "Do" moment list), and
-// it lives in pageWatchEdit.jsx + _programGrid.jsx under the same on-screen word.
+// Full-screen editor for one Schedule of the ALLOW kind (a reusable time
+// predicate — a window that GATES a watch), the half of the Schedule Manager
+// under the "Allow" header.
+//
+// The DO kind — a schedule that makes something happen at a time — is a watch,
+// so it is edited by pageWatchEdit.jsx + _scheduleDoGrid.jsx. Both screens are
+// titled "Edit Schedule": the user's word covers both kinds.
 //
 // A schedule is an OR of segments; the editor surfaces them as:
 //   - Active times : weekly day-groups, each with one or more time frames.
@@ -108,15 +111,15 @@ function FrameList({ frames, onChange, settings }) {
             {frames.map((f, i) => (
                 <div key={i} className="item-row" style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 'var(--space-sm)', marginTop: 'var(--space-sm)' }}>
                     <div className="grow">
-                        <label className="font-sm dim">{t('schededit.from')}</label>
+                        <label className="font-sm dim">{t('schedallow.from')}</label>
                         <TimeSpecField allowNone settings={settings} value={f.start} onChange={s => set(i, { ...f, start: s })} />
                     </div>
                     <div className="grow">
-                        <label className="font-sm dim">{t('schededit.until')}</label>
+                        <label className="font-sm dim">{t('schedallow.until')}</label>
                         <TimeSpecField allowNone settings={settings} value={f.end} onChange={s => set(i, { ...f, end: s })} />
                     </div>
                     {frames.length > 1 && (
-                        <button className="btn btn-icon" title={t('schededit.remove_frame')}
+                        <button className="btn btn-icon" title={t('schedallow.remove_frame')}
                             onClick={() => onChange(frames.filter((_, j) => j !== i))}>
                             <CancelIcon />
                         </button>
@@ -125,7 +128,7 @@ function FrameList({ frames, onChange, settings }) {
             ))}
             <button className="btn btn-secondary mt-sm"
                 onClick={() => onChange([...frames, emptyFrame()])}>
-                {t('schededit.add_frame')}
+                {t('schedallow.add_frame')}
             </button>
         </>
     );
@@ -147,23 +150,23 @@ function specialLabel(recurrence) {
 
 // ── summary builders for the collapsed row labels ───────────────────────────
 function daysLabel(days, t) {
-    if (!days)                  return t('schededit.no_days');
-    if (days === DAYS.ALL)      return t('schededit.every_day');
-    if (days === DAYS.WEEKDAYS) return t('schededit.weekdays');
-    if (days === DAYS.WEEKENDS) return t('schededit.weekends');
+    if (!days)                  return t('schedallow.no_days');
+    if (days === DAYS.ALL)      return t('schedallow.every_day');
+    if (days === DAYS.WEEKDAYS) return t('schedallow.weekdays');
+    if (days === DAYS.WEEKENDS) return t('schedallow.weekends');
     return DAY_LABELS.filter((_, i) => days & (1 << i)).map(k => t(k)).join(', ');
 }
 
 function framesLabel(frames, settings, t) {
-    if (!frames?.length) return t('schededit.all_day');
+    if (!frames?.length) return t('schedallow.all_day');
     return frames
-        .map(f => `${f.start ? specLabel(f.start, settings, t) : formatClock('00:00', settings)}–${f.end ? specLabel(f.end, settings, t) : t('schededit.midnight')}`)
+        .map(f => `${f.start ? specLabel(f.start, settings, t) : formatClock('00:00', settings)}–${f.end ? specLabel(f.end, settings, t) : t('schedallow.midnight')}`)
         .join(', ');
 }
 
 function groupSummary(g, settings, t) {
-    const rule = g.holidays === 'only' ? t('schededit.holidays_only_suffix')
-        : g.holidays === 'skip' ? t('schededit.no_holidays_suffix')
+    const rule = g.holidays === 'only' ? t('schedallow.holidays_only_suffix')
+        : g.holidays === 'skip' ? t('schedallow.no_holidays_suffix')
         : '';
     return `${daysLabel(g.days, t)} · ${framesLabel(g.frames, settings, t)}${rule}`;
 }
@@ -288,20 +291,20 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
             .flatMap(g => g.frames);
         const text = frames.length === 0
             ? '—'
-            : frames.map(f => `${f.start ? specLabel(f.start, settings, t) : formatClock('00:00', settings)}–${f.end ? specLabel(f.end, settings, t) : t('schededit.midnight')}`).join(', ');
+            : frames.map(f => `${f.start ? specLabel(f.start, settings, t) : formatClock('00:00', settings)}–${f.end ? specLabel(f.end, settings, t) : t('schedallow.midnight')}`).join(', ');
         return { label, text, off: frames.length === 0 };
     });
 
     async function handleSave() {
-        if (!nameValue.trim()) { setSaveError(t('schededit.need_name')); return; }
+        if (!nameValue.trim()) { setSaveError(t('schedallow.need_name')); return; }
 
         const allFrames = [...groups.flatMap(g => g.frames), ...specials.flatMap(s => s.frames)];
         for (const f of allFrames) {
-            if (f.start && !specValid(f.start)) { setSaveError(t('schededit.finish_from')); return; }
-            if (f.end   && !specValid(f.end))   { setSaveError(t('schededit.finish_until')); return; }
+            if (f.start && !specValid(f.start)) { setSaveError(t('schedallow.finish_from')); return; }
+            if (f.end   && !specValid(f.end))   { setSaveError(t('schedallow.finish_until')); return; }
         }
         if (groups.every(g => !g.days) && specials.length === 0) {
-            setSaveError(t('schededit.need_day'));
+            setSaveError(t('schedallow.need_day'));
             return;
         }
 
@@ -324,7 +327,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
 
     const holidayOptions = [
         ...holidayNames.map(n => ({ value: n, label: n })),
-        { value: ADD_SPECIFIC, label: t('schededit.specific_date') },
+        { value: ADD_SPECIFIC, label: t('schedallow.specific_date') },
     ];
 
     const isDirty = open && schedSig(nameValue, groups, specials) !== loadedSig.current;
@@ -338,12 +341,12 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
     const { dirtyModal } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
-        bodyKey: 'schededit.discard_body',
+        bodyKey: 'schedallow.discard_body',
     });
 
 
     return (
-        <Page open={open} title={isNew ? t('schededit.title_new') : t('schededit.title_edit')} onClose={onClose}
+        <Page open={open} title={isNew ? t('schedallow.title_new') : t('schedallow.title_edit')} onClose={onClose}
             actions={
                 <button className="btn btn-icon" title={t('common.save')}
                     onClick={handleSave} disabled={saving || !isDirty}>
@@ -355,8 +358,8 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
 
                     <div className="separator-line">
                         <div className="field">
-                            <label className="font-sm dim">{t('schededit.name_label')}</label>
-                            <NameInput value={nameValue} onChange={setNameValue} placeholder={t('schededit.name_placeholder')} />
+                            <label className="font-sm dim">{t('schedallow.name_label')}</label>
+                            <NameInput value={nameValue} onChange={setNameValue} placeholder={t('schedallow.name_placeholder')} />
                         </div>
                     </div>
 
@@ -364,13 +367,13 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                     <div className="separator-line">
                         <div className="section-header">
                             <div className="name font-lg dim">
-                                {t('schededit.active_times')}
-                                <button className="btn btn-icon btn-icon--small ml-sm" title={t('schededit.add_days')}
+                                {t('schedallow.active_times')}
+                                <button className="btn btn-icon btn-icon--small ml-sm" title={t('schedallow.add_days')}
  onClick={addGroup}><AddIcon /></button>
                             </div>
                         </div>
 
-                        {groups.length === 0 && <p className="detail-empty">{t('schededit.no_active_times')}</p>}
+                        {groups.length === 0 && <p className="detail-empty">{t('schedallow.no_active_times')}</p>}
 
                         {groups.map((g, i) => {
                             const isOpen = openGroup === i;
@@ -387,9 +390,9 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                         <div className="drawer-body">
                                             {isOpen && (
                                                 <div className="editor-form">
-                                                    <h4 className="mb-sm">{t('schededit.days_times')}</h4>
+                                                    <h4 className="mb-sm">{t('schedallow.days_times')}</h4>
                                                     <div className="field">
-                                                        <label className="dim">{t('schededit.on_days')}</label>
+                                                        <label className="dim">{t('schedallow.on_days')}</label>
                                                         <DayChips value={g.days} mutedMask={mutedFor(i)} onToggle={bit => toggleDay(i, bit)} />
                                                     </div>
                                                     <div className="field">
@@ -400,7 +403,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                                         </button>
                                                     </div>
                                                     <div className="field">
-                                                        <label className="dim">{t('schededit.times')}</label>
+                                                        <label className="dim">{t('schedallow.times')}</label>
                                                         <FrameList frames={g.frames} settings={settings} onChange={frames => setGroup(i, { frames })} />
                                                     </div>
                                                     <div className="form-actions">
@@ -420,13 +423,13 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                     <div className="separator-line">
                         <div className="section-header">
                             <div className="name font-lg dim">
-                                {t('schededit.special_dates_section')}
-                                <button className="btn btn-icon btn-icon--small ml-sm" title={t('schededit.add_special')}
+                                {t('schedallow.special_dates_section')}
+                                <button className="btn btn-icon btn-icon--small ml-sm" title={t('schedallow.add_special')}
  onClick={() => setHolidaySheet(true)}><AddIcon /></button>
                             </div>
                         </div>
 
-                        {specials.length === 0 && <p className="detail-empty">{t('schededit.no_special')}</p>}
+                        {specials.length === 0 && <p className="detail-empty">{t('schedallow.no_special')}</p>}
 
                         {specials.map((s, i) => {
                             const isOpen = openSpecial === i;
@@ -449,12 +452,12 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
 
                                                     {s.recurrence.type === 'holiday' && (
                                                         <div className="field">
-                                                            <label className="dim">{t('schededit.day_offset')}</label>
+                                                            <label className="dim">{t('schedallow.day_offset')}</label>
                                                             <div className="row">
                                                                 <input className="name-edit" type="number" step="1" style={{ width: 80 }}
                                                                     value={s.recurrence.offset_days ?? 0}
                                                                     onChange={e => setSpecial(i, { recurrence: { ...s.recurrence, offset_days: parseInt(e.target.value, 10) || 0 } })} />
-                                                                <span className="font-sm dim">{t('schededit.days_offset_hint')}</span>
+                                                                <span className="font-sm dim">{t('schedallow.days_offset_hint')}</span>
                                                             </div>
                                                         </div>
                                                     )}
@@ -470,14 +473,14 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                                                                     placeholder="DD" value={s.recurrence.day}
                                                                     onChange={e => setSpecial(i, { recurrence: { ...s.recurrence, day: parseInt(e.target.value, 10) || 1 } })} />
                                                                 <input className="name-edit" type="number" style={{ width: 90 }}
-                                                                    placeholder={t('schededit.year_any')} value={s.recurrence.year ?? ''}
+                                                                    placeholder={t('schedallow.year_any')} value={s.recurrence.year ?? ''}
                                                                     onChange={e => setSpecial(i, { recurrence: { ...s.recurrence, year: e.target.value ? parseInt(e.target.value, 10) : null } })} />
                                                             </div>
                                                         </div>
                                                     )}
 
                                                     <div className="field">
-                                                        <label className="dim">{t('schededit.times')}</label>
+                                                        <label className="dim">{t('schedallow.times')}</label>
                                                         <FrameList frames={s.frames} settings={settings} onChange={frames => setSpecial(i, { frames })} />
                                                     </div>
                                                     <div className="form-actions">
@@ -495,7 +498,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
 
                     {/* ── Preview ── */}
                     <div className="separator-line">
-                        <label className="font-lg dim">{t('schededit.preview')}</label>
+                        <label className="font-lg dim">{t('schedallow.preview')}</label>
                         <div className="mt-sm">
                             {previewRows.map(r => (
                                 <div key={r.label} style={{ display: 'flex', gap: 'var(--space-md)', padding: 'var(--space-xs) 0' }}>
@@ -519,7 +522,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
                             command={COMMANDS.SCHEDULE_DELETE}
                             idParams={{ schedule_cid }}
                             itemName={nameValue || initialSchedule?.name}
-                            label={t('schededit.delete')}
+                            label={t('schedallow.delete')}
                             title={t('schedules.delete_title')}
                             renderImpacts={r => (
                                 <ImpactList heading={t('schedules.used_by_watches')}
@@ -535,7 +538,7 @@ export default function ScheduleEditPage({ open, initialSchedule = null, send, o
             {/* Discard unsaved changes */}
             {dirtyModal}
 
-            <BottomSheet open={holidaySheet} title={t('schededit.add_special')} options={holidayOptions}
+            <BottomSheet open={holidaySheet} title={t('schedallow.add_special')} options={holidayOptions}
                 onSelect={addSpecialDate} onClose={() => setHolidaySheet(false)} />
 
             <BottomSheet open={ruleSheetFor !== null} title={t('timespec.holidays')} options={HOLIDAY_RULES}

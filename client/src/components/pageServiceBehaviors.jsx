@@ -54,7 +54,7 @@
 //
 // Editing/adding routes through the same shared editors (pageWatchEdit /
 // pageRoutineEdit / pageModeEdit) as every other surface — the lens fixes the
-// authoring intent ('condition' vs 'program') so the editor never shows a type
+// authoring intent ('condition' vs 'do') so the editor never shows a type
 // toggle (infer-from-context).
 // ============================================================================
 
@@ -103,7 +103,7 @@ export default function ServiceBehaviorsPage({
 
     // The behavior SUBJECT is either a service (endpoint) or a group. Both share
     // the same lenses and editors; only the matching / preset / capability source
-    // differs. Endpoint-only fan-out (joining/promoting groups, attach-to-program)
+    // differs. Endpoint-only fan-out (joining/promoting groups, attach-to-Do-schedule)
     // is gated to services — a group is already the shared subject.
     const isGroup      = !!group;
     const groupCid     = isGroup ? group.device_cid : null;
@@ -131,8 +131,8 @@ export default function ServiceBehaviorsPage({
     // group (affects every behavior using it) — decision #16.
     const [groupChoice, setGroupChoice] = useState(null); // the chosen watch
     const [controlAddOpen, setControlAddOpen] = useState(false);
-    // The "which existing program?" sheet, opened when "On a schedule" is picked
-    // and programs already exist — pick one to add this service to, or
+    // The "which existing Do schedule?" sheet, opened when "On a schedule" is picked
+    // and Do schedules already exist — pick one to add this service to, or
     // "＋ New schedule…" to author a fresh one (mirrors the Watches card's
     // "add to existing").
     const [scheduleAddOpen, setScheduleAddOpen] = useState(false);
@@ -224,10 +224,10 @@ export default function ServiceBehaviorsPage({
     const addExistingCandidates = watches.filter(tg =>
         watchFireMode(tg) !== 'schedule' && !seenWhen.has(tg.watch_cid));
 
-    // The control-side twin of addExistingCandidates: existing PROGRAMS
+    // The control-side twin of addExistingCandidates: existing Do SCHEDULES
     // (schedule-fired watches) that don't already control this service, offered
     // when "On a schedule" is picked so a new light can join "Evening Lights"
-    // instead of forcing a brand-new program every time. A program already
+    // instead of forcing a brand-new Do schedule every time. A Do schedule already
     // driving this service runs a routine that hits it (subjectRoutinesOf
     // non-empty), so those are excluded — you'd edit it from the Controls list.
     const scheduleAddCandidates = watches.filter(tg =>
@@ -418,13 +418,13 @@ export default function ServiceBehaviorsPage({
     // onClick), which is the only thing that sets it apart.
     const invokerRow = (inv, key) => {
         const props = inv.kind === 'watch'
-            // A control invoker can be a schedule (program) OR a device-change
+            // A control invoker can be a Do schedule OR a device-change
             // (condition) watch — match the editor intent to the watch's own type,
-            // not a fixed 'program', so a condition watch (e.g. one whose sources
+            // not a fixed 'do', so a condition watch (e.g. one whose sources
             // were removed) opens Edit Watch, not Edit Schedule.
             ? { label: inv.record.name,
                 icon:  inv.schedule ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />,
-                onClick: () => onOpenWatchEdit({ watch: inv.record, presetSource, intent: inv.schedule ? 'program' : 'condition', controlTarget }),
+                onClick: () => onOpenWatchEdit({ watch: inv.record, presetSource, intent: inv.schedule ? 'do' : 'condition', controlTarget }),
                 disabled: inv.record.enabled === 0 }
             : inv.kind === 'mode'
             ? { label: inv.record.name,
@@ -594,7 +594,7 @@ export default function ServiceBehaviorsPage({
             />
 
             {/* Control ＋ — pick what drives this control: a standing curve, a
-                clock (schedule program) or another device changing. The curve
+                clock (Do schedule) or another device changing. The curve
                 entry leads (it is the standing controller) and is the ONLY way
                 in: unassigned it offers a curve, assigned it opens the same
                 sheet to swap it or pick "None" to drop it. */}
@@ -630,11 +630,11 @@ export default function ServiceBehaviorsPage({
                 onSelect={kind => {
                     setControlAddOpen(false);
                     if      (kind === 'curve')    setCurveSheetOpen(true);
-                    // Offer existing programs to add this service to (list + New),
+                    // Offer existing Do schedules to add this service to (list + New),
                     // unless there are none — then go straight to a new one.
                     else if (kind === 'schedule') {
                         if (scheduleAddCandidates.length > 0) setScheduleAddOpen(true);
-                        else onOpenWatchEdit({ watch: null, presetSource, intent: 'program', controlTarget });
+                        else onOpenWatchEdit({ watch: null, presetSource, intent: 'do', controlTarget });
                     }
                     else if (kind === 'routine')  onOpenRoutineEdit?.(null, { presetTarget: controlTarget });
                     else                          onOpenWatchEdit({ watch: null, intent: 'condition', controlTarget });
@@ -642,8 +642,8 @@ export default function ServiceBehaviorsPage({
                 onClose={() => setControlAddOpen(false)}
             />
 
-            {/* Add-to-existing program: pick a schedule this service isn't on yet
-                (or ＋ New schedule…) → open that program seeded to this service,
+            {/* Add-to-existing Do schedule: pick a schedule this service isn't on yet
+                (or ＋ New schedule…) → open that Do schedule seeded to this service,
                 its Run picklist already scoped to routines that control it, so the
                 user decides what happens when it fires. Mirrors the Watches card's
                 "add to existing". */}
@@ -657,7 +657,7 @@ export default function ServiceBehaviorsPage({
                 onSelect={cid => {
                     setScheduleAddOpen(false);
                     const watch = cid === ADD_SCHEDULE ? null : (watches.find(w => w.watch_cid === cid) ?? null);
-                    onOpenWatchEdit({ watch, presetSource, intent: 'program', controlTarget });
+                    onOpenWatchEdit({ watch, presetSource, intent: 'do', controlTarget });
                 }}
                 onClose={() => setScheduleAddOpen(false)}
             />

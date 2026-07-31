@@ -61,12 +61,12 @@ export function watchHandlers(app) {
         })));
     }
 
-    // Attach per-source run-lists (the program-grid per-row Run) to an already
+    // Attach per-source run-lists (the Do-grid per-row Run) to an already
     // projected `watch.sources`. Actions owned by a source_cid override the
     // watch default at fire time. Loaded in one query and split per source; a
     // source with no own rows gets `run: []`. Shared by WATCH_GET (single
     // detail) and WATCH_GET_ALL (so the device "Control this" reverse lens can
-    // see schedule-program routines list-wide).
+    // see Do-schedule routines list-wide).
     async function attachSourceRuns(watch) {
         const sourceCids = (watch.sources || []).map(s => s.source_cid);
         if (sourceCids.length === 0) return;
@@ -126,7 +126,7 @@ export function watchHandlers(app) {
     //   'schedule' — a clock edge: an inline moment (target_type='moment',
     //                time_spec=<TimeSpec JSON>). A named reusable Schedule is a
     //                gating modifier, never a fire source.
-    // A source may carry its own run-list (`actions`) — the program-grid per-row
+    // A source may carry its own run-list (`actions`) — the Do grid per-row
     // Run — stored in `action` with owner_cid = source_cid (overrides the watch
     // default at fire time). Shared by CREATE and UPDATE.
     async function insertSources(tx, watch_cid, sources, now) {
@@ -164,7 +164,7 @@ export function watchHandlers(app) {
                 ]
             );
 
-            // Per-source run override (program-grid per-row Run).
+            // Per-source run override (Do-grid per-row Run).
             if (s.actions?.length) await insertOwnerActions(tx, source_cid, s.actions);
         }
 

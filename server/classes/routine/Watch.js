@@ -693,7 +693,7 @@ export class Watch {
     // each fire. Modifiers are evaluated at fire time, so the mode / schedule
     // modifiers gate which occurrences actually run — one code path with
     // change/hold sources. A schedule source carries its own run-list (the
-    // program-grid per-row Run), which overrides the watch default.
+    // Do-grid per-row Run), which overrides the watch default.
 
     /**
      * Fire a schedule source (ScheduleEngine's onFire callback).
@@ -730,7 +730,7 @@ export class Watch {
 
         // No firing device/attribute exists for a schedule, so the context
         // is built inline rather than via _buildContext (which needs one). A
-        // schedule program acts on its target set via groups, not '@watch'.
+        // Do schedule acts on its target set via groups, not '@watch'.
         const context = {
             routine_cid:             null,
             origin:                  'schedule',

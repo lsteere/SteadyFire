@@ -8,7 +8,7 @@
 // reusable App.Curve library to a service. Self-contained: fetches the curve
 // list, owns the selection sheet (with a "None" option to clear) and the
 // "＋ New curve…" round-trip (push the editor, auto-select the curve on
-// return). Mirrors _schedulePicker.
+// return). Mirrors _scheduleAllowPicker.
 //
 // It owns the DATA, not the presentation. The assigned curve is drawn by the
 // host through `renderRow`, so a curve reads as whatever a row reads like on

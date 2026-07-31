@@ -63,7 +63,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
         const { watch: full } = await send(COMMANDS.WATCH_GET, { watch_cid: watch.watch_cid });
         // Carry each source's full per-source shape — fire_mode, hold/schedule
         // fields, and its own run-list (run → actions) — so the copy behaves
-        // identically (program rows and all).
+        // identically (Do rows and all).
         const sources = (full.sources || []).map(s => ({
             target_cid:                 s.target_cid,
             target_type:                s.target_type ?? 'cluster',

@@ -966,7 +966,7 @@ export default function App() {
     const openRoutineEdit           = (routine_cid = null, opts = {}) => pushPage({ page: 'routine_edit', routine_cid, ...opts });
     // Open the watch editor page. `opts` carries the watch summary to edit
     // (null for new), the locked source (device page), and the creation `intent`
-    // ('condition' | 'program') that fixes the editor mode for a new watch. A
+    // ('condition' | 'do') that fixes the editor mode for a new watch. A
     // fresh _editKey forces the keyed editor to remount per invocation.
     const openWatchEdit             = (opts = null) => pushPage({
         page:         'watch_edit',

@@ -5,7 +5,7 @@
 // pageSchedules.jsx
 // ============================================================================
 // The home of everything time-based, split into the two roles time can play:
-//   • Do    — proactive "timed actions" (a program = an all-schedule Watch that
+//   • Do    — proactive "timed actions" (a Do schedule = an all-schedule Watch that
 //             fires routines at set times). Rendered with CardWatch.
 //   • Allow — reusable time "windows" that other watches require as a gate.
 //             Rendered with CardSchedule.
@@ -37,16 +37,16 @@ export default function ScheduleManagerPage({
     const [chooserOpen, setChooserOpen] = useState(false);
 
     // One delete modal serves both kinds; `deleteKind` picks the command + the
-    // impact copy. Programs delete via WATCH_DELETE, windows via SCHEDULE_DELETE.
-    const [deleteKind,        setDeleteKind]        = useState(null); // 'program' | 'window'
+    // impact copy. Do deletes via WATCH_DELETE, Allow via SCHEDULE_DELETE.
+    const [deleteKind,        setDeleteKind]        = useState(null); // 'do' | 'allow'
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [deleteImpacts,     setDeleteImpacts]     = useState({});
     const [deleteTarget,      setDeleteTarget]      = useState(null);
     const [deleteProbing,     setDeleteProbing]     = useState(false);
 
-    // The "Do" group is the schedule-fired watches (programs); they live in the
+    // The "Do" group is the schedule-fired watches; they live in the
     // App-owned watch list (kept fresh by the editor's onSaved), like pageWatches.
-    const programs = watches.filter(tr => watchFireMode(tr) === 'schedule');
+    const doSchedules = watches.filter(tr => watchFireMode(tr) === 'schedule');
 
     // Reload whenever this page becomes the active (top) pane — covers the
     // initial open and returning from an editor. The page stays mounted while
@@ -69,15 +69,15 @@ export default function ScheduleManagerPage({
     }
 
     function updateWatches(updater) {
-        const next = typeof updater === 'function' ? updater(programs) : updater;
-        // Splice the program changes back into the full App watch list.
+        const next = typeof updater === 'function' ? updater(doSchedules) : updater;
+        // Splice the Do schedule changes back into the full App watch list.
         const others = watches.filter(tr => watchFireMode(tr) !== 'schedule');
         onWatchesChange?.([...others, ...next]);
     }
 
     function chooseNew(kind) {
         setChooserOpen(false);
-        if (kind === 'do')   onOpenWatchEdit?.({ intent: 'program' });
+        if (kind === 'do')   onOpenWatchEdit?.({ intent: 'do' });
         if (kind === 'allow') onOpenScheduleEdit(null);
     }
 
@@ -87,7 +87,7 @@ export default function ScheduleManagerPage({
         setDeleteTarget(record);
         setDeleteProbing(true);
         try {
-            const result = kind === 'program'
+            const result = kind === 'do'
                 ? await send(COMMANDS.WATCH_DELETE,  { watch_cid: record.watch_cid,   force: false })
                 : await send(COMMANDS.SCHEDULE_DELETE, { schedule_cid: record.schedule_cid, force: false });
             setDeleteImpacts(result);
@@ -102,7 +102,7 @@ export default function ScheduleManagerPage({
     async function handleDeleteConfirm() {
         setDeleteConfirmOpen(false);
         try {
-            if (deleteKind === 'program') {
+            if (deleteKind === 'do') {
                 await send(COMMANDS.WATCH_DELETE, { watch_cid: deleteTarget.watch_cid, force: true });
                 updateWatches(prev => prev.filter(tr => tr.watch_cid !== deleteTarget.watch_cid));
             } else {
@@ -114,9 +114,9 @@ export default function ScheduleManagerPage({
         setDeleteKind(null);
     }
 
-    function renderPrograms() {
-        if (programs.length === 0) return <p className="status-loading">{t('schedules.none_do')}</p>;
-        return programs.map((watch, i) => {
+    function renderDoSchedules() {
+        if (doSchedules.length === 0) return <p className="status-loading">{t('schedules.none_do')}</p>;
+        return doSchedules.map((watch, i) => {
             const key = watch._key ?? watch.watch_cid ?? `p-${i}`;
             return (
                 <IssueCard key={key} record={watch} devices={devices} routines={routines}>
@@ -127,7 +127,7 @@ export default function ScheduleManagerPage({
                         routines={routines}
                         tag={t('schedules.do_header')}
                         onOpenEdit={() => onOpenWatchEdit?.({ watch })}
-                        onDelete={() => probeDelete('program', watch)}
+                        onDelete={() => probeDelete('do', watch)}
                         onUpdate={updated => updateWatches(prev => prev.map(tr =>
                             tr.watch_cid === updated.watch_cid ? { ...updated, _key: tr._key ?? updated.watch_cid } : tr
                         ))}
@@ -152,7 +152,7 @@ export default function ScheduleManagerPage({
                         send={send}
                         tag={t('schedules.allow_header')}
                         onOpenEdit={s => onOpenScheduleEdit({ schedule: s })}
-                        onDelete={cid => { const s = schedules.find(x => x.schedule_cid === cid); if (s) probeDelete('window', s); }}
+                        onDelete={cid => { const s = schedules.find(x => x.schedule_cid === cid); if (s) probeDelete('allow', s); }}
                         onDuplicate={dup => setSchedules(prev => [...prev, dup])}
                     />
                 </IssueCard>
@@ -168,7 +168,7 @@ export default function ScheduleManagerPage({
                     {t('schedules.do_header')}
                     <span className="font-sm dim" style={{ display: 'block', fontWeight: 'var(--font-weight-normal)' }}>{t('schedules.do_hint')}</span>
                 </div>
-                {renderPrograms()}
+                {renderDoSchedules()}
 
                 {/* ── Allow — reusable time windows ── */}
                 <div className="grid-section-header font-lg">
@@ -202,19 +202,19 @@ export default function ScheduleManagerPage({
 
             <ModalConfirm
                 open={deleteConfirmOpen}
-                title={deleteKind === 'program' ? t('watches.delete_title') : t('schedules.delete_title')}
+                title={deleteKind === 'do' ? t('watches.delete_title') : t('schedules.delete_title')}
                 body={(() => {
                     const impactStyle = { marginTop: 'var(--space-md)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' };
                     return (
                         <>
                             <p>{t('common.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('common.delete_q2')}</p>
-                            {deleteKind === 'program' && deleteImpacts.routines?.length > 0 && (
+                            {deleteKind === 'do' && deleteImpacts.routines?.length > 0 && (
                                 <div style={impactStyle}>
                                     <p><strong>{t('watches.routines_wont_fire')}</strong></p>
                                     <ul>{deleteImpacts.routines.map(r => <li key={r.routine_cid}>{r.name}</li>)}</ul>
                                 </div>
                             )}
-                            {deleteKind === 'window' && deleteImpacts.watches?.length > 0 && (
+                            {deleteKind === 'allow' && deleteImpacts.watches?.length > 0 && (
                                 <div style={impactStyle}>
                                     <p><strong>{t('schedules.used_by_watches')}</strong></p>
                                     <ul>{deleteImpacts.watches.map(tr => <li key={tr.watch_cid}>{tr.name}</li>)}</ul>

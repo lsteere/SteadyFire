@@ -25,7 +25,7 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
     // editor with `open` permanently true, so a disconnected local copy would
     // never see those edits.
     const allWatches = initialWatches || [];
-    // Programs (all schedule-fired) now live on the Schedules page (the "Do"
+    // Do schedules (all schedule-fired) now live on the Schedules page (the "Do"
     // group); the Watches page is condition-only. We still keep the full list
     // for delete/update bookkeeping, but only render the condition watches.
     const watches = allWatches.filter(tr => watchFireMode(tr) !== 'schedule');

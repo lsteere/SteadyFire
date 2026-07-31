@@ -161,7 +161,7 @@ export function watchWatchesGroup(watch, cluster_group_cid) {
 }
 
 // The routine_cids a watch runs: its watch-default routines plus any per-source
-// run routines (the program-grid per-row Run). De-duped.
+// run routines (the Do-grid per-row Run). De-duped.
 export function watchRoutineCids(watch) {
     const cids = new Set(watch.routine_cids || []);
     for (const s of (watch.sources || [])) {
@@ -173,7 +173,7 @@ export function watchRoutineCids(watch) {
 }
 
 // The alert_ids a watch fires: its watch-default alerts plus any per-source run
-// alerts (the program-grid per-row Run). De-duped. Twin of watchRoutineCids.
+// alerts (the Do-grid per-row Run). De-duped. Twin of watchRoutineCids.
 export function watchAlertIds(watch) {
     const ids = new Set(watch.alert_ids || []);
     for (const s of (watch.sources || [])) {
@@ -231,7 +231,7 @@ export function routinesControlEndpoint(routineCids, epCids, routineMap, groups)
 }
 
 // "Control this" reverse lens for a WATCH: does any routine it runs act on the
-// service? (watch-default run + per-source program runs.)
+// service? (watch-default run + per-source Do runs.)
 export function watchControlsEndpoint(watch, epCids, routineMap, groups) {
     return routinesControlEndpoint(watchRoutineCids(watch), epCids, routineMap, groups);
 }
@@ -422,7 +422,7 @@ function _allDisabled(list) {
 // Whether every routine/alert a watch runs is disabled, across both payload
 // shapes: the list projection (WATCH_GET_ALL) carries the counts, the detail
 // projection (WATCH_GET) carries the arrays. Per-source runs are folded into
-// the counts server-side, so the list shape covers program watches too.
+// the counts server-side, so the list shape covers Do schedules too.
 function _watchRunsAllDisabled(record) {
     if (typeof record.enabled_routine_count === 'number')
         return (record.routine_count ?? 0) > 0 && record.enabled_routine_count === 0;
