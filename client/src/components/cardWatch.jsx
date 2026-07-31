@@ -35,6 +35,7 @@ import { useUser }      from '../context/UserContext.js';
 import { formatDateTime, watchFireMode, CARD_TAG_STYLE } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from './_editableCard.jsx';
+import ReasonLine   from './_reasonLine.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 // Human-readable countdown to a hold watch's next fire time.
@@ -170,9 +171,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                         : `(${t('watch.source_count', { count: srcCount })}) (${t('watch.routine_count', { count: autoCount })})`}
                 </div>
             )}
-            {reasonKey && (
-                <div className="font-sm severity-text" data-severity={level}>{t(reasonKey, reasonVars)}</div>
-            )}
+            <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} level={level} />
             {viaGroup && (
                 <div className="font-sm dim row gap-xs">
                     <GroupIcon size={ICON_SIZE_SM} /> {t('watch.via', { group: viaGroup })}

@@ -371,17 +371,18 @@ export function unavailableCauseCids(record, routines) {
 // something already deleted, so it has no device left to inherit from and falls
 // back to the default importance, which is the honest answer rather than a guess.
 //
-// `causeCids` rides along so the reason line can NAME what broke the record
-// instead of asserting that something did — the two lists are already computed
-// here, and a message that says "a device is missing" without saying which one
-// is unfalsifiable from the user's side.
+// `dangling` and `unavailable` ride back OUT separately so the reason line can
+// both NAME what broke the record and say WHICH of the two things happened to
+// it. Merging them here was the last place the conflation survived: a device
+// that is merely offline was reported as "missing", which is only true of one
+// that has left the fabric.
 //
-// @returns {{situations: string[], response: object, causeCids: string[]}}
+// @returns {{situations: string[], response: object, dangling: string[], unavailable: string[]}}
 export function brokenSituations(record, devices, routines) {
     const dangling    = danglingCauseCids(record, routines);
     const unavailable = unavailableCauseCids(record, routines);
     if (dangling.length === 0 && unavailable.length === 0) {
-        return { situations: [], response: DEFAULT_RESPONSE, causeCids: [] };
+        return { situations: [], response: DEFAULT_RESPONSE, dangling, unavailable };
     }
 
     const byNode = devices instanceof Map
@@ -407,7 +408,8 @@ export function brokenSituations(record, devices, routines) {
     return {
         situations: [...situations],
         response:   inheritResponse(importances),
-        causeCids:  [...new Set([...dangling, ...unavailable])],
+        dangling,
+        unavailable,
     };
 }
 
@@ -476,11 +478,20 @@ export function recordSituations(record, devices, routines) {
         if (actionCount === 0) return _doesNothing('cardroutine.broken_no_action');
     }
 
-    const broken = brokenSituations(record, devices, routines);
-    if (broken.situations.length) {
+    const { situations, response, dangling, unavailable } = brokenSituations(record, devices, routines);
+    if (situations.length) {
+        // MISSING and OFFLINE are different sentences, and the cids named must be
+        // the ones the sentence is about — listing an offline device under "is
+        // missing" tells the user to go re-add a device that is sitting right
+        // there. Dangling claims the line when a record has both: it is the
+        // permanent one, and the only one that needs a human edit.
+        const kind   = dangling.length > 0 ? 'orphaned' : 'offline';
+        const prefix = record.watch_cid ? 'watch' : 'cardroutine';
         return {
-            ...broken,
-            reasonKey: record.watch_cid ? 'watch.broken_orphaned' : 'cardroutine.broken_orphaned',
+            situations,
+            response,
+            reasonKey: `${prefix}.broken_${kind}`,
+            causeCids: dangling.length > 0 ? dangling : unavailable,
         };
     }
 

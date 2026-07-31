@@ -29,6 +29,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { RunIcon }  from '../utils/Icons.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from './_editableCard.jsx';
+import ReasonLine   from './_reasonLine.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
 export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
@@ -106,10 +107,12 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
                     {`(${t('cardroutine.action_count', { count: actionCount })}) (${t('cardroutine.watch_count', { count: watchCount })})`}
                 </div>
             )}
-            {reasonKey && (
-                <div className="font-sm severity-text" data-severity={level}>{t(reasonKey, reasonVars)}</div>
-            )}
-            {auto.description && (
+            <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} level={level} />
+            {/* The auto-derived description is the auto-derived NAME reordered
+                ("*Dimmer Switch (razeed) — On" / "*On — Dimmer Switch (razeed)"),
+                so while the card is naming an offline device it would print that
+                device a third time. The cause list takes the line instead. */}
+            {!reasonVars.devices && auto.description && (
                 <div className="item-desc">
                     <span className="font-sm dim">{auto.description}</span>
                 </div>
