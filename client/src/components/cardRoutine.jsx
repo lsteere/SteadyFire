@@ -35,8 +35,7 @@ import { useT }     from '../context/I18nContext.jsx';
 export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
     const { t } = useT();
     const severity = useSeverity();
-    const hasBroken    = auto.actions?.some(a => a.is_dangling);
-    const actionCount  = auto.actions?.length ?? auto.action_count ?? 0;
+    const actionCount = auto.actions?.length ?? auto.action_count ?? 0;
     const watchCount = watches.filter(t => (t.routine_cids || []).includes(auto.routine_cid)).length;
 
     // Plain-language reason when this routine is broken (does nothing / dangling
@@ -86,8 +85,6 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
         <EditableCard
             saved={!!auto.routine_cid}
             enabled={!!auto.enabled}
-            broken={hasBroken}
-            brokenTitle={t('cardroutine.has_broken')}
             name={auto.name}
             onOpen={() => { if (auto.routine_cid) onOpenEdit(auto.routine_cid); }}
             onDelete={() => onDelete(auto.routine_cid)}

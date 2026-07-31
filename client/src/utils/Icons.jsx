@@ -143,6 +143,7 @@ const _FILE_MAP = {
     CalendarClock:       'calendar-clock',
     Curve:               'spline',
     BellElectric:        'bell-electric',
+    TriangleAlert:       'triangle-alert',
     MapPin:              'map-pin',
     RectangleHorizontal: 'rectangle-horizontal',
     ListTodo:            'list-todo',
@@ -235,6 +236,11 @@ export const ScheduleIcon         = (props) => <Glyph d={_d('CalendarClock')} {.
 export const CurveIcon            = (props) => <Glyph d={_d('Curve')} {...props} />;
 export const SliderIcon           = (props) => <Glyph d={_d('SliderVertical')} {...props} />;
 export const AlertIcon            = (props) => <Glyph d={_d('BellElectric')} {...props} />;
+// Something is WRONG with this record — the mark that fronts a reason line.
+// Named for the product's word ("Current Issues", the System Problems page);
+// AlertIcon above is the Alert entity (a notification), which is a different
+// thing and must not be borrowed for this.
+export const IssueIcon            = (props) => <Glyph d={_d('TriangleAlert')} {...props} />;
 export const SettingsIcon         = (props) => <Glyph d={_d('Settings2')} {...props} />;
 export const InfoIcon             = (props) => <Glyph d={_d('Info')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;

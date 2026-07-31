@@ -145,7 +145,6 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
         <EditableCard
             saved={!!watch.watch_cid}
             enabled={watch.enabled !== 0}
-            broken={watch.is_dangling === 1}
             name={watch.name || (isNew ? t('watch.new') : t('common.unnamed_paren'))}
             nameAccessories={tag ? <span style={CARD_TAG_STYLE}>{tag}</span> : null}
             onOpen={() => {

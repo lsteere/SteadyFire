@@ -1249,11 +1249,20 @@ header h1 {
 .drawer-container--fullscreen[data-severity="3"] { border-color: var(--severity-3-pip); }
 
 
-/* Inline reason text ("No routine attached — this watch does nothing"), toned
-   by the same level so the sentence and the card never disagree. */
-.severity-text[data-severity="1"] { color: var(--severity-1-pip); }
-.severity-text[data-severity="2"] { color: var(--severity-2-pip); }
-.severity-text[data-severity="3"] { color: var(--severity-3-pip); font-weight: 600; }
+/* Inline reason text ("No routine attached — this watch does nothing").
+
+   The SENTENCE keeps the ordinary text colour — it is the thing to read, and
+   painting it the level colour made a level-1 reason render in the level-1
+   grey, i.e. a problem that looked like a footnote. The level rides on the ⚠
+   mark in front of it instead (--icon-color, the centralized glyph channel),
+   which also pairs the level with a shape rather than colour alone. */
+.severity-text[data-severity="1"] { --icon-color: var(--severity-1-pip); }
+.severity-text[data-severity="2"] { --icon-color: var(--severity-2-pip); }
+.severity-text[data-severity="3"] { --icon-color: var(--severity-3-pip); font-weight: 600; }
+
+/* The mark itself: inline so it wraps with the sentence under a card's floated
+   corner actions, sitting on the text's bottom edge rather than the baseline. */
+.severity-mark { vertical-align: text-bottom; margin-right: var(--space-xs); }
 
 /* Small level swatch — names a level in config UI where there is no card to
    tint, and doubles as the picker's live sample on the System Problems page.

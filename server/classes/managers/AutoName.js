@@ -272,12 +272,18 @@ export class AutoName {
         return this._label(routine_cid, row?.name);
     }
 
-    /** Name of an alert, or its id when missing. */
+    /**
+     * Name of an alert. Not routed through _label: an alert cid is untracked by
+     * CID_REFERENCES, so the registry has no opinion on whether it exists — but
+     * `alert_` is its own authority and we just asked it, so a missing row means
+     * deleted and says so. What it must never do is fall back to the id, which
+     * is how a raw cid used to reach a user reading a routine's description.
+     */
     async _alertName(alert_id) {
         if (!alert_id) return '?';
         const row = await this.App.Database.get(
             `SELECT name FROM alert_ WHERE alert_id = ?`, [alert_id]);
-        return row?.name ? stripAutoName(row.name) : alert_id;
+        return row?.name ? stripAutoName(row.name) : _DELETED_TARGET;
     }
 
     /** Name of a mode — see _label for what an empty lookup means. */
@@ -335,13 +341,12 @@ export class AutoName {
         // shared run list worth naming here.
         if (!isScheduleDo) {
             const runs = await this.App.Database.all(
-                `SELECT r.name FROM action a
-                 JOIN routine r ON r.routine_cid = a.action_cid
-                 WHERE a.owner_cid = ? ORDER BY a.execution_order`, [watch_cid]
+                `SELECT action_cid FROM action
+                 WHERE owner_cid = ? ORDER BY execution_order`, [watch_cid]
             );
-            if (runs.length > 0) {
-                parts.push(`runs ${runs.map(r => `"${stripAutoName(r.name)}"`).join(', ')}`);
-            }
+            const names = [];
+            for (const run of runs) names.push(`"${await this._runName(run.action_cid)}"`);
+            if (names.length > 0) parts.push(`runs ${names.join(', ')}`);
         }
 
         const text = parts.join(', ');
@@ -349,6 +354,21 @@ export class AutoName {
             name,
             description: text ? text.charAt(0).toUpperCase() + text.slice(1) : null,
         };
+    }
+
+    /**
+     * What one entry in a watch's run list is called.
+     *
+     * A run is a routine OR an alert — `action` stores both and tells them apart
+     * by the cid's own entity prefix, which is the whole point of the prefix.
+     * This used to be a JOIN to `routine` alone, so a watch whose only action is
+     * an alert described itself as running nothing at all, on a card sitting
+     * next to the alert it very much does run.
+     */
+    async _runName(action_cid) {
+        return parseId(action_cid).type_id === ENTITY.ALERT
+            ? this._alertName(action_cid)
+            : this._routineName(action_cid);
     }
 
     /** The mode cids on a watch's mode modifier ([] when it has none). */

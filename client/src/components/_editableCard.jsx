@@ -16,8 +16,6 @@
 //                  the card menu, and swipe-to-delete (you can't toggle/delete
 //                  an unsaved draft).
 //   enabled      — drives the status indicator + the Enable/Disable label.
-//   broken       — shows the ⚠ badge + the broken status dot.
-//   brokenTitle  — tooltip for the ⚠ badge (default "Broken").
 //   name         — primary label.
 //   onOpen       — row tap (navigate to the editor page, or whatever the card
 //                  wants tapping to do).
@@ -45,8 +43,6 @@ import { useT } from '../context/I18nContext.jsx';
 export default function EditableCard({
     saved = true,
     enabled = true,
-    broken = false,
-    brokenTitle,        // defaults to t('editcard.broken') below
     name,
     nameAccessories = null,
     onOpen,
@@ -62,7 +58,6 @@ export default function EditableCard({
     children,
 }) {
     const { t } = useT();
-    brokenTitle = brokenTitle ?? t('editcard.broken');
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [busy,        setBusy]        = useState(false);
 
@@ -112,8 +107,6 @@ export default function EditableCard({
                 onEnable={canToggle && !enabled ? onToggle : undefined}
                 open={canToggle && !enabled}
                 onClick={onOpen}
-                broken={broken}
-                brokenTitle={brokenTitle}
                 name={name}
                 nameAccessories={nameAccessories}
                 actions={actions}

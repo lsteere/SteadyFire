@@ -25,8 +25,6 @@
 //   className    — extra class(es) appended after the base "card-flow".
 //   status       — left-edge slot (e.g. the enable/disable status indicator).
 //   name         — primary label rendered in the standard name row.
-//   broken       — when true, shows the ⚠ badge before the name.
-//   brokenTitle  — tooltip for the ⚠ badge (default "Broken").
 //   nameAccessories — optional node(s) rendered inline after the name (badges,
 //                  lock icon, …); when present the name row becomes a wrapping
 //                  flex row so the accessories sit beside the name.
@@ -34,22 +32,16 @@
 //   children     — meta lines rendered under the name.
 // ============================================================================
 
-import { useT } from '../context/I18nContext.jsx';
-
 export default function Card({
     as: Root = 'div',
     className = '',
     status = null,
     name,
-    broken = false,
-    brokenTitle,        // defaults to t('editcard.broken') below
     nameAccessories = null,
     actions = null,
     children,
     ...rootProps
 }) {
-    const { t } = useT();
-    brokenTitle = brokenTitle ?? t('editcard.broken');
     return (
         <Root className={`card-flow${className ? ' ' + className : ''}`} {...rootProps}>
             {status}
@@ -67,7 +59,6 @@ export default function Card({
                     float; inline content wraps under it. Spacing comes from
                     .card-flow-text .name, not a flex gap. */}
                 <div className="name font-lg">
-                    {broken && <span className="broken-badge" title={brokenTitle}>⚠</span>}
                     <span className="font-lg">{name}</span>
                     {nameAccessories}
                 </div>
