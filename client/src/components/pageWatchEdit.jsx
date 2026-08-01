@@ -68,7 +68,11 @@ const ADD_MODE = '__add_mode__';
 // Dirty signature — a stable JSON snapshot of every editable field. Captured
 // once after the initial load (loadedSig) and recomputed each render; a
 // mismatch means the user has unsaved changes (drives the back-navigation guard).
-function sigOf({ name, description, mode, sources, sourceLogic, modeCids, scheduleAllowCids, routines, scheduleDoRows }) {
+// `modes` takes the mode ROWS, not their cids: parking a modifier changes no
+// membership, so a cid-only signature would call that edit "no change" and the
+// dirty guard would let the user walk away from it without a prompt. Every other
+// switch in this signature (sources, routines) is folded in for the same reason.
+function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows, scheduleAllowCids, routines, scheduleDoRows }) {
     return JSON.stringify({
         name:     (name || '').trim(),
         desc:     (description || '').trim(),
@@ -77,7 +81,7 @@ function sigOf({ name, description, mode, sources, sourceLogic, modeCids, schedu
                                              s.fire_mode ?? 'change', s.hold_duration_seconds ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
                                              s.enabled === 0 ? 0 : 1]),
         logic:    sourceLogic,
-        modes:    [...(modeCids || [])].sort(),
+        modes:    (modeRows || []).map(m => [m.cid, m.enabled === 0 ? 0 : 1]).sort((a, b) => a[0] < b[0] ? -1 : 1),
         scheds:   [...(scheduleAllowCids || [])].sort(),
         routines: (routines || []).map(r => [r.kind ?? 'routine', r.kind === 'alert' ? r.alert_id : r.routine_cid, r.enabled === 0 ? 0 : 1]),
         do:       (scheduleDoRows || []).map(scheduleDoRowSig),
@@ -315,9 +319,16 @@ export default function WatchEditPage({
     const sourceType = pickerGroupCid ? 'group' : 'cluster';
 
     // ── Mode modifier + routines ─────────────────────────────────────────────
-    const [selectedModeCids, setSelectedModeCids] = useState(
-        () => (watch.mode_modifier || []).map(m => m.mode_cid)
+    // One row per named mode, each carrying its own switch — the same shape as a
+    // When row, because it is the same idea: a member the user may park without
+    // losing it. Held as objects rather than as a cid list plus a set of parked
+    // cids; two collections describing one set is how they drift.
+    const [selectedModes, setSelectedModes] = useState(
+        () => (watch.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: m.enabled === 0 ? 0 : 1 }))
     );
+    // Membership only — for the picker and the dirty signature, neither of which
+    // cares whether a member is currently in force.
+    const selectedModeCids = useMemo(() => selectedModes.map(m => m.cid), [selectedModes]);
     // Buffered picks in the open mode sheet — committed on Done, discarded on
     // Cancel (the Kit member / Run buffered multi-select pattern). Reset each open.
     const [pendingModeCids, setPendingModeCids] = useState([]);
@@ -387,14 +398,14 @@ export default function WatchEditPage({
                     // init (inferred from these same sources).
                     const deviceSrcs = (full.sources || []).filter(s => s.fire_mode !== 'schedule_do');
                     const sortedSources = deviceSrcs.slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }));
-                    const modeCids     = (full.mode_modifier || []).map(m => m.mode_cid);
+                    const modeRows     = (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: m.enabled === 0 ? 0 : 1 }));
                     const scheduleAllowCids = full.schedule_allow_cids ?? [];
                     const rows         = scheduleDoRowsFromSources(full.sources, acts, nextRowKey);
 
                     setNameValue(full.name || '');
                     setDescriptionValue(full.description || '');
                     setEnabled(full.enabled !== 0);
-                    setSelectedModeCids(modeCids);
+                    setSelectedModes(modeRows);
                     setSelectedScheduleAllowCids(scheduleAllowCids);
                     setEditRoutines(acts);
                     setEditSources(sortedSources);
@@ -405,7 +416,7 @@ export default function WatchEditPage({
                         name: full.name || '', description: full.description || '',
                         mode: editorMode, sources: sortedSources,
                         sourceLogic: full.source_logic ?? 'or',
-                        modeCids, scheduleAllowCids, routines: acts, scheduleDoRows: rows,
+                        modes: modeRows, scheduleAllowCids, routines: acts, scheduleDoRows: rows,
                     });
 
                     // "Add to existing": jump straight into the add-source form,
@@ -418,7 +429,7 @@ export default function WatchEditPage({
                 // New watch — baseline is the empty initial state.
                 loadedSig.current = sigOf({
                     name: '', description: '', mode: editorMode, sources: [], sourceLogic,
-                    modeCids: [], scheduleAllowCids: [], routines: [], scheduleDoRows: [],
+                    modes: [], scheduleAllowCids: [], routines: [], scheduleDoRows: [],
                 });
                 if (!isScheduleDo && sourceLocked && (watch.sources || []).length === 0) {
                     // New condition watch on a device page — open the source form
@@ -717,8 +728,20 @@ export default function WatchEditPage({
     }
 
     function toggleMode(mode_cid) {
-        setSelectedModeCids(prev =>
-            prev.includes(mode_cid) ? prev.filter(c => c !== mode_cid) : [...prev, mode_cid]
+        setSelectedModes(prev =>
+            prev.some(m => m.cid === mode_cid)
+                ? prev.filter(m => m.cid !== mode_cid)
+                : [...prev, { cid: mode_cid, enabled: 1 }]
+        );
+    }
+
+    // Park (disable) / resume a single mode row — buffered like every other edit.
+    // Parking the LAST in-force row leaves the watch firing in every mode, which
+    // is the intended reading of "suspend this modifier"; the row staying on
+    // screen, struck through, is what keeps that from being a surprise.
+    function setModeEnabled(mode_cid, on) {
+        setSelectedModes(prev =>
+            prev.map(m => m.cid === mode_cid ? { ...m, enabled: on ? 1 : 0 } : m)
         );
     }
 
@@ -742,9 +765,13 @@ export default function WatchEditPage({
         setModeSheetOpen(true);
     }
 
-    // Done: commit the buffer to the live selection.
+    // Done: commit the buffer to the live selection. Rows that survive keep the
+    // switch they already had — re-picking a set in the sheet is a membership
+    // edit, not a reason to un-park what the user parked.
     function commitModeSheet() {
-        setSelectedModeCids(pendingModeCids);
+        setSelectedModes(prev => pendingModeCids.map(cid =>
+            prev.find(m => m.cid === cid) ?? { cid, enabled: 1 }
+        ));
         setModeSheetOpen(false);
     }
 
@@ -754,7 +781,8 @@ export default function WatchEditPage({
     useEffect(() => {
         if (!awaitingMode || !active) return;
         if (newModeId != null && newModeId !== modeBaselineRef.current) {
-            setSelectedModeCids(prev => prev.includes(newModeId) ? prev : [...prev, newModeId]);
+            setSelectedModes(prev => prev.some(m => m.cid === newModeId)
+                ? prev : [...prev, { cid: newModeId, enabled: 1 }]);
             onConsumeNewMode?.();
         }
         setAwaitingMode(false);
@@ -1097,7 +1125,7 @@ export default function WatchEditPage({
                     name, description,
                     enabled:      enabled ? 1 : 0,
                     source_logic: sourceLogic,
-                    mode_cids:    selectedModeCids,
+                    mode_cids:    selectedModes,
                     schedule_allow_cids: selectedScheduleAllowCids,
                     actions,
                     sources,
@@ -1106,7 +1134,7 @@ export default function WatchEditPage({
                 const result = await send(COMMANDS.WATCH_CREATE, {
                     name, description,
                     source_logic: sourceLogic,
-                    mode_cids:    selectedModeCids,
+                    mode_cids:    selectedModes,
                     schedule_allow_cids: selectedScheduleAllowCids,
                     actions,
                     sources,
@@ -1141,7 +1169,7 @@ export default function WatchEditPage({
     // ── Unsaved-changes guard ─────────────────────────────────────────────────
     const currentSig = sigOf({
         name: nameValue, description: descriptionValue, mode: editorMode, sources: editSources, sourceLogic,
-        modeCids: selectedModeCids, scheduleAllowCids: selectedScheduleAllowCids,
+        modes: selectedModes, scheduleAllowCids: selectedScheduleAllowCids,
         routines: editRoutines, scheduleDoRows,
     });
     // Also dirty when a source form is open with committable content — on the
@@ -1550,14 +1578,25 @@ export default function WatchEditPage({
                                         onClick={openModeSheet}><AddIcon/></button>
                                 </div>
                             </div>
-                            {selectedModeCids.length === 0 && (
+                            {selectedModes.length === 0 && (
                                 <p className="detail-empty">{t('watchedit.any_mode')}</p>
                             )}
-                            {selectedModeCids.map(cid => {
+                            {/* Every row parked = no mode constrains this watch, so it
+                                fires in all of them. Said in words here because the rows
+                                are still on screen and would otherwise read as a live
+                                restriction. */}
+                            {selectedModes.length > 0 && selectedModes.every(m => m.enabled === 0) && (
+                                <p className="detail-empty">{t('watchedit.all_modes_held')}</p>
+                            )}
+                            {selectedModes.map(({ cid, enabled: modeOn }) => {
                                 const mode = modes.find(m => m.mode_cid === cid);
                                 return (
                                 <div key={cid}>
-                                    <SwipeRow className="item-row item-row--compact" onDelete={() => toggleMode(cid)}>
+                                    <SwipeRow className="item-row item-row--compact"
+                                        onDelete={() => toggleMode(cid)}
+                                        onDisable={modeOn !== 0 ? () => setModeEnabled(cid, false) : undefined}
+                                        onEnable={modeOn === 0 ? () => setModeEnabled(cid, true)  : undefined}
+                                        open={modeOn === 0}>
                                         <div className="item-header">
                                             {/* The name opens the mode's own editor — the same
                                                 stance as a Run row opening its routine. A mode

@@ -79,6 +79,10 @@ export function deviceHandlers(app) {
             primary_endpoint_cid: primary?.endpoint_cid ?? null,
             protocol:             node?.protocol   ?? null,
             status:               node?.status     ?? 2,
+            // See Device.getAll() — user intent, deliberately not folded into
+            // `status`. Kept in both projections so the single-device and
+            // all-devices shapes stay identical.
+            enabled:              node?.enabled    ?? 1,
             last_seen:            node?.last_seen  ?? null,
             is_bridge:            (node?.is_bridge && dev.bridge_cid == null) ? 1 : 0,
             // One of the two operands of severity (the other is `status`, just
@@ -166,6 +170,35 @@ export function deviceHandlers(app) {
         // device card and detail page keep showing offline (they read status, not
         // this flag) until it actually recovers. Global by design — like the twin
         // notification-inbox ack, dismissing clears the banner for everyone.
+        // Take a device out of service, or put it back. Node-level: a device is
+        // in service or it is not, and its services cannot disagree about that.
+        //
+        // Persists AND updates the in-memory Node, because the two runtime gates
+        // (Event's inbound check, DeviceService.processClusterCommand's outbound
+        // one) read the index, not the table — a write that only landed in the
+        // database would leave a "disabled" device still firing watches until
+        // the next restart.
+        [COMMANDS.DEVICE_TOGGLE]: async (params, _user) => {
+            requireParams(params, ['node_cid']);
+
+            const node = await app.Database.get(
+                `SELECT enabled FROM node WHERE node_cid = ?`, [params.node_cid]);
+            if (!node) throw new CommandError(ERRORS.NOT_FOUND, `Node not found: ${params.node_cid}`);
+
+            const enabled = params.enabled !== undefined
+                ? (params.enabled ? 1 : 0)
+                : (node.enabled ? 0 : 1);
+
+            await app.Database.run(
+                `UPDATE node SET enabled = ? WHERE node_cid = ?`, [enabled, params.node_cid]);
+
+            const Node = app.DeviceService?.getNode(params.node_cid);
+            if (Node) Node.enabled = enabled;
+
+            app.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid: params.node_cid, enabled });
+            return { node_cid: params.node_cid, enabled };
+        },
+
         [COMMANDS.DEVICE_ACK_OFFLINE]: async (params, _user) => {
             requireParams(params, ['node_cid']);
 

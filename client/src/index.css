@@ -1374,6 +1374,7 @@ header h1 {
 .card-grid > .grid-section-header,
 .card-grid > .mode-bar,
 .card-grid > .subsystem-icons,
+.card-grid > .monitor-inventory,
 .card-grid > .fav-list { column-span: all; }
 
 /* Subsystem monitor icon row — placed directly on the page (no card), like the
@@ -1382,6 +1383,63 @@ header h1 {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-md) var(--space-lg);
+}
+
+/* System Monitor inventory — the expandable counts under the subsystem icons:
+   what is offline, and what the user has switched off. Placed directly on the
+   page like the icons above it, so the two read as one monitor rather than as a
+   strip plus a card. */
+.monitor-inventory {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    margin-top: var(--space-md);
+}
+.monitor-inventory-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    width: 100%;
+    padding: var(--space-sm) 0;
+    background: none;
+    border: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.monitor-inventory-caret {
+    width: 1em;
+    color: var(--text-muted);
+}
+/* The count is the thing the eye comes here for, so it is the only emphasised
+   element in the row. Never coloured by state — a number of switched-off things
+   is not good or bad, it is just true. */
+.monitor-inventory-count {
+    font-weight: var(--font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+}
+.monitor-inventory-note {
+    padding-left: calc(1em + var(--space-sm));
+}
+.monitor-inventory-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    padding: 0 0 var(--space-sm) calc(1em + var(--space-sm));
+}
+.monitor-inventory-item {
+    background: none;
+    border: none;
+    padding: var(--space-xs) 0;
+    color: var(--accent);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.monitor-inventory-item:disabled {
+    color: var(--text-muted);
+    cursor: default;
 }
 
 /* Favorites lists are nested full-width blocks inside the card-grid flow;

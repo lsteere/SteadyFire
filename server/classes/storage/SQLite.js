@@ -264,7 +264,16 @@ export class Database {
      * against what the registry declares. Introspection is per-database, so it
      * lives in the adapter; the contract is [{ table, column }, ...].
      */
-    async listCidColumns() {
+    /**
+     * Every { table, column } pair in the schema.
+     *
+     * The one enumerator both coverage audits are built on — CID_REFERENCES
+     * looks for cid columns, DISABLEABLE for `enabled` ones. They filter in JS
+     * rather than each getting a bespoke query, because the hard part is the
+     * dialect difference (PRAGMA here, information_schema on Postgres) and that
+     * is worth solving once.
+     */
+    async listColumns() {
         const tables = await this.all(
             `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
         );
@@ -275,12 +284,15 @@ export class Database {
             // PRAGMA cannot take a bound parameter anyway.
             const info = await this.all(`PRAGMA table_info(${name})`);
             for (const column of info) {
-                if (column.name === 'cid' || column.name.endsWith('_cid')) {
-                    columns.push({ table: name, column: column.name });
-                }
+                columns.push({ table: name, column: column.name });
             }
         }
         return columns;
+    }
+
+    async listCidColumns() {
+        const columns = await this.listColumns();
+        return columns.filter(c => c.column === 'cid' || c.column.endsWith('_cid'));
     }
 
     // ========================================================================

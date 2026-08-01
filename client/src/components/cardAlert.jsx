@@ -14,7 +14,16 @@
 // toggle/duplicate bodies.
 //
 // Props:
-//   alert        — alert summary (alert_id, name, is_active, is_emergency, …)
+//   alert        — alert summary (alert_id, name, enabled, is_emergency, …)
+//
+// A SYSTEM alert passes no onToggle and no swipe: it can be neither disabled
+// nor deleted, only edited. Those are stated as two separate props on purpose —
+// this card used to withhold `swipe` alone and get the disable rule for free,
+// because canToggle happened to be derived from it. That made a rule about
+// DISABLING depend on a prop about the DELETE gesture, so re-enabling swipe for
+// any unrelated reason would have silently handed back a control the server
+// refuses. The server is the authority (ALERT_UPDATE rejects `enabled` on a
+// system alert); this just stops offering a button that cannot work.
 //   send         — server comms function
 //   onOpenEdit(alert) — open the editor page for this alert
 //   onDelete(alert_id)  — request delete confirm in the parent
@@ -45,10 +54,10 @@ export default function CardAlert({ alert, send, onOpenEdit, onDelete, onUpdate,
     const actionCount = alert.actions?.length ?? 0;
 
     async function handleToggle() {
-        const new_active = alert.is_active ? 0 : 1;
-        onUpdate?.({ ...alert, is_active: new_active });
-        try { await send(COMMANDS.ALERT_UPDATE, { alert_id: alert.alert_id, is_active: new_active }); }
-        catch { onUpdate?.({ ...alert, is_active: alert.is_active }); }
+        const next = alert.enabled ? 0 : 1;
+        onUpdate?.({ ...alert, enabled: next });
+        try { await send(COMMANDS.ALERT_UPDATE, { alert_id: alert.alert_id, enabled: next }); }
+        catch { onUpdate?.({ ...alert, enabled: alert.enabled }); }
     }
 
     async function handleTest() {
@@ -75,14 +84,14 @@ export default function CardAlert({ alert, send, onOpenEdit, onDelete, onUpdate,
             alert_id: result.alert_id, _local_key: `dup-${result.alert_id}`,
             name: t('common.copy_of', { name: alert.name }), description: alert.description ?? null,
             priority: alert.priority ?? 'normal', is_emergency: alert.is_emergency ?? 0,
-            is_active: 1, is_system: 0, actions,
+            enabled: 1, is_system: 0, actions,
         });
     }
 
     return (
         <EditableCard
             saved={!!alert.alert_id}
-            enabled={!!alert.is_active}
+            enabled={!!alert.enabled}
             name={alert.name}
             nameAccessories={<>
                 {!!alert.is_system && <LockIcon size={ICON_SIZE_SM} />}
@@ -93,7 +102,7 @@ export default function CardAlert({ alert, send, onOpenEdit, onDelete, onUpdate,
             </>}
             onOpen={() => { if (alert.alert_id) onOpenEdit(alert); }}
             onDelete={() => onDelete(alert.alert_id)}
-            onToggle={handleToggle}
+            onToggle={alert.is_system ? undefined : handleToggle}
             onDuplicate={duplicate}
             duplicateTitle={t('cardalert.duplicate_title')}
             duplicateBody={t('watch.duplicate_body', { name: alert.name })}

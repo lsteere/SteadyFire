@@ -1,0 +1,39 @@
+-- ============================================================================
+-- 0029 — a mode modifier can be parked without being deleted
+-- ============================================================================
+-- Every other part of a watch can be switched off and left in place: the watch
+-- itself, each When row, each Run link. The mode modifier could not. To stop a
+-- watch gating on modes — to test it, or to suspend the constraint for a
+-- week — the only move was to DELETE the modifier rows and remember to put them
+-- back, which is not a thing anyone remembers.
+--
+-- That gap is not merely an inconvenience, it is a trap, because deleting the
+-- LAST member of a mode set does not mean "no constraint" — it reads as no
+-- modifier at all, which silently WIDENS the watch to fire in every mode. The
+-- user who wanted "pause this rule for now" gets "run this rule always", and
+-- nothing on screen distinguishes the two afterwards. CID_REFERENCES already
+-- documents this asymmetry for the deletion path (`or_member`: the last member
+-- is flagged rather than dropped, precisely because an empty set is not an
+-- unconstrained one). This column is the same insight applied to the user's own
+-- hand: switching a modifier off says "still my logic, not right now", and it
+-- can be said about the last member as safely as the first.
+--
+-- Scoped per ROW rather than per watch because watch_mod has been one cid per
+-- row since 0024, and the grouping IS the OR/AND semantics. Disabling one
+-- member of a mode OR-set narrows the set; disabling all of them suspends the
+-- modifier. Both are things a user means, and one column expresses both.
+--
+-- NOT NULL DEFAULT 1 — an existing modifier is in force, which is what every
+-- one of the 7 live rows already means. Nullable-with-no-default is what
+-- `watch.enabled` does and it is the reason readers there have to spell
+-- `enabled !== 0` instead of asking the question directly; new columns do not
+-- inherit that.
+--
+-- Mode's own On Select / On Deselect run lists are NOT part of this. Those are
+-- `action` rows and have carried an `enabled` column all along — what they lack
+-- is any UI to throw it, and that is deliberately deferred (phase 2). The
+-- inventory still declares them, so the day the UI lands the counts already
+-- know about it.
+-- ============================================================================
+
+ALTER TABLE watch_mod ADD COLUMN enabled integer NOT NULL DEFAULT 1;

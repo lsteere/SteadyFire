@@ -21,6 +21,7 @@ export const COMMANDS = {
     // System
     SYSTEM_PING:              'system.ping',
     SYSTEM_STATUS:            'system.status',
+    SYSTEM_DISABLED_LIST:     'system.disabledList',
     SYSTEM_DUMP:              'system.dump',
     SYSTEM_BOOTSTRAP_STATUS:  'system.bootstrapStatus',
 
@@ -68,6 +69,7 @@ export const COMMANDS = {
     DEVICE_GET_EVENTS:      'device.getEvents',
     DEVICE_SYNC_STATE:      'device.syncState',
     DEVICE_ACK_OFFLINE:     'device.ackOffline',
+    DEVICE_TOGGLE:          'device.toggle',
     DEVICE_ACK_COMMISSION:  'device.ackCommission',
 
     // Node control surface (commands + writable attrs for device control page)

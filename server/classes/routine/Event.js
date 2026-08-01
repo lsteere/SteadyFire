@@ -387,6 +387,17 @@ export class Event {
         // by the origin stamp's command source, claimed above.
         if (stamp_source === 'routine') return;
 
+        // Device disable, inbound gate. A device out of service fires nothing.
+        //
+        // Placed HERE, below the state and event_log writes rather than at the
+        // top of the method, and the order is the decision: a disabled device
+        // that is still physically reporting should still be told the truth
+        // about — its card stays honest, and the log keeps a record — but none
+        // of it may reach a watch. Gating at the top would have made the device
+        // appear frozen at whatever it read when it was switched off, which is
+        // a different and worse lie than the one disable is for.
+        if (this.app.DeviceService?.getNode(parseId(attribute_cid).node_cid)?.enabled === 0) return;
+
         if (!this.app.Watch) return;
 
         try {

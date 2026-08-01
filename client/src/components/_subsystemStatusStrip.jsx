@@ -48,6 +48,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT }     from '../context/I18nContext.jsx';
+import { useLabel } from '../context/LabelContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon,
     BluetoothIcon, DatabaseIcon, NetworkIcon,
@@ -98,10 +99,22 @@ function SubsystemIcon({ subKey, detail }) {
     }
 }
 
-export default function SubsystemStatusStrip({ open, send, onOpenSubsystem, subsystems: provided = null }) {
+export default function SubsystemStatusStrip({
+    open, send, onOpenSubsystem, subsystems: provided = null,
+    inventory: providedInventory = null, onOpenCid = null,
+}) {
     const { t } = useT();
+    const label = useLabel();
     const [fetched, setFetched] = useState(null); // null = not loaded yet
+    const [fetchedInv, setFetchedInv] = useState(null);
     const subsystems = provided ?? fetched;
+    const inventory  = providedInventory ?? fetchedInv;
+
+    // Which inventory group is expanded, and the rows fetched for it. One at a
+    // time: the detail is a per-group request, and keeping several open would
+    // mean holding several responses that each go stale on their own.
+    const [expanded, setExpanded] = useState(null);   // "function:level" | "offline"
+    const [detail,   setDetail]   = useState([]);
 
     // Alive flag so a late poll response after unmount/close can't setState.
     const aliveRef = useRef(false);
@@ -112,7 +125,13 @@ export default function SubsystemStatusStrip({ open, send, onOpenSubsystem, subs
 
         const fetchStatus = () => {
             send(COMMANDS.SYSTEM_STATUS)
-                .then(res => { if (aliveRef.current) setFetched(res.subsystems || []); })
+                .then(res => {
+                    if (!aliveRef.current) return;
+                    setFetched(res.subsystems || []);
+                    // Counts ride the same response the pips do — one poll, two
+                    // readings of system health.
+                    setFetchedInv({ disabled: res.disabled || [], offline: res.offline || null });
+                })
                 .catch(() => { /* keep last-known states on a transient failure */ });
         };
 
@@ -120,6 +139,24 @@ export default function SubsystemStatusStrip({ open, send, onOpenSubsystem, subs
         const id = setInterval(fetchStatus, POLL_MS);
         return () => { aliveRef.current = false; clearInterval(id); };
     }, [open, send, provided]);
+
+    // Collapse the expanded group when the strip closes, so re-opening the page
+    // doesn't show a list fetched from a state the system has since left.
+    useEffect(() => { if (!open) { setExpanded(null); setDetail([]); } }, [open]);
+
+    // Expand a group: fetch its rows on demand. Deliberately NOT part of the
+    // 12s poll — a list of every switched-off record has no business on that
+    // loop, and it only matters while somebody is looking at it.
+    async function toggleGroup(key, fn, level) {
+        if (expanded === key) { setExpanded(null); setDetail([]); return; }
+        setExpanded(key);
+        setDetail([]);
+        if (key === 'offline') return;   // rows come from the devices list
+        try {
+            const res = await send(COMMANDS.SYSTEM_DISABLED_LIST, { function: fn, level });
+            setDetail(res.items || []);
+        } catch { setDetail([]); }
+    }
 
     // Screen-reader name per subsystem key, and whether it deep-links. Matter/
     // YoLink are brand names (not translated); the rest use i18n. Network and
@@ -200,6 +237,105 @@ export default function SubsystemStatusStrip({ open, send, onOpenSubsystem, subs
                     );
                 })}
             </div>
+
+            {/* ── Inventory ──────────────────────────────────────────────────
+                What is dark, and what the user switched off — the two standing
+                facts about this system that no other screen keeps.
+
+                The offline row is UNFILTERED by acknowledgement on purpose. Home's
+                Current Issues is the alarm and goes quiet when acked; this is the
+                inventory and stays until the device actually returns. Ack-filter it
+                and it becomes a second ack. The acked SUBSET is shown instead, so a
+                benign device that is always dark can't train the eye to skip a
+                never-zero count.
+
+                Both rows disappear entirely at zero: an inventory of nothing is
+                noise, and their absence is itself the good news. */}
+            {inventory && (
+                <div className="monitor-inventory">
+                    {inventory.offline?.count > 0 && (
+                        <InventoryGroup
+                            label={t('monitor.offline_devices')}
+                            count={inventory.offline.count}
+                            note={inventory.offline.acked > 0
+                                ? t('monitor.offline_acked', { n: inventory.offline.acked })
+                                : null}
+                            expanded={expanded === 'offline'}
+                            onToggle={() => toggleGroup('offline')}
+                            // Names resolved through useLabel().fromCid — the app's
+                            // one cid→readable chokepoint — so an offline device
+                            // reads "Freezer (Garage)" like it does everywhere else.
+                            // A cid must never reach the screen as a name.
+                            rows={(inventory.offline.cids || []).map(cid => ({
+                                id: cid, owner: cid, label: label.fromCid(cid).qualified,
+                            }))}
+                            onOpenCid={onOpenCid}
+                            t={t}
+                        />
+                    )}
+
+                    {(inventory.disabled || []).map(({ function: fn, level, count }) => {
+                        const key = `${fn}:${level}`;
+                        return (
+                            <InventoryGroup
+                                key={key}
+                                // Function and level are named in the PRODUCT's
+                                // words — "Watch → When", not `watch_source` —
+                                // because whoever reads this list is the person
+                                // who has to go and find the thing.
+                                label={`${t(`monitor.fn_${fn}`)} · ${t(`monitor.lvl_${level}`)}`}
+                                count={count}
+                                expanded={expanded === key}
+                                onToggle={() => toggleGroup(key, fn, level)}
+                                rows={detail}
+                                onOpenCid={onOpenCid}
+                                t={t}
+                            />
+                        );
+                    })}
+                </div>
+            )}
         </>
+    );
+}
+
+// One inventory group: a count line that expands into its rows, each row a link
+// to the record's OWNER page. Sub-rows have no page of their own — a switched-off
+// routine step lives in the routine editor — so the link target is always the
+// owner cid, which is why nothing here needed a cid of its own.
+function InventoryGroup({ label, count, note, expanded, onToggle, rows, onOpenCid, t }) {
+    return (
+        <div className="monitor-inventory-group">
+            <button
+                type="button"
+                className="monitor-inventory-row"
+                aria-expanded={expanded}
+                onClick={onToggle}
+            >
+                <span className="monitor-inventory-caret" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+                <span className="grow">{label}</span>
+                <span className="monitor-inventory-count">{count}</span>
+            </button>
+            {note && <div className="monitor-inventory-note dim font-sm">{note}</div>}
+
+            {expanded && (
+                <div className="monitor-inventory-detail">
+                    {rows.length === 0 && (
+                        <span className="dim font-sm">{t('common.loading')}</span>
+                    )}
+                    {rows.map((row, i) => (
+                        <button
+                            key={`${row.id}-${i}`}
+                            type="button"
+                            className="monitor-inventory-item"
+                            onClick={onOpenCid ? () => onOpenCid(row.owner) : undefined}
+                            disabled={!onOpenCid}
+                        >
+                            {row.label || row.owner}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
     );
 }

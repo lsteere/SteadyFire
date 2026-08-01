@@ -149,7 +149,7 @@ export function notificationHandlers(app) {
 
             await app.Database.transaction(async (db) => {
                 await db.run(
-                    `INSERT INTO alert_ (alert_id, name, description, priority, is_emergency, message_template, is_active)
+                    `INSERT INTO alert_ (alert_id, name, description, priority, is_emergency, message_template, enabled)
                      VALUES (?, ?, ?, ?, ?, ?, 1)`,
                     [alert_id, name, description, priority, is_emergency, message_template]
                 );
@@ -158,7 +158,7 @@ export function notificationHandlers(app) {
                     await db.run(
                         `INSERT INTO alert_action
                             (action_id, alert_id, action_type, user_id, target_users, target_role,
-                             subject_template, sound_type, sound_id, volume, audio_device_id, is_active)
+                             subject_template, sound_type, sound_id, volume, audio_device_id, enabled)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
                         [
                             action_id,
@@ -188,11 +188,32 @@ export function notificationHandlers(app) {
             const fields = [];
             const values = [];
 
+            // A SYSTEM alert can never be switched off — only its actions can.
+            // Enforced HERE rather than by hiding the control, because the cards
+            // are no longer the only client: the MCP interface reaches these
+            // handlers directly and would never see a disabled button. Refusing
+            // the write is the only place the rule is true for every caller.
+            //
+            // The user still has the lever that matters. Every system alert's
+            // delivery lives in its actions, and those stay fully switchable —
+            // so "stop paging me about the border router" remains one tap, while
+            // "stop noticing the border router is down" stays impossible.
+            if (params.enabled !== undefined) {
+                const alert = await app.Database.get(
+                    `SELECT system_key FROM alert_ WHERE alert_id = ?`, [params.alert_id]
+                );
+                if (!alert) throw new CommandError(ERRORS.NOT_FOUND, `Alert not found: ${params.alert_id}`);
+                if (alert.system_key !== null) {
+                    throw new CommandError(ERRORS.INVALID_OPERATION,
+                        'A system alert cannot be disabled — disable its actions instead');
+                }
+            }
+
             if (params.name             !== undefined) { fields.push(`name = ?`);             values.push(params.name); }
             if (params.description      !== undefined) { fields.push(`description = ?`);      values.push(params.description); }
             if (params.priority         !== undefined) { fields.push(`priority = ?`);         values.push(params.priority); }
             if (params.is_emergency     !== undefined) { fields.push(`is_emergency = ?`);     values.push(params.is_emergency); }
-            if (params.is_active        !== undefined) { fields.push(`is_active = ?`);        values.push(params.is_active); }
+            if (params.enabled          !== undefined) { fields.push(`enabled = ?`);          values.push(params.enabled); }
             if (params.message_template !== undefined) { fields.push(`message_template = ?`); values.push(params.message_template); }
 
             if (fields.length === 0) return {};
@@ -270,7 +291,7 @@ export function notificationHandlers(app) {
                 await app.Database.run(
                     `INSERT INTO alert_action
                         (action_id, alert_id, action_type, target_users, target_role,
-                         user_id, audio_device_id, sound_type, sound_id, subject_template, volume, is_active)
+                         user_id, audio_device_id, sound_type, sound_id, subject_template, volume, enabled)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
                     [
                         action_id,
@@ -310,15 +331,18 @@ export function notificationHandlers(app) {
             return { action_id: params.action_id };
         },
 
+        // Switchable on EVERY alert, including system ones — a system alert's
+        // actions are the only part of it a user may turn off, and the whole
+        // reason ALERT_UPDATE can refuse `enabled` without taking away control.
         [COMMANDS.ALERT_ACTION_TOGGLE]: async (params, user) => {
-            requireParams(params, ['action_id', 'is_active']);
+            requireParams(params, ['action_id', 'enabled']);
 
             await app.Database.run(
-                `UPDATE alert_action SET is_active = ? WHERE action_id = ?`,
-                [params.is_active, params.action_id]
+                `UPDATE alert_action SET enabled = ? WHERE action_id = ?`,
+                [params.enabled, params.action_id]
             );
             await app.Notification._loadAlertActions();
-            return { action_id: params.action_id, is_active: params.is_active };
+            return { action_id: params.action_id, enabled: params.enabled };
         },
 
         [COMMANDS.ALERT_TEST]: async (params, user) => {

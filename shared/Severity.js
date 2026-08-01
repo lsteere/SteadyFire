@@ -251,14 +251,28 @@ export const CONFIGURABLE_SITUATIONS = new Set([
  * two to disagree; shipping the raw status and deriving through one function
  * means they cannot.
  *
+ * ★ A DISABLED device reports NOTHING, and that is the third of device
+ * disable's three gates rather than a cosmetic touch. `enabled = 0` means the
+ * user has taken the device out of service, so it stops answering and `status`
+ * goes to 0 — exactly the shape of a failure. Without this line, switching a
+ * device off in order to stop it alarming would PRODUCE the alarm it was
+ * switched off to silence, and the System Monitor would list a device the user
+ * had just told it to ignore.
+ *
+ * Note what this does NOT do: it is not another way to say `benign`, and not
+ * another `offline_acked`. Those two answer "how loudly should I talk about
+ * this device"; both leave it in service. This one says the device has no
+ * service to be in, so there is no event to rate.
+ *
  * Condition situations (leak, fire, intrusion) join this list when their
  * detection rules land. Today a device reports health situations only.
  *
- * @param {object} node - anything carrying .status (1 = online)
+ * @param {object} node - anything carrying .status (1 = online) and .enabled
  * @returns {string[]}
  */
 export function situationsForNode(node) {
     const situations = [];
+    if (node && node.enabled === 0) return situations;
     if (node && node.status !== 1) situations.push(SITUATIONS.NODE_OFFLINE);
     return situations;
 }

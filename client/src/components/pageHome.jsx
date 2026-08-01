@@ -547,12 +547,20 @@ export default function HomePage({
     // the home badge reading nominal. The strip receives the rows as a prop, so
     // there is still only one poll.
     const [subsystems, setSubsystems] = useState(null);
+    // The inventory counts ride the SAME response — kept here and handed down
+    // for exactly the reason the subsystem rows are, so this page still makes
+    // one poll rather than two.
+    const [inventory,  setInventory]  = useState(null);
     useEffect(() => {
         if (!connected) return;
         let alive = true;
         const fetchStatus = () => {
             send(COMMANDS.SYSTEM_STATUS)
-                .then(res => { if (alive) setSubsystems(res.subsystems || []); })
+                .then(res => {
+                    if (!alive) return;
+                    setSubsystems(res.subsystems || []);
+                    setInventory({ disabled: res.disabled || [], offline: res.offline || null });
+                })
                 .catch(() => { /* keep last-known on a transient failure */ });
         };
         fetchStatus();
@@ -562,7 +570,8 @@ export default function HomePage({
 
     const healthStrip = !showHealth ? null : (
         <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
-            <SubsystemStatusStrip open={connected} send={send} onOpenSubsystem={onOpenSubsystem} subsystems={subsystems} />
+            <SubsystemStatusStrip open={connected} send={send} onOpenSubsystem={onOpenSubsystem}
+                subsystems={subsystems} inventory={inventory} onOpenCid={onNavigateToCid} />
         </Gate>
     );
 

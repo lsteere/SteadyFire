@@ -574,6 +574,25 @@ export default function App() {
                 setDevices(prev => prev.map(d =>
                     d.node_cid === data.node_cid ? { ...d, offline_acked: data.offline_acked } : d
                 ));
+            } else if (data.enabled !== undefined) {
+                // A device was taken out of service (or put back). Patched in
+                // place, keyed on node_cid — `status` is untouched on purpose,
+                // because the device's reachability has not changed and the two
+                // must not be conflated on this side either.
+                //
+                // Watches and routines are re-fetched for the same reason a
+                // status change re-fetches them: an out-of-service device fires
+                // nothing, so anything that references it has stopped working
+                // and the home page's issue lists have to say so.
+                setDevices(prev => prev.map(d =>
+                    d.node_cid === data.node_cid ? { ...d, enabled: data.enabled } : d
+                ));
+                send(COMMANDS.ROUTINE_GET_ALL)
+                    .then(result => setRoutines(result.routines || []))
+                    .catch(() => {});
+                send(COMMANDS.WATCH_GET_ALL)
+                    .then(result => setWatches(result.watches || []))
+                    .catch(() => {});
             } else if (data.is_new !== undefined) {
                 // A newly-commissioned device was acknowledged — patch the flag in
                 // place, keyed on node_cid, so it leaves the home page's "Newly
@@ -1001,6 +1020,15 @@ export default function App() {
         }
         if (type_id === ENTITY.GROUP) {
             if ((groups || []).some(g => g.cluster_group_cid === cid)) openDeviceOrService(null, null, cid);
+            return;
+        }
+        if (type_id === ENTITY.ALERT) {
+            // Reached from the System Monitor's disabled inventory: a switched-off
+            // alert, and — the case that matters more — a switched-off ACTION on
+            // an alert, whose owner cid is the alert itself. Both land in the
+            // alert editor, where the action list is.
+            const alert = (alerts || []).find(a => a.alert_id === cid);
+            if (alert) openAlertEdit(alert);
             return;
         }
         // Otherwise a protocol device/service cid: land on that service (or the
@@ -1646,6 +1674,7 @@ export default function App() {
                         onOpenSeverityColors={() => pushPage({ page: 'severity_colors' })}
                         onOpenDeviceCatalog={() => pushPage({ page: 'device_catalog' })}
                         onOpenSubsystem={openSubsystem}
+                        onOpenCid={navigateToCid}
                         focus={d.focus ?? null}
                         navGuardRef={navGuardRef}
                         active={active}

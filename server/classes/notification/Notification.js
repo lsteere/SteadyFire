@@ -140,7 +140,7 @@ export class Notification {
 
     _loadAlerts() {
         return this._loadTable('alert(s)',
-            `SELECT * FROM alert_ WHERE is_active = 1`,
+            `SELECT * FROM alert_ WHERE enabled = 1`,
             this.ALERTS, r => r.alert_id);
     }
 
@@ -152,7 +152,7 @@ export class Notification {
 
     _loadAlertActions() {
         return this._loadTable('alert action(s)',
-            `SELECT * FROM alert_action WHERE is_active = 1`,
+            `SELECT * FROM alert_action WHERE enabled = 1`,
             this.ALERT_ACTIONS, r => r.alert_id, { grouped: true });
     }
 

@@ -48,7 +48,17 @@ export class Node {
         this.last_seen         = Data.last_seen         || null;
 
         // Status: 1=ONLINE, 2=OFFLINE, 3=REMOVED, 4=PENDING
+        // What the DEVICE says. Written by the adapters, overwritten on every
+        // reconnect — see `enabled` below for why it is not also the user's say.
         this.status = Data.status ?? 4;
+
+        // Whether the user has this device IN SERVICE (0 = taken out of it).
+        // Deliberately a separate field from `status`: that one is protocol
+        // truth and this one is intent, and folding them together would let the
+        // next reconnect erase the user's decision. Migration 0030 has the full
+        // argument. Defaults to in-service — every device is, until said
+        // otherwise.
+        this.enabled = Data.enabled ?? 1;
 
     }
 

@@ -440,9 +440,9 @@ export default function ServiceBehaviorsPage({
     const alertChildren = (as, keyPrefix) => as.map(a => linkRow(
         `${keyPrefix}-alert-${a.alert_id}`, a.name,
         () => onOpenAlertEdit?.(a),
-        // An alert's enabled flag is is_active; a per-source alert resolved by
-        // name only (not in the alerts list) carries no flag, so it stays plain.
-        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <AlertIcon size={ICON_SIZE_SM} />, disabled: a.is_active === 0 },
+        // A per-source alert resolved by name only (not in the alerts list)
+        // carries no flag, so it stays plain.
+        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <AlertIcon size={ICON_SIZE_SM} />, disabled: a.enabled === 0 },
     ));
 
     return (

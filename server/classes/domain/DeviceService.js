@@ -1478,6 +1478,19 @@ export class DeviceService {
             throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
         }
 
+        // Device disable, outbound gate. A device the user has taken out of
+        // service accepts nothing — not from a routine, not from a watch, not
+        // from a tap on its own card.
+        //
+        // Checked FIRST, ahead of the override guard and both command-resolution
+        // layers, because everything below this line exists to shape a command
+        // that is going to be sent. Placing it here is also what keeps the gate
+        // to one line: every path that reaches a device passes through this
+        // method, so there is no second place for a caller to forget.
+        if (this.getNode(node_cid)?.enabled === 0) {
+            return { status: 'suppressed_disabled' };
+        }
+
         // Who is driving this command — needed both for the override guard below
         // and for the adapter's command normalization (a 0 curve suppresses an
         // automatic on but must not fight a manual one).

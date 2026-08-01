@@ -803,6 +803,19 @@ export class SyncService {
         // would print the raw cid — cidName resolves to a real name instead.
         const offline_name = await cidName(this.App, node_cid);
 
+        // A device the user has taken OUT OF SERVICE says nothing when it stops
+        // answering — it stopping is the expected consequence of the switch, not
+        // news. Without this, disabling a faulty sensor to stop it alarming
+        // would fire the very alert it was disabled to silence, and keep firing
+        // it. The status write, the log row and the broadcast above all still
+        // happen: the UI stays honest about the device being dark, and only the
+        // decision to WAKE somebody is suppressed.
+        //
+        // This is the alerting twin of the situation gate in
+        // shared/Severity.js — same rule, stated at both of the places that can
+        // act on it, because neither routes through the other.
+        if (Node?.enabled === 0) return;
+
         // The RESPONSE the user chose for this device decides WHETHER to speak
         // ("Ignore" and "Just show it" stay silent) and which offline alert to
         // fire. What that alert then does is the alert's own business.
@@ -863,6 +876,12 @@ export class SyncService {
 
         // Same derived-label resolution as the offline path (see _handleNodeOffline).
         const online_name = await cidName(this.App, node_cid);
+
+        // Out of service — silent on the way back too. A device that never
+        // announced going dark must not announce returning, or disabling one
+        // chatty device would trade a stream of offline alerts for a stream of
+        // recovery ones.
+        if (this.App.DeviceService.getNode(node_cid)?.enabled === 0) return;
 
         // Recovery notification follows the same importance policy as offline. Most
         // levels stay quiet on recovery (no "back online" ping); critical

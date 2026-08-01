@@ -215,7 +215,7 @@ function advancedFromConfig(c) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active }) {
+export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, onOpenCid, focus = null, navGuardRef, active }) {
     const { user } = useUser();
     const { t } = useT();
 
@@ -831,6 +831,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     open={open && active}
                     send={send}
                     onOpenSubsystem={handleOpenSubsystem}
+                    onOpenCid={onOpenCid}
                 />
 
                 {/* ── Developer (dev tools — only shown if either row is runnable) ── */}

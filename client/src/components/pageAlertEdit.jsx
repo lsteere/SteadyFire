@@ -110,9 +110,9 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     const [priority,        setPriority]        = useState(initialAlert ? priorityFromAlert(initialAlert) : 'normal');
     const [editActions,     setEditActions]     = useState([...(initialAlert?.actions ?? [])]);
     const [saving,          setSaving]          = useState(false);
-    // An alert's "enabled" flag is is_active. Held locally because the in-editor
-    // toggle writes through immediately, so the prop goes stale straight after.
-    const [isActive,        setIsActive]        = useState(initialAlert?.is_active !== 0);
+    // Held locally because the in-editor toggle writes through immediately, so
+    // the prop goes stale straight after.
+    const [isEnabled,       setIsEnabled]       = useState(initialAlert?.enabled !== 0);
 
     // ── Action sub-form state ──────────────────────────────────────────────────
     const [actionForm,           setActionForm]           = useState(null);
@@ -136,16 +136,16 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
 
         (async () => {
             let actions = initialAlert?.actions ?? [];
-            let active  = initialAlert?.is_active !== 0;
+            let on      = initialAlert?.enabled !== 0;
             if (!isNew) {
                 try {
                     const result = await send(COMMANDS.ALERT_GET, { alert_id: initialAlert.alert_id });
                     actions = result.actions ?? actions;
-                    if (result.alert) active = result.alert.is_active !== 0;
+                    if (result.alert) on = result.alert.enabled !== 0;
                 } catch {}
             }
             if (cancelled) return;
-            setIsActive(active);
+            setIsEnabled(on);
             const keyed = actions.map((a, i) => ({ ...a, _key: a._key ?? `ak-${i}` }));
             setNameValue(initialAlert?.name ?? '');
             setDescValue(initialAlert?.description ?? '');
@@ -159,18 +159,27 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     }, [open, initialAlert?.alert_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Enable / disable ──────────────────────────────────────────────────────
-    // An alert has no dedicated toggle command — is_active rides ALERT_UPDATE,
+    // An alert has no dedicated toggle command — `enabled` rides ALERT_UPDATE,
     // the same field the card's slide/menu writes. Written through immediately
     // rather than riding the dirty draft, so it stays a record-level flag.
-    async function toggleActive() {
+    //
+    // Never offered for a SYSTEM alert (see canDisable below), and the server
+    // refuses it there regardless.
+    async function toggleEnabled() {
         if (isNew || !initialAlert?.alert_id) return;
-        const next = isActive ? 0 : 1;
+        const next = isEnabled ? 0 : 1;
         try {
-            await send(COMMANDS.ALERT_UPDATE, { alert_id: initialAlert.alert_id, is_active: next });
+            await send(COMMANDS.ALERT_UPDATE, { alert_id: initialAlert.alert_id, enabled: next });
         } catch { return; }
-        setIsActive(next === 1);
-        onSaved?.({ ...initialAlert, is_active: next });
+        setIsEnabled(next === 1);
+        onSaved?.({ ...initialAlert, enabled: next });
     }
+
+    // A system alert can be edited but never switched off — the system must keep
+    // noticing that its border router is down. What the user CAN switch off is
+    // any of its actions, which is where all the noise actually comes from, so
+    // nothing about this takes away control over being paged.
+    const canDisable = !initialAlert?.is_system;
 
     // ── Save ────────────────────────────────────────────────────────────────
     async function saveEditor() {
@@ -190,7 +199,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                     await send(COMMANDS.ALERT_ACTION_UPSERT, { alert_id: result.alert_id, ...action });
                 }
                 const { actions } = await send(COMMANDS.ALERT_GET, { alert_id: result.alert_id });
-                saved = { ...initialAlert, alert_id: result.alert_id, name, description: descValue.trim() || null, priority: db_priority, is_emergency, message_template: msg, is_active: 1, is_system: 0, actions };
+                saved = { ...initialAlert, alert_id: result.alert_id, name, description: descValue.trim() || null, priority: db_priority, is_emergency, message_template: msg, enabled: 1, is_system: 0, actions };
             } else {
                 await send(COMMANDS.ALERT_UPDATE, {
                     alert_id: initialAlert.alert_id, name,
@@ -207,7 +216,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                     const result = await send(COMMANDS.ALERT_ACTION_UPSERT, { alert_id: initialAlert.alert_id, ...action });
                     savedActions.push(result.action);
                 }
-                saved = { ...initialAlert, name, description: descValue.trim() || null, priority: db_priority, is_emergency, message_template: msg, is_active: isActive ? 1 : 0, actions: savedActions };
+                saved = { ...initialAlert, name, description: descValue.trim() || null, priority: db_priority, is_emergency, message_template: msg, enabled: isEnabled ? 1 : 0, actions: savedActions };
             }
             onSaved?.(saved);
         } catch {}
@@ -398,9 +407,9 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                     {/* Disabled state — indicator + the Enable control, above
                         everything else so it can't be missed. */}
                     <DisabledBanner
-                        disabled={!isNew && !isActive}
+                        disabled={!isNew && !isEnabled}
                         message={t('disabled.alert')}
-                        onEnable={toggleActive}
+                        onEnable={toggleEnabled}
                     />
 
                     {/* Name + description */}
@@ -505,19 +514,23 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                         )}
                     </div>
 
-                    {/* A system alert can be disabled but never deleted, so it
-                        still gets the footer — just without the Delete button. */}
-                    {!isNew && (
+                    {/* A system alert can be neither deleted nor disabled, so it
+                        gets no footer at all — both of the footer's controls are
+                        things it must refuse. It was previously rendered here
+                        WITH the Disable button (only Delete was withheld), which
+                        is how a system alert could be switched off from the one
+                        screen that never showed the card's guard. */}
+                    {!isNew && canDisable && (
                         <EditorFooter
                             send={send}
-                            command={initialAlert?.is_system ? null : COMMANDS.ALERT_DELETE}
+                            command={COMMANDS.ALERT_DELETE}
                             idParams={{ alert_id: initialAlert.alert_id }}
                             itemName={nameValue || initialAlert?.name}
                             label={t('alertedit.delete')}
                             title={t('alerts.delete_title')}
                             probe={false}
-                            enabled={isActive}
-                            onDisable={toggleActive}
+                            enabled={isEnabled}
+                            onDisable={toggleEnabled}
                             navGuardRef={navGuardRef}
                             onDeleted={() => onDeleted?.(initialAlert.alert_id)}
                         />

@@ -2,10 +2,48 @@
 // Copyright (C) 2026 Larry Steere
 
 import { COMMANDS } from '../../../../shared/Shared.js';
+import { countDisabled, listDisabled } from '../../storage/Disableable.js';
 
 // ============================================================================
 // SYSTEM HANDLERS — ping, status
 // ============================================================================
+
+// Offline devices for the System Monitor inventory, read from the in-memory
+// node index rather than the table — the index is what the adapters keep
+// current, and a status the database has not caught up on yet would report a
+// device as dark seconds after it came back.
+//
+// `enabled === 0` devices are excluded: out of service is not offline. Counting
+// them here as well as in the disabled inventory would report one decision
+// twice and make the two numbers move together for no reason a user could see.
+// `acked` is derived the same way the device list derives it (migration 0007):
+// the stored ack matches THIS offline episode, not merely some past one. Read
+// through one query scoped to the dark nodes — usually a handful, and
+// idx_event_log_target_time covers the lookup — rather than per device.
+async function _offlineSummary(app) {
+    const nodes = Object.values(app.DeviceService?.getAllNodes?.() ?? {});
+    const dark  = nodes.filter(n => n.enabled !== 0 && n.status !== 1);
+    if (dark.length === 0) return { count: 0, acked: 0, cids: [] };
+
+    const cids  = dark.map(n => n.node_cid);
+    const holes = cids.map(() => '?').join(',');
+    const rows  = await app.Database.all(
+        `SELECT n.node_cid,
+                n.offline_acked_since,
+                (SELECT MAX(e.timestamp) FROM event_log e
+                  WHERE e.event_type = 'node_status'
+                    AND e.new_value  = 'offline'
+                    AND e.target_cid = n.node_cid) AS offline_since
+           FROM node n
+          WHERE n.node_cid IN (${holes})`,
+        cids
+    );
+
+    const acked = rows.filter(r =>
+        r.offline_since != null && r.offline_acked_since === r.offline_since).length;
+
+    return { count: dark.length, acked, cids };
+}
 
 export function systemHandlers(app) {
     return {
@@ -91,7 +129,46 @@ export function systemHandlers(app) {
                 deviceCount:      app.DeviceService?.getEndpointCount() || 0,
                 fabricId:         app.Matter?.getFabricId()             || null,
                 // Ordered live-health states for the Server Config status strip.
-                subsystems:       app.Health?.getStatus()               || []
+                subsystems:       app.Health?.getStatus()               || [],
+
+                // ── System Monitor inventory ────────────────────────────────
+                // Counts only. They ride SYSTEM_STATUS rather than getting their
+                // own command because the strip that renders them ALREADY polls
+                // this every 12s, and Home pre-fetches it and hands the result
+                // down to avoid polling twice — a second command would mean a
+                // second loop inside the same component and two things for Home
+                // to pass. Seven small COUNTs and an in-memory scan is a cheaper
+                // answer than that plumbing.
+                //
+                // The DETAIL behind each count is deliberately NOT here; it is
+                // fetched on expand (SYSTEM_DISABLED_LIST). That payload has no
+                // business on a 12s loop.
+                disabled:         await countDisabled(app),
+
+                // Offline devices, UNFILTERED — every device that is dark, with
+                // the acknowledged ones counted separately rather than removed.
+                //
+                // ★ Not ack-filtered, and that is the point. Home's Current
+                // Issues is the ALARM and goes quiet when acknowledged; this is
+                // the INVENTORY and stays until the device actually returns.
+                // Filter it by ack and it becomes a second ack, and the two
+                // will drift. Reporting the acked SUBSET keeps ack meaningful
+                // without hiding anything — a permanently-offline benign device
+                // can't train the user to ignore a never-zero number if the
+                // number that should reach zero is shown separately.
+                //
+                // A device the user took OUT OF SERVICE is not offline; it is
+                // switched off, and it is counted above with the other things
+                // the user switched off.
+                offline:          await _offlineSummary(app),
+            };
+        },
+
+        // The expanded detail behind one inventory count — each row carrying the
+        // owner cid its link should open. Fetched on demand; see SYSTEM_STATUS.
+        [COMMANDS.SYSTEM_DISABLED_LIST]: async (params, _user) => {
+            return {
+                items: await listDisabled(app, params?.function ?? null, params?.level ?? null),
             };
         },
 

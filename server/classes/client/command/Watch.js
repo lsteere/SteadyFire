@@ -17,21 +17,33 @@ export function watchHandlers(app) {
 
     // Attach every modifier row to a watch projection: mode_modifier (with
     // resolved names) and schedule_allow_cids. Shared by GET and GET_ALL.
+    //
+    // Reads readAllMods, not readMods: the editor has to show a switched-off
+    // modifier as parked. Hand it the in-force set instead and a disabled mode
+    // row reads as deleted, so the next save writes the user's parked rule out
+    // of existence.
     async function attachWatchMods(watch, modeMap = null) {
-        const Mods = await app.Watch.readMods(watch.watch_cid);
+        const Mods = await app.Watch.readAllMods(watch.watch_cid);
 
-        const mode_cids           = Mods.get('mode')           ?? [];
-        const schedule_allow_cids = Mods.get('schedule_allow') ?? [];
+        const mode_rows           = Mods.get('mode')           ?? [];
+        const schedule_allow_rows = Mods.get('schedule_allow') ?? [];
 
-        watch.schedule_allow_cids = schedule_allow_cids.length > 0 ? schedule_allow_cids : null;
+        // Allow schedules carry no per-row switch of their own yet, so this stays
+        // a plain cid list — the shape every existing reader expects.
+        watch.schedule_allow_cids = schedule_allow_rows.length > 0
+            ? schedule_allow_rows.map(r => r.ref_cid) : null;
         watch.mode_modifier = null;
 
-        if (mode_cids.length > 0) {
+        if (mode_rows.length > 0) {
             if (!modeMap) {
                 const allModes = app.Mode ? await app.Mode.getAllModes() : [];
                 modeMap = new Map(allModes.map(m => [m.mode_cid, m.name]));
             }
-            watch.mode_modifier = mode_cids.map(cid => ({ mode_cid: cid, name: modeMap.get(cid) ?? cid }));
+            watch.mode_modifier = mode_rows.map(r => ({
+                mode_cid: r.ref_cid,
+                name:     modeMap.get(r.ref_cid) ?? r.ref_cid,
+                enabled:  r.enabled,
+            }));
         }
     }
 
@@ -117,16 +129,30 @@ export function watchHandlers(app) {
     // always described. The wire still carries `mode_cids` / `schedule_allow_cids`
     // as an array; only the storage differs. Shared by CREATE and UPDATE so the
     // two paths cannot drift into writing different shapes.
-    async function replaceMods(tx, watch_cid, modifier, cids, now) {
+    //
+    // An entry is either a bare cid (in force — what schedule_allow always
+    // sends, and what any older client sends) or `{ cid, enabled }` for a
+    // modifier the user has parked. Accepting both is what lets one write path
+    // serve a type that has a per-row switch and one that does not, without the
+    // caller having to say which kind it is.
+    //
+    // ⚠ Wholesale replacement means a parked row survives a save ONLY if the
+    // client sends its flag back. That is why attachWatchMods projects through
+    // readAllMods — drop the flag on the read side and the very next save
+    // silently re-enables every modifier the user switched off.
+    async function replaceMods(tx, watch_cid, modifier, entries, now) {
         await tx.run(
             `DELETE FROM watch_mod WHERE watch_cid = ? AND modifier = ?`,
             [watch_cid, modifier]
         );
-        for (const cid of cids ?? []) {
+        for (const entry of entries ?? []) {
+            const cid     = typeof entry === 'string' ? entry : entry?.cid;
+            const enabled = typeof entry === 'string' ? 1 : (entry?.enabled === 0 ? 0 : 1);
+            if (!cid) continue;
             await tx.run(
-                `INSERT INTO watch_mod (watch_cid, modifier, ref_cid, created_at)
-                 VALUES (?, ?, ?, ?)`,
-                [watch_cid, modifier, cid, now]
+                `INSERT INTO watch_mod (watch_cid, modifier, ref_cid, created_at, enabled)
+                 VALUES (?, ?, ?, ?, ?)`,
+                [watch_cid, modifier, cid, now, enabled]
             );
         }
     }

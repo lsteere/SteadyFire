@@ -41,6 +41,7 @@ import { fileURLToPath } from 'url';
 import { log } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { auditCidCoverage } from './CidReferences.js';
+import { auditDisableCoverage } from './Disableable.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -103,6 +104,7 @@ export class Migrator {
         this.schemaVersion = await this._head();
         await this.auditEntityPrefixes();
         await auditCidCoverage(this.app, this.db);
+        await auditDisableCoverage(this.app, this.db);
         return this.schemaVersion;
     }
 

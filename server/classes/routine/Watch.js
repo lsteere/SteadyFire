@@ -761,28 +761,81 @@ export class Watch {
     // ========================================================================
 
     /**
-     * Every modifier row a watch owns, grouped by modifier type.
+     * Every modifier ROW a watch owns, in storage order, flags included.
      *
-     * One row holds ONE referenced cid — the table's primary key
-     * (watch_cid, modifier, ref_cid) has always said so. Grouping here is what
-     * turns those rows back into the OR-set a modifier check takes, and it is
-     * the single place that reads watch_mod, so no caller has to know the
-     * storage shape.
+     * The single place that knows watch_mod's shape. One row holds ONE
+     * referenced cid — the table's primary key (watch_cid, modifier, ref_cid)
+     * has always said so — and since 0029 it also carries `enabled`.
+     *
+     * Private because a raw row list is the wrong thing for every caller: what
+     * they actually want is one of the two questions below, and which one they
+     * want is never a detail to leave to a boolean argument.
+     *
+     * @param {string} watch_cid
+     * @param {object} [db] - transaction to read inside, when there is one
+     * @returns {Promise<Array<{modifier: string, ref_cid: string, enabled: number}>>}
+     */
+    async _readModRows(watch_cid, db = this.app.Database) {
+        return await db.all(
+            `SELECT modifier, ref_cid, enabled FROM watch_mod
+              WHERE watch_cid = ? ORDER BY modifier, ref_cid`,
+            [watch_cid]
+        );
+    }
+
+    /**
+     * The modifiers that are IN FORCE, grouped by type — what the watch is
+     * actually constrained by right now. Switched-off rows are absent, not
+     * merely marked, so no caller can forget to check the flag.
+     *
+     * Grouping is what turns rows back into the OR-set a modifier check takes.
+     *
+     * ★ Note what falls out when the LAST enabled row of a type goes: the type
+     * disappears from the map entirely, so evaluateModifiers never asks about
+     * it and the watch becomes unconstrained by mode. That is the intended
+     * reading of "switch the mode modifier off" — suspend the constraint — and
+     * it is deliberately the same end state as deleting the rows would produce.
+     * The difference is that this one is visible and reversible: the rows are
+     * still there, the editor still shows them (parked), and the System Monitor
+     * counts them. 0029's header has the long version of why that difference
+     * matters — an empty mode set reads as "fires in every mode", and a user
+     * must be able to see that they caused it.
      *
      * @param {string} watch_cid
      * @param {object} [db] - transaction to read inside, when there is one
      * @returns {Promise<Map<string, string[]>>} modifier type → the cids it names
      */
     async readMods(watch_cid, db = this.app.Database) {
-        const rows = await db.all(
-            `SELECT modifier, ref_cid FROM watch_mod WHERE watch_cid = ? ORDER BY modifier, ref_cid`,
-            [watch_cid]
-        );
+        const rows = await this._readModRows(watch_cid, db);
+
+        const Mods = new Map();
+        for (const row of rows) {
+            if (row.enabled === 0) continue;
+            if (!Mods.has(row.modifier)) Mods.set(row.modifier, []);
+            Mods.get(row.modifier).push(row.ref_cid);
+        }
+        return Mods;
+    }
+
+    /**
+     * Every modifier row INCLUDING the switched-off ones, grouped by type with
+     * each entry's flag intact — what an editor needs to render a parked
+     * modifier as parked rather than as gone.
+     *
+     * Only the client projection wants this. Evaluation and auto-naming both
+     * want readMods(): a modifier that is switched off constrains nothing, so
+     * a name derived from it would describe a rule the watch is not following.
+     *
+     * @param {string} watch_cid
+     * @returns {Promise<Map<string, Array<{ref_cid: string, enabled: number}>>>}
+     */
+    async readAllMods(watch_cid) {
+        const rows = await this._readModRows(watch_cid);
 
         const Mods = new Map();
         for (const row of rows) {
             if (!Mods.has(row.modifier)) Mods.set(row.modifier, []);
-            Mods.get(row.modifier).push(row.ref_cid);
+            Mods.get(row.modifier).push({ ref_cid: row.ref_cid, enabled: row.enabled });
         }
         return Mods;
     }

@@ -60,7 +60,7 @@ export default function AlertsPage({ open, active = true, send, onClose, onOpenE
         onOpenEdit({
             alert_id: null,
             name: '', description: null, priority: 'normal',
-            is_emergency: 0, is_active: 1, is_system: 0, actions: [],
+            is_emergency: 0, enabled: 1, is_system: 0, actions: [],
         });
     }
 

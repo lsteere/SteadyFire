@@ -479,6 +479,25 @@ export default function ServiceDetailPage({
         }
     }
 
+    // ---- In service ---------------------------------------------------------
+    // Take the device out of service, or put it back — user intent, distinct
+    // from `status` (what the device itself is doing), which this never touches.
+    // Optimistic like the tier above; the server's DEVICE_UPDATED broadcast
+    // re-patches every other open view.
+
+    async function setInService(on) {
+        if (!device) return;
+        const prev = device.enabled ?? 1;
+        const next = on ? 1 : 0;
+        if (prev === next) return;
+        setDevice(p => p && { ...p, enabled: next });
+        try {
+            await send(COMMANDS.DEVICE_TOGGLE, { node_cid: device.node_cid, enabled: next });
+        } catch {
+            setDevice(p => p && { ...p, enabled: prev });
+        }
+    }
+
     // ---- State verification (per controllable service) ----------------------
     // Opt-in "Layer 3": after a command is accepted, also wait for the device's
     // state-change echo confirming it actually reached the commanded value (a
@@ -1240,6 +1259,35 @@ export default function ServiceDetailPage({
                                 </div>
                             ))}
                             {onOffSvcs.length > 0 && <div className="drawer-divider" />}
+
+                            {/* In service — the device-level disable. Sits ABOVE
+                                "When offline" because it decides whether that
+                                question can arise at all: an out-of-service
+                                device never reports offline, so its offline
+                                response is moot while this is off.
+
+                                Node-level, like the offline tier: a device is in
+                                service or it is not, and its services cannot
+                                disagree. The consequence line spells out all
+                                three effects, because "disabled" alone does not
+                                say that commands stop working too. */}
+                            <div className="drawer-item drawer-item--spread">
+                                <span className="col">
+                                    <span className="dim">{t('detail.in_service')}</span>
+                                    {device.enabled === 0 && (
+                                        <span className="font-sm dim">{t('detail.out_of_service_note')}</span>
+                                    )}
+                                </span>
+                                <span className="toggle-switch">
+                                    <input
+                                        type="checkbox"
+                                        checked={device.enabled !== 0}
+                                        onChange={e => setInService(e.target.checked)}
+                                    />
+                                    <span className="toggle-slider" />
+                                </span>
+                            </div>
+                            <div className="drawer-divider" />
 
                             {/* "If this device goes offline, what should happen?"
                                 Since migration 0021 the choice IS the severity

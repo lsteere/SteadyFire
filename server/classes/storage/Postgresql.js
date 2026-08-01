@@ -280,15 +280,24 @@ export class Database {
      * CidReferences coverage audit. The underscore in "_cid" is escaped so it is
      * matched literally rather than as a LIKE single-character wildcard.
      */
-    async listCidColumns() {
+    /**
+     * Mirror of the SQLite adapter's listColumns (same contract) — every
+     * { table, column } pair in the schema. Both coverage audits filter this in
+     * JS, so the dialect difference is solved once rather than per audit.
+     */
+    async listColumns() {
         const rows = await this.all(
             `SELECT table_name AS tbl, column_name AS col
                FROM information_schema.columns
               WHERE table_schema = 'public'
-                AND (column_name = 'cid' OR column_name LIKE '%\\_cid')
               ORDER BY table_name, column_name`
         );
         return rows.map(r => ({ table: r.tbl, column: r.col }));
+    }
+
+    async listCidColumns() {
+        const columns = await this.listColumns();
+        return columns.filter(c => c.column === 'cid' || c.column.endsWith('_cid'));
     }
 
     // ========================================================================

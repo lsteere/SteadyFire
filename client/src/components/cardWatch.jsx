@@ -88,7 +88,10 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
             name:         t('common.copy_of', { name: full.name }),
             description:  full.description ?? null,
             source_logic: full.source_logic ?? 'or',
-            mode_cids:    (full.mode_modifier || []).map(m => m.mode_cid),
+            // Carries each modifier's switch across, like the sources above — a
+            // duplicate should be the same watch, including which parts of it
+            // the user had parked.
+            mode_cids:    (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: m.enabled === 0 ? 0 : 1 })),
             actions,
             sources,
             schedule_allow_cids: full.schedule_allow_cids ?? [],

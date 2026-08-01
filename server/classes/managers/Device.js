@@ -785,6 +785,12 @@ export class Device {
                 primary_endpoint_cid: primary?.endpoint_cid ?? null,
                 protocol,
                 status,
+                // Whether the user has this device in service. Ships alongside
+                // `status` rather than folded into it because the client has to
+                // tell "dark because I switched it off" from "dark because it
+                // died" — situationsForNode reads both, and only this one
+                // silences the offline situation.
+                enabled:            node?.enabled ?? 1,
                 is_bridge,
                 importance:         importanceByNode.get(dev.node_cid) ?? 'notify',
                 is_new:               isNewByNode.get(dev.node_cid) ?? false,
