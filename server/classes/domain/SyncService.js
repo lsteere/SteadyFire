@@ -66,6 +66,20 @@ const VERIFY_INTERVAL_MS   = 30_000;   // 30 seconds between attempts
 const RECHECK_INTERVAL_SECONDS = 300;
 const RECHECK_MIN_SECONDS      = 60;
 
+// Full-sync retry. When the adapter's own device-list call fails, no node was
+// synced and nothing else will re-run the sync: syncAdapter() is wired to
+// onConnected, which does not fire again while the link stays up. Without this
+// the fabric stays unsynced until someone restarts the server. Backoff is capped
+// so a long cloud outage settles into a steady retry instead of hammering an API
+// that is already refusing — the failure that motivated this was a rate limit.
+const RESYNC_BASE_MS = 30_000;
+const RESYNC_MAX_MS  = 300_000;
+
+// How many consecutive fabric-wide verification failures are re-synced before
+// the pings are taken at face value and the nodes are marked offline. Bounds the
+// benefit of the doubt an unreachable adapter gets.
+const FABRIC_WIDE_MAX_RESYNCS = 3;
+
 export class SyncService {
     constructor(App) {
         this.App = App;
@@ -83,6 +97,10 @@ export class SyncService {
         // tick and double-pinging the same devices.
         this._recheckTimer   = null;
         this._recheckRunning = false;
+
+        // Full-sync retry state, keyed by protocol so adapters back off
+        // independently. Maps protocol -> { timer, delay_ms, fabric_wide_failures }.
+        this._resyncRetries = new Map();
 
         // node_cids currently mid-sync after a restore. Used by DeviceService to
         // distinguish transient "cluster not yet indexed" from genuine sync faults.
@@ -131,8 +149,101 @@ export class SyncService {
         }
 
 //        await this.cleanupInfrastructureEndpoints();
-        await this._syncNodes(Adapter);
-        await this.verifyOnlineNodes(Adapter);
+        // A failed sync must not be followed by a verification pass. The two
+        // failures are not the same kind: _syncNodes() failing means the ADAPTER
+        // could not answer, which says nothing about any individual node, while
+        // verifyOnlineNodes() pings nodes one at a time and marks each silent one
+        // offline. Running it after an aborted sync converted one adapter-level
+        // error into an entire fabric marked offline — and, because the adapter
+        // had no device list to resolve pings against, every ping was guaranteed
+        // to fail. Retry the sync instead; that is the only thing that can
+        // actually recover the fabric.
+        if (!await this._syncNodes(Adapter)) {
+            log(this.App, 'WARN', 'SyncService',
+                `Sync aborted for ${Adapter.protocol} — skipping node verification ` +
+                `(an adapter that cannot answer is not evidence that any node is offline)`);
+            this._scheduleResync(Adapter);
+            return;
+        }
+
+        // Verification reports a fabric-wide failure separately from a per-node
+        // one, because only the former means "ask the adapter again". Clearing
+        // the retry state is deliberately left until after a verification that
+        // did NOT fail fabric-wide: clearing it on the sync alone would reset the
+        // backoff on every retry, and a fabric that keeps failing verification
+        // would re-sync forever at the base interval.
+        if (!await this.verifyOnlineNodes(Adapter)) {
+            this._scheduleResync(Adapter);
+            return;
+        }
+
+        this._cancelResync(Adapter);
+    }
+
+    /**
+     * Get (creating if needed) an adapter's retry state. One entry per protocol
+     * holds both the backoff and the fabric-wide strike count, so the two stay
+     * in step and are cleared together by _cancelResync().
+     *
+     * @param {ProtocolAdapter} Adapter
+     */
+    _resyncEntry(Adapter) {
+        let entry = this._resyncRetries.get(Adapter.protocol);
+        if (!entry) {
+            entry = { timer: null, delay_ms: RESYNC_BASE_MS, fabric_wide_failures: 0 };
+            this._resyncRetries.set(Adapter.protocol, entry);
+        }
+        return entry;
+    }
+
+    /**
+     * Arm a full-sync retry for an adapter whose device-list call failed.
+     * Idempotent — an already-armed adapter keeps its pending timer and simply
+     * lengthens its backoff, so repeated failures can't stack timers.
+     *
+     * @param {ProtocolAdapter} Adapter
+     */
+    _scheduleResync(Adapter) {
+        const entry = this._resyncEntry(Adapter);
+        if (entry.timer) return;
+
+        log(this.App, 'INFO', 'SyncService._scheduleResync',
+            `Retrying ${Adapter.protocol} sync in ${entry.delay_ms / 1000}s`);
+
+        entry.timer = setTimeout(() => {
+            entry.timer = null;
+            // Double the backoff before re-running, so a retry that fails again
+            // waits longer; a success clears the whole entry via _cancelResync.
+            entry.delay_ms = Math.min(entry.delay_ms * 2, RESYNC_MAX_MS);
+            this.syncAdapter(Adapter).catch(error =>
+                log(this.App, 'ERROR', 'SyncService._scheduleResync',
+                    `Retry of ${Adapter.protocol} sync threw`, error));
+        }, entry.delay_ms);
+    }
+
+    /**
+     * Clear an adapter's retry state once a sync AND its verification both come
+     * back clean, so the next unrelated failure starts again at RESYNC_BASE_MS
+     * with no strikes rather than inheriting an outage that is already over.
+     *
+     * @param {ProtocolAdapter} Adapter
+     */
+    _cancelResync(Adapter) {
+        const entry = this._resyncRetries.get(Adapter.protocol);
+        if (!entry) return;
+        if (entry.timer) clearTimeout(entry.timer);
+        this._resyncRetries.delete(Adapter.protocol);
+    }
+
+    /**
+     * Drop every pending sync retry. Called on shutdown so a scheduled retry
+     * can't hold the process open or fire against a torn-down adapter.
+     */
+    stopResync() {
+        for (const entry of this._resyncRetries.values()) {
+            if (entry.timer) clearTimeout(entry.timer);
+        }
+        this._resyncRetries.clear();
     }
 
     // ========================================================================
@@ -150,6 +261,10 @@ export class SyncService {
      * the queue.  Nodes that exhaust all attempts are marked OFFLINE.
      *
      * @param {ProtocolAdapter} Adapter
+     * @returns {Promise<boolean>} false only when the whole fabric failed to
+     *   answer, which is an adapter-level fault the caller should re-sync rather
+     *   than a set of offline nodes. Per-node failures return true — they are
+     *   handled here by the retry queue.
      */
     async verifyOnlineNodes(Adapter) {
         const db_rows = await this.App.Database.all(
@@ -157,7 +272,7 @@ export class SyncService {
             [`${Adapter.Fabric.fabric_cid}.%`]
         );
 
-        if (db_rows.length === 0) return;
+        if (db_rows.length === 0) return true;
 
         log(this.App, 'INFO', 'SyncService.verifyOnlineNodes',
             `Verifying ${db_rows.length} online node(s)...`);
@@ -172,7 +287,37 @@ export class SyncService {
 
         if (failed.length === 0) {
             log(this.App, 'INFO', 'SyncService.verifyOnlineNodes', 'All nodes reachable');
-            return;
+            return true;
+        }
+
+        // Every node in the fabric failing at once is a statement about the
+        // adapter, not about the devices: a cloud API refusing calls (rate limit,
+        // outage) or a dropped link fails every ping identically, and pingNode()
+        // cannot tell "the device did not answer" from "I could not ask". Devices
+        // do not all die on the same second, so trust the likelier explanation and
+        // re-sync instead of condemning the whole fabric.
+        //
+        // Bounded on purpose. Re-syncing forever would leave a fabric that really
+        // is dead (a downed hub) reporting every device online on stale state, so
+        // after FABRIC_WIDE_MAX_RESYNCS consecutive fabric-wide failures we stop
+        // second-guessing the pings and let the nodes be marked offline normally.
+        // The count clears via _cancelResync() on the first verification that
+        // isn't fabric-wide, so only a continuing outage accumulates.
+        if (db_rows.length > 1 && failed.length === db_rows.length) {
+            const entry   = this._resyncEntry(Adapter);
+            const strikes = ++entry.fabric_wide_failures;
+
+            if (strikes <= FABRIC_WIDE_MAX_RESYNCS) {
+                log(this.App, 'WARN', 'SyncService.verifyOnlineNodes',
+                    `All ${failed.length} node(s) failed to answer on ${Adapter.protocol} — treating as an ` +
+                    `adapter-level failure, not ${failed.length} offline device(s) ` +
+                    `(attempt ${strikes}/${FABRIC_WIDE_MAX_RESYNCS})`);
+                return false;
+            }
+
+            log(this.App, 'WARN', 'SyncService.verifyOnlineNodes',
+                `${Adapter.protocol} still failing fabric-wide after ${FABRIC_WIDE_MAX_RESYNCS} re-syncs — ` +
+                `accepting the pings and marking nodes offline`);
         }
 
         // Name the nodes here rather than logging one line per failed ping: the
@@ -197,6 +342,10 @@ export class SyncService {
                 VERIFY_INTERVAL_MS
             );
         }
+
+        // Per-node failures are owned by the retry queue above, not by the
+        // caller — the sync itself succeeded.
+        return true;
     }
 
     /**
@@ -389,6 +538,9 @@ export class SyncService {
      *   - ONLINE nodes that disappear are marked OFFLINE after the loop.
      *
      * @param {ProtocolAdapter} Adapter
+     * @returns {Promise<boolean>} false if the adapter could not be read at all,
+     *   in which case no node was touched and the caller must not draw any
+     *   conclusion about node availability from the failure.
      */
     async _syncNodes(Adapter) {
         let node_list;
@@ -396,7 +548,7 @@ export class SyncService {
             node_list = await Adapter.getNodeList();
         } catch (error) {
             log(this.App, 'ERROR', 'SyncService', 'Failed to retrieve nodes from adapter', error);
-            return;
+            return false;
         }
 
         // Query DB for nodes currently ONLINE or OFFLINE for this fabric.
@@ -446,6 +598,7 @@ export class SyncService {
         log(this.App, 'INFO', 'SyncService',
             `Sync complete — ${node_list.length} node(s) synced from fabric ${Adapter.Fabric.fabric_cid}`
         );
+        return true;
     }
 
     // ========================================================================

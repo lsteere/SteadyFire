@@ -641,6 +641,18 @@ export class YoLink extends ProtocolAdapter {
     // ========================================================================
 
     async getNodeList() {
+        // Fetch the list BEFORE discarding anything. The cached registry is what
+        // pingNode() resolves a node_id through, so clearing first made a failed
+        // list call destructive: _DEVICES was left empty, every _readRawState()
+        // threw "unknown device", and pingNode() reported false for the entire
+        // fabric — indistinguishable from every device being unreachable. One
+        // rate-limited call ("010301 Access denied due to limits reached") then
+        // marked all 25 devices offline. A list call that throws must leave the
+        // adapter exactly as it found it, so the previous registry stays usable
+        // until a later attempt succeeds.
+        const list    = await this._api('Home.getDeviceList');
+        const devices = list?.devices ?? [];
+
         this._SYNC_CACHE.clear();
         this._DEVICES.clear();
         this._LAST_VALUES.clear();
@@ -658,9 +670,6 @@ export class YoLink extends ProtocolAdapter {
         } catch (err) {
             log(this.app, 'WARN', 'YoLink.getNodeList', `Preload of last RSSI failed: ${err.message}`);
         }
-
-        const list    = await this._api('Home.getDeviceList');
-        const devices = list?.devices ?? [];
 
         const node_list = [];
         for (const d of devices) {

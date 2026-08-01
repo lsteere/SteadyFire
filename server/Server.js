@@ -644,6 +644,7 @@ class AutoServer {
         this.Timer?.shutdown();
         this.SyncService?.stopVerification();
         this.SyncService?.stopOfflineRecheck();
+        this.SyncService?.stopResync();
 
         this._releaseInstanceLock();
 
