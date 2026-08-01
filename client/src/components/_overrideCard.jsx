@@ -198,7 +198,7 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
                     and is cancelled. */}
                 {manualHold && (
                     <div className="drawer-item drawer-item--spread">
-                        <span className="font-md ws-normal">{t('home.manual_hold', {
+                        <span className="font-md">{t('home.manual_hold', {
                             state: manualHold.held_state,
                             time:  formatElapsedSince(manualHold.held_since),
                         })}</span>
@@ -211,7 +211,7 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
                 )}
                 {overrideTimer && (
                     <div className="drawer-item drawer-item--spread">
-                        <span className="font-md ws-normal">{t('home.override_holding', {
+                        <span className="font-md">{t('home.override_holding', {
                             action: overrideTimer.action,
                             time:   formatCountdown(overrideTimer.fire_at, t),
                         })}</span>
@@ -241,7 +241,7 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
                         <div className="drawer-item drawer-item--spread" onClick={() => setIndicatorSheetOpen(true)}>
                             <span className="dim shrink-0">{t('detail.hold_indicator')}</span>
                             <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
-                                <span className="font-md" style={{ whiteSpace: 'normal', textAlign: 'right', wordBreak: 'break-word', minWidth: 0 }}>{indicatorLabel}</span>
+                                <span className="font-md" style={{ textAlign: 'right', wordBreak: 'break-word', minWidth: 0 }}>{indicatorLabel}</span>
                                 <span style={{ flexShrink: 0, display: 'inline-flex' }}><ForwardIcon /></span>
                             </span>
                         </div>

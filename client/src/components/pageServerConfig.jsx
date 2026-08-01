@@ -155,7 +155,7 @@ function InlineTestError({ msg }) {
 function FieldInfo({ labelKey, descKey, className = 'dim font-sm' }) {
     const { t } = useT();
     return (
-        <span className={className} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)', whiteSpace: 'normal' }}>
+        <span className={className} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
             {t(labelKey)}
             <HelpButton title={t(labelKey)}>
                 <HelpBody lead={t(descKey)} />
@@ -902,7 +902,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 {sysInfo.appVersion && (
                     <div className="card">
                         <div className="drawer-section-title font-lg dim">{t('matter.system_section')}</div>
-                        <div className="drawer-item drawer-item--wrap drawer-item--stack">
+                        <div className="drawer-item drawer-item--stack">
                             <span className="font-md row wrap">
                                 {t('matter.version_line', { app: sysInfo.appVersion, schema: sysInfo.schemaVersion })}
                                 {sysInfo.updateAvailable && <UpdateBadge version={sysInfo.latestVersion} />}
@@ -926,6 +926,49 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                             </span>
                         </div>
                     </div>
+                )}
+
+                {/* ── Power ────────────────────────────────────────────────── */}
+                {/* Directly under System: both are about this machine rather than
+                    about configuring anything, so they read as a pair. Collapsed
+                    like the rest, so a shutdown button is never one stray tap
+                    away — it takes opening the card first, and then the confirm. */}
+                {POWER_ACTIONS.some(p => canRun(user, p.command)) && (
+                <CollapseCard title={t('serverconfig.power')} persistKey="serverconfig.power">
+
+                    <div className="drawer-item font-md dim">
+                        {t('serverconfig.power_hint')}
+                    </div>
+
+                    {POWER_ACTIONS.map(spec => (
+                        <Gate key={spec.action} run={spec.command}>
+                            <div className="drawer-item drawer-item--stack">
+                                <button
+                                    className={`btn ${spec.danger ? 'btn-danger' : 'btn-secondary'} font-md py-xs px-lg`}
+                                    style={{ alignSelf: 'flex-start' }}
+                                    onClick={() => setPowerConfirm(spec)}
+                                    disabled={!!powerStatus}
+                                >
+                                    {t(spec.label)}
+                                </button>
+                                <span className="font-md dim">{t(spec.desc)}</span>
+                            </div>
+                        </Gate>
+                    ))}
+
+                    <div className="col py-md px-lg">
+                        {powerStatus && (
+                            <span className="text-warning font-md">{t(powerStatus.done)}</span>
+                        )}
+                        <SectionError msg={powerError} />
+                        {powerPermErr && (
+                            <CommandFixBox
+                                msg={t('serverconfig.power_perm_denied')}
+                                commands={[sudoSetupCmd]}
+                            />
+                        )}
+                    </div>
+                </CollapseCard>
                 )}
 
                 {/* ── Subsystem Monitor ────────────────────────────────────── */}
@@ -1069,7 +1112,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     persistKey="serverconfig.bluetooth"
                     focus={focusTokenFor('bluetooth')}
                 >
-                    <div className="drawer-item font-md ws-normal dim">
+                    <div className="drawer-item font-md dim">
                         {t('serverconfig.bt_hint')}
                     </div>
 
@@ -1391,7 +1434,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 {/* ── Home Location ────────────────────────────────────────── */}
                 <CollapseCard title={t('serverconfig.home_location')} persistKey="serverconfig.location">
 
-                    <div className="drawer-item font-md ws-normal dim">
+                    <div className="drawer-item font-md dim">
                         {t('serverconfig.location_hint')}
                     </div>
 
@@ -1424,7 +1467,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                 <button
                                     key={i}
                                     className="btn btn-secondary"
-                                    style={{ textAlign: 'left', whiteSpace: 'normal', justifyContent: 'flex-start' }}
+                                    style={{ textAlign: 'left', justifyContent: 'flex-start' }}
                                     onClick={() => handlePickCity(r)}
                                 >
                                     {r.label}
@@ -1476,7 +1519,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     which is not a question a latitude can answer. */}
                 <CollapseCard title={t('serverconfig.scheduling')} persistKey="serverconfig.scheduling">
 
-                    <div className="drawer-item font-md ws-normal dim">
+                    <div className="drawer-item font-md dim">
                         {t('serverconfig.scheduling_hint')}
                     </div>
 
@@ -1494,7 +1537,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 {/* ── Invites & Links ──────────────────────────────────────── */}
                 <CollapseCard title={t('serverconfig.invites')} persistKey="serverconfig.invites">
 
-                    <div className="drawer-item font-md ws-normal dim">
+                    <div className="drawer-item font-md dim">
                         {t('serverconfig.invites_hint')}
                     </div>
 
@@ -1535,7 +1578,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 {advancedDraft && (
                 <CollapseCard title={t('serverconfig.advanced')} persistKey="serverconfig.advanced">
 
-                    <div className="drawer-item font-md ws-normal dim">
+                    <div className="drawer-item font-md dim">
                         {t('serverconfig.advanced_hint')}
                     </div>
 
@@ -1561,7 +1604,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         </span>
                     </label>
                     {advancedDraft.watch_parallel && (
-                        <div className="drawer-item font-md ws-normal">
+                        <div className="drawer-item font-md">
                             <span className="fw-semibold text-warning">{t('common.warning')}</span>
                             {' '}
                             <span className="dim">{t('serverconfig.watch_execution_warning')}</span>
@@ -1652,48 +1695,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     <div className="py-md px-lg">
                         <SectionError msg={advancedError} />
                         <SaveRow dirty={advancedDirty} saving={advancedSaving} onSave={saveAdvanced} />
-                    </div>
-                </CollapseCard>
-                )}
-
-                {/* ── Power ────────────────────────────────────────────────── */}
-                {/* Last card on the page, and collapsed by default like the rest:
-                    nothing here is part of configuring anything, and the further
-                    a shutdown button is from a scrolling thumb the better. */}
-                {POWER_ACTIONS.some(p => canRun(user, p.command)) && (
-                <CollapseCard title={t('serverconfig.power')} persistKey="serverconfig.power">
-
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.power_hint')}
-                    </div>
-
-                    {POWER_ACTIONS.map(spec => (
-                        <Gate key={spec.action} run={spec.command}>
-                            <div className="drawer-item drawer-item--stack">
-                                <button
-                                    className={`btn ${spec.danger ? 'btn-danger' : 'btn-secondary'} font-md py-xs px-lg`}
-                                    style={{ alignSelf: 'flex-start' }}
-                                    onClick={() => setPowerConfirm(spec)}
-                                    disabled={!!powerStatus}
-                                >
-                                    {t(spec.label)}
-                                </button>
-                                <span className="font-md dim">{t(spec.desc)}</span>
-                            </div>
-                        </Gate>
-                    ))}
-
-                    <div className="col py-md px-lg">
-                        {powerStatus && (
-                            <span className="text-warning font-md">{t(powerStatus.done)}</span>
-                        )}
-                        <SectionError msg={powerError} />
-                        {powerPermErr && (
-                            <CommandFixBox
-                                msg={t('serverconfig.power_perm_denied')}
-                                commands={[sudoSetupCmd]}
-                            />
-                        )}
                     </div>
                 </CollapseCard>
                 )}

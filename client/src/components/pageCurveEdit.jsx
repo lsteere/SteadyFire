@@ -103,7 +103,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                     </div>
 
                     <div className="separator-line">
-                        <div className="drawer-item font-md ws-normal dim">
+                        <div className="drawer-item font-md dim">
                             {t('curveedit.hint')}
                         </div>
                         <CurveEditor

@@ -253,9 +253,10 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                 <div className="drawer-item drawer-item--stack"
                                     onClick={() => setGrantsSheetRole(r.role_name)}>
                                     <span className="dim">{t('securitypolicy.grants')}</span>
-                                    {/* .drawer-item is nowrap by default — this list is
-                                        arbitrarily long, so let it wrap. */}
-                                    <span className="font-sm" style={{ whiteSpace: 'normal', overflowWrap: 'break-word', minWidth: 0, width: '100%' }}>
+                                    {/* width:100% so this fills the stacked row rather
+                                        than sizing to its content — the grant list is
+                                        arbitrarily long. */}
+                                    <span className="font-sm" style={{ overflowWrap: 'break-word', minWidth: 0, width: '100%' }}>
                                         {(grants[r.role_name] ?? []).length
                                             ? [...(grants[r.role_name] ?? [])].sort().join(', ')
                                             : t('securitypolicy.no_grants')}
@@ -280,7 +281,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                                     {i > 0 && <div className="drawer-divider" />}
                                     <div className="drawer-item drawer-item--spread"
                                         onClick={() => setCapSheetCommand(command)}>
-                                        <div style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'break-word' }}>
+                                        <div style={{ minWidth: 0, overflowWrap: 'break-word' }}>
                                             <div className="name">{command}</div>
                                             {!knownSet.has(command) && (
                                                 <div className="font-sm text-warning">

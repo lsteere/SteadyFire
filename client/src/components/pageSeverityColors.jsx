@@ -90,7 +90,7 @@ export default function SeverityColorsPage({ open, onClose, showToast }) {
     return (
         <Page open={open} title={t('severitycolors.title')} onClose={onClose}>
             <main>
-                <div className="drawer-item font-md ws-normal dim">
+                <div className="drawer-item font-md dim">
                     {t('severitycolors.hint')}
                 </div>
 

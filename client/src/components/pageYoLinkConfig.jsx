@@ -194,7 +194,7 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
                         </span>
                     </label>
 
-                    <div className="drawer-item font-md ws-normal dim">
+                    <div className="drawer-item font-md dim">
                         {t('yolink.enable_hint')}
                     </div>
                 </div>
@@ -248,7 +248,7 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
                         )}
                     </div>
 
-                    <div className="drawer-item font-md ws-normal dim">
+                    <div className="drawer-item font-md dim">
                         {t('yolink.credentials_hint')}
                     </div>
                 </div>
@@ -274,7 +274,7 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
                         </div>
                     ))}
 
-                    <div className="drawer-item font-md ws-normal dim">
+                    <div className="drawer-item font-md dim">
                         {t('yolink.endpoints_hint')}
                     </div>
                 </div>

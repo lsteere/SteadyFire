@@ -447,12 +447,11 @@
 .w-full   { width: 100%; }
 .pointer  { cursor: pointer; }
 /* Clip a too-long single-line label with an ellipsis instead of letting it run
-   past its container. Pair with .grow/.min-w-0 when the cell is a flex child;
-   .ws-normal (late overrides, near the end of the file) opts one back into
-   wrapping. */
+   past its container. Pair with .grow/.min-w-0 when the cell is a flex child.
+   This is now the ONLY way a row ends up on one line — .drawer-item wraps by
+   default — so reaching for it is an explicit "clip me", not something text
+   inherits by accident. */
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* .ws-normal lives with the late overrides near the end of this file — see the
-   note there for why it cannot be declared here. */
 
 /* ============================================================
    SPACING UTILITIES
@@ -777,7 +776,24 @@ header h1 {
     color: var(--text);
     text-align: left;
     cursor: pointer;
-    white-space: nowrap;
+    /* ★ WRAPS BY DEFAULT. This was `nowrap`, and it was the single reason text
+       ran off the right edge of a card on every page that added a row — 245
+       .drawer-item uses against 30 sites (.ws-normal, .drawer-item--wrap,
+       inline whiteSpace) whose only job was to undo it, each one added after
+       somebody spotted the overflow in a browser. A default you have to
+       remember to cancel is not a default, it is a trap with a workaround.
+       All 30 cancellations were deleted with this change; both classes that
+       existed to serve them are gone.
+
+       Wrapping only engages when a row is too wide to fit, so short nav rows
+       (label + chevron) look exactly as they did. break-word rather than
+       anywhere: it breaks a word only when the word alone cannot fit, leaving
+       ordinary prose alone.
+
+       A row that must stay on one line asks for .ellipsis, which says "clip me"
+       out loud instead of relying on an inherited default. */
+    white-space: normal;
+    overflow-wrap: break-word;
     user-select: none;
     font-size: var(--font-size-md);
     font-weight: var(--font-weight-medium);
@@ -788,11 +804,11 @@ header h1 {
 .drawer-item:hover         { background: var(--surface); }
 .drawer-item.active        { color: var(--accent); --icon-color: currentColor; }
 .drawer-item--spread       { justify-content: space-between; }
-/* .drawer-item is a single-line nav row (white-space: nowrap). This opts a row
-   back into wrapping where it's reused as a block of prose — overflow-wrap
-   also breaks unspaced tokens (version strings, shell paths) that would
-   otherwise run past the card edge on a phone. */
-.drawer-item--wrap         { white-space: normal; overflow-wrap: anywhere; }
+/* .drawer-item--wrap is GONE — it existed only to undo the nowrap default that
+   .drawer-item no longer has, and its last user did not need the harder break.
+   A row with a genuinely unbreakable token (a long shell path) can set
+   overflow-wrap: anywhere where it lives; there is no call for a class until
+   more than one place wants it. */
 /* Stacked variant — a drawer row whose content is a left-aligned column
    (label over detail) instead of a single horizontal line, with a tighter
    uniform gap. */
@@ -2438,15 +2454,14 @@ textarea:focus { border-color: var(--accent); }
 .text-success { color: var(--success); }
 .text-amber   { color: var(--palette-amber); }
 
-/* Re-enable wrapping inside a nowrap ancestor — the prose block reused inside a
-   single-line row (.drawer-item, .row, a card header).
-   ★ Declared HERE, not up with the flex-child helpers where it reads like it
-   belongs. Every class that sets white-space: nowrap is a single class selector
-   too, so specificity is a tie and SOURCE ORDER decides. Declared early, this
-   lost to .drawer-item silently — the markup said "wrap" and roughly fifteen
-   config-page hints ran off the right edge anyway, with nothing to grep for. A
-   utility whose whole job is to override a component class has to outlive it. */
-.ws-normal    { white-space: normal; }
+/* .ws-normal is GONE. It existed to cancel .drawer-item's nowrap default from
+   22 call sites; the default now wraps, so every one of those cancellations was
+   a no-op sitting in the markup implying a problem that no longer exists. The
+   only remaining nowrap in this file is .ellipsis (which asks to be clipped),
+   .drawer-toggle and .mode-btn — all narrow enough that nothing has needed to
+   opt out of them. If something ever does, declare the override LATE like this
+   one was: specificity between two single-class selectors is a tie, so source
+   order decides, and an override placed early loses silently. */
 
 /* ── Member-count badge on a group-of-services card icon ── */
 /* Inline amber count pill shown after a name (todo cards, location cards). */

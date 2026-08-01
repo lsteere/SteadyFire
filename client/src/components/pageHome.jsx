@@ -104,7 +104,7 @@ function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
                     return (
                     <div key={n.log_id} className="drawer-item drawer-item--spread">
                         <div
-                            style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere', cursor: canOpen ? 'pointer' : 'default' }}
+                            style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflowWrap: 'anywhere', cursor: canOpen ? 'pointer' : 'default' }}
                             role={canOpen ? 'button' : undefined}
                             tabIndex={canOpen ? 0 : undefined}
                             title={canOpen ? t('home.notification_open') : undefined}

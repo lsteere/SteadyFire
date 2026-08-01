@@ -300,7 +300,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                     {commonCids.length > 0 && (
                         <CollapseCard title={t('devicecatalog.common_clusters')}
                             persistKey={`devcat.${activeProtocol}.common`}>
-                            <div className="drawer-item"><span className="dim font-sm ws-normal">
+                            <div className="drawer-item"><span className="dim font-sm">
                                 {t('devicecatalog.common_clusters_hint')}
                             </span></div>
                             {commonCids.map(cid => (
@@ -383,7 +383,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                             <div className="drawer-divider" />
                                             <div className="drawer-item drawer-item--stack">
                                                 <span className="name font-md">{t('devicecatalog.attributes')}</span>
-                                                <span className="dim font-sm ws-normal">{t('devicecatalog.telemetry_hint')}</span>
+                                                <span className="dim font-sm">{t('devicecatalog.telemetry_hint')}</span>
                                             </div>
                                             {clusters.map(cid => (
                                                 <ClusterSection key={cid} protocol={ty.protocol} cid={cid}
@@ -394,7 +394,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                         {/* Point at the pinned card when some (or all) of this
                                             type's attributes live under a common cluster. */}
                                         {hasCommon && (
-                                            <div className="drawer-item"><span className="dim font-sm ws-normal">
+                                            <div className="drawer-item"><span className="dim font-sm">
                                                 {t('devicecatalog.see_common_clusters')}
                                             </span></div>
                                         )}

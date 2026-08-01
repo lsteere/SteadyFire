@@ -315,7 +315,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                         </span>
                     </label>
 
-                    <div className="drawer-item font-md ws-normal dim">
+                    <div className="drawer-item font-md dim">
                         {t('matter.enable_hint')}
                     </div>
 
@@ -327,7 +327,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                 </div>
 
                 {!savedMatterEnabled && (
-                    <div className="card font-md ws-normal dim py-md px-lg">
+                    <div className="card font-md dim py-md px-lg">
                         {t('matter.disabled_notice')}
                     </div>
                 )}
@@ -347,7 +347,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                             value={matterDraft.matterServerUrl ?? ''}
                             onChange={e => setMatterDraft(prev => ({ ...prev, matterServerUrl: e.target.value }))}
                         />
-                        <span className="font-md ws-normal dim">
+                        <span className="font-md dim">
                             {t('matter.server_url_hint')}
                         </span>
                     </div>
@@ -398,7 +398,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                                     {envFlags.wifi_credentials_set ? t('matter.change') : t('matter.set')}
                                 </button>
                             </div>
-                            <span className="font-md ws-normal dim">
+                            <span className="font-md dim">
                                 {t('matter.wifi_hint')}
                             </span>
                         </div>
@@ -524,7 +524,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                             </div>
                         )}
 
-                        <span className="font-md ws-normal dim">
+                        <span className="font-md dim">
                             {t('matter.thread_hint')}
                         </span>
                     </div>
