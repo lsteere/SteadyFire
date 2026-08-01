@@ -28,11 +28,25 @@
 //                  from DeviceService indexes.
 //
 // Availability:
-//   _handleNodeOffline()  — marks node OFFLINE, flags dependent records.
+//   _enqueueVerification() — THE way a node is suspected of being gone. Probes
+//                            it VERIFY_MAX_ATTEMPTS times before anyone says so.
+//   _handleNodeOffline()  — marks node OFFLINE, flags dependent records. Called
+//                           only once the probes have actually failed.
 //   _handleNodeRestored() — clears broken flags, marks node ONLINE.
 //   recheckOfflineNodes() — periodic re-ping of OFFLINE nodes; restores any
 //                           that answer. Without it, offline is permanent for
 //                           any protocol that doesn't push a status event.
+//
+// ★ Two rules this file exists to keep, both learned the hard way:
+//   1. Not being able to reach a node is not evidence about the node. An
+//      adapter that cannot answer, and one that has not answered YET, are both
+//      statements about the adapter — route them through the verification
+//      queue, never straight to OFFLINE.
+//   2. The index and the node table must never disagree about status. The
+//      device list reads the index; the offline ack, the re-check and the
+//      inventory read the table. When they diverge the product contradicts
+//      itself and no repair path can see it. _reconcileIndexStatus() asserts it
+//      after every full sync.
 //
 // Domain objects (Fabric, Node, Endpoint) are pure data — they handle only
 // their own database persistence. All traversal logic and logging live here.
@@ -118,7 +132,31 @@ export class SyncService {
         // Maps node_id (number) → currently-running sync promise. The next call
         // chains onto the existing promise via .then() so syncs on the same
         // node serialize while different nodes proceed in parallel.
+        //
+        // ★ The full sync must take this lock too. It used to call _syncNode()
+        // directly, so the boot loop and an event-driven syncNodeById() could
+        // run on the SAME node at once — see _lastApplied below for what that
+        // cost.
         this._syncLocks = new Map();
+
+        // Maps node_cid → the fetch timestamp of the newest node data already
+        // applied to that node. A full sync reads the whole node list ONCE and
+        // then spends ~20s applying it one node at a time; a node_updated event
+        // arriving mid-loop carries strictly fresher data. Without this, the
+        // loop's stale snapshot lands last and wins.
+        //
+        // That is not hypothetical. Under systemd the server starts while
+        // matterjs-server is still interviewing its nodes, so the boot list says
+        // available:false for nodes that simply have not been reached yet. The
+        // thermostat was read as unavailable at T+0.0s, reported itself
+        // available at T+1.9s (restoring the DB row to ONLINE), and then the
+        // still-running loop re-indexed it from the T+0.0s snapshot as OFFLINE.
+        // Database ONLINE, index OFFLINE — and nothing could ever repair it,
+        // because recheckOfflineNodes() looks for status = 2 in the DATABASE.
+        // The card read offline forever while Ack, reading the DB, correctly
+        // answered "this node is online, nothing to acknowledge" and did
+        // nothing. Stale data must never overwrite fresh.
+        this._lastApplied = new Map();
     }
 
     // ========================================================================
@@ -339,13 +377,41 @@ export class SyncService {
             `${failed.length} node(s) did not respond — will retry up to ${VERIFY_MAX_ATTEMPTS - 1} more time(s) ` +
             `every ${VERIFY_INTERVAL_MS / 1000}s: ${failed.map(r => r.node_cid).join(', ')}`);
 
+        // attempts: 1 — the ping above was this node's first attempt.
         for (const row of failed) {
-            this._pendingVerification.set(row.node_cid, {
-                node_id:  row.node_id,
-                Adapter,
-                attempts: 1,  // first attempt already done above
-            });
+            this._enqueueVerification(row.node_cid, row.node_id, Adapter, 1);
         }
+
+        // Per-node failures are owned by the retry queue above, not by the
+        // caller — the sync itself succeeded.
+        return true;
+    }
+
+    /**
+     * Put a node on the verification queue: probe it up to VERIFY_MAX_ATTEMPTS
+     * times, VERIFY_INTERVAL_MS apart, and only mark it offline if every probe
+     * fails. THE single way a node is given the benefit of the doubt, used by
+     * both callers that can suspect a node is gone:
+     *
+     *   verifyOnlineNodes()  — a post-sync ping came back silent
+     *   _syncNode()          — the adapter's node list said "not available"
+     *
+     * The second used to skip the queue and mark the node offline immediately,
+     * which is why a device that was merely not-yet-interviewed at boot got a
+     * "Critical Device Offline" alert instead of a second look.
+     *
+     * A node already queued keeps its existing attempt count — re-queuing it
+     * would restart the count and it could never reach the limit.
+     *
+     * @param {string}          node_cid
+     * @param {number}          node_id
+     * @param {ProtocolAdapter} Adapter
+     * @param {number}          attempts  - probes already spent on this node
+     */
+    _enqueueVerification(node_cid, node_id, Adapter, attempts = 0) {
+        if (this._pendingVerification.has(node_cid)) return;
+
+        this._pendingVerification.set(node_cid, { node_id, Adapter, attempts });
 
         // Start the retry timer only if it isn't already running.
         if (!this._verificationTimer) {
@@ -354,10 +420,6 @@ export class SyncService {
                 VERIFY_INTERVAL_MS
             );
         }
-
-        // Per-node failures are owned by the retry queue above, not by the
-        // caller — the sync itself succeeded.
-        return true;
     }
 
     /**
@@ -382,6 +444,20 @@ export class SyncService {
                 log(this.App, 'INFO', 'SyncService._runVerificationPass',
                     `Node responded on attempt ${entry.attempts}: ${node_cid}`);
                 this._pendingVerification.delete(node_cid);
+
+                // The node answered, so whatever the adapter told us when it was
+                // queued is now known to be wrong — re-read it. A node queued
+                // straight off the node list was indexed from the adapter's
+                // CACHED topology, and its live values were never read. Matter
+                // usually pushes node_updated and beats us to this; YoLink has
+                // no equivalent, and relying on an event only some protocols
+                // send is what made offline permanent once before.
+                try {
+                    await this.syncNodeById(entry.Adapter, entry.node_id);
+                } catch (error) {
+                    log(this.App, 'ERROR', 'SyncService._runVerificationPass',
+                        `Re-sync failed for recovered node ${node_cid}`, error);
+                }
                 continue;
             }
 
@@ -556,8 +632,13 @@ export class SyncService {
      */
     async _syncNodes(Adapter) {
         let node_list;
+        let fetched_at;
         try {
             node_list = await Adapter.getNodeList();
+            // One timestamp for the whole list, taken when the read resolved.
+            // Applying it takes far longer than reading it, so every entry below
+            // is data "as of" this instant and ages the whole time the loop runs.
+            fetched_at = Date.now();
         } catch (error) {
             log(this.App, 'ERROR', 'SyncService', 'Failed to retrieve nodes from adapter', error);
             return false;
@@ -590,8 +671,14 @@ export class SyncService {
 
             try {
                 // Cache is already primed by getNodeList() — _syncNode() can
-                // call getEndpointList/getClusterList directly
-                await this._syncNode(Adapter, Node_Info);
+                // call getEndpointList/getClusterList directly.
+                //
+                // Through the SAME per-node lock syncNodeById() uses. This loop
+                // used to call _syncNode() directly, which meant a node_updated
+                // event arriving mid-loop ran a second, concurrent sync on the
+                // same node and the two interleaved their index writes.
+                await this._withNodeLock(Node_Info.node_id,
+                    () => this._syncNode(Adapter, Node_Info, fetched_at));
             } catch (error) {
                 log(this.App, 'ERROR', 'SyncService', `Failed to sync node ${Node_Info.node_id}`, error);
             }
@@ -607,10 +694,58 @@ export class SyncService {
             }
         }
 
+        await this._reconcileIndexStatus(Adapter);
+
         log(this.App, 'INFO', 'SyncService',
             `Sync complete — ${node_list.length} node(s) synced from fabric ${Adapter.Fabric.fabric_cid}`
         );
         return true;
+    }
+
+    /**
+     * Make the in-memory index agree with the database about who is online.
+     *
+     * The device list answers `status` from the INDEX
+     * (Device.buildDeviceList → DeviceService.getNode), while the offline ack,
+     * the offline re-check and the Monitor inventory all read the node TABLE.
+     * When those two disagree the product contradicts itself in a way no user
+     * can act on and no repair path can see: the card reads Offline, Ack reads
+     * the row, finds it online, and returns ok:false without a word.
+     *
+     * The write ordering that caused it is fixed above (one lock, newest data
+     * wins). This is the assertion that it stayed fixed — it repairs rather
+     * than throws, because a wrong card is worse than a stale one, but it logs
+     * WARN so the next divergence is found by reading the log instead of by
+     * noticing a thermostat that has been dark for a week.
+     *
+     * @param {ProtocolAdapter} Adapter
+     */
+    async _reconcileIndexStatus(Adapter) {
+        const rows = await this.App.Database.all(
+            `SELECT node_cid, status FROM node WHERE node_cid LIKE ? AND status IN (1, 2)`,
+            [`${Adapter.Fabric.fabric_cid}.%`]
+        );
+
+        const repaired = [];
+        for (const row of rows) {
+            const Node = this.App.DeviceService.getNode(row.node_cid);
+            // Absent from the index reads as offline downstream (`node?.status ?? 2`),
+            // so it is a disagreement too whenever the row says online.
+            if (!Node) {
+                if (row.status === 1) repaired.push(`${row.node_cid} (missing from index)`);
+                continue;
+            }
+            if (Node.status !== row.status) {
+                repaired.push(`${row.node_cid} (index ${Node.status} → db ${row.status})`);
+                Node.status = row.status;
+            }
+        }
+
+        if (repaired.length > 0) {
+            log(this.App, 'WARN', 'SyncService._reconcileIndexStatus',
+                `Index disagreed with the database about ${repaired.length} node(s) — repaired: ${repaired.join(', ')}`);
+            this.App.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
+        }
     }
 
     // ========================================================================
@@ -631,11 +766,10 @@ export class SyncService {
      * @param {number}          node_id  - Raw protocol node ID
      */
     async syncNodeById(Adapter, node_id) {
-        // Chain onto any sync already running for this node. See _syncLocks
-        // comment in the constructor for the rationale.
-        const previous = this._syncLocks.get(node_id) ?? Promise.resolve();
-        const next = previous.then(async () => {
+        return this._withNodeLock(node_id, async () => {
             const node_info = await Adapter.getNodeInfo(node_id);
+            // Stamp AFTER the read resolves: this is when the data is true as-of.
+            const fetched_at = Date.now();
 
             if (!node_info) {
                 log(this.App, 'WARN', 'SyncService.syncNodeById', `Node ${node_id} not found on adapter`);
@@ -643,21 +777,39 @@ export class SyncService {
             }
 
             try {
-                await this._syncNode(Adapter, node_info);
+                await this._syncNode(Adapter, node_info, fetched_at);
             } catch (error) {
                 log(this.App, 'ERROR', 'SyncService.syncNodeById', `Failed to sync node ${node_id}`, error);
             }
         });
+    }
+
+    /**
+     * Run `work` with exclusive access to one node's sync, chaining onto any
+     * sync already running for it. THE one place that serialization is
+     * expressed — both the full sync and the event-driven single-node sync go
+     * through here, because a lock only one of two callers takes is not a lock.
+     *
+     * @param {number}   node_id
+     * @param {Function} work     - async thunk; its rejection is the caller's
+     * @returns {Promise} settles when this node's turn has run
+     */
+    _withNodeLock(node_id, work) {
+        // Swallow the PREVIOUS run's failure before chaining: a rejected tail
+        // would otherwise skip every sync queued behind it. Each run reports its
+        // own errors; none of them are this run's problem.
+        const previous = this._syncLocks.get(node_id) ?? Promise.resolve();
+        const next     = previous.catch(() => {}).then(work);
 
         // Store the new tail of the chain. Clean up when it settles so the Map
         // doesn't grow unbounded — only the currently-pending sync (if any)
-        // stays referenced. Use .finally with identity check so a stale entry
-        // isn't deleted out from under a freshly-queued follow-up.
+        // stays referenced. The identity check keeps a stale entry from being
+        // deleted out from under a freshly-queued follow-up.
         this._syncLocks.set(node_id, next);
-        // Clean up when the chain settles. Use then(cleanup, cleanup) rather than
-        // finally() so a rejection on `next` is consumed on this branch —
-        // finally() re-throws, which would surface as an unhandled rejection on
-        // this orphaned branch (the returned `next` is awaited/caught separately).
+        // Use then(cleanup, cleanup) rather than finally() so a rejection on
+        // `next` is consumed on this branch — finally() re-throws, which would
+        // surface as an unhandled rejection on this orphaned branch (the
+        // returned `next` is awaited/caught separately).
         const cleanup = () => {
             if (this._syncLocks.get(node_id) === next) {
                 this._syncLocks.delete(node_id);
@@ -675,16 +827,30 @@ export class SyncService {
      * For incremental sync, stale index entries for this node are removed
      * before re-indexing so they don't linger if endpoints changed.
      *
-     * If the adapter reports the node as not available, _handleNodeOffline() is
-     * called and the method returns early — nothing is indexed for an offline node.
-     * If the node was OFFLINE and is now available, _handleNodeRestored() clears
-     * broken flags before the sync proceeds.
+     * If the adapter reports the node as not available, the node is handed to
+     * the verification queue rather than declared offline on the spot, and the
+     * method returns early. If the node was OFFLINE and is now available,
+     * _handleNodeRestored() clears broken flags before the sync proceeds.
      *
      * @param {ProtocolAdapter} Adapter
-     * @param {object}          Node_Info  - Clean node info from ProtocolAdapter
+     * @param {object}          Node_Info   - Clean node info from ProtocolAdapter
+     * @param {number}          fetched_at  - When Node_Info was read from the
+     *   adapter. Data older than what has already been applied is discarded.
      */
-    async _syncNode(Adapter, Node_Info) {
+    async _syncNode(Adapter, Node_Info, fetched_at = Date.now()) {
         const Node = NodeDef.fromProtocolData(Node_Info);
+
+        // Never let older data overwrite newer. The full sync applies a list it
+        // read up to ~20s ago, one node at a time; anything that arrived in the
+        // meantime — a node_updated event, a re-check restore — is fresher by
+        // definition and must stand. See _lastApplied in the constructor.
+        const applied_at = this._lastApplied.get(Node.node_cid) ?? 0;
+        if (fetched_at < applied_at) {
+            log(this.App, 'DEBUG', 'SyncService._syncNode',
+                `Discarding stale read for ${Node.node_cid} (${applied_at - fetched_at}ms older than what is applied)`);
+            return;
+        }
+        this._lastApplied.set(Node.node_cid, fetched_at);
 
         // null/undefined means the adapter didn't report availability — assume online.
         const node_available = Node_Info.available == null ? true : !!Node_Info.available;
@@ -695,7 +861,8 @@ export class SyncService {
         );
         const current_status = existing_row?.status;
 
-        // If the adapter says the node is not reachable, mark it offline.
+        // If the adapter says the node is not reachable, hand it to the
+        // verification queue — do NOT conclude offline here.
         // Still index its full structure: adapters serve a node's last-known
         // topology and attribute values from their sync cache even when the
         // node is unreachable (matter.js persists the attribute cache; YoLink
@@ -704,11 +871,32 @@ export class SyncService {
         // watches — its values are just stale/absent until it returns. Fall
         // back to the DB endpoint rows when the adapter has nothing cached.
         if (!node_available) {
+            // "The adapter has not reached this node" is not "the device is
+            // down" — the same distinction pingNode() cannot make, one level up.
+            // At boot it is usually the former: systemd starts this server while
+            // matterjs-server is still interviewing its fabric, so the node list
+            // reports available:false for devices that answer seconds later. Ask
+            // the device itself, a few times, before saying anything: that is
+            // exactly what the startup verification queue already exists to do,
+            // and its 3 × 30s covers the settle window with room to spare.
+            //
+            // The status is left ALONE meanwhile. A node that really is gone
+            // gets marked offline by _runVerificationPass() once the probes have
+            // actually failed, which is also where the offline alert belongs —
+            // firing it from here emailed "Critical Device Offline" on every
+            // boot, followed 2s later by "Device Online".
             if (current_status === 1) {
-                log(this.App, 'INFO', 'SyncService._syncNode', `Node not reachable: ${Node.node_cid}`);
-                await this._handleNodeOffline(Node.node_cid);
+                log(this.App, 'INFO', 'SyncService._syncNode',
+                    `Node not reachable in adapter list — verifying before concluding: ${Node.node_cid}`);
+                this._enqueueVerification(Node.node_cid, Node.node_id, Adapter);
             }
-            Node.status = 2;
+
+            // The index must carry whatever the DATABASE says, never a status
+            // inferred from this snapshot. Writing 2 here while the row said 1
+            // is what left the thermostat online in the DB and offline on the
+            // card, unreachable by every repair path. Default only when there is
+            // no row at all (a node seen for the first time, unreachable).
+            Node.status = current_status ?? 2;
 
             let endpoint_list = [];
             try {
@@ -866,6 +1054,14 @@ export class SyncService {
         this.App.DeviceService.removeClustersByNode(node_cid);
         this.App.DeviceService.removeEndpointsByNode(node_cid);
         this.App.DeviceService.removeNode(node_cid);
+
+        // Drop the freshness stamp with the node. A cid that comes back — the
+        // same device re-commissioned — must not be measured against the clock
+        // of the node that used to hold it, or its first sync looks stale and
+        // is discarded.
+        this._lastApplied.delete(node_cid);
+        this._pendingVerification.delete(node_cid);
+
         log(this.App, 'INFO', 'SyncService.removeNode', `Node removed from indexes: ${node_cid}`);
     }
 
