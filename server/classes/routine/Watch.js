@@ -29,6 +29,7 @@ import { log, buildCid }        from '../../../shared/Utils.js';
 import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, ENTITY } from '../../../shared/cid.js';
 import { formatDurationHMS, ORIGIN } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
+import { isScheduleSql } from '../../../shared/WatchKind.js';
 
 export class Watch {
     constructor(app) {
@@ -926,10 +927,7 @@ export class Watch {
             `SELECT w.watch_cid, w.name,
                     (SELECT COUNT(*) FROM watch_mod m2
                       WHERE m2.watch_cid = w.watch_cid AND m2.modifier = ?) AS mod_count,
-                    (SELECT COUNT(*) FROM watch_source s
-                      WHERE s.watch_cid = w.watch_cid) AS source_count,
-                    (SELECT COUNT(*) FROM watch_source s
-                      WHERE s.watch_cid = w.watch_cid AND s.fire_mode = 'schedule_do') AS clock_sources
+                    ${isScheduleSql('w')} AS is_schedule
                FROM watch w
                JOIN watch_mod m ON m.watch_cid = w.watch_cid
               WHERE m.modifier = ? AND m.ref_cid = ?
@@ -941,9 +939,11 @@ export class Watch {
             watch_cid: row.watch_cid,
             name:      row.name,
             sole:      Number(row.mod_count) === 1,
-            kind:      Number(row.source_count) > 0 &&
-                       Number(row.clock_sources) === Number(row.source_count)
-                           ? 'schedule_do' : 'watch',
+            // Asked through the shared rule rather than a COUNT comparison
+            // spelled out here. The hand-rolled version was correct, but being
+            // correct in two places is what let a third consumer never learn
+            // the rule at all — see shared/WatchKind.js.
+            kind:      Number(row.is_schedule) === 1 ? 'schedule_do' : 'watch',
         }));
     }
 

@@ -10,6 +10,7 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 import { qualifyLabel } from '../../../shared/Utils.js';
 import { parseId, nodeCidOf, isAttrSuffixOf } from '../../../shared/cid.js';
 import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from '../../../shared/Severity.js';
+import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
 
 // i18n key per node status — resolve with t() at the usage site
 // (helpers.js stays UI-framework-free, so it stores keys, not text).
@@ -138,10 +139,16 @@ export function firstServiceEpFilter(devices, node_cid) {
 // this is the client's single point of truth for the legacy single-type view —
 // 'hold' if any source holds, 'schedule_do' if all sources are clock-driven,
 // else 'change'. Mixed watches read as their dominant device behaviour.)
+//
+// The Watch-vs-Schedule half is DELEGATED to shared/WatchKind.js rather than
+// restated here. It used to be spelled out inline, and a second copy in the
+// server's SQL, which is how a third consumer came to file every schedule under
+// "Watch" — see that file's header. Deciding what the user is looking at now
+// has exactly one implementation on either side of the wire.
 export function watchFireMode(watch) {
     const sources = watch?.sources || [];
     if (sources.some(s => s.fire_mode === 'hold')) return 'hold';
-    if (sources.length > 0 && sources.every(s => s.fire_mode === 'schedule_do')) return 'schedule_do';
+    if (watchKindOf(sources) === WATCH_KIND.SCHEDULE) return SCHEDULE_FIRE_MODE;
     return 'change';
 }
 

@@ -51,17 +51,32 @@
 //
 // ─── Grouping: FUNCTION and LEVEL ───────────────────────────────────────────
 //
-// The Monitor groups by function (Watch, Routine, Alert, Mode, Device) and
-// level (the editor section the switch lives in — When, Run, Actions, Mode).
-// Both are named in the PRODUCT's words, not the schema's, because the list is
-// read by whoever has to go fix it: "Watch → When" is a place they can picture,
-// `watch_source` is not. The client maps these keys to its own i18n strings.
+// The Monitor groups by function (Watch, Schedule, Routine, Alert, Mode,
+// Device) and level (the editor section the switch lives in — When, Time-Frame,
+// Run, Actions, Mode, Allow). Both are named in the PRODUCT's words, not the
+// schema's, because the list is read by whoever has to go fix it: "Watch → When"
+// is a place they can picture, `watch_source` is not. The client maps these keys
+// to its own i18n strings.
 //
-// ⚠ `action` IS POLYMORPHIC and is the reason `function` and `level` are
-// functions rather than constants. One table holds a watch's Run list, a watch
-// SOURCE's per-row Run override, and a mode's On Select / On Deselect list; the
-// owner cid's prefix and `on_event` are what tell them apart. Declare it as a
-// flat table→group mapping and a mode's runs file themselves under "Watch".
+// ⚠⚠ NO TABLE HERE MAPS CLEANLY TO ONE GROUP, and every attempt to pretend
+// otherwise has produced the same bug. Three separate things are going on:
+//
+//   1. WATCH vs SCHEDULE. `watch`, `watch_source`, `watch_mod` and `action` all
+//      hold BOTH. A record whose sources all fire on the clock is a Schedule —
+//      a different page, a different button, a different word — and the rule
+//      that decides lives in shared/WatchKind.js. It depends on a record's
+//      SOURCES, so no single row can answer it; that is what _buildContext is
+//      for. Hardcode FUNCTION.WATCH on these tables and every schedule in the
+//      system files itself under Watch.
+//   2. `action` IS POLYMORPHIC. One table holds a watch's Run list, a watch
+//      SOURCE's per-row Run override, and a mode's On Select / On Deselect
+//      list; the owner cid's prefix and `on_event` tell them apart.
+//   3. `watch_mod` holds TWO MODIFIER KINDS — the mode modifier and the
+//      Allow-schedule modifier. Calling an Allow schedule a "Mode" is the same
+//      error as (1), one level down.
+//
+// Which is why `function` and `level` are functions of (row, ctx), not
+// constants: on these tables a constant is always a guess.
 //
 // ─── The counting rule ──────────────────────────────────────────────────────
 //
@@ -78,6 +93,7 @@
 
 import { log } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { isScheduleSql } from '../../../shared/WatchKind.js';
 
 // ============================================================================
 // FUNCTION + LEVEL VOCABULARY
@@ -86,29 +102,30 @@ import { ENTITY } from '../../../shared/cid.js';
 // missing translation rather than a silently mis-filed group.
 
 export const FUNCTION = Object.freeze({
-    WATCH:   'watch',
-    ROUTINE: 'routine',
-    ALERT:   'alert',
-    MODE:    'mode',
-    DEVICE:  'device',
+    WATCH:    'watch',
+    // ★ A Do Schedule is NOT a Watch, however much the `watch` table says
+    // otherwise. They share storage; the user has never seen them share a page,
+    // a button or a name. Filing one under the other is the single most
+    // repeated mistake in this area — see shared/WatchKind.js, which owns the
+    // rule that tells them apart, and which every entry below asks rather than
+    // guessing.
+    SCHEDULE: 'schedule',
+    ROUTINE:  'routine',
+    ALERT:    'alert',
+    MODE:     'mode',
+    DEVICE:   'device',
 });
 
 export const LEVEL = Object.freeze({
     RECORD:      'record',        // the thing itself
     WHEN:        'when',          // Watch → When
-    RUN:         'run',           // Watch → Run
-    MODE:        'mode',          // Watch → the mode modifier
+    TIME_FRAME:  'time_frame',    // Schedule → Time-Frame (the Do grid's rows)
+    RUN:         'run',           // Watch / Schedule → Run
+    MODE:        'mode',          // the mode modifier
+    ALLOW:       'allow',         // the Allow-schedule modifier
     ACTIONS:     'actions',       // Routine / Alert → Actions
     ON_SELECT:   'on_select',     // Mode → On Select
     ON_DESELECT: 'on_deselect',   // Mode → On Deselect
-});
-
-// An `action` row's owner prefix → the function it belongs to. The table alone
-// cannot say; see the polymorphism note in the header.
-const _ACTION_OWNER_FUNCTION = Object.freeze({
-    [ENTITY.WATCH]:        FUNCTION.WATCH,
-    [ENTITY.WATCH_SOURCE]: FUNCTION.WATCH,
-    [ENTITY.MODE]:         FUNCTION.MODE,
 });
 
 // ============================================================================
@@ -128,22 +145,28 @@ const _ACTION_OWNER_FUNCTION = Object.freeze({
 //                Omit for a top-level record.
 
 export const DISABLEABLE = Object.freeze([
-    // ── Watch ───────────────────────────────────────────────────────────────
+    // ── Watch / Schedule ────────────────────────────────────────────────────
+    // Every entry in this block resolves its function through ctx.isSchedule,
+    // never to a constant. These four tables hold BOTH kinds of record.
     {
         table:     'watch',
         column:    'enabled',
         id_column: 'watch_cid',
-        function:  FUNCTION.WATCH,
+        function:  (row, ctx) => ctx.fnForWatch(row.id),
         level:     LEVEL.RECORD,
         owner_cid: row => row.id,
         label_sql: 't.name',
     },
     {
+        // A Watch's When row and a Schedule's Time-Frame row are the same table
+        // and, to the user, unrelated ideas: one is a device condition, the
+        // other a moment on the clock. The level has to follow the kind.
         table:     'watch_source',
         column:    'enabled',
         id_column: 'source_cid',
-        function:  FUNCTION.WATCH,
-        level:     LEVEL.WHEN,
+        function:  (row, ctx) => ctx.fnForWatch(row.owner),
+        level:     (row, ctx) => ctx.fnForWatch(row.owner) === FUNCTION.SCHEDULE
+            ? LEVEL.TIME_FRAME : LEVEL.WHEN,
         owner_cid: row => row.owner,
         label_sql: 'p.name',
         parent_join: {
@@ -153,16 +176,21 @@ export const DISABLEABLE = Object.freeze([
         owner_sql: 't.watch_cid',
     },
     {
-        // The mode modifier — new in 0029. Has no id of its own (the table is
-        // keyed by watch_cid + modifier + ref_cid), so the referenced mode cid
-        // identifies the row well enough for a list the user only reads.
+        // Modifiers — new in 0029. No id of its own (the table is keyed by
+        // watch_cid + modifier + ref_cid), so the referenced cid identifies the
+        // row well enough for a list the user only reads.
+        //
+        // `modifier` carries the level: this table holds BOTH the mode modifier
+        // and the Allow-schedule modifier, and calling an Allow schedule a
+        // "Mode" is the same class of error as calling a Schedule a Watch.
         table:     'watch_mod',
         column:    'enabled',
         id_column: 'ref_cid',
-        function:  FUNCTION.WATCH,
-        level:     LEVEL.MODE,
+        function:  (row, ctx) => ctx.fnForWatch(row.owner),
+        level:     row => row.modifier === 'schedule_allow' ? LEVEL.ALLOW : LEVEL.MODE,
         owner_cid: row => row.owner,
         label_sql: 'p.name',
+        extra_sql: 't.modifier AS modifier',
         parent_join: {
             sql:   'JOIN watch p ON p.watch_cid = t.watch_cid',
             where: 'p.enabled = 1',
@@ -243,7 +271,12 @@ export const DISABLEABLE = Object.freeze([
         table:     'action',
         column:    'enabled',
         id_column: 'action_cid',
-        function:  row => _ACTION_OWNER_FUNCTION[_prefixOf(row.owner)] ?? FUNCTION.WATCH,
+        // A run row owned by a watch belongs to whatever KIND that watch is —
+        // a Schedule's Run list is a Schedule's, not a Watch's. Only a mode's
+        // rows are a fixed function, because a mode is only ever a mode.
+        function:  (row, ctx) => _prefixOf(row.owner) === ENTITY.MODE
+            ? FUNCTION.MODE
+            : ctx.fnForWatch(ctx.watchCidOfOwner(row.owner)),
         level:     row => {
             if (_prefixOf(row.owner) !== ENTITY.MODE) return LEVEL.RUN;
             return row.on_event === 'deselect' ? LEVEL.ON_DESELECT : LEVEL.ON_SELECT;
@@ -294,6 +327,7 @@ function _prefixOf(cid) {
  */
 export async function readDisabled(App) {
     const out = [];
+    const ctx = await _buildContext(App);
 
     for (const Entry of DISABLEABLE) {
         const join   = Entry.parent_join?.sql   ?? '';
@@ -332,8 +366,8 @@ export async function readDisabled(App) {
 
         for (const row of rows) {
             out.push({
-                function: typeof Entry.function === 'function' ? Entry.function(row) : Entry.function,
-                level:    typeof Entry.level    === 'function' ? Entry.level(row)    : Entry.level,
+                function: typeof Entry.function === 'function' ? Entry.function(row, ctx) : Entry.function,
+                level:    typeof Entry.level    === 'function' ? Entry.level(row, ctx)    : Entry.level,
                 id:       row.id,
                 owner:    Entry.owner_cid(row),
                 label:    row.label ?? null,
@@ -342,6 +376,53 @@ export async function readDisabled(App) {
     }
 
     return out;
+}
+
+/**
+ * The facts every entry needs but none can answer alone, resolved in two
+ * queries rather than per row.
+ *
+ * `fnForWatch` is the whole reason this exists. Whether a record is a Watch or
+ * a Schedule depends on its SOURCES, not on the row in front of you, so an
+ * entry looking at a watch_mod row (or a run row two hops away) cannot decide
+ * it locally. Answering it once, up front, for every watch is both cheaper and
+ * the only way all four watch-family entries are guaranteed to agree — the
+ * disagreement being precisely what filed schedules under Watch.
+ */
+async function _buildContext(App) {
+    // The Watch/Schedule split, asked through the shared rule.
+    let scheduleCids = new Set();
+    try {
+        const rows = await App.Database.all(
+            `SELECT w.watch_cid, ${isScheduleSql('w')} AS is_schedule FROM watch w`);
+        scheduleCids = new Set(rows.filter(r => Number(r.is_schedule) === 1).map(r => r.watch_cid));
+    } catch (error) {
+        log(App, 'WARN', 'Disableable', `Could not classify watches: ${error.message}`);
+    }
+
+    // source_cid → watch_cid, so a run row owned by a When/Time-Frame row can
+    // be traced to the record whose kind decides its function.
+    let sourceToWatch = new Map();
+    try {
+        const rows = await App.Database.all(`SELECT source_cid, watch_cid FROM watch_source`);
+        sourceToWatch = new Map(rows.map(r => [r.source_cid, r.watch_cid]));
+    } catch (error) {
+        log(App, 'WARN', 'Disableable', `Could not map sources to watches: ${error.message}`);
+    }
+
+    return {
+        // A cid that resolves to no watch falls to WATCH — the neutral reading,
+        // and the one that matches what the record's own page would show.
+        fnForWatch: (watch_cid) =>
+            scheduleCids.has(watch_cid) ? FUNCTION.SCHEDULE : FUNCTION.WATCH,
+
+        // An owner cid is either a watch or a watch source; resolve either to
+        // the watch whose kind applies.
+        watchCidOfOwner: (owner_cid) =>
+            _prefixOf(owner_cid) === ENTITY.WATCH_SOURCE
+                ? (sourceToWatch.get(owner_cid) ?? null)
+                : owner_cid,
+    };
 }
 
 /**

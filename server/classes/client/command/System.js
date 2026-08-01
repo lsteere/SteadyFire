@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { COMMANDS } from '../../../../shared/Shared.js';
+import { cidName } from '../../../../shared/Utils.js';
 import { countDisabled, listDisabled } from '../../storage/Disableable.js';
 
 // ============================================================================
@@ -23,7 +24,7 @@ import { countDisabled, listDisabled } from '../../storage/Disableable.js';
 async function _offlineSummary(app) {
     const nodes = Object.values(app.DeviceService?.getAllNodes?.() ?? {});
     const dark  = nodes.filter(n => n.enabled !== 0 && n.status !== 1);
-    if (dark.length === 0) return { count: 0, acked: 0, cids: [] };
+    if (dark.length === 0) return { count: 0, acked: 0, items: [] };
 
     const cids  = dark.map(n => n.node_cid);
     const holes = cids.map(() => '?').join(',');
@@ -42,7 +43,21 @@ async function _offlineSummary(app) {
     const acked = rows.filter(r =>
         r.offline_since != null && r.offline_acked_since === r.offline_since).length;
 
-    return { count: dark.length, acked, cids };
+    // Named HERE, through cidName — the app's one cid→readable chokepoint, and
+    // the same call the offline ALERT uses to name the very same device.
+    //
+    // Not resolved on the client: a node cid is depth 3, and deviceFromCid()
+    // returns null below depth 4 (it is built to resolve a SERVICE), so every
+    // client-side attempt falls through to printing the raw cid. Rather than
+    // loosen a shared helper that six other callers depend on, the name is
+    // resolved where a function that already handles node cids lives. Only dark
+    // devices are named, so this costs nothing on a healthy system.
+    const items = await Promise.all(cids.map(async cid => ({
+        cid,
+        name: await cidName(app, cid),
+    })));
+
+    return { count: dark.length, acked, items };
 }
 
 export function systemHandlers(app) {

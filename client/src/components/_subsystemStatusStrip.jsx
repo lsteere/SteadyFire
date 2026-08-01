@@ -4,13 +4,19 @@
 // ============================================================================
 // _subsystemStatusStrip.jsx
 // ============================================================================
-// Live health monitor, shown on the Server Config page and — per-user, opt-in —
-// on Home. Renders a "Subsystem Monitor" section header (matching the page's
-// other headers) followed by one icon per connectivity subsystem (Network,
-// Database, Bluetooth, Matter, Thread border router, YoLink) placed directly on
-// the page — like the mode buttons — each with a small corner status pip.
-// Display order is the server's: HealthMonitor.SUBSYSTEMS is the ordered
-// registry and we render what arrives, unsorted.
+// The System Monitor, shown on the Server Config page and — per-user, opt-in —
+// on Home. Two halves under one header:
+//
+//   • the ICON ROW — one icon per connectivity subsystem (Network, Database,
+//     Bluetooth, Matter, Thread border router, YoLink), each with a corner
+//     status pip. Display order is the server's: HealthMonitor.SUBSYSTEMS is the
+//     ordered registry and we render what arrives, unsorted.
+//   • the INVENTORY — expandable counts of what is offline and what the user has
+//     switched off, each row linking to the record's own page.
+//
+// The whole is the "System Monitor"; the individual items in the icon row are
+// still subsystems, which is why only the monitor was renamed and the states
+// (situation.subsystem.*) were not — those keys are a persisted data contract.
 //
 // Identity vs state are split across two channels so neither depends on the
 // other:
@@ -44,11 +50,15 @@
 //                     nominal), so it hands the result down rather than making
 //                     this component poll for the same thing a second time.
 //                     Omitted elsewhere (Server Config), where we self-poll.
+//   inventory       — { disabled, offline } from the same response, handed down
+//                     for the same reason. Omitted where we self-poll.
+//   onOpenCid       — (cid) => void; the app's navigateToCid. Every inventory row
+//                     links to its record's OWNER page (a switched-off routine
+//                     step opens the routine), so no sub-row needs its own page.
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT }     from '../context/I18nContext.jsx';
-import { useLabel } from '../context/LabelContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon,
     BluetoothIcon, DatabaseIcon, NetworkIcon,
@@ -104,7 +114,6 @@ export default function SubsystemStatusStrip({
     inventory: providedInventory = null, onOpenCid = null,
 }) {
     const { t } = useT();
-    const label = useLabel();
     const [fetched, setFetched] = useState(null); // null = not loaded yet
     const [fetchedInv, setFetchedInv] = useState(null);
     const subsystems = provided ?? fetched;
@@ -262,12 +271,13 @@ export default function SubsystemStatusStrip({
                                 : null}
                             expanded={expanded === 'offline'}
                             onToggle={() => toggleGroup('offline')}
-                            // Names resolved through useLabel().fromCid — the app's
-                            // one cid→readable chokepoint — so an offline device
-                            // reads "Freezer (Garage)" like it does everywhere else.
-                            // A cid must never reach the screen as a name.
-                            rows={(inventory.offline.cids || []).map(cid => ({
-                                id: cid, owner: cid, label: label.fromCid(cid).qualified,
+                            // Names come from the server (cidName), because a node
+                            // cid is depth 3 and the client's deviceFromCid only
+                            // resolves from depth 4 up — every client-side attempt
+                            // printed the raw cid. A cid must never reach the
+                            // screen as a name.
+                            rows={(inventory.offline.items || []).map(it => ({
+                                id: it.cid, owner: it.cid, label: it.name,
                             }))}
                             onOpenCid={onOpenCid}
                             t={t}
