@@ -1301,10 +1301,18 @@ export class DeviceService {
             []
         );
 
-        let restored = 0;
+        let restored   = 0;
+        const unresolved = [];
         for (const row of rows) {
             const cluster_cid = this.getOnOffClusterCid(row.endpoint_cid);
-            if (!cluster_cid) continue;  // service gone or no longer on/off
+            if (!cluster_cid) {
+                // The service is gone, is no longer on/off, or its fabric is not
+                // in the index yet. Dropping it silently was indistinguishable
+                // from the user's hold never having been saved, so say it —
+                // a later sync re-runs this and will pick it up if it resolves.
+                unresolved.push(row.endpoint_cid);
+                continue;
+            }
             this.OVERRIDE_HELD[cluster_cid] = {
                 held_state: row.override_held_state,
                 held_since: row.override_held_since,
@@ -1312,7 +1320,16 @@ export class DeviceService {
             restored++;
         }
 
-        log(this.app, 'INFO', 'DeviceService', `${restored} user-override hold(s) restored`);
+        if (unresolved.length) {
+            log(this.app, 'WARN', 'DeviceService',
+                `${unresolved.length} user-override hold(s) could not be resolved to an on/off ` +
+                `service — not restored: ${unresolved.join(', ')}`);
+        }
+
+        // Quiet on the common no-op: this now re-runs after every adapter sync,
+        // and an unchanging "0 restored" every time would be noise.
+        log(this.app, restored > 0 ? 'INFO' : 'DEBUG', 'DeviceService',
+            `${restored} user-override hold(s) restored`);
     }
 
     // ── Level curves (brightness by time of day) ────────────────────────────

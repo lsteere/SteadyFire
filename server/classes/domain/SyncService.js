@@ -178,6 +178,18 @@ export class SyncService {
         }
 
         this._cancelResync(Adapter);
+
+        // Re-resolve the state that is keyed to the device index, now that this
+        // fabric is actually in it. Boot restores override holds exactly once,
+        // just after the adapter block, on the assumption that connect() has
+        // already synced — an assumption that silently fails whenever the
+        // adapter isn't up yet. matterjs-server is Type=simple, so at boot
+        // systemd calls it "started" seconds before its socket accepts; the
+        // restore then ran against an index holding no Matter devices, and every
+        // hold whose on/off cluster couldn't be resolved was dropped. Tying the
+        // restore to the index being populated, rather than to boot ordering,
+        // removes the race and covers reconnects for free.
+        await this.App.DeviceService.loadOverrideHolds();
     }
 
     /**

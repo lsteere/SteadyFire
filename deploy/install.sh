@@ -179,8 +179,13 @@ fi
 
 if [ "$NO_SYSTEMD" -eq 0 ]; then
     NODE_BIN=$(command -v node)
+    # __WORKDIR__ is separate from __PREFIX__ so the same unit definition serves
+    # a released install (which runs out of the `current` symlink) and a working
+    # checkout run in place. Without it a dev box needs a second, hand-written
+    # copy of this unit, and the two drift.
     render_unit() {
         sed -e "s|__PREFIX__|$PREFIX|g" -e "s|__NODE__|$NODE_BIN|g" -e "s|__USER__|$SERVICE_USER|g" \
+            -e "s|__WORKDIR__|$PREFIX/current/server|g" \
             "$RELEASE_DIR/deploy/systemd/$1.template" > "/etc/systemd/system/$1"
     }
     render_unit rapidfyer-server.service
