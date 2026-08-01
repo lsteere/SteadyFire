@@ -27,6 +27,7 @@
 import { log, buildCid } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
+import { inheritResponse } from '../../../shared/Severity.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 
 // Matter global metadata attributes (FeatureMap, AttributeList, …) live at the
@@ -930,6 +931,14 @@ export class Device {
             protocol:            null,
             location_id:         null,
             status:              anyOnline ? 1 : 2,
+            // A container has no response of its own — nobody configures one on a
+            // group — so it INHERITS the loudest of its members, the same way a
+            // watch inherits from the devices it touches. Without this the field
+            // was simply absent and resolveResponse() fell back to the default,
+            // so a group made entirely of "Ignore" devices still went dark with a
+            // ⚠ and a level-2 edge. Matching `status` above, which is likewise a
+            // rollup of the members rather than a fact about the container.
+            importance:          inheritResponse(services.map(s => s.importance)),
             services,
         };
     }
@@ -1000,6 +1009,8 @@ export class Device {
             protocol:            null,
             location_id:         null,
             status:              anyOnline ? 1 : 2,
+            // Inherited from the members — see buildGroupDevice above.
+            importance:          inheritResponse(services.map(s => s.importance)),
             services,
         };
     }

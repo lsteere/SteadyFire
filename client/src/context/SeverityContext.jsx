@@ -32,7 +32,7 @@ import {
     rollup as rollupLevels,
     LEVEL,
 } from '../../../shared/Severity.js';
-import { recordSituations } from '../utils/helpers.js';
+import { recordSituations } from '../../../shared/Broken.js';
 import { useLabel } from './LabelContext.jsx';
 
 const SeverityContext = createContext(null);

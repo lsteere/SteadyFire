@@ -11,8 +11,17 @@
 //     Bluetooth, Matter, Thread border router, YoLink), each with a corner
 //     status pip. Display order is the server's: HealthMonitor.SUBSYSTEMS is the
 //     ordered registry and we render what arrives, unsorted.
-//   • the INVENTORY — expandable counts of what is offline and what the user has
-//     switched off, each row linking to the record's own page.
+//   • the INVENTORY — ONE expandable summary line ("Offline 3  Broken 2
+//     Disabled 7") over three sections, each row linking to the record's page.
+//
+// The three sections are the three standing conditions nobody is being alarmed
+// about: what is dark, what cannot do what it says, and what was deliberately
+// switched off. They read together and are sized against each other, which is
+// why they share one line and one expander rather than each owning a row —
+// "2 broken, 7 switched off" is the sentence, and it only exists if the numbers
+// sit side by side. All three show even at zero: a summary that changes shape as
+// counts cross zero gives the eye nothing to anchor on, and three zeros are
+// themselves worth stating.
 //
 // The whole is the "System Monitor"; the individual items in the icon row are
 // still subsystems, which is why only the monitor was renamed and the states
@@ -50,14 +59,16 @@
 //                     nominal), so it hands the result down rather than making
 //                     this component poll for the same thing a second time.
 //                     Omitted elsewhere (Server Config), where we self-poll.
-//   inventory       — { disabled, offline } from the same response, handed down
-//                     for the same reason. Omitted where we self-poll.
+//   inventory       — { offline: {count, acked}, broken: {count},
+//                     disabled: {count} } from the same response, handed down for
+//                     the same reason. Omitted where we self-poll.
 //   onOpenCid       — (cid) => void; the app's navigateToCid. Every inventory row
 //                     links to its record's OWNER page (a switched-off routine
 //                     step opens the routine), so no sub-row needs its own page.
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
+import { SITUATIONS, severityOf } from '../../../shared/Severity.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import {
@@ -124,11 +135,12 @@ export default function SubsystemStatusStrip({
     const subsystems = provided ?? fetched;
     const inventory  = providedInventory ?? fetchedInv;
 
-    // Which inventory group is expanded, and the rows fetched for it. One at a
-    // time: the detail is a per-group request, and keeping several open would
-    // mean holding several responses that each go stale on their own.
-    const [expanded, setExpanded] = useState(null);   // "function:level" | "offline"
-    const [detail,   setDetail]   = useState([]);
+    // The inventory is ONE expander over three sections, so there is one open
+    // flag and one payload rather than a request per group — opening the line
+    // needs all three sections at once, and N round trips behind one tap is the
+    // shape the single call replaced.
+    const [expanded, setExpanded] = useState(false);
+    const [detail,   setDetail]   = useState(null);   // null = not fetched yet
 
     // Alive flag so a late poll response after unmount/close can't setState.
     const aliveRef = useRef(false);
@@ -144,7 +156,7 @@ export default function SubsystemStatusStrip({
                     setFetched(res.subsystems || []);
                     // Counts ride the same response the pips do — one poll, two
                     // readings of system health.
-                    setFetchedInv({ disabled: res.disabled || [], offline: res.offline || null });
+                    setFetchedInv(res.inventory || null);
                 })
                 .catch(() => { /* keep last-known states on a transient failure */ });
         };
@@ -154,22 +166,29 @@ export default function SubsystemStatusStrip({
         return () => { aliveRef.current = false; clearInterval(id); };
     }, [open, send, provided]);
 
-    // Collapse the expanded group when the strip closes, so re-opening the page
-    // doesn't show a list fetched from a state the system has since left.
-    useEffect(() => { if (!open) { setExpanded(null); setDetail([]); } }, [open]);
+    // Collapse when the strip closes, so re-opening the page doesn't show a list
+    // fetched from a state the system has since left.
+    useEffect(() => { if (!open) { setExpanded(false); setDetail(null); } }, [open]);
 
-    // Expand a group: fetch its rows on demand. Deliberately NOT part of the
-    // 12s poll — a list of every switched-off record has no business on that
-    // loop, and it only matters while somebody is looking at it.
-    async function toggleGroup(key, fn, level) {
-        if (expanded === key) { setExpanded(null); setDetail([]); return; }
-        setExpanded(key);
-        setDetail([]);
-        if (key === 'offline') return;   // rows come from the devices list
+    // Expand: fetch all three sections on demand. Deliberately NOT part of the
+    // 12s poll — a list of every dark, broken and switched-off thing has no
+    // business on that loop, and it only matters while somebody is looking at it.
+    async function toggleInventory() {
+        if (expanded) { setExpanded(false); setDetail(null); return; }
+        setExpanded(true);
+        setDetail(null);
         try {
-            const res = await send(COMMANDS.SYSTEM_DISABLED_LIST, { function: fn, level });
-            setDetail(res.items || []);
-        } catch { setDetail([]); }
+            const res = await send(COMMANDS.SYSTEM_INVENTORY_LIST);
+            setDetail({
+                offline:  res.offline  || [],
+                broken:   res.broken   || [],
+                disabled: res.disabled || [],
+                // Taken from THIS response, not the 12s poll: the Offline heading
+                // shows it beside a row count from this same read, and sourcing
+                // the two numbers separately lets them contradict each other.
+                acked:    res.acked ?? 0,
+            });
+        } catch { setDetail({ offline: [], broken: [], disabled: [], acked: 0 }); }
     }
 
     // Screen-reader name per subsystem key, and whether it deep-links. Matter/
@@ -253,127 +272,223 @@ export default function SubsystemStatusStrip({
             </div>
 
             {/* ── Inventory ──────────────────────────────────────────────────
-                What is dark, and what the user switched off — the two standing
-                facts about this system that no other screen keeps.
+                One summary line over three sections. See the file header for why
+                the three share a line rather than owning a row each.
 
-                The offline row is UNFILTERED by acknowledgement on purpose. Home's
-                Current Issues is the alarm and goes quiet when acked; this is the
-                inventory and stays until the device actually returns. Ack-filter it
-                and it becomes a second ack. The acked SUBSET is shown instead, so a
-                benign device that is always dark can't train the eye to skip a
-                never-zero count.
-
-                Both rows disappear entirely at zero: an inventory of nothing is
-                noise, and their absence is itself the good news. */}
+                Nothing here is ack-filtered. Home's Current Issues is the ALARM
+                and goes quiet when acknowledged; this is the INVENTORY and stays
+                until the thing is actually fixed. Ack-filter it and it becomes a
+                second ack, and the two will drift. The acked SUBSET is reported
+                instead, on the Offline section heading, so a device that is
+                always dark can't train the eye to skip a never-zero count. */}
             {inventory && (
                 <div className="monitor-inventory">
-                    {inventory.offline?.count > 0 && (
-                        <InventoryGroup
-                            // Two counts on ONE line — "Devices offline 3 : Ack'd 1"
-                            // — rather than a count plus a note underneath. The
-                            // acked figure is a reading of the same number, not a
-                            // remark about it, so it belongs beside it.
-                            parts={[
-                                { label: t('monitor.offline_devices'), count: inventory.offline.count },
-                                { label: t('monitor.offline_ackd'),    count: inventory.offline.acked ?? 0 },
-                            ]}
-                            expanded={expanded === 'offline'}
-                            onToggle={() => toggleGroup('offline')}
-                            // Names come from the server (cidName), because a node
-                            // cid is depth 3 and the client's deviceFromCid only
-                            // resolves from depth 4 up — every client-side attempt
-                            // printed the raw cid. A cid must never reach the
-                            // screen as a name.
-                            //
-                            // `severity` is resolved through the shared resolver from
-                            // the importance the server shipped, so a device reads the
-                            // same level here as on its own card.
-                            rows={(inventory.offline.items || []).map(it => ({
-                                id: it.cid, owner: it.cid, label: it.name,
-                                severity: severityOfDevice({ status: 2, importance: it.importance }).level,
-                            }))}
-                            onOpenCid={onOpenCid}
-                            t={t}
-                        />
-                    )}
+                    <button
+                        type="button"
+                        className="monitor-inventory-row"
+                        aria-expanded={expanded}
+                        onClick={toggleInventory}
+                    >
+                        <span className="monitor-inventory-caret" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+                        {/* ONE line, all three readings — this is the summary, and
+                            a summary that wraps into a list is just the list. They
+                            are separated by the LARGE gap rather than by stacking:
+                            at gap-md the three ran together into a single string of
+                            words and numbers on a wide screen. Each number stays
+                            glued to its own label and is never pushed to a far right
+                            edge — the number belongs next to the thing it counts.
 
-                    {(inventory.disabled || []).map(({ function: fn, level, count }) => {
-                        const key = `${fn}:${level}`;
-                        return (
-                            <InventoryGroup
-                                key={key}
-                                // Function and level are named in the PRODUCT's
-                                // words — "Watch → When", not `watch_source` —
-                                // because whoever reads this list is the person
-                                // who has to go and find the thing.
-                                parts={[{ label: `${t(`monitor.fn_${fn}`)} · ${t(`monitor.lvl_${level}`)}`, count }]}
-                                expanded={expanded === key}
-                                onToggle={() => toggleGroup(key, fn, level)}
-                                rows={detail}
-                                onOpenCid={onOpenCid}
-                                t={t}
-                            />
-                        );
-                    })}
+                            The pip is the same .count-badge the location cards use
+                            for their device counts — one visual grammar for "how
+                            many are in here" across the app. Never coloured by
+                            state: a count of switched-off things is not good or
+                            bad, it is just true.
+
+                            `wrap` is the narrow-phone escape hatch only. inline-flex
+                            defaults to nowrap, which would push the third reading
+                            off the edge rather than folding it under — and the page
+                            body must never scroll sideways. */}
+                        <span className="grow row-inline gap-lg wrap">
+                            <SummaryPart label={t('monitor.section_offline')}  count={inventory.offline?.count} />
+                            <SummaryPart label={t('monitor.section_broken')}   count={inventory.broken?.count} />
+                            <SummaryPart label={t('monitor.section_disabled')} count={inventory.disabled?.count} />
+                        </span>
+                    </button>
+
+                    {expanded && (
+                        <div className="monitor-inventory-detail">
+                            {detail === null
+                                ? <span className="dim font-sm">{t('common.loading')}</span>
+                                : <InventoryDetail
+                                      detail={detail}
+                                      severityOfDevice={severityOfDevice}
+                                      onOpenCid={onOpenCid}
+                                      t={t}
+                                  />}
+                        </div>
+                    )}
                 </div>
             )}
         </>
     );
 }
 
-// One inventory group: a count line that expands into its rows, each row a link
-// to the record's OWNER page. Sub-rows have no page of their own — a switched-off
-// routine step lives in the routine editor — so the link target is always the
-// owner cid, which is why nothing here needed a cid of its own.
-// `parts` is a list of { label, count } rendered inline, each number in the same
-// .count-badge pip the location cards use for their device counts — one visual
-// grammar for "how many are in here" across the app. Most groups pass one part;
-// the offline row passes two ("Devices offline 3 : Ack'd 1").
-function InventoryGroup({ parts, expanded, onToggle, rows, onOpenCid, t }) {
+// One labelled number on the summary line. Rendered even at zero — see the file
+// header on why the line keeps its shape.
+function SummaryPart({ label, count }) {
     return (
-        <div className="monitor-inventory-group">
-            <button
-                type="button"
-                className="monitor-inventory-row"
-                aria-expanded={expanded}
-                onClick={onToggle}
-            >
-                <span className="monitor-inventory-caret" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
-                <span className="grow row-inline gap-xs">
-                    {parts.map((part, i) => (
-                        <span key={part.label} className="row-inline gap-xs">
-                            {i > 0 && <span className="dim monitor-inventory-sep">:</span>}
-                            <span>{part.label}</span>
-                            <span className="count-badge">{part.count}</span>
-                        </span>
-                    ))}
-                </span>
-            </button>
+        <span className="row-inline gap-xs">
+            <span>{label}</span>
+            <span className="count-badge">{count ?? 0}</span>
+        </span>
+    );
+}
 
-            {expanded && (
-                <div className="monitor-inventory-detail">
-                    {rows.length === 0 && (
-                        <span className="dim font-sm">{t('common.loading')}</span>
-                    )}
-                    {rows.map((row, i) => (
-                        <button
-                            key={`${row.id}-${i}`}
-                            type="button"
-                            className="monitor-inventory-item"
-                            // Level 0 is "Ignore", whose pip token is literally
-                            // `transparent` — setting it here would paint the name
-                            // invisible. Absent attribute = the ordinary link
-                            // colour, which is what "no level applies" should look
-                            // like anyway.
-                            data-severity={row.severity ? row.severity : undefined}
-                            onClick={onOpenCid ? () => onOpenCid(row.owner) : undefined}
-                            disabled={!onOpenCid}
-                        >
-                            {row.label || row.owner}
-                        </button>
-                    ))}
+// Situation → the sub-heading that says what is wrong with a broken record. The
+// three are kept apart because they need three different fixes: re-point the
+// record, wait for a device to come back, or finish building it. Collapsing them
+// into one "broken" would hide exactly the part that tells the user what to do.
+const SITUATION_KEY = {
+    [SITUATIONS.RECORD_DANGLING]:       'monitor.why_dangling',
+    [SITUATIONS.TARGET_UNAVAILABLE]:    'monitor.why_unavailable',
+    [SITUATIONS.RECORD_NOT_CONFIGURED]: 'monitor.why_not_configured',
+};
+
+// The three sections behind the summary line.
+//
+// Broken and Disabled share ONE sub-heading grammar — "Watch · Missing device",
+// "Watch · When" — because they are the same question asked twice: which KIND of
+// record, and what about it. Both halves are named in the PRODUCT's words (never
+// `watch_source`), because whoever reads this list is the person who then has to
+// go and find the thing.
+function InventoryDetail({ detail, severityOfDevice, onOpenCid, t }) {
+    const acked = detail.acked ?? 0;
+    const sections = [
+        {
+            // Offline rows are all one kind of thing, so they carry no
+            // sub-heading. Names come from the SERVER (cidName): a node cid is
+            // depth 3 and the client's deviceFromCid only resolves from depth 4
+            // up, so every client-side attempt printed the raw cid. A cid must
+            // never reach the screen as a name.
+            key:   'offline',
+            title: t('monitor.section_offline'),
+            // The acked figure is a reading of the same number, not a remark
+            // about it, so it sits beside it on the section heading rather than
+            // crowding a fourth number onto the summary line above.
+            note:  acked > 0 ? { label: t('monitor.offline_ackd'), count: acked } : null,
+            rows:  detail.offline.map(row => ({
+                ...row,
+                group: null,
+                // Resolved through the shared resolver from the importance the
+                // server shipped as a FACT, so a device reads the same level here
+                // as it does on its own card.
+                severity: severityOfDevice({ status: 2, importance: row.importance }).level,
+            })),
+        },
+        {
+            key:   'broken',
+            title: t('monitor.section_broken'),
+            rows:  detail.broken.map(row => ({
+                ...row,
+                group: `${t(`monitor.fn_${row.function}`)} · ${t(SITUATION_KEY[row.situation] ?? 'monitor.why_dangling')}`,
+                // Resolved through the SHARED resolver from the two facts the
+                // server shipped — the situation and the response the record
+                // inherited from whatever broke it. Deliberately not
+                // levelOfResponse() directly: that happened to give the same
+                // answer, but it re-implemented the last step of severityOf() and
+                // would have silently disagreed with the cards the next time the
+                // model moved. It already had, once — see CONFIGURABLE_SITUATIONS.
+                severity: severityOf([row.situation], row.importance).level,
+            })),
+        },
+        {
+            key:   'disabled',
+            title: t('monitor.section_disabled'),
+            rows:  detail.disabled.map(row => ({
+                ...row,
+                group: `${t(`monitor.fn_${row.function}`)} · ${t(`monitor.lvl_${row.level}`)}`,
+                // Switched off is a decision, not a fault. It carries no severity
+                // and must not be coloured as one.
+                severity: 0,
+            })),
+        },
+    ].filter(section => section.rows.length > 0);
+
+    // Expanding onto an empty box says nothing. The zeros on the line above are
+    // the answer; this states it in words.
+    if (sections.length === 0) {
+        return <span className="dim font-sm">{t('monitor.all_clear')}</span>;
+    }
+
+    return sections.map(section => (
+        <InventorySection
+            key={section.key}
+            title={section.title}
+            note={section.note}
+            rows={section.rows}
+            onOpenCid={onOpenCid}
+        />
+    ));
+}
+
+// One section of the expansion, its rows gathered under sub-headings where they
+// have one. Each row links to the record's OWNER page — sub-rows have no page of
+// their own (a switched-off routine step lives in the routine editor), which is
+// why nothing in the inventory needed a cid of its own.
+function InventorySection({ title, note, rows, onOpenCid }) {
+    const groups = new Map();
+    for (const row of rows) {
+        const key = row.group ?? '';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+    }
+    // Sorted so the sub-headings hold their order between polls rather than
+    // reshuffling as rows come and go.
+    const keys = [...groups.keys()].sort();
+
+    return (
+        <div className="monitor-inventory-section">
+            <div className="monitor-inventory-head row-inline gap-xs">
+                <span>{title}</span>
+                <span className="count-badge">{rows.length}</span>
+                {note && (
+                    <>
+                        <span className="dim monitor-inventory-sep">:</span>
+                        <span className="dim">{note.label}</span>
+                        <span className="count-badge">{note.count}</span>
+                    </>
+                )}
+            </div>
+
+            {keys.map(key => (
+                <div key={key || '_'} className="monitor-inventory-block">
+                    {key && <div className="monitor-inventory-subhead">{key}</div>}
+                    {/* A column, because .monitor-inventory-item is a <button> and
+                        therefore inline-block: left to flow, several names sit
+                        side by side on a wide screen and read as one run-on line.
+                        Each row is its own line here, indented under its heading. */}
+                    <div className="monitor-inventory-group">
+                        {groups.get(key).map((row, i) => (
+                            <button
+                                key={`${row.id}-${i}`}
+                                type="button"
+                                className="monitor-inventory-item"
+                                // Level 0 is "Ignore", whose pip token is literally
+                                // `transparent` — setting it here would paint the
+                                // name invisible. Absent attribute = the ordinary
+                                // link colour, which is what "no level applies"
+                                // should look like anyway, and what every Disabled
+                                // row uses.
+                                data-severity={row.severity ? row.severity : undefined}
+                                onClick={onOpenCid ? () => onOpenCid(row.owner) : undefined}
+                                disabled={!onOpenCid}
+                            >
+                                {row.label || row.owner}
+                            </button>
+                        ))}
+                    </div>
                 </div>
-            )}
+            ))}
         </div>
     );
 }

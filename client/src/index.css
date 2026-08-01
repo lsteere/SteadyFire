@@ -1251,14 +1251,51 @@ header h1 {
    sits INSIDE a .card carrying the same tint, and two concentric rings read as
    a box in a box. The outer edge speaks for both. The one exception is a group
    or kit MEMBER — see .card-flow--member. */
-.card[data-severity="1"],
-.drawer-container--fullscreen[data-severity="1"] { border-color: var(--severity-1-pip); }
+/* ★★ ONE PLACE TURNS A LEVEL INTO A COLOUR. Everything that shows severity —
+   card edges, page edges, the ⚠ badge, reason-line marks, chips — reads
+   --severity-color and never names a --severity-N-pip itself.
 
-.card[data-severity="2"],
-.drawer-container--fullscreen[data-severity="2"] { border-color: var(--severity-2-pip); }
+   This replaced eight components each declaring their own per-level rules. That
+   arrangement needed three things right per component (compute the level, put
+   data-severity on the RIGHT element, and have a matching CSS rule for THAT
+   element), and its failure mode was silent: a badge nested inside a tinted card
+   simply kept its own hardcoded colour and disagreed with the edge two pixels
+   away. Because --severity-color INHERITS, a container now tints everything
+   inside it, including elements added later that nobody remembered to wire.
 
-.card[data-severity="3"],
-.drawer-container--fullscreen[data-severity="3"] { border-color: var(--severity-3-pip); }
+   It is the same pattern as --icon-color (see .icon): containers set the var,
+   leaves read it.
+
+   ⚠⚠ A LEAF MUST NOT CARRY ITS OWN data-severity WHEN IT MEANS THE SAME THING AS
+   ITS CONTAINER. The nearest declaration wins, so a leaf that re-declares
+   OVERRIDES the container and re-introduces exactly the disagreement this cascade
+   exists to prevent — it is no longer reading the card's level, it is publishing
+   a second opinion that merely usually agrees. That is what kept the ⚠ badge
+   amber inside a red card: the badge recomputed its own level and stamped it,
+   and the card's correct value never reached it. The badge now carries no
+   attribute at all and simply inherits.
+
+   Put data-severity ONLY on the element that OWNS the level (the card, the page,
+   a group member with its own rollup). Anything inside it follows for free.
+
+   ⚠ NEVER give a severity-bearing element a hardcoded fallback that equals a ramp
+   step. --severity-2-pip IS --palette-amber, and .broken-badge used to fall back
+   to exactly that, so an element that never received a level was pixel-identical
+   to a valid level 2 — the bug was invisible to inspection and survived several
+   rounds of "it's still wrong". Fallbacks here are `currentColor`/`transparent`:
+   plainly "unset" rather than plausibly "level 2". */
+[data-severity="1"] { --severity-color: var(--severity-1-pip); }
+[data-severity="2"] { --severity-color: var(--severity-2-pip); }
+[data-severity="3"] { --severity-color: var(--severity-3-pip); }
+
+/* Level 0 is "Ignore" and its pip is `transparent` — a real value that would
+   paint text invisible, so it must not flow into anything that colours INK.
+   Components omit the attribute below level 1 rather than relying on this, but
+   the reset makes a stray level-0 harmless instead of blanking a name. */
+[data-severity="0"] { --severity-color: currentColor; }
+
+.card[data-severity],
+.drawer-container--fullscreen[data-severity] { border-color: var(--severity-color, transparent); }
 
 
 /* Inline reason text ("No routine attached — this watch does nothing").
@@ -1268,9 +1305,15 @@ header h1 {
    grey, i.e. a problem that looked like a footnote. The level rides on the ⚠
    mark in front of it instead (--icon-color, the centralized glyph channel),
    which also pairs the level with a shape rather than colour alone. */
-.severity-text[data-severity="1"] { --icon-color: var(--severity-1-pip); }
-.severity-text[data-severity="2"] { --icon-color: var(--severity-2-pip); }
-.severity-text[data-severity="3"] { --icon-color: var(--severity-3-pip); font-weight: 600; }
+.severity-text { --icon-color: var(--severity-color, currentColor); }
+
+/* Level-3 emphasis, from whichever element OWNS the level. The descendant form
+   is what lets a reason line inside a card carry no severity attribute of its
+   own — see _reasonLine.jsx, which used to stamp one and thereby disagree with
+   the card around it. The self form covers the few .severity-text that really do
+   own their level (Home's rollup header). */
+[data-severity="3"] .severity-text,
+.severity-text[data-severity="3"] { font-weight: 600; }
 
 /* The mark itself: inline so it wraps with the sentence under a card's floated
    corner actions, sitting on the text's bottom edge rather than the baseline. */
@@ -1296,9 +1339,10 @@ header h1 {
     border: 1px solid var(--border);
     background: var(--severity-0-pip);
 }
-.severity-chip[data-severity="1"] { background: var(--severity-1-pip); border-color: var(--severity-1-pip); }
-.severity-chip[data-severity="2"] { background: var(--severity-2-pip); border-color: var(--severity-2-pip); }
-.severity-chip[data-severity="3"] { background: var(--severity-3-pip); border-color: var(--severity-3-pip); }
+.severity-chip[data-severity] {
+    background:   var(--severity-color, transparent);
+    border-color: var(--severity-color, transparent);
+}
 
 .card-body {
     display: flex;
@@ -1385,10 +1429,10 @@ header h1 {
     gap: var(--space-md) var(--space-lg);
 }
 
-/* System Monitor inventory — the expandable counts under the subsystem icons:
-   what is offline, and what the user has switched off. Placed directly on the
-   page like the icons above it, so the two read as one monitor rather than as a
-   strip plus a card. */
+/* System Monitor inventory — ONE expandable summary line under the subsystem
+   icons ("Offline 3  Broken 2  Disabled 7") over three sections. Placed directly
+   on the page like the icons above it, so the two read as one monitor rather
+   than as a strip plus a card. */
 .monitor-inventory {
     display: flex;
     flex-direction: column;
@@ -1412,13 +1456,48 @@ header h1 {
     width: 1em;
     color: var(--text-muted);
 }
-/* The count is the thing the eye comes here for, so it is the only emphasised
-   element in the row. Never coloured by state — a number of switched-off things
+/* The counts are what the eye comes here for, so they are the only emphasised
+   elements in the row. Never coloured by state — a number of switched-off things
    is not good or bad, it is just true. */
-/* The separator between the two readings on the offline row
-   ("Devices offline 3 : Ack'd 1"). */
+/* The separator before the acked reading on the Offline section heading
+   ("Offline 3 : Ack'd 1"). */
 .monitor-inventory-sep {
     margin-left: var(--space-xs);
+}
+
+/* One of the three sections inside the expansion. */
+.monitor-inventory-section + .monitor-inventory-section {
+    margin-top: var(--space-md);
+}
+.monitor-inventory-head {
+    font-weight: var(--font-weight-semibold);
+    padding-bottom: var(--space-xs);
+}
+/* "Watch · When", "Watch · Missing device" — the sub-heading that says which
+   kind of record and what about it. Quiet and small: it labels the rows beneath
+   it, and the row is the thing to read.
+
+   Indented from the section heading, and its rows indented again below it, so
+   the nesting is visible without any rules or boxes. */
+.monitor-inventory-subhead {
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    padding: var(--space-xs) 0 0 var(--space-md);
+}
+.monitor-inventory-block + .monitor-inventory-block {
+    margin-top: var(--space-xs);
+}
+
+/* ★ The rows MUST be a column. .monitor-inventory-item is a <button>, so it is
+   inline-block by default — it only ever stacked because its old parent was a
+   flex column. Left to flow, several names sit side by side on a wide screen and
+   read as one run-on line instead of a list of separate things to go and fix. */
+.monitor-inventory-group {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-xs);
+    padding-left: var(--space-lg);
 }
 .monitor-inventory-detail {
     display: flex;
@@ -1440,21 +1519,22 @@ header h1 {
     cursor: default;
 }
 
-/* Offline device names carry their own severity, from the same ramp the cards
+/* Offline and broken rows carry their own severity, from the same ramp the cards
    use. This list paints the TEXT, unlike .severity-text above, which paints only
    its ⚠ mark — there the sentence is the thing to read and a level-1 grey made a
    problem look like a footnote; here the name IS the item, and its level is the
    fastest way to see which of several dark devices actually matters.
 
-   Level 0 never reaches here (--severity-0-pip is `transparent`, which would
-   paint the name invisible) — the component omits the attribute instead, and
-   the row keeps the ordinary link colour. */
-.monitor-inventory-item[data-severity="1"] { color: var(--severity-1-pip); }
-.monitor-inventory-item[data-severity="2"] { color: var(--severity-2-pip); }
-.monitor-inventory-item[data-severity="3"] {
-    color: var(--severity-3-pip);
-    font-weight: var(--font-weight-semibold);
-}
+   Every level paints in ITS OWN defined colour, level 1 included — the ramp is
+   the definition, and a row that opts out of it is a row saying something the
+   ramp does not. (Level 1 was briefly held at the plain link colour on the worry
+   that grey reads as "disabled" here; the ramp wins.)
+
+   Level 0 is the one exception, and not a stylistic one: --severity-0-pip is
+   literally `transparent` and would paint the name invisible. The component omits
+   the attribute instead, so those rows keep the ordinary link colour. */
+.monitor-inventory-item[data-severity] { color: var(--severity-color, inherit); }
+.monitor-inventory-item[data-severity="3"] { font-weight: var(--font-weight-semibold); }
 
 /* Favorites lists are nested full-width blocks inside the card-grid flow;
    they masonry-pack their own cards with the same column breakpoints. */
@@ -1718,9 +1798,7 @@ header h1 {
     margin-inline: calc(-1 * var(--card-pad, 0px));
     padding: var(--space-sm) var(--card-pad, var(--space-sm));
 }
-.card-flow--member[data-severity="1"] { border-color: var(--severity-1-pip); }
-.card-flow--member[data-severity="2"] { border-color: var(--severity-2-pip); }
-.card-flow--member[data-severity="3"] { border-color: var(--severity-3-pip); }
+.card-flow--member[data-severity] { border-color: var(--severity-color, transparent); }
 
 /* ── Endpoint icon (device cards) ── */
 .endpoint-icon-wrap {
@@ -2311,8 +2389,28 @@ textarea:focus { border-color: var(--accent); }
     color: var(--primary-value);
 }
 
+/* The ⚠ beside an offline device or service name.
+
+   ★ Painted from the SEVERITY RAMP, not a fixed hue. It was hardcoded amber,
+   which meant a "Wake me" device showed an amber ⚠ sitting directly beside the
+   red card edge that the same resolution had just produced — two marks about one
+   fact, disagreeing at a glance. The badge and the edge now read from the same
+   level.
+
+   It reads --severity-color like everything else, so it takes the level from
+   whichever ancestor carries data-severity — the card it sits in — and cannot
+   drift from the edge beside it even if nobody puts the attribute on the badge
+   itself.
+
+   ⚠ The fallback is currentColor, NOT amber. It was amber, which is exactly
+   --severity-2-pip, so a badge that never received a level looked like a
+   perfectly valid level 2 and the fault was undetectable by eye.
+
+   No level-0 rule is needed: the card omits the badge entirely below level 1
+   (`warns`), which is what makes an "Ignore" device dark and silent rather than
+   dark and flagged. */
 .broken-badge {
-    color: var(--palette-amber);
+    color: var(--severity-color, currentColor);
     flex-shrink: 0;
 }
 

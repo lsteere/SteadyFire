@@ -23,18 +23,35 @@
 // level with a SHAPE, so it survives being read by someone who cannot separate
 // the colours.
 //
-// Props: reasonKey / reasonVars / level, straight from severity.forRecord().
+// ★★ THIS COMPONENT TAKES NO LEVEL, deliberately. The mark's colour comes from
+// --severity-color, inherited from the card this line sits in, and the card is
+// the element that owns the level.
+//
+// It used to take a `level` prop and stamp its own data-severity. That made the
+// mark a SECOND OPINION: the card resolved severity from (record, devices,
+// routines) while the card body resolved it again from whatever it happened to
+// have in scope — and CardRoutine passed no `devices` at all. The two agreed
+// only by luck, and stopped agreeing the moment a record's importance began to
+// be inherited from the devices it touches: the border went red and the ⚠ beside
+// it stayed amber, on routines only, because the watch card passed its devices
+// and the routine card did not.
+//
+// A mark that describes a card cannot be allowed to disagree with that card, so
+// it no longer computes anything. Weight for level 3 comes from a descendant
+// rule on the owning card (see index.css) for the same reason.
+//
+// Props: reasonKey / reasonVars, straight from severity.forRecord().
 
 import { IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-export default function ReasonLine({ reasonKey, reasonVars = {}, level = 0 }) {
+export default function ReasonLine({ reasonKey, reasonVars = {} }) {
     const { t } = useT();
     if (!reasonKey) return null;
 
     return (
         <>
-            <div className="font-sm severity-text" data-severity={level}>
+            <div className="font-sm severity-text">
                 {/* Inline, NOT a flex row: this line sits under the card's
                     floated corner actions, and only inline content wraps around
                     a float (see _card.jsx) — a row here would be a box and would
@@ -43,7 +60,7 @@ export default function ReasonLine({ reasonKey, reasonVars = {}, level = 0 }) {
                 {t(reasonKey, reasonVars)}
             </div>
             {reasonVars.devices && (
-                <div className="font-sm severity-text" data-severity={level}>
+                <div className="font-sm severity-text">
                     {reasonVars.devices}
                 </div>
             )}

@@ -14,6 +14,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { ERRORS, CAP } from '../../../../shared/Shared.js';
 import { isProtocolCid, nodeCidOf, parseId, baseCid } from '../../../../shared/cid.js';
+import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
@@ -430,11 +431,23 @@ export function _groupAttrValueOptions(rows) {
  * when a member is. That expansion is why this lives on the server — the client
  * has no membership table to consult.
  *
+ * ★ A device set to IGNORE IS NEVER UNAVAILABLE, and this is the only place that
+ * rule may live. "Ignore" is the user saying that device going dark is not an
+ * event; a routine that touches it must not then report "a device this routine
+ * uses is offline", because that is the same event wearing a different hat. The
+ * rule was briefly duplicated into the System Monitor's own copy of this
+ * function — so the Monitor stayed quiet while the cards kept complaining about
+ * the very same device. There is one implementation now, and every surface that
+ * asks the question gets the same answer by construction.
+ *
  * @param {AutoServer} app
  * @param {(string|null|undefined)[]} target_cids
- * @returns {Promise<string[]>} the offline subset, deduped
+ * @param {{members: Map, importance: Map}} [ctx] prefetched lookups, for callers
+ *        resolving many records at once (see buildUnavailableContext). Omit and
+ *        the function reads what it needs itself.
+ * @returns {Promise<string[]>} the offline, non-ignored subset, deduped
  */
-export async function unavailableCids(app, target_cids) {
+export async function unavailableCids(app, target_cids, ctx = null) {
     const targets = [...new Set((target_cids || []).filter(Boolean))];
     if (targets.length === 0) return [];
 
@@ -446,19 +459,23 @@ export async function unavailableCids(app, target_cids) {
     const concrete  = new Set(targets.filter(isProtocolCid));
 
     if (groupCids.length > 0) {
-        const ph   = groupCids.map(() => '?').join(', ');
-        const rows = await app.Database.all(
-            `SELECT cluster_cid FROM cluster_group_member
-             WHERE cluster_group_cid IN (${ph})`,
-            groupCids
-        );
-        for (const row of rows) concrete.add(row.cluster_cid);
+        if (ctx?.members) {
+            for (const gc of groupCids) for (const cid of (ctx.members.get(gc) ?? [])) concrete.add(cid);
+        } else {
+            const ph   = groupCids.map(() => '?').join(', ');
+            const rows = await app.Database.all(
+                `SELECT cluster_cid FROM cluster_group_member
+                 WHERE cluster_group_cid IN (${ph})`,
+                groupCids
+            );
+            for (const row of rows) concrete.add(row.cluster_cid);
+        }
     }
 
     // Report the MEMBER that is down rather than the group that named it. A group
     // cid resolves to no node, so reporting it would cost the caller the device —
     // and with it the importance the record inherits, and the name to show.
-    const unavailable = [];
+    const dark = [];
     for (const cid of concrete) {
         const node_cid = nodeCidOf(cid);
         if (!node_cid) continue;
@@ -466,9 +483,48 @@ export async function unavailableCids(app, target_cids) {
         // Absent from the index means "not known yet" (the boot sync empties and
         // rebuilds it), never "offline" — see Routine._targetUnavailable.
         const Node = app.DeviceService?.getNode(node_cid);
-        if (Node && Node.status !== 1) unavailable.push(cid);
+        if (Node && Node.status !== 1) dark.push({ cid, node_cid });
     }
-    return unavailable;
+    if (dark.length === 0) return [];
+
+    // ★ Drop the ones the user told us not to care about. Read here rather than
+    // by the caller so no surface can forget it — see the note above.
+    const importance = ctx?.importance ?? await _nodeImportance(app, dark.map(d => d.node_cid));
+    return dark
+        .filter(d => levelOfResponse(importance.get(d.node_cid)) > LEVEL.NOMINAL)
+        .map(d => d.cid);
+}
+
+/** node_cid → its response, for the nodes named. One query. */
+async function _nodeImportance(app, node_cids) {
+    const cids = [...new Set(node_cids.filter(Boolean))];
+    if (cids.length === 0) return new Map();
+    const rows = await app.Database.all(
+        `SELECT node_cid, importance FROM node WHERE node_cid IN (${cids.map(() => '?').join(',')})`,
+        cids
+    );
+    return new Map(rows.map(r => [r.node_cid, r.importance]));
+}
+
+/**
+ * Prefetch what unavailableCids needs, for callers resolving MANY records.
+ *
+ * Every list projection loops records and asks the same two questions of the
+ * same small tables; without this each record costs its own round trip. Purely
+ * an optimisation — passing the result changes no answer, which is the property
+ * that lets one implementation serve both the per-record and the bulk callers.
+ */
+export async function buildUnavailableContext(app) {
+    const members = new Map();
+    for (const row of await app.Database.all(
+        `SELECT cluster_group_cid, cluster_cid FROM cluster_group_member`)) {
+        if (!members.has(row.cluster_group_cid)) members.set(row.cluster_group_cid, []);
+        members.get(row.cluster_group_cid).push(row.cluster_cid);
+    }
+    const importance = new Map(
+        (await app.Database.all(`SELECT node_cid, importance FROM node`))
+            .map(r => [r.node_cid, r.importance]));
+    return { members, importance };
 }
 
 /**

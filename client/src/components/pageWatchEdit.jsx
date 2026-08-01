@@ -41,7 +41,8 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid, splitAttrSuffix, withAttrSuffix } from '../../../shared/cid.js';
-import { nodeCidOf, brokenCauseCids, watchFireMode, routinesControlEndpoint, qualifyLabel, findAtomicCommandRoutine } from '../utils/helpers.js';
+import { nodeCidOf, watchFireMode, routinesControlEndpoint, qualifyLabel, findAtomicCommandRoutine } from '../utils/helpers.js';
+import { brokenCauseCids } from '../../../shared/Broken.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
@@ -61,6 +62,7 @@ import ScheduleDoGrid, { scheduleDoRowsFromSources, scheduleDoRowsToSources, sch
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }            from '../context/I18nContext.jsx';
 import { useLabel }        from '../context/LabelContext.jsx';
+import { useSeverity }     from '../context/SeverityContext.jsx';
 
 // Sentinel option value for the "＋ New mode…" row in the mode picker.
 const ADD_MODE = '__add_mode__';
@@ -150,6 +152,7 @@ export default function WatchEditPage({
 }) {
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
+    const severity = useSeverity();
     const watch = initialWatch || {};
     const isNew   = !watch.watch_cid;
 
@@ -159,6 +162,13 @@ export default function WatchEditPage({
     // merely offline, and the card's own reason line says which.
     const brokenSourceNodes = new Set(
         brokenCauseCids(watch).map(nodeCidOf).filter(Boolean));
+
+    // The page's own edge, tinted from the SAME resolution the card in the list
+    // uses — so a broken watch does not go quiet the moment it is opened.
+    // Suppressed while new: a record still being built has nothing wrong with it
+    // yet, and colouring the page the user is mid-way through filling in reports
+    // their unfinished work as a fault.
+    const { level: sevLevel } = severity.forRecord(isNew ? null : watch, devices, routines);
 
     // Source device is locked to the current device/group on the device page.
     const presetGroupCid = presetSource?.cluster_group_cid ?? null;
@@ -1399,6 +1409,7 @@ export default function WatchEditPage({
             title={isScheduleDo
                 ? (isNew ? t('scheddo.title_new') : t('scheddo.title_edit'))
                 : (isNew ? t('watchedit.title_new') : t('watchedit.title_edit'))}
+            severity={sevLevel}
             onClose={onClose}
             actions={
                 <button className="btn btn-icon" title={t('common.save')}

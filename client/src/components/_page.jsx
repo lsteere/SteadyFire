@@ -20,16 +20,27 @@
 //   onClose  — Header back/close handler
 //   onAdd    — optional Header add button handler
 //   actions  — optional extra Header content (right of the title)
+//   severity — optional level (1-3) tinting the page's own edge, the same way a
+//              card's edge is tinted. A page whose record is broken has to say so
+//              at the page level too: the card said it in the list the user just
+//              came from, and losing the signal on the way in reads as the
+//              problem having been resolved by opening it. The device and service
+//              pages have always done this; it lives HERE so every manager page
+//              gets it from one place rather than each re-deciding.
+//              0/undefined leaves the edge its reserved transparent — see .card.
 //   children — page body (its own <main> plus any modals/overlays)
 
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import Header from './_header.jsx';
 
-export default function Page({ open, title, onClose, onAdd, actions, children }) {
+export default function Page({ open, title, onClose, onAdd, actions, severity, children }) {
     useBodyScrollLock(open);
     if (!open) return null;
     return (
-        <div className="drawer-container--fullscreen">
+        <div
+            className="drawer-container--fullscreen"
+            data-severity={severity || undefined}
+        >
             <Header title={title} onClose={onClose} onAdd={onAdd} actions={actions} />
             {children}
         </div>

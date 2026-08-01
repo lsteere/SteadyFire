@@ -31,7 +31,12 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // One rule for the whole product: level 1 or above is worth a glance, so it
     // earns the ⚠ badge. Replaces the old per-tier `warns` flag, which was a
     // second opinion that could disagree with the tint beside it.
-    const warns = forDevice(device).level > 0;
+    //
+    // The LEVEL is kept, not just the boolean, because the badge is painted from
+    // it too — a ⚠ in a fixed amber beside a red card edge is the same
+    // disagreement in a smaller place.
+    const { level: sevLevel } = forDevice(device);
+    const warns = sevLevel > 0;
 
     const locationName = locationPathFull(device.location_id, locations) || null;
 

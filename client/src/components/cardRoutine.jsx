@@ -39,14 +39,18 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
     const watchCount = watches.filter(t => (t.routine_cids || []).includes(auto.routine_cid)).length;
 
     // Plain-language reason when this routine is broken (does nothing / dangling
-    // device). Same health resolver the watch card uses; devices/routines aren't
-    // threaded here because a routine has no transitive breakage and a direct
-    // is_dangling flag resolves without them. Suppressed for unsaved drafts.
-    // The reason line takes its tone from the LEVEL, so an inert routine reads
-    // as quietly as the importance of what it touches says it should.
-    const { reasonKey, reasonVars, level } = auto.routine_cid
+    // device). WORDS ONLY — the reason line's colour comes from the card's own
+    // level, not from here.
+    //
+    // ⚠ Do NOT add `level` back to this destructure to feed the reason line. This
+    // call passes no `devices`, so anything derived from a record's INHERITED
+    // importance is wrong here by construction: it silently resolves at the
+    // default. That is exactly what painted a level-3 routine's ⚠ amber while
+    // IssueCard — which does get the devices — drew the border red. The reason
+    // TEXT needs none of that, which is why the argument is still safe to omit.
+    const { reasonKey, reasonVars } = auto.routine_cid
         ? severity.forRecord(auto)
-        : { reasonKey: null, reasonVars: {}, level: 0 };
+        : { reasonKey: null, reasonVars: {} };
 
     async function handleToggle() {
         const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
@@ -104,7 +108,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
                     {`(${t('cardroutine.action_count', { count: actionCount })}) (${t('cardroutine.watch_count', { count: watchCount })})`}
                 </div>
             )}
-            <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} level={level} />
+            <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
             {/* The auto-derived description is the auto-derived NAME reordered
                 ("*Dimmer Switch (razeed) — On" / "*On — Dimmer Switch (razeed)"),
                 so while the card is naming an offline device it would print that

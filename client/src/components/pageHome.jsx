@@ -10,7 +10,8 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import DeviceSummary    from './cardDevice.jsx';
 import CardRoutine from './cardRoutine.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { deviceLabel, nodeCidOf, brokenCauseCids, formatElapsedSince, formatDateTime } from '../utils/helpers.js';
+import { deviceLabel, nodeCidOf, formatElapsedSince, formatDateTime } from '../utils/helpers.js';
+import { brokenCauseCids } from '../../../shared/Broken.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 import { ForwardIcon } from '../utils/Icons.jsx';
@@ -559,7 +560,7 @@ export default function HomePage({
                 .then(res => {
                     if (!alive) return;
                     setSubsystems(res.subsystems || []);
-                    setInventory({ disabled: res.disabled || [], offline: res.offline || null });
+                    setInventory(res.inventory || null);
                 })
                 .catch(() => { /* keep last-known on a transient failure */ });
         };

@@ -21,11 +21,18 @@
 //
 //   DISABLEABLE          every column in the schema that stores a user's
 //                        "switched off", and what it means when it is 0
-//   countDisabled        the inventory rollup — counts by function and level
-//   listDisabled         the expanded detail for one function+level group
+//   listDisabled         the switched-off rows, each tagged with the function and
+//                        level that head its group in the Monitor
+//   classifyWatches      watch_cid → Watch or Schedule, shared with the BROKEN
+//                        inventory so the two cannot file the same record
+//                        under different headings
 //   auditDisableCoverage boot check — warns about any `enabled` column the
 //                        schema has and this registry does not, so the next
 //                        such column cannot go uncounted unnoticed
+//
+// This registry supplies ONE of the System Monitor's three sections. Inventory.js
+// composes it with the other two (offline devices, broken records) and derives
+// every count from the rows themselves.
 //
 // ─── What is IN, and what is deliberately out ───────────────────────────────
 //
@@ -379,6 +386,38 @@ export async function readDisabled(App) {
 }
 
 /**
+ * watch_cid → FUNCTION.WATCH or FUNCTION.SCHEDULE, for every watch, in one query.
+ *
+ * ★ Exported because the BROKEN inventory asks the same question about the same
+ * table, and two inventories on one screen disagreeing about whether a record is
+ * a Watch or a Schedule is the exact bug this area keeps producing. One query,
+ * one answer, both callers.
+ *
+ * Whether a record is a Watch or a Schedule depends on its SOURCES, not on the
+ * row in front of you, so no caller holding a single row can decide it locally.
+ * Answering it once, up front, for every watch is both cheaper than asking per
+ * row and the only way every caller is guaranteed to agree.
+ *
+ * @param   {AutoServer} App
+ * @returns {Promise<(watch_cid: string) => string>} a FUNCTION key
+ */
+export async function classifyWatches(App) {
+    let scheduleCids = new Set();
+    try {
+        const rows = await App.Database.all(
+            `SELECT w.watch_cid, ${isScheduleSql('w')} AS is_schedule FROM watch w`);
+        scheduleCids = new Set(rows.filter(r => Number(r.is_schedule) === 1).map(r => r.watch_cid));
+    } catch (error) {
+        log(App, 'WARN', 'Disableable', `Could not classify watches: ${error.message}`);
+    }
+
+    // A cid that resolves to no watch falls to WATCH — the neutral reading, and
+    // the one that matches what the record's own page would show.
+    return (watch_cid) =>
+        scheduleCids.has(watch_cid) ? FUNCTION.SCHEDULE : FUNCTION.WATCH;
+}
+
+/**
  * The facts every entry needs but none can answer alone, resolved in two
  * queries rather than per row.
  *
@@ -390,15 +429,7 @@ export async function readDisabled(App) {
  * disagreement being precisely what filed schedules under Watch.
  */
 async function _buildContext(App) {
-    // The Watch/Schedule split, asked through the shared rule.
-    let scheduleCids = new Set();
-    try {
-        const rows = await App.Database.all(
-            `SELECT w.watch_cid, ${isScheduleSql('w')} AS is_schedule FROM watch w`);
-        scheduleCids = new Set(rows.filter(r => Number(r.is_schedule) === 1).map(r => r.watch_cid));
-    } catch (error) {
-        log(App, 'WARN', 'Disableable', `Could not classify watches: ${error.message}`);
-    }
+    const fnForWatch = await classifyWatches(App);
 
     // source_cid → watch_cid, so a run row owned by a When/Time-Frame row can
     // be traced to the record whose kind decides its function.
@@ -411,10 +442,7 @@ async function _buildContext(App) {
     }
 
     return {
-        // A cid that resolves to no watch falls to WATCH — the neutral reading,
-        // and the one that matches what the record's own page would show.
-        fnForWatch: (watch_cid) =>
-            scheduleCids.has(watch_cid) ? FUNCTION.SCHEDULE : FUNCTION.WATCH,
+        fnForWatch,
 
         // An owner cid is either a watch or a watch source; resolve either to
         // the watch whose kind applies.
@@ -480,38 +508,17 @@ async function _liveOwners(App, ownerCids) {
 }
 
 /**
- * The System Monitor rollup: how many switched-off things there are, grouped by
- * function and level.
+ * The switched-off rows, each carrying the owner cid its link should open and
+ * the function + level that head its group in the Monitor's expansion.
  *
- * DERIVED on every read and never stored. A stored count is a second copy of a
- * fact the tables already hold, and migration 0015 is the standing lesson on
- * what happens when the copy and the original disagree.
+ * ★ There is deliberately no separate count function. The Monitor's Disabled
+ * number is this list's length — see Inventory.js, which derives all three of
+ * its counts from the rows themselves, so a number on the summary line cannot
+ * disagree with the rows behind it. A rollup computed down its own path is the
+ * copy that eventually contradicts the original, and migration 0015 is the
+ * standing lesson on what that costs.
  *
- * @returns {Promise<Array<{function: string, level: string, count: number}>>}
- */
-export async function countDisabled(App) {
-    const rows   = await readDisabled(App);
-    const counts = new Map();
-
-    for (const row of rows) {
-        const key = `${row.function} ${row.level}`;
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-
-    return [...counts].map(([key, count]) => {
-        const [fn, level] = key.split(' ');
-        return { function: fn, level, count };
-    }).sort((a, b) => a.function === b.function
-        ? a.level.localeCompare(b.level)
-        : a.function.localeCompare(b.function));
-}
-
-/**
- * The expanded detail for one function+level group — what the user sees after
- * tapping a count, each row carrying the owner cid its link should open.
- *
- * Fetched on demand rather than riding the rollup: the counts poll with
- * SYSTEM_STATUS every 12s and this payload has no business on that loop.
+ * DERIVED on every read and never stored.
  */
 export async function listDisabled(App, fn = null, level = null) {
     const rows = await readDisabled(App);

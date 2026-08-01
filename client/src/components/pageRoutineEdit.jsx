@@ -38,6 +38,7 @@ import SwipeRow from './_swipeRow.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
+import { useSeverity } from '../context/SeverityContext.jsx';
 
 const { COMMAND_GET_ARG_SCHEMA, ROUTINE_GET_ENDPOINT_ACTIONS, ROUTINE_GET_GROUP_ACTIONS, ROUTINE_GET_WATCHES, WATCH_GET, WATCH_UPDATE } = COMMANDS;
 
@@ -174,7 +175,15 @@ export default function RoutineEditPage({
 }) {
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
+    const severity = useSeverity();
     const isNew = !auto?.routine_cid;
+
+    // The page's own edge, tinted from the SAME resolution the card in the list
+    // uses — so a broken routine does not go quiet the moment it is opened.
+    // Suppressed while new: a record still being built has nothing wrong with it
+    // yet, and colouring the page the user is mid-way through filling in reports
+    // their unfinished work as a fault.
+    const { level: sevLevel } = severity.forRecord(isNew ? null : auto, devices, routines);
 
     // ── Self-loaded picker context ───────────────────────────────────────────
     // Watches (for the "Fired by" picker + name) and groups (for the action
@@ -1259,6 +1268,7 @@ export default function RoutineEditPage({
         <Page
             open={open}
             title={isNew ? t('routineedit.title_new') : t('routineedit.title_edit')}
+            severity={sevLevel}
             onClose={onClose}
             actions={<>
                 {auto?.routine_cid && <FavoriteButton cid={auto.routine_cid} favorites={favorites} onToggle={onToggleFavorite} />}

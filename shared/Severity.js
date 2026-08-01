@@ -121,26 +121,27 @@ export function levelOfResponse(response) {
 }
 
 // ── Fixed levels for display-only situations ────────────────────────────────
-// ★ These five can only ever TINT something. Verified before 0021 was written:
-// only node.offline, subsystem.down and system.fault reach Notification at all.
+// ★ These can only ever TINT something. Verified before 0021 was written: only
+// node.offline, subsystem.down and system.fault reach Notification at all.
 //
-// So they get no setting, and that is the point rather than an omission. "How
-// loudly should a routine that points at a deleted device be coloured?" is a
-// question with no answer — the repair is to fix the routine, not to tune it.
-// Offering a knob for it was what made the old matrix feel arbitrary: two
-// thirds of its cells could not change what the system DID, only what it looked
-// like, and a user cannot reason about a preference that has no consequence.
+// So they get no setting, and that is the point rather than an omission.
+// Offering a knob for a thing with no consequence was what made the old matrix
+// feel arbitrary: two thirds of its cells could not change what the system DID,
+// only what it looked like, and a user cannot reason about a preference that has
+// no consequence.
 //
 // A constant belongs next to the code that renders it, not in a table.
+//
+// ★ THE RECORD SITUATIONS ARE NO LONGER HERE. `record.dangling`,
+// `record.not_configured` and `target.unavailable` were constants (2/1/1) until
+// they moved to CONFIGURABLE_SITUATIONS below. The constants were a real bug,
+// not a simplification: brokenSituations() inherits an importance from whatever
+// broke the record — the whole reason it walks the offending devices — and
+// severityOf() then threw that value away, so a watch guarding a water main and
+// one guarding a porch light tinted identically. The symptom was visible for the
+// first time when the System Monitor listed broken records beside the cards and
+// the two disagreed. Do not put them back.
 const _DISPLAY_LEVEL = Object.freeze({
-    // Points at something DELETED — a real repair is needed, and it will never
-    // fix itself. The most serious of the display-only set.
-    'record.dangling':          LEVEL.SERIOUS,
-    // Live but does nothing. Worth surfacing; not worth interrupting for.
-    'record.not_configured':    LEVEL.NOTICE,
-    // References something merely OFFLINE — transient, and the device it
-    // depends on is already reporting its own state at its own response.
-    'target.unavailable':       LEVEL.NOTICE,
     // Failing probes but not yet declared down (HealthMonitor debounce).
     'subsystem.degraded':       LEVEL.NOTICE,
     // Deliberately not set up (Matter disabled, no Bluetooth). Not a problem,
@@ -216,12 +217,27 @@ export const SITUATIONS = Object.freeze({
 
 /**
  * The situations whose level comes from a RESPONSE the user picked, rather than
- * from a constant. There is exactly one, and that is the point.
+ * from a constant.
  *
  * ★ A setting exists exactly where a choice changes what the system DOES, AND
  * where nothing else already expresses it. "Is this device worth mentioning
  * when it drops off?" passes both tests: it is per-device, and no alert can
  * know that this lamp does not matter while that freezer does.
+ *
+ * ★ THE RECORD SITUATIONS ARE HERE BY INHERITANCE, NOT BY THEIR OWN SETTING.
+ * Nobody configures a response on a watch. A broken watch or routine BORROWS the
+ * response of whatever broke it — see brokenSituations(), which walks the
+ * offending devices and returns the loudest — so the user's one per-device
+ * choice reaches every record that depends on that device. A watch guarding a
+ * water main is loud; the same breakage on a porch light is quiet; and neither
+ * needed a knob of its own.
+ *
+ * They were constants in _DISPLAY_LEVEL until that inheritance was found to be
+ * computed and then discarded, which tinted both watches identically. Note the
+ * one rough edge, accepted deliberately: `record.not_configured` has no
+ * offending device to inherit FROM (nothing broke it — it was never finished),
+ * so it resolves at DEFAULT_RESPONSE and reads as loud as a genuinely broken
+ * record. That is the known cost of the rule being uniform.
  *
  * `subsystem.down` and `system.fault` used to be here too, configured per
  * subsystem in a `system_response` table with its own settings page. They
@@ -237,7 +253,12 @@ export const SITUATIONS = Object.freeze({
  * exactly one of two places: this set, or _DISPLAY_LEVEL.
  */
 export const CONFIGURABLE_SITUATIONS = new Set([
-    SITUATIONS.NODE_OFFLINE,      // from the device's own response
+    SITUATIONS.NODE_OFFLINE,           // from the device's OWN response
+    // The three below inherit that same response from whatever broke them.
+    SITUATIONS.RECORD_DANGLING,        // target deleted — nothing left to inherit
+                                       // from, so this one lands on the default
+    SITUATIONS.TARGET_UNAVAILABLE,     // inherits the dark device's response
+    SITUATIONS.RECORD_NOT_CONFIGURED,  // nothing broke it — also the default
 ]);
 
 // ── Situation detection ─────────────────────────────────────────────────────

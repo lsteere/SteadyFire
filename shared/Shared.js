@@ -21,7 +21,7 @@ export const COMMANDS = {
     // System
     SYSTEM_PING:              'system.ping',
     SYSTEM_STATUS:            'system.status',
-    SYSTEM_DISABLED_LIST:     'system.disabledList',
+    SYSTEM_INVENTORY_LIST:    'system.inventoryList',
     SYSTEM_DUMP:              'system.dump',
     SYSTEM_BOOTSTRAP_STATUS:  'system.bootstrapStatus',
 

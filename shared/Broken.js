@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// BROKEN
+// ============================================================================
+// The single definition of "what is wrong with this watch or routine" for the
+// whole product. Browser-safe — no Node.js dependencies — because BOTH sides
+// now ask it and they must never disagree.
+//
+// This lived in client/src/utils/helpers.js while only cards asked the
+// question. The System Monitor's Broken inventory made it a second caller, on
+// the other side of the wire, and a rule with two callers on two sides is a
+// rule that gets written twice. The alternative considered and rejected was a
+// server-side SQL re-expression of the same conditions: cheaper to write once,
+// and guaranteed to drift — the "only groups break" asymmetry in
+// CidReferences.js is the standing example of what that costs.
+//
+// Three ways a record can be wrong, and they need three different fixes:
+//
+//   dangling      the target was DELETED. Permanent; needs a human edit.
+//   unavailable   the target exists but its node is dark. Transient; self-heals.
+//   does nothing  live, and has no effect. Reached STRUCTURALLY (a watch with
+//                 no sources, nothing to run, a routine with no actions) or
+//                 INERTLY (complete, but every part switched off one by one).
+//
+// ★ The first two are kept apart deliberately and must stay apart. Merging them
+// was the last place the conflation survived: a device that is merely offline
+// got reported as "missing", which is only true of one that has left the
+// fabric, and sends the user to re-add a device sitting right there.
+//
+// What this file does NOT do: it says what is TRUE, never how bad it is.
+// Severity comes from shared/Severity.js, which is what makes "does nothing"
+// tunable from one place instead of hardcoded at each call site.
+//
+// ─── The shape it reads ─────────────────────────────────────────────────────
+//
+// Every function here takes a RECORD in either of the two projections the
+// server already ships, and reads whichever it finds:
+//
+//   list   (WATCH_GET_ALL / ROUTINE_GET_ALL) — source_count, routine_count,
+//          enabled_routine_count, action_count
+//   detail (WATCH_GET / ROUTINE_GET)         — sources[], routines[], alerts[],
+//          actions[]
+//
+// That is why the server can answer the inventory from a cheap counts query
+// instead of loading every record in full: the counts projection is a first-
+// class input here, not a degraded one.
+// ============================================================================
+
+import { nodeCidOf } from './cid.js';
+import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from './Severity.js';
+
+// The cids that impair a routine/watch, from BOTH causes, deduped.
+//
+// Transitivity is the same for both: a watch surfaces the causes of any routine
+// it runs, because the watch isn't itself flagged when only a routine it
+// executes is impaired (it still fires — the routine just skips the dead step).
+// Pass `routines` (array or Map by routine_cid) to enable that.
+export function brokenCauseCids(record, routines) {
+    return [...new Set([
+        ...danglingCauseCids(record, routines),
+        ...unavailableCauseCids(record, routines),
+    ])];
+}
+
+// Walk a record and its transitively-run routines, collecting cids with `pick`.
+// One traversal shared by both causes so they can never disagree about which
+// records are in scope — only about which cids each contributes.
+function _collectCauseCids(record, routines, pick) {
+    const cids = [...pick(record)];
+    if (record.watch_cid && routines && Array.isArray(record.routine_cids)) {
+        const byCid = routines instanceof Map
+            ? routines
+            : new Map((routines || []).map(r => [r.routine_cid, r]));
+        for (const rc of record.routine_cids) {
+            const r = byCid.get(rc);
+            if (r) cids.push(..._collectCauseCids(r, routines, pick));
+        }
+    }
+    return cids;
+}
+
+// Targets that no longer exist. PERMANENT — needs a human edit.
+export function danglingCauseCids(record, routines) {
+    return [...new Set(_collectCauseCids(record, routines, r => {
+        const cids = (r.actions || [])
+            .filter(a => a.is_dangling && a.dangling_cid)
+            .map(a => a.dangling_cid);
+        if (r.is_dangling === 1 && r.dangling_cid) cids.push(r.dangling_cid);
+        return cids;
+    }))];
+}
+
+// Targets that exist but are offline. TRANSIENT — self-heals.
+export function unavailableCauseCids(record, routines) {
+    return [...new Set(_collectCauseCids(record, routines, r => r.unavailable_cids || []))];
+}
+
+// EVERY device this record points at, working or not — a watch's sources, a
+// routine's action targets, and the same for any routine it runs.
+//
+// ★ This, not the broken subset, is what a record's importance is inherited
+// from. inheritResponse() has always described the rule correctly — "the
+// response a record INHERITS from the things it touches ... a watch that closes
+// the water main is as loud as the water main" — but the only caller passed it
+// the devices that had BROKEN the record. Two consequences, both of them bugs
+// the UI showed for months:
+//
+//   • a record that does nothing (no routine attached, no actions) has no
+//     broken device at all, so it inherited NOTHING and fell to the default. A
+//     half-built watch on a critical sensor read the same as one on a lamp —
+//     exactly the case where the user most needs telling, because a watch that
+//     silently does nothing is invisible otherwise.
+//   • the same record could report two different levels depending on which of
+//     its devices happened to be offline at the time.
+//
+// Inherited from what it TOUCHES, once, for every situation. A record with no
+// targets at all inherits nothing and falls to the default, which is honest:
+// there is nothing for it to be as important as.
+export function referencedCids(record, routines) {
+    return [...new Set(_collectCauseCids(record, routines, r => [
+        ...(r.target_cids || []),
+        ...(r.sources || []).map(s => s.target_cid),
+        ...(r.actions || []).map(a => a.target_cid),
+    ].filter(Boolean)))];
+}
+
+/**
+ * The response a record inherits from every device it touches.
+ *
+ * The ONE severity operand for a record, resolved once and used by every
+ * situation it can be in — which is what stops the same record reading at two
+ * levels on two screens.
+ */
+function _inheritedResponse(record, devices, routines) {
+    const byNode = devices instanceof Map
+        ? devices
+        : new Map((devices || []).filter(d => !d.is_group && !d.is_kit).map(d => [d.node_cid, d]));
+
+    const importances = [];
+    for (const cid of referencedCids(record, routines)) {
+        const d = byNode.get(nodeCidOf(cid));
+        if (d) importances.push(d.importance);
+    }
+    return inheritResponse(importances);
+}
+
+// Which SITUATIONS a broken routine/watch is in.
+//
+// The RESPONSE is not decided here — see _inheritedResponse, which reads every
+// device the record touches rather than only the ones that broke it. This
+// function answers "what is wrong", and nothing else.
+//
+// `dangling` and `unavailable` ride back OUT separately so the reason line can
+// both NAME what broke the record and say WHICH of the two things happened to it.
+//
+// @returns {{situations: string[], dangling: string[], unavailable: string[]}}
+export function brokenSituations(record, devices, routines) {
+    const dangling    = danglingCauseCids(record, routines);
+    const unavailable = unavailableCauseCids(record, routines);
+
+    const situations = new Set();
+
+    // Each cause is decided by WHICH LIST the cid came from, not by probing the
+    // device it resolves to. That probe was the old conflation surfacing in the
+    // UI: one column meant both things, so the client had to guess which by
+    // re-deriving it, and a deleted target that still had a device row read as
+    // the wrong one.
+    if (dangling.length    > 0) situations.add(SITUATIONS.RECORD_DANGLING);
+    if (unavailable.length > 0) situations.add(SITUATIONS.TARGET_UNAVAILABLE);
+
+    return { situations: [...situations], dangling, unavailable };
+}
+
+// True when `list` has items and EVERY one is individually disabled — the
+// record is switched on, but nothing inside it can run. An empty or absent list
+// is false: "nothing there at all" is the structural case, not this one, and an
+// absent array must never be read as "all disabled".
+function _allDisabled(list) {
+    return Array.isArray(list) && list.length > 0 && list.every(x => x.enabled === 0);
+}
+
+// Whether every routine/alert a watch runs is disabled, across both payload
+// shapes: the list projection (WATCH_GET_ALL) carries the counts, the detail
+// projection (WATCH_GET) carries the arrays. Per-source runs are folded into
+// the counts server-side, so the list shape covers Do schedules too.
+function _watchRunsAllDisabled(record) {
+    if (typeof record.enabled_routine_count === 'number')
+        return (record.routine_count ?? 0) > 0 && record.enabled_routine_count === 0;
+    return _allDisabled([...(record.routines || []), ...(record.alerts || [])]);
+}
+
+// Whether every source of a watch is individually disabled, across both payload
+// shapes — the counts mirror `sources[]` the same way the run counts mirror the
+// routine list. Without the counts branch a watch read from the LIST projection
+// could never be found inert, which is exactly the projection the inventory
+// uses.
+function _watchSourcesAllDisabled(record) {
+    if (typeof record.enabled_source_count === 'number')
+        return (record.source_count ?? 0) > 0 && record.enabled_source_count === 0;
+    return _allDisabled(record.sources);
+}
+
+// Same question for a routine's own action list.
+function _routineActionsAllDisabled(record) {
+    if (typeof record.enabled_action_count === 'number')
+        return (record.action_count ?? 0) > 0 && record.enabled_action_count === 0;
+    return _allDisabled(record.actions);
+}
+
+// Which SITUATIONS a WATCH or ROUTINE is currently in, plus the importance it
+// inherits and the plain-language reason to show.
+//
+// This is DETECTION only — it says what is true, never how bad it is. The level
+// comes from the severity resolver (useSeverity), which is what makes "does
+// nothing" tunable from one place instead of hardcoded at this call site.
+//
+// Structural and inert share ONE situation key because they are the same fact —
+// live, no effect — and the matrix priced them identically at every importance
+// (see the note on SITUATIONS.RECORD_NOT_CONFIGURED). What they do not share is
+// the reason line, which stays specific: "add a condition" and "every condition
+// is disabled" are different repairs.
+//
+// Precedence for the REASON LINE is structural → broken → inert ("add content"
+// and "a device vanished" are both wrong in a way inert isn't, so they claim the
+// explanation). Precedence for the LEVEL is none — every detected situation goes
+// to the resolver and the worst one wins, which is order-independent.
+//
+// `causeCids` names the targets behind a BROKEN reason line (empty for every
+// other situation, which references nothing that can be listed). Resolving those
+// cids to labels is the caller's job — see SeverityContext.forRecord().
+//
+// @returns {{situations: string[], response: object, reasonKey: string|null, causeCids: string[]}}
+export function recordSituations(record, devices, routines) {
+    // ★ ONE response for the record, resolved before any branch below, from
+    // every device it touches. Each branch used to answer this for itself —
+    // _doesNothing() with a hardcoded default, brokenSituations() from the
+    // offending devices only — so the SAME record reported different levels
+    // depending on which way it happened to be wrong. It is one property of the
+    // record, so it is computed once.
+    const response = _inheritedResponse(record, devices, routines);
+
+    if (record.watch_cid) {
+        const sourceCount = record.source_count ?? (record.sources || []).length;
+        if (sourceCount === 0) return _doesNothing('watch.broken_no_source', response);
+        const actionCount = record.routine_count ?? (record.routines || []).length;
+        if (actionCount === 0) return _doesNothing('watch.broken_no_routine', response);
+    } else if (record.routine_cid) {
+        const actionCount = record.action_count ?? (record.actions || []).length;
+        if (actionCount === 0) return _doesNothing('cardroutine.broken_no_action', response);
+    }
+
+    const { situations, dangling, unavailable } = brokenSituations(record, devices, routines);
+    if (situations.length) {
+        // MISSING and OFFLINE are different sentences, and the cids named must be
+        // the ones the sentence is about — listing an offline device under "is
+        // missing" tells the user to go re-add a device that is sitting right
+        // there. Dangling claims the line when a record has both: it is the
+        // permanent one, and the only one that needs a human edit.
+        const kind   = dangling.length > 0 ? 'orphaned' : 'offline';
+        const prefix = record.watch_cid ? 'watch' : 'cardroutine';
+        return {
+            situations,
+            response,
+            reasonKey: `${prefix}.broken_${kind}`,
+            causeCids: dangling.length > 0 ? dangling : unavailable,
+        };
+    }
+
+    // A record disabled as a WHOLE is excluded from the inert check: that is
+    // deliberate, and already shown as a disable rather than a fault.
+    if (record.enabled !== 0) {
+        if (record.watch_cid) {
+            if (_watchSourcesAllDisabled(record)) return _doesNothing('watch.inert_sources', response);
+            if (_watchRunsAllDisabled(record))    return _doesNothing('watch.inert_routines', response);
+        } else if (record.routine_cid && _routineActionsAllDisabled(record)) {
+            return _doesNothing('cardroutine.inert_actions', response);
+        }
+    }
+
+    return { situations: [], response, reasonKey: null, causeCids: [] };
+}
+
+// A record that does nothing is as loud as the devices it was BUILT to act on —
+// that is the whole point of reporting it. A watch wired to a critical sensor
+// but with no routine attached is silently doing nothing, which is precisely the
+// failure a user cannot notice on their own; one on a lamp can wait.
+//
+// `response` is the record's own inherited response, passed in rather than
+// re-derived. A record that truly references nothing (a watch with no sources)
+// inherits nothing and arrives here at the default — honest, because there is
+// nothing for it to be as important as.
+function _doesNothing(reasonKey, response = DEFAULT_RESPONSE) {
+    return { situations: [SITUATIONS.RECORD_NOT_CONFIGURED], response, reasonKey, causeCids: [] };
+}

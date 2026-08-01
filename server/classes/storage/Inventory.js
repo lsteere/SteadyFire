@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// THE SYSTEM MONITOR INVENTORY
+// ============================================================================
+// The three standing facts about this system that no other screen keeps:
+//
+//   OFFLINE    devices that are dark
+//   BROKEN     watches and routines that cannot do what they say
+//   DISABLED   things the user deliberately switched off
+//
+// One summary line, three sections, one module — because the three are read
+// together, sized against each other ("2 broken, 7 switched off"), and every
+// one of them is the same KIND of fact: a standing condition nobody is being
+// alarmed about. Splitting them across three call sites is how the offline
+// count and Home's Current Issues came to disagree about Ignore devices.
+//
+//   inventoryCounts   the summary line — three numbers, on the SYSTEM_STATUS poll
+//   inventoryList     the expansion — every row, on demand only
+//
+// Counts and rows come from ONE read (`_read`) so the number on the line can
+// never disagree with the number of rows behind it.
+//
+// ─── The alarm / inventory split ────────────────────────────────────────────
+//
+// ★ This is NOT Home's Current Issues, and the difference decides every
+// filtering question below. Current Issues is the ALARM: acknowledged things
+// leave it, and it goes quiet. This is the INVENTORY: it stays until the thing
+// is actually fixed. Ack-filter the inventory and it becomes a second ack, and
+// the two will drift.
+//
+// What the two DO agree on is what is worth mentioning at all. A device set to
+// "Ignore" is absent from both, because the user said that device going dark is
+// not an event — and a rule the user set on the device must not be overruled by
+// the screen reading it. Home has enforced that since severity was rebuilt
+// (levelOfResponse(importance) > NOMINAL); the Monitor did not, which is why an
+// Ignore device could sit in this list forever while Home stayed clean.
+//
+// ─── What is NOT counted twice ──────────────────────────────────────────────
+//
+// The counting rule is the same one Disableable.js states: ONE decision, ONE
+// row. So:
+//   • a DISABLED device is not offline. It is switched off, and it is counted
+//     under Disabled.
+//   • a DISABLED watch or routine is not broken. Whatever is wrong inside it is
+//     downstream of the switch the user already threw, and switching it back on
+//     is a single decision that restores all of it.
+//   • a watch broken ONLY by an Ignore device is not broken here, for the same
+//     reason the device itself is not offline here.
+// ============================================================================
+
+import { cidName } from '../../../shared/Utils.js';
+import { LEVEL, SITUATIONS, levelOfResponse } from '../../../shared/Severity.js';
+import { recordSituations } from '../../../shared/Broken.js';
+import { unavailableCids, buildUnavailableContext } from '../client/command/_shared.js';
+import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
+
+// ============================================================================
+// OFFLINE
+// ============================================================================
+
+/**
+ * Devices that are dark and worth mentioning.
+ *
+ * Read from the in-memory node index rather than the table — the index is what
+ * the adapters keep current, and a status the database has not caught up on yet
+ * would report a device as dark seconds after it came back.
+ *
+ * Two exclusions, both of them the user's own instruction:
+ *   `enabled = 0`     out of service is not offline (counted under Disabled)
+ *   importance Ignore the user said this one going dark is not an event
+ *
+ * `acked` is derived the way the device list derives it (migration 0007): the
+ * stored ack matches THIS offline episode, not merely some past one. It is
+ * reported ALONGSIDE the count, never subtracted from it — see the header.
+ */
+async function _offline(App) {
+    const nodes = Object.values(App.DeviceService?.getAllNodes?.() ?? {});
+    const dark  = nodes.filter(n => n.enabled !== 0 && n.status !== 1);
+    if (dark.length === 0) return { rows: [], acked: 0 };
+
+    const cids  = dark.map(n => n.node_cid);
+    const holes = cids.map(() => '?').join(',');
+    const rows  = await App.Database.all(
+        `SELECT n.node_cid,
+                n.importance,
+                n.offline_acked_since,
+                (SELECT MAX(e.timestamp) FROM event_log e
+                  WHERE e.event_type = 'node_status'
+                    AND e.new_value  = 'offline'
+                    AND e.target_cid = n.node_cid) AS offline_since
+           FROM node n
+          WHERE n.node_cid IN (${holes})`,
+        cids
+    );
+
+    // ★ The Ignore filter, and the whole of change (1). Testing the LEVEL rather
+    // than a literal means the list tracks the setting instead of disagreeing
+    // with it: Ignore (0) is absent, everything from "Just show it" (1) up is
+    // present, which is what those words promise. Home's Current Issues has
+    // tested exactly this since severity was rebuilt.
+    const listed = rows.filter(r => levelOfResponse(r.importance) > LEVEL.NOMINAL);
+
+    const acked = listed.filter(r =>
+        r.offline_since != null && r.offline_acked_since === r.offline_since).length;
+
+    // Named HERE, through cidName — the app's one cid→readable chokepoint, and
+    // the same call the offline ALERT uses to name the very same device.
+    //
+    // Not resolved on the client: a node cid is depth 3, and deviceFromCid()
+    // returns null below depth 4 (it is built to resolve a SERVICE), so every
+    // client-side attempt falls through to printing the raw cid.
+    //
+    // `importance` rides along as a FACT, not a level — the same contract the
+    // device list uses: the server never stamps a severity, so a policy edit
+    // costs a client re-render rather than a rebroadcast. The strip resolves it
+    // through the shared resolver, so this list cannot drift from the colour the
+    // device's own card shows.
+    const out = await Promise.all(listed.map(async r => ({
+        id:         r.node_cid,
+        owner:      r.node_cid,
+        label:      await cidName(App, r.node_cid),
+        importance: r.importance ?? null,
+    })));
+
+    return { rows: out, acked };
+}
+
+// ============================================================================
+// BROKEN
+// ============================================================================
+
+/**
+ * Watches and routines that cannot do what they say.
+ *
+ * ★ The rule is NOT written here. `recordSituations` in shared/Broken.js is the
+ * one definition of what "broken" means, and it is the same call the cards make
+ * — which is the entire reason it moved to shared/. Re-expressing those
+ * conditions in SQL would be cheaper to write once and guaranteed to drift; the
+ * "only groups break" asymmetry in CidReferences.js is what that costs.
+ *
+ * What this function does is BUILD THE SHAPE that rule reads. It is the counts
+ * projection (source_count / enabled_source_count / …), which the rule already
+ * accepts as a first-class input, gathered in a fixed number of set-based
+ * queries rather than per record — this rides a 12s poll.
+ */
+async function _broken(App) {
+    const fnForWatch = await classifyWatches(App);
+
+    // Devices, for the importance a record inherits from what it touches. A Map
+    // skips the group/kit filtering the rule would otherwise do on an array.
+    const deviceRows = await App.Database.all(`SELECT node_cid, importance FROM node`);
+    const byNode     = new Map(deviceRows.map(r => [r.node_cid, r]));
+
+    // ★ The Ignore rule is NOT applied here. It lives inside unavailableCids(),
+    // the one implementation, which is what makes this list and the cards agree
+    // about the same device. A private copy of it here is precisely the bug this
+    // module last shipped: the Monitor went quiet about an ignored device while
+    // every card still reported it as offline.
+    const unavailableCtx = await buildUnavailableContext(App);
+
+    // ── Routines ────────────────────────────────────────────────────────────
+    // Switched-off records are excluded in SQL: whatever is wrong inside one is
+    // downstream of the switch the user already threw, and it is already counted
+    // under Disabled.
+    const routines = await App.Database.all(
+        `SELECT r.routine_cid, r.name, r.enabled,
+                (SELECT COUNT(*) FROM routine_action ra
+                  WHERE ra.routine_cid = r.routine_cid) AS action_count,
+                (SELECT COUNT(*) FROM routine_action ra
+                  WHERE ra.routine_cid = r.routine_cid AND ra.enabled = 1) AS enabled_action_count
+           FROM routine r
+          WHERE r.enabled = 1`
+    );
+
+    // One query for every action row the rule needs to see, grouped in JS. The
+    // rule reads `actions[].is_dangling` for deleted targets and needs the
+    // target cids to decide which are merely offline.
+    const actionRows = await App.Database.all(
+        `SELECT routine_cid, enabled, is_dangling, dangling_cid, target_cid
+           FROM routine_action`
+    );
+    const actionsByRoutine = new Map();
+    for (const row of actionRows) {
+        if (!actionsByRoutine.has(row.routine_cid)) actionsByRoutine.set(row.routine_cid, []);
+        actionsByRoutine.get(row.routine_cid).push(row);
+    }
+
+    for (const routine of routines) {
+        routine.actions = actionsByRoutine.get(routine.routine_cid) ?? [];
+        // See the note on watch.target_cids below — every device it touches, so a
+        // routine that does nothing still knows how important it would have been.
+        routine.target_cids = routine.actions.map(a => a.target_cid).filter(Boolean);
+        routine.unavailable_cids = await unavailableCids(App, routine.target_cids, unavailableCtx);
+    }
+    const routineByCid = new Map(routines.map(r => [r.routine_cid, r]));
+
+    // ── Watches (and Schedules) ─────────────────────────────────────────────
+    // The counts mirror WATCH_GET_ALL's, so the rule sees the same numbers here
+    // as it does behind a card. `enabled_source_count` is the one this projection
+    // adds: without it a watch read from a counts projection could never be found
+    // inert, and inert is the case no other screen reports at all.
+    const watches = await App.Database.all(
+        `SELECT t.watch_cid, t.name, t.enabled, t.is_dangling, t.dangling_cid,
+                (SELECT COUNT(*) FROM watch_source s
+                  WHERE s.watch_cid = t.watch_cid) AS source_count,
+                (SELECT COUNT(*) FROM watch_source s
+                  WHERE s.watch_cid = t.watch_cid AND s.enabled = 1) AS enabled_source_count,
+                (SELECT COUNT(*) FROM action a
+                  WHERE a.owner_cid = t.watch_cid
+                     OR a.owner_cid IN (SELECT source_cid FROM watch_source
+                                         WHERE watch_cid = t.watch_cid)) AS routine_count,
+                (SELECT COUNT(*) FROM action a
+                  WHERE a.enabled = 1
+                    AND (a.owner_cid = t.watch_cid
+                     OR a.owner_cid IN (SELECT source_cid FROM watch_source
+                                         WHERE watch_cid = t.watch_cid))) AS enabled_routine_count
+           FROM watch t
+          WHERE t.enabled = 1`
+    );
+
+    const sourceRows = await App.Database.all(
+        `SELECT watch_cid, target_cid FROM watch_source`);
+    const targetsByWatch = new Map();
+    for (const row of sourceRows) {
+        if (!targetsByWatch.has(row.watch_cid)) targetsByWatch.set(row.watch_cid, []);
+        targetsByWatch.get(row.watch_cid).push(row.target_cid);
+    }
+
+    // The routines a watch runs directly — the rule walks these so a watch
+    // surfaces the breakage of what it runs (it isn't flagged itself when only a
+    // routine it executes is impaired). Matches WATCH_GET_ALL's routine_cids.
+    const runRows = await App.Database.all(
+        `SELECT a.owner_cid, a.action_cid
+           FROM action a
+           JOIN routine r ON r.routine_cid = a.action_cid`);
+    const runsByOwner = new Map();
+    for (const row of runRows) {
+        if (!runsByOwner.has(row.owner_cid)) runsByOwner.set(row.owner_cid, []);
+        runsByOwner.get(row.owner_cid).push(row.action_cid);
+    }
+
+    for (const watch of watches) {
+        watch.routine_cids     = runsByOwner.get(watch.watch_cid) ?? [];
+        // `target_cids` is what a record's INHERITED response is read from — every
+        // device it touches, working or not — so it must be supplied even when
+        // nothing is wrong. Without it a watch that merely does nothing has no
+        // device to be as important as.
+        watch.target_cids      = targetsByWatch.get(watch.watch_cid) ?? [];
+        watch.unavailable_cids = await unavailableCids(App, watch.target_cids, unavailableCtx);
+    }
+
+    // ── Ask the one rule ────────────────────────────────────────────────────
+    const out = [];
+    const consider = (record, fn, id, label) => {
+        const { situations, response } = recordSituations(record, byNode, routineByCid);
+        if (situations.length === 0) return;
+        out.push({
+            function:   fn,
+            situation:  _worstSituation(situations),
+            id,
+            owner:      id,
+            label,
+            importance: response,
+        });
+    };
+
+    for (const routine of routines) {
+        consider(routine, FUNCTION.ROUTINE, routine.routine_cid, routine.name);
+    }
+    for (const watch of watches) {
+        // ★ Through fnForWatch, never a constant. `watch` holds both Watches and
+        // Schedules; hardcoding WATCH here files every broken Schedule under the
+        // wrong heading, which is the single most repeated mistake in this area.
+        consider(watch, fnForWatch(watch.watch_cid), watch.watch_cid, watch.name);
+    }
+
+    return out;
+}
+
+// A record is in at most two situations, and the row can show one. Deleted
+// outranks offline for the same reason the reason line prefers it: it is the
+// permanent one, and the only one that needs a human edit.
+function _worstSituation(situations) {
+    if (situations.includes(SITUATIONS.RECORD_DANGLING))       return SITUATIONS.RECORD_DANGLING;
+    if (situations.includes(SITUATIONS.TARGET_UNAVAILABLE))    return SITUATIONS.TARGET_UNAVAILABLE;
+    return SITUATIONS.RECORD_NOT_CONFIGURED;
+}
+
+// ============================================================================
+// THE INVENTORY
+// ============================================================================
+
+/**
+ * Every inventory row, in all three sections, from one read.
+ *
+ * Counts and detail both come through here so the number on the summary line
+ * can never disagree with the number of rows behind it — the failure mode a
+ * separately-computed count always eventually finds.
+ */
+async function _read(App) {
+    const [offline, broken, disabled] = await Promise.all([
+        _offline(App),
+        _broken(App),
+        listDisabled(App),
+    ]);
+
+    // No row carries its own section name: the three arrays ARE the sections,
+    // and a field repeating the key it is filed under is a second copy of the
+    // same fact.
+    return { offline: offline.rows, acked: offline.acked, broken, disabled };
+}
+
+/**
+ * The summary line: three numbers, plus the acknowledged subset of the offline
+ * one. Rides SYSTEM_STATUS, which the strip already polls every 12s.
+ *
+ * The DETAIL is deliberately not here — it is fetched on expand. A list of every
+ * switched-off record has no business on a 12s loop.
+ *
+ * @returns {Promise<{offline: {count: number, acked: number}, broken: {count: number}, disabled: {count: number}}>}
+ */
+export async function inventoryCounts(App) {
+    const { offline, acked, broken, disabled } = await _read(App);
+
+    return {
+        offline:  { count: offline.length, acked },
+        broken:   { count: broken.length },
+        disabled: { count: disabled.length },
+    };
+}
+
+/**
+ * The expansion: every row of all three sections, each carrying the owner cid
+ * its link should open.
+ *
+ * One call rather than one per group. The summary line is a single expander now,
+ * so opening it needs everything at once — and a request per group would put N
+ * round trips behind one tap.
+ *
+ * Disabled rows keep their `function` and `level` so the expansion can still
+ * sub-head them ("Watch · When"); Broken rows carry `function` and `situation`
+ * for the same purpose.
+ *
+ * `acked` rides along even though the summary line already carries it: the
+ * expansion shows it beside a row count taken from THIS read, and reading the
+ * two numbers off different responses lets a device acknowledged in between
+ * make them contradict each other on screen.
+ *
+ * @returns {Promise<{offline: object[], acked: number, broken: object[], disabled: object[]}>}
+ */
+export async function inventoryList(App) {
+    return await _read(App);
+}
