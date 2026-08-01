@@ -29,6 +29,7 @@
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
+import { ORIGIN } from '../../../shared/Shared.js';
 
 const MAX_DEPTH = 10;
 
@@ -116,7 +117,7 @@ export class Routine {
                 parent_event_id: context.parent_event_id,
                 event_type:      'routine',
                 source:          context.run_by === 'manual' ? 'user' : 'routine',
-                initiated_by:    context.origin ?? 'routine',
+                initiated_by:    context.origin ?? ORIGIN.ROUTINE,
                 target_cid:      routine_cid,
                 metadata:        {
                     routine_name: routine.name,
@@ -267,7 +268,7 @@ export class Routine {
     _buildDefaultContext(routine_cid, dry_run = false) {
         return {
             routine_cid,
-            origin:                  'routine',
+            origin:                  ORIGIN.ROUTINE,
             run_by:            'manual',
             source_cluster_cid:  null,
             source_attribute_id: null,

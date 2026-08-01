@@ -47,7 +47,7 @@
 import { log, cidName }             from '../../../shared/Utils.js';
 import { buildId }                  from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
-import { EVENTS }                   from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN }           from '../../../shared/Shared.js';
 import { Node as NodeDef }          from './Node.js';
 import { Endpoint as EndpointDef }  from './Endpoint.js';
 import { Cluster as ClusterDef }    from './Cluster.js';
@@ -789,7 +789,7 @@ export class SyncService {
         this.App.EventLog.record({
             event_type:   'node_status',
             source:       'device',
-            initiated_by: 'device',
+            initiated_by: ORIGIN.DEVICE,
             target_cid:   node_cid,
             old_value:    'online',
             new_value:    'offline',
@@ -849,7 +849,7 @@ export class SyncService {
         this.App.EventLog.record({
             event_type:   'node_status',
             source:       'device',
-            initiated_by: 'device',
+            initiated_by: ORIGIN.DEVICE,
             target_cid:   node_cid,
             old_value:    'offline',
             new_value:    'online',

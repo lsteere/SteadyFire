@@ -22,7 +22,7 @@
 //   - Sync traversal (that's SyncService)
 // ============================================================================
 
-import { EVENTS }      from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN } from '../../../shared/Shared.js';
 import { log, buildCid, markReported } from '../../../shared/Utils.js';
 import { ENTITY, parseId } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
@@ -686,9 +686,9 @@ export class DeviceService {
      * carried on context.origin.
      */
     _deriveInitiatedBy(source, context) {
-        if (source === 'client') return 'ui';
-        if (source === 'timer')  return 'timer';
-        return context?.origin ?? 'routine';
+        if (source === 'client') return ORIGIN.UI;
+        if (source === 'timer')  return ORIGIN.TIMER;
+        return context?.origin ?? ORIGIN.ROUTINE;
     }
 
     // ------------------------------------------------------------------------
@@ -717,7 +717,7 @@ export class DeviceService {
      *  yields to a held service. (The one-shot activation swap uses 'curve', which
      *  is NOT suppressed: it only ever completes a manual/routine on the user just
      *  asked for.) */
-    static _AUTONOMOUS_ORIGINS = ['watch', 'schedule_do', 'routine', 'mode', 'curve-follow'];
+    static _AUTONOMOUS_ORIGINS = [ORIGIN.WATCH, ORIGIN.SCHEDULE_DO, ORIGIN.ROUTINE, ORIGIN.MODE, ORIGIN.CURVE_FOLLOW];
 
     /** user_override_seconds sentinel selecting the indefinite toggle latch. */
     static OVERRIDE_TOGGLE = -1;
@@ -972,7 +972,7 @@ export class DeviceService {
      * @param {string} [initiated_by='physical']  the acting origin ('physical' | 'ui'),
      *                 recorded on the hold's audit event
      */
-    async handleUserOnOffChange(cluster_cid, new_value, initiated_by = 'physical') {
+    async handleUserOnOffChange(cluster_cid, new_value, initiated_by = ORIGIN.PHYSICAL) {
         if (!this.isOnOffCluster(cluster_cid)) return;
 
         const state = this._onOffState(new_value);
@@ -1054,7 +1054,7 @@ export class DeviceService {
             await this.processClusterCommand(
                 levelClusterCid, 'MoveToLevel',
                 this._levelCurveValue(level),
-                'system', { origin: 'curve' }
+                'system', { origin: ORIGIN.CURVE }
             );
         } catch (e) {
             log(this.app, 'DEBUG', 'DeviceService',
@@ -1089,7 +1089,7 @@ export class DeviceService {
             // 0% ⇒ turn the service off. The override guard still lets a manual hold
             // win (it resolves this command back to the on/off cluster to find the hold).
             if (level === 0) {
-                await this.processClusterCommand(onOffCid, 'Off', null, 'system', { origin: 'curve-follow' });
+                await this.processClusterCommand(onOffCid, 'Off', null, 'system', { origin: ORIGIN.CURVE_FOLLOW });
                 return;
             }
 
@@ -1100,7 +1100,7 @@ export class DeviceService {
             await this.processClusterCommand(
                 levelClusterCid, 'MoveToLevel',
                 this._levelCurveValue(level),
-                'system', { origin: 'curve-follow' }
+                'system', { origin: ORIGIN.CURVE_FOLLOW }
             );
         } catch (e) {
             log(this.app, 'DEBUG', 'DeviceService',
@@ -1163,12 +1163,12 @@ export class DeviceService {
             source:       byTimer ? 'system' : 'user',
             target_cid:   cluster_cid,
             new_value:    engaged ? 'engaged' : 'released',
-            initiated_by: engaged ? (initiated_by ?? 'physical') : (byTimer ? 'timer' : 'physical'),
+            initiated_by: engaged ? (initiated_by ?? ORIGIN.PHYSICAL) : (byTimer ? ORIGIN.TIMER : ORIGIN.PHYSICAL),
             metadata,
         });
     }
 
-    async engageHold(cluster_cid, state, initiated_by = 'physical') {
+    async engageHold(cluster_cid, state, initiated_by = ORIGIN.PHYSICAL) {
         const { endpoint_cid } = parseId(cluster_cid);
         const held_since = new Date().toISOString();
         this.OVERRIDE_HELD[cluster_cid] = { held_state: state, held_since };
@@ -1263,10 +1263,10 @@ export class DeviceService {
         try {
             if (target_type === 'group') {
                 for (const member_cid of this.app.Group?.getGroup(target_cid)?.members ?? []) {
-                    await this.processClusterCommand(member_cid, command, null, 'override', { origin: 'indicator' });
+                    await this.processClusterCommand(member_cid, command, null, 'override', { origin: ORIGIN.INDICATOR });
                 }
             } else {
-                await this.processClusterCommand(target_cid, command, null, 'override', { origin: 'indicator' });
+                await this.processClusterCommand(target_cid, command, null, 'override', { origin: ORIGIN.INDICATOR });
             }
         } catch (error) {
             log(this.app, 'ERROR', 'DeviceService',
@@ -1408,7 +1408,7 @@ export class DeviceService {
         const level = this.getConfiguredLevel(endpoint_cid);
         if (level == null) return null;
 
-        const isManual = initiated_by === 'physical' || initiated_by === 'ui';
+        const isManual = initiated_by === ORIGIN.PHYSICAL || initiated_by === ORIGIN.UI;
         if (level === 0 && isManual) return null;
 
         return level;
@@ -1465,7 +1465,7 @@ export class DeviceService {
             // The on/off side effect keeps the original origin (the routine/watch
             // that asked to turn the service on), so the log shows on=routine,
             // brightness=curve rather than both as one actor.
-            primary_initiated_by: 'curve',
+            primary_initiated_by: ORIGIN.CURVE,
             side_effects: [{ cluster_cid, command_name: 'On' }],
         };
     }

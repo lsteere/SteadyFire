@@ -27,7 +27,7 @@
 
 import { log, buildCid }        from '../../../shared/Utils.js';
 import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, ENTITY } from '../../../shared/cid.js';
-import { formatDurationHMS } from '../../../shared/Shared.js';
+import { formatDurationHMS, ORIGIN } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 
 export class Watch {
@@ -164,7 +164,7 @@ export class Watch {
             source:          user_initiated ? 'user' : 'system',
             target_cid:      attribute_cid,
             new_value:       String(new_value),
-            initiated_by:    'watch',
+            initiated_by:    ORIGIN.WATCH,
             metadata:        user_initiated_at
                 ? { watch_name: watch.name, user_initiated_at }
                 : { watch_name: watch.name },
@@ -243,7 +243,7 @@ export class Watch {
 
         return {
             routine_cid:             null,             // set by Routine as each one runs
-            origin:                  'watch',        // origin actor → recorded as initiated_by
+            origin:                  ORIGIN.WATCH,   // origin actor → recorded as initiated_by
             run_by:            watch.watch_cid,
             source_cluster_cid:  cluster_cid,
             source_attribute_id: String(attribute_id),
@@ -610,7 +610,7 @@ export class Watch {
                 source:          'system',
                 target_cid:      member_attribute_cid,
                 new_value:       String(source.internal_value),
-                initiated_by:    'watch',
+                initiated_by:    ORIGIN.WATCH,
                 metadata:        { watch_name: watch.name, hold_duration_seconds: source.hold_duration_seconds },
             });
 
@@ -722,11 +722,10 @@ export class Watch {
             source:          'system',
             target_cid:      source.source_cid,
             new_value:       fired_label,
-            // A clock-driven fire is attributed to 'schedule_do' (not 'watch'), so
+            // A clock-driven fire is attributed to SCHEDULE_DO (not WATCH), so
             // the event log shows the schedule icon on the routine's device changes.
-            // 'schedule_do' is an autonomous origin — see
-            // DeviceService._AUTONOMOUS_ORIGINS.
-            initiated_by:    'schedule_do',
+            // It is an autonomous origin — see DeviceService._AUTONOMOUS_ORIGINS.
+            initiated_by:    ORIGIN.SCHEDULE_DO,
             metadata:        { watch_name: watch.name, schedule: fired_label },
         });
 
@@ -735,7 +734,7 @@ export class Watch {
         // Do schedule acts on its target set via groups, not '@watch'.
         const context = {
             routine_cid:             null,
-            origin:                  'schedule_do',
+            origin:                  ORIGIN.SCHEDULE_DO,
             run_by:            watch.watch_cid,
             source_cluster_cid:  null,
             source_attribute_id: null,

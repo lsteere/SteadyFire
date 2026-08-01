@@ -21,7 +21,7 @@
 // - Protocol-specific anything
 // ============================================================================
 
-import { EVENTS }          from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN }  from '../../../shared/Shared.js';
 import { log, buildCid }    from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 
@@ -118,7 +118,7 @@ export class Mode {
         // the caller's cascade depth so a routine that changes mode does not reset
         // the recursion counter — the engine's MAX_DEPTH guard then bounds
         // routine→mode→routine loops.
-        await this.app.Routine?.runActions(mode_cid, on_event, { origin: 'mode', run_by: 'mode', depth });
+        await this.app.Routine?.runActions(mode_cid, on_event, { origin: ORIGIN.MODE, run_by: 'mode', depth });
     }
 
     // ========================================================================

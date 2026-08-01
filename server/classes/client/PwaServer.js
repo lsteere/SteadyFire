@@ -18,7 +18,7 @@ import path              from 'path';
 import { WebSocketServer } from 'ws';
 import { log, buildCid }  from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
-import { buildSuccess, buildError, buildProgress, buildEvent, ERRORS }
+import { buildSuccess, buildError, buildProgress, buildEvent, ERRORS, ORIGIN }
     from '../../../shared/Shared.js';
 
 const MIME_TYPES = {
@@ -148,7 +148,7 @@ export class PwaServer {
             event_id:   buildCid(ENTITY.EVENT),
             event_type:   'user_action',
             source:       'user',
-            initiated_by: 'ui',
+            initiated_by: ORIGIN.UI,
             target_cid:   cluster_cid,
             metadata:   {
                 action_type,

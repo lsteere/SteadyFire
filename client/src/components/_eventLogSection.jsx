@@ -16,13 +16,13 @@
 //   resetKey — identifies the subject; when it changes the log collapses back to
 //              the on-demand button (mirrors switching devices).
 
-import { useState, useEffect } from 'react';
-import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
+import { useState, useEffect, Fragment } from 'react';
+import { COMMANDS, formatPascalCase, ORIGIN } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { formatAttributeValue, serviceLabel, locationPathFull } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from './pageServiceDetail.module.css';
 
 function formatEventTime(timestamp, settings) {
@@ -38,42 +38,83 @@ function formatEventTime(timestamp, settings) {
 }
 
 // ---- EventOrigin ------------------------------------------------------------
-// The initiated_by column on an event row. Shows the origin actor as an icon;
-// origins that act *through* a routine (watch, mode) render as an
-// origin→routine chain. Autonomous device reports show nothing (kept blank so
-// the common case stays uncluttered).
+// The cause chain on an event row: one icon per actor that led to the change,
+// joined by arrows and read left to right — watch → routine, mode → routine, or
+// a single actor where nobody stood behind it. Autonomous device reports show
+// nothing (kept blank so the common case stays uncluttered).
+//
+// The chain is DATA (ev.cause, resolved by EventLog.resolveCauseChains from the
+// parent_event_id ancestry), never a rule. It used to be a rule: a watch was
+// declared to always act through a routine, so the second icon was drawn
+// whether or not a routine had run, and it named no routine because it knew of
+// none. A row whose chain the server could not resolve falls back to its bare
+// origin — one icon, claiming only what the row itself says.
+//
+// Keyed by ORIGIN (shared/Shared.js) — the server's own registry, not a private
+// copy of it. This column used to hold its own spelling of each origin, and a
+// server-side rename ('schedule' → 'schedule_do') left every schedule-fired row
+// matching nothing and rendering BLANK, indistinguishable from the deliberately
+// blank device rows. An origin missing from ORIGIN_META now falls to the loud
+// fallback below instead: a wrong icon gets noticed, a missing one does not.
 
 const ORIGIN_META = {
-    physical: { Icon: UserActionIcon, labelKey: 'detail.origin_physical' },
-    ui:       { Icon: PowerIcon,      labelKey: 'detail.origin_ui' },
-    timer:    { Icon: TimerIcon,      labelKey: 'detail.origin_timer' },
-    routine:  { Icon: ActionIcon,     labelKey: 'detail.origin_routine' },
-    curve:    { Icon: CurveIcon,      labelKey: 'detail.origin_curve' },
-    'curve-follow': { Icon: CurveIcon, labelKey: 'detail.origin_curve' },
-    watch:  { Icon: WatchIcon,    labelKey: 'detail.origin_watch', viaRoutine: true },
-    schedule: { Icon: ScheduleIcon,   labelKey: 'detail.origin_schedule', viaRoutine: true },
-    mode:     { Icon: ModeIcon,       labelKey: 'detail.origin_mode',    viaRoutine: true },
-    device:   { Icon: null,           labelKey: 'detail.origin_device' },
+    [ORIGIN.PHYSICAL]:     { Icon: UserActionIcon, labelKey: 'detail.origin_physical' },
+    [ORIGIN.UI]:           { Icon: PowerIcon,      labelKey: 'detail.origin_ui' },
+    [ORIGIN.TIMER]:        { Icon: TimerIcon,      labelKey: 'detail.origin_timer' },
+    [ORIGIN.ROUTINE]:      { Icon: ActionIcon,     labelKey: 'detail.origin_routine' },
+    [ORIGIN.CURVE]:        { Icon: CurveIcon,      labelKey: 'detail.origin_curve' },
+    [ORIGIN.CURVE_FOLLOW]: { Icon: CurveIcon,      labelKey: 'detail.origin_curve_follow' },
+    [ORIGIN.INDICATOR]:    { Icon: EnabledIcon,    labelKey: 'detail.origin_indicator' },
+    [ORIGIN.WATCH]:        { Icon: WatchIcon,      labelKey: 'detail.origin_watch' },
+    [ORIGIN.SCHEDULE_DO]:  { Icon: ScheduleIcon,   labelKey: 'detail.origin_schedule_do' },
+    [ORIGIN.MODE]:         { Icon: ModeIcon,       labelKey: 'detail.origin_mode' },
+    [ORIGIN.DEVICE]:       { Icon: null,           labelKey: 'detail.origin_device' },
 };
 
-function EventOrigin({ initiated_by, is_level, t }) {
-    const meta = ORIGIN_META[initiated_by] ?? ORIGIN_META.device;
-    if (!meta.Icon) return <span className={styles.eventSource} />;
-    // An in-app brightness change is a slider gesture, not a toggle — swap the
-    // power glyph for a slider on level rows. Physical dims keep the user icon.
-    const Icon = (initiated_by === 'ui' && is_level) ? SliderIcon : meta.Icon;
-    const title = meta.viaRoutine
-        ? `${t(meta.labelKey)} → ${t('detail.origin_routine')}`
-        : t(meta.labelKey);
+// An origin with no entry above. Carries the raw value in its tooltip so the
+// spelling that drifted is readable straight off the timeline.
+const UNKNOWN_ORIGIN_META = { Icon: IssueIcon, labelKey: 'detail.origin_unknown' };
+
+function EventOrigin({ cause, initiated_by, is_level, t }) {
+    // A row with no resolved chain still has its own origin to show.
+    const chain = cause?.length ? cause : [{ origin: initiated_by ?? ORIGIN.DEVICE, name: null }];
+
+    const links = [];
+    chain.forEach((link, i) => {
+        const meta = ORIGIN_META[link.origin];
+        if (!meta) {
+            links.push({
+                Icon:  UNKNOWN_ORIGIN_META.Icon,
+                tone:  'accent-amber',
+                label: `${t(UNKNOWN_ORIGIN_META.labelKey)}: ${link.origin ?? '—'}`,
+            });
+            return;
+        }
+        if (!meta.Icon) return;                       // device — deliberately silent
+        // An in-app brightness change is a slider gesture, not a toggle — swap
+        // the power glyph for a slider on level rows (only where the app is the
+        // one acting, which is the head of the chain). Physical dims keep the
+        // user icon.
+        const Icon  = (i === 0 && link.origin === ORIGIN.UI && is_level) ? SliderIcon : meta.Icon;
+        // The tooltip names the actor the chain actually recorded, so "Watch →
+        // Routine" reads as which watch and which routine. One link per LINE:
+        // an auto-derived watch name is itself "Sensor (Kitchen) → Motion", so
+        // an arrow between links would be indistinguishable from one inside a
+        // name.
+        const label = link.name ? `${t(meta.labelKey)}: ${link.name}` : t(meta.labelKey);
+        links.push({ Icon, label });
+    });
+
+    if (links.length === 0) return <span className={styles.eventSource} />;
+
     return (
-        <span className={styles.eventSource} title={title}>
-            <Icon size={ICON_SIZE_SM} />
-            {meta.viaRoutine && (
-                <>
-                    <ForwardIcon size={ICON_SIZE_SM} />
-                    <ActionIcon size={ICON_SIZE_SM} />
-                </>
-            )}
+        <span className={styles.eventSource} title={links.map(l => l.label).join('\n')}>
+            {links.map(({ Icon, tone }, i) => (
+                <Fragment key={i}>
+                    {i > 0 && <ForwardIcon size={ICON_SIZE_SM} />}
+                    <Icon size={ICON_SIZE_SM} tone={tone} />
+                </Fragment>
+            ))}
         </span>
     );
 }
@@ -261,9 +302,9 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                                                             </>
                                                         )}
                                                     </span>
-                                                    {/* Origin icon is the last element so its right edge
+                                                    {/* Cause chain is the last element so its right edge
                                                         pins to the row's fixed right padding (rigid column). */}
-                                                    <EventOrigin initiated_by={ev.initiated_by} is_level={ev.attr_name === 'CurrentLevel'} t={t} />
+                                                    <EventOrigin cause={ev.cause} initiated_by={ev.initiated_by} is_level={ev.attr_name === 'CurrentLevel'} t={t} />
                                                 </div>
                                             );
                                         })}

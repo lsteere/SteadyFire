@@ -530,6 +530,11 @@ export function deviceHandlers(app) {
                 return { ...ev, attr_name, attr_type, display_value };
             });
 
+            // Attach each row's cause chain (who led to this change), read from
+            // the parent_event_id ancestry — the timeline draws exactly what
+            // the chain says rather than inferring it from the origin.
+            await app.EventLog?.resolveCauseChains(enriched);
+
             return { events: enriched, total: countRow?.n ?? 0 };
         },
 

@@ -354,6 +354,52 @@ export const EVENTS = {
 };
 
 // ========================================================================
+// EVENT ORIGINS
+// ========================================================================
+// Every value event_log.initiated_by can carry — WHO caused a change. Like
+// ENTITY in cid.js this is a PERSISTED DATA CONTRACT: the value is written into
+// a row and read back months later by the event timeline, so it is declared
+// exactly once — here — and never spelled as a string literal anywhere else.
+//
+// The client renders one icon per origin. When the server owned the spelling
+// privately, renaming 'schedule' to 'schedule_do' left the timeline with a key
+// nothing matched, and the icon column silently went BLANK for every
+// schedule-fired row (a missing origin is easy to miss — a wrong one is not).
+// So: one registry both sides import, and an origin outside it renders as a
+// visible unknown rather than as nothing.
+//
+// Renaming one means exactly two things: change it here, and migrate the rows
+// already carrying the old spelling.
+
+export const ORIGIN = Object.freeze({
+    DEVICE:       'device',        // autonomous device report — nobody asked
+    PHYSICAL:     'physical',      // someone touched the device itself
+    UI:           'ui',            // someone used the app
+    TIMER:        'timer',         // a countdown expired
+    ROUTINE:      'routine',       // a routine's action
+    WATCH:        'watch',         // a watch fired (through its routines)
+    SCHEDULE_DO:  'schedule_do',   // a clock edge fired a Do source
+    MODE:         'mode',          // a mode select/deselect
+    CURVE:        'curve',         // one-shot curve lookup on activation
+    CURVE_FOLLOW: 'curve-follow',  // standing curve re-assertion (CurveFollower)
+    INDICATOR:    'indicator',     // an override hold driving its indicator
+});
+
+// Spellings that were once written and have since been migrated out of the
+// table (0025, 0027). Never write or reuse one — kept so a survivor can be
+// named as retired rather than reported as a rename that got away from us.
+//   schedule      → schedule_do, once "schedule" stopped saying which kind
+//   level_default → curve, when the configured-level lookup became a curve
+export const RETIRED_ORIGINS = Object.freeze(['schedule', 'level_default']);
+
+const _ORIGINS = new Set(Object.values(ORIGIN));
+
+/** True when `value` is a currently writable origin. */
+export function isOrigin(value) {
+    return _ORIGINS.has(value);
+}
+
+// ========================================================================
 // DAY-OF-WEEK BITMASK
 // ========================================================================
 // Shared by the day_of_week watch modifier (server evaluation) and the

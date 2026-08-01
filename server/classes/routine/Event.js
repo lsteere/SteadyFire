@@ -44,7 +44,7 @@
 // inspecting their contents.
 // ============================================================================
 
-import { EVENTS }      from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN } from '../../../shared/Shared.js';
 import { log, buildCid } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 
@@ -284,13 +284,13 @@ export class Event {
         let source, initiated_by;
         if (stamp) {
             source       = 'system';
-            initiated_by = stamp.origin ?? 'routine';
+            initiated_by = stamp.origin ?? ORIGIN.ROUTINE;
         } else if (attrDef?.user_interactive) {
             source       = 'user';
-            initiated_by = 'physical';
+            initiated_by = ORIGIN.PHYSICAL;
         } else {
             source       = 'device';
-            initiated_by = 'device';
+            initiated_by = ORIGIN.DEVICE;
         }
 
         // The stamp is claimed by the first echo that matches it, then cleared so a
@@ -324,12 +324,13 @@ export class Event {
         // below — so a routine this very change would fire can't beat it. When an
         // routine sets the state, record it as the reference toggle mode
         // countermands against.
-        if (initiated_by === 'physical' || initiated_by === 'ui') {
+        if (initiated_by === ORIGIN.PHYSICAL || initiated_by === ORIGIN.UI) {
             await this.app.DeviceService.handleUserOnOffChange(cluster_cid, new_value, initiated_by);
             // A physical/in-app ON also brings the light up at its configured
             // brightness-by-time-of-day (the server couldn't pre-set it; follow up).
             await this.app.DeviceService.applyConfiguredLevelOnPhysicalOn(cluster_cid, new_value, initiated_by);
-        } else if (initiated_by === 'watch' || initiated_by === 'schedule_do' || initiated_by === 'routine' || initiated_by === 'mode') {
+        } else if (initiated_by === ORIGIN.WATCH || initiated_by === ORIGIN.SCHEDULE_DO
+                || initiated_by === ORIGIN.ROUTINE || initiated_by === ORIGIN.MODE) {
             this.app.DeviceService.recordAutoOnOffState(cluster_cid, new_value);
         }
 

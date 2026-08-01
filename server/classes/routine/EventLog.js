@@ -5,7 +5,9 @@
 // EVENT LOG
 // ============================================================================
 // Owns all writes to the event_log table. Nothing writes to event_log directly
-// — all inserts go through this service.
+// — all inserts go through this service. It also owns the one READ that is
+// about the log's own structure rather than its contents: resolveCauseChains()
+// walks the parent_event_id ancestry a write leaves behind.
 //
 // record() is fire-and-forget: callers never await it. Writes are deferred via
 // setImmediate() so they never block the hot path. Errors are logged and
@@ -16,13 +18,28 @@
 // value carries audit meaning. recordAudit() holds a burst and writes a single
 // row once the value stops moving (a quiet window). recordAnchor() overrides
 // that when a mid-burst value tripped a Watch and must stay auditable.
+//
+// THE CAUSAL CHAIN: parent_event_id links each row to the one that caused it,
+// so a light turning on carries its whole story — motion reported → watch fired
+// → routine ran → command sent → this change. Every row in that chain is
+// written; none of it was ever READ, so the event timeline showed a single
+// origin icon and inferred the rest from a table of assumptions. Reading the
+// chain is what makes the timeline's cause-and-effect derived instead of
+// asserted, so it lives here, next to the writes that form it.
 // ============================================================================
 
-import { log, buildCid } from '../../../shared/Utils.js';
+import { log, buildCid, stripAutoName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { ORIGIN, isOrigin, RETIRED_ORIGINS } from '../../../shared/Shared.js';
 
 // Fallback settle window (ms) when config omits event_log.coalesce_window_ms.
 const DEFAULT_COALESCE_WINDOW_MS = 2000;
+
+// How far up the parent_event_id ancestry a cause chain is followed. Deep
+// enough for the longest real chain (trigger → watch → routine → command →
+// change, and a routine that runs another routine), bounded so a cycle from
+// corrupt data can never spin.
+const MAX_CAUSE_DEPTH = 8;
 
 export class EventLog {
     constructor(app) {
@@ -47,7 +64,7 @@ export class EventLog {
      * @param {string|null}  entry.target_cid
      * @param {*|null}       entry.old_value
      * @param {*|null}       entry.new_value
-     * @param {string}       entry.initiated_by    - origin actor: 'physical' | 'ui' | 'timer' | 'watch' | 'schedule_do' | 'mode' | 'routine' | 'device'; defaults to 'device'
+     * @param {string}       entry.initiated_by    - origin actor, an ORIGIN value (shared/Shared.js); defaults to ORIGIN.DEVICE
      * @param {string|null}  entry.session_id
      * @param {string|null}  entry.ip_address
      * @param {object|null}  entry.metadata        - stored as JSON string
@@ -91,6 +108,53 @@ export class EventLog {
     }
 
     /**
+     * Attach each row's CAUSE CHAIN: the ordered actors that led to it, oldest
+     * first, read from the parent_event_id ancestry rather than guessed from
+     * the row's origin.
+     *
+     *   rows[i].cause = [{ origin, name }, …]
+     *
+     * Each link is an ORIGIN value plus the actor's name as it stood WHEN IT
+     * ACTED (from that ancestor's metadata — an audit trail reports the name
+     * that was used, not a name edited since, and a since-deleted watch still
+     * says who it was). The chain always has at least one link: a change nobody
+     * caused is a one-link chain naming the device itself.
+     *
+     * Batched — one query per ancestry LEVEL, not per row, so a page of events
+     * costs a handful of queries no matter how many rows it holds.
+     *
+     * @param {Array<object>} rows  event_log rows (mutated in place)
+     * @returns {Promise<Array<object>>} the same rows
+     */
+    async resolveCauseChains(rows) {
+        if (!Array.isArray(rows) || rows.length === 0) return rows;
+
+        // Walk up a level at a time, fetching each level's rows in one query.
+        const ancestors = new Map();                                  // event_id -> row
+        let frontier = [...new Set(rows.map(r => r.parent_event_id).filter(Boolean))];
+
+        for (let depth = 0; frontier.length > 0 && depth < MAX_CAUSE_DEPTH; depth++) {
+            const placeholders = frontier.map(() => '?').join(', ');
+            const fetched = await this.app.Database.all(
+                `SELECT event_id, parent_event_id, event_type, initiated_by, metadata
+                   FROM event_log
+                  WHERE event_id IN (${placeholders})`,
+                frontier
+            );
+            const next = [];
+            for (const row of fetched) {
+                ancestors.set(row.event_id, row);
+                // Already-seen parents are skipped, so a cycle cannot re-queue.
+                if (row.parent_event_id && !ancestors.has(row.parent_event_id)) next.push(row.parent_event_id);
+            }
+            frontier = [...new Set(next)];
+        }
+
+        for (const row of rows) row.cause = this._causeChain(row, ancestors);
+        return rows;
+    }
+
+    /**
      * Flush every pending burst immediately — writes each target's settled value
      * without waiting out its window. Called on graceful shutdown so an
      * in-flight ramp's final value is not lost.
@@ -102,6 +166,73 @@ export class EventLog {
     // ========================================================================
     // PRIVATE
     // ========================================================================
+
+    /**
+     * The actor an ancestor row stands for, or null when it is plumbing.
+     *
+     * Only two kinds of row name an ACTOR: a watch row (who noticed) and a
+     * routine row (who acted). A command row is HOW the actor reached the
+     * device and an attribute_change is the reading that started it — neither
+     * is a someone, so neither earns an icon.
+     *
+     * The actor's KIND comes from event_type, never from initiated_by: a
+     * routine run by a mode change is a routine row carrying initiated_by
+     * 'mode', and reading the origin there would call the routine a mode.
+     */
+    static _actorOf(row) {
+        let meta = {};
+        try { meta = row.metadata ? JSON.parse(row.metadata) : {}; } catch { /* unreadable metadata → unnamed actor */ }
+
+        if (row.event_type === 'watch') {
+            // A clock-driven Do source is a watch row too — its own origin says
+            // whether it was noticed or scheduled.
+            const origin = row.initiated_by === ORIGIN.SCHEDULE_DO ? ORIGIN.SCHEDULE_DO : ORIGIN.WATCH;
+            return { origin, name: stripAutoName(meta.watch_name) || null };
+        }
+        if (row.event_type === 'routine') {
+            return { origin: ORIGIN.ROUTINE, name: stripAutoName(meta.routine_name) || null };
+        }
+        return null;
+    }
+
+    // Build one row's chain from the ancestors already fetched.
+    _causeChain(row, ancestors) {
+        const chain = [];
+        let headOrigin = null;      // initiated_by of the OLDEST actor in the chain
+        let cur = row;
+
+        for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth++) {
+            const parent = cur.parent_event_id ? ancestors.get(cur.parent_event_id) : null;
+            if (!parent) break;
+            const actor = EventLog._actorOf(parent);
+            if (actor) {
+                chain.unshift(actor);                 // ancestors are older — cause first
+                headOrigin = parent.initiated_by;     // walking up, so the last one set is the oldest
+            }
+            cur = parent;
+        }
+
+        // Where the row's own origin belongs depends on whether it stands
+        // BEHIND the chain or ON TOP of it, and the rows say which:
+        //
+        //   watch  — the chain already opens with the watch itself. Adding it
+        //            again would just double the first icon.
+        //   mode   — the chain reaches only as far as the routine, and that
+        //            routine row records 'mode' as what ran it. The mode is
+        //            upstream of everything: it goes first.
+        //   curve  — the chain opens with a watch that records 'watch', not
+        //            'curve'. The curve did not cause the watch; it set the
+        //            brightness on the command the routine had already issued.
+        //            It acted LAST, so it reads last.
+        const origin = row.initiated_by ?? ORIGIN.DEVICE;
+        if (chain.length === 0) {
+            chain.push({ origin, name: null });
+        } else if (chain[0].origin !== origin) {
+            if (headOrigin === origin) chain.unshift({ origin, name: null });
+            else                       chain.push({ origin, name: null });
+        }
+        return chain;
+    }
 
     _coalesceWindowMs() {
         const ms = this.app.config?.event_log?.coalesce_window_ms;
@@ -159,11 +290,24 @@ export class EventLog {
                 target_cid      = null,
                 old_value       = null,
                 new_value       = null,
-                initiated_by    = 'device',
+                initiated_by    = ORIGIN.DEVICE,
                 session_id      = null,
                 ip_address      = null,
                 metadata        = null,
             } = entry;
+
+            // An origin the registry doesn't know still gets written — an audit
+            // row is never worth losing — but it is called out HERE, at the one
+            // place every row passes through, so a spelling that drifted away
+            // from ORIGIN is caught in the log instead of on a timeline weeks
+            // later. The row will render as an unknown origin in the UI.
+            if (!isOrigin(initiated_by)) {
+                const retired = RETIRED_ORIGINS.includes(initiated_by);
+                log(this.app, 'WARN', 'EventLog.record',
+                    retired
+                        ? `Retired initiated_by '${initiated_by}' written on ${event_type} — the caller is using a spelling that was migrated away`
+                        : `Unregistered initiated_by '${initiated_by}' on ${event_type} — add it to ORIGIN or fix the caller`);
+            }
 
             await this.app.Database.run(
                 `INSERT INTO event_log
