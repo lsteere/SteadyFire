@@ -36,9 +36,31 @@
 //     onDismiss, so the caller shows one timed status bar for all three.
 // When `restOpenPx` is 0 (the default) none of this engages and the hook
 // behaves exactly as the transient left/right swipe above.
+//
+// Hold to arm (`holdMs`, ON by default). A row does not slide the moment a
+// finger touches it: the press must sit still for `holdMs` first, at which point
+// the row ARMS — it ticks the haptic, rings itself with `.swipe-armed`, and only
+// then does dragging move it. This is what keeps a thumb travelling down a list
+// from peeling rows open by accident. Any real movement BEFORE the arm forfeits
+// the whole gesture for that touch, so the list scrolls exactly as if the row
+// had no swipe on it at all. Arming claims the press, so releasing without
+// sliding does nothing rather than reading as a tap.
+// Pass `holdMs: 0` to opt out and get the old touch-and-slide behaviour — the
+// notes page does this, where slide-to-archive is the primary interaction and
+// the rows carry their own long-press.
 
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { isControlTarget } from '../utils/helpers.js';
+
+// Movement (px) tolerated between touch-down and the arm. Above this the finger
+// is scrolling or flicking, not holding — sits just above the 6px axis-lock so
+// the two don't fight, and well under anything that reads as a deliberate drag.
+const _ARM_SLOP  = 10;
+// Marks the armed row so CSS can show it lifted; also suppresses the text
+// selection / callout a long press would otherwise raise (same job as .pressing).
+const _ARM_CLASS = 'swipe-armed';
+// Haptic tick at the moment of arming. Short — a confirmation, not a buzz.
+const _ARM_HAPTIC_MS = 10;
 
 export function useSwipeRow(
     onDismiss,
@@ -52,6 +74,7 @@ export function useSwipeRow(
         open = false,
         onOpen = null,
         onClose = null,
+        holdMs = 350,
     } = {},
 ) {
     const detent = restOpenPx > 0;
@@ -60,12 +83,16 @@ export function useSwipeRow(
     const [dx, setDx]           = useState(restAt);   // total translate (px)
     const [dragging, setDragging] = useState(false);  // horizontal drag in progress
     const [pending, setPending] = useState(null);     // null | 'left' | 'right' | 'open' | 'close'
+    const [armed, setArmed]     = useState(false);    // hold completed — the row will slide
     const dxRef         = useRef(restAt);
     const startRef      = useRef(null);   // { x, y } or null while idle
     const axisRef       = useRef(null);   // 'x' | 'y' | null until locked
     const baseRef       = useRef(restAt); // resting offset captured at gesture start
     const draggingRef   = useRef(false);
     const timerRef      = useRef(null);   // pending-undo timeout handle
+    const holdTimerRef  = useRef(null);   // arm-on-hold timeout handle
+    const armedRef      = useRef(false);  // same as `armed`, readable inside handlers
+    const elRef         = useRef(null);   // row element, for the armed class
     // True once the current gesture locked to a horizontal swipe. The pointer
     // capture taken below retargets pointerup to the row, so the browser fires a
     // click ON THE ROW when the swipe ends — a row-level onClick would treat the
@@ -77,6 +104,15 @@ export function useSwipeRow(
     const allowRight = !!onSwipeRight || !!onBlockedRight;
 
     const set = (v) => { dxRef.current = v; setDx(v); };
+
+    // Drop the arm — cancels a hold still counting down, and clears the armed
+    // state and its class if the hold already landed. Safe to call at any point.
+    const disarm = useCallback(() => {
+        if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
+        armedRef.current = false;
+        setArmed(false);
+        if (elRef.current) { elRef.current.classList.remove(_ARM_CLASS); elRef.current = null; }
+    }, []);
 
     // Keep the resting position in sync when the controlled `open` state flips
     // (e.g. onOpen committed and the entity became disabled) — but never yank the
@@ -107,11 +143,15 @@ export function useSwipeRow(
         axisRef.current  = null;
         draggingRef.current = false;
         setDragging(false);
+        disarm();
         set(restAt);
-    }, [restAt]);
+    }, [restAt, disarm]);
 
-    // Clear any armed timer if the row unmounts mid-undo.
-    useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+    // Clear any pending timer if the row unmounts mid-undo or mid-hold.
+    useEffect(() => () => {
+        if (timerRef.current)     clearTimeout(timerRef.current);
+        if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    }, []);
 
     const onPointerDown = useCallback((e) => {
         // A press that starts ON A CONTROL (button, input, drag handle, a live
@@ -126,12 +166,37 @@ export function useSwipeRow(
         baseRef.current  = restAt;
         swipedRef.current = false;
         // No pointer capture here — let a plain tap focus the row's input.
-    }, [restAt]);
+
+        // Arm immediately when no hold is configured; otherwise start counting.
+        armedRef.current = !holdMs;
+        if (!holdMs) return;
+        elRef.current = e.currentTarget;
+        holdTimerRef.current = setTimeout(() => {
+            holdTimerRef.current = null;
+            armedRef.current = true;
+            setArmed(true);
+            elRef.current?.classList.add(_ARM_CLASS);
+            navigator.vibrate?.(_ARM_HAPTIC_MS);
+            // Arming claims the press: whatever happens next belongs to the
+            // gesture, so a release without a slide must not read as a tap and
+            // open the row. (Same flag the swipe-end uses — see wasSwipe.)
+            swipedRef.current = true;
+        }, holdMs);
+    }, [restAt, holdMs]);
 
     const onPointerMove = useCallback((e) => {
         if (!startRef.current) return;
         const ddx = e.clientX - startRef.current.x;
         const ddy = e.clientY - startRef.current.y;
+
+        // Not armed yet: the finger is meant to be holding still. Movement past
+        // the slop means it's a scroll or a flick, so forfeit this touch
+        // entirely — no axis lock, no pointer capture, nothing to preventDefault.
+        // The row is then invisible to the gesture and the list scrolls natively.
+        if (!armedRef.current) {
+            if (Math.abs(ddx) + Math.abs(ddy) > _ARM_SLOP) { startRef.current = null; disarm(); }
+            return;
+        }
 
         // Decide the gesture axis once movement is meaningful; if it's vertical,
         // bail out so the list keeps scrolling.
@@ -159,9 +224,9 @@ export function useSwipeRow(
             if (!allowRight) v = Math.min(0, v);
         }
         set(v);
-    }, [allowLeft, allowRight, detent, restOpenPx]);
+    }, [allowLeft, allowRight, detent, restOpenPx, disarm]);
 
-    const arm = useCallback((dir) => {
+    const commit = useCallback((dir) => {
         if (undoMs > 0) {
             // Defer the action and expose `pending` so the caller can offer undo.
             // Snap the row back to its current resting position; the caller's
@@ -179,10 +244,15 @@ export function useSwipeRow(
     }, [fire, undoMs, restAt]);
 
     const end = useCallback(() => {
+        const wasArmed = armedRef.current;
+        disarm();
         if (!startRef.current) return;
         startRef.current = null;
         draggingRef.current = false;
         setDragging(false);
+        // Released before the hold landed — a tap, or a press too brief. Nothing
+        // moved, so there is nothing to commit; leave the row where it rests.
+        if (!wasArmed) return set(restAt);
         const d = dxRef.current;
 
         if (detent) {
@@ -192,15 +262,15 @@ export function useSwipeRow(
                 // Snap flush shut first so the row doesn't sit open during a (possibly
                 // slow) enable round-trip before the `open` prop flips — mirrors the
                 // delete branch below.
-                if (d <= restOpenPx / 2)           { set(0); return arm('close'); }
+                if (d <= restOpenPx / 2)           { set(0); return commit('close'); }
                 return set(restOpenPx);            // not far enough — stay open
             }
             // Resting closed: full right exposure disables; left past threshold deletes.
-            if (d >= restOpenPx)               return arm('open');
+            if (d >= restOpenPx)               return commit('open');
             // Delete is transient (unlike disable/enable it fires no `open` prop
             // change to reset us), so snap the row back to rest before firing — else a
             // cancelled delete-confirm leaves the row stuck offset.
-            if (onDismiss && d <= -threshold)  { set(0); return arm('left'); }
+            if (onDismiss && d <= -threshold)  { set(0); return commit('left'); }
             if (!onDismiss && onBlockedLeft && d <= -threshold) { onBlockedLeft(); return set(0); }
             return set(0);                          // not far enough — stay closed
         }
@@ -215,8 +285,8 @@ export function useSwipeRow(
         // undo window.
         if (dir === 'left'  && !onDismiss)    { onBlockedLeft?.();  return; }
         if (dir === 'right' && !onSwipeRight) { onBlockedRight?.(); return; }
-        arm(dir);
-    }, [arm, onDismiss, onSwipeRight, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx]);
+        commit(dir);
+    }, [commit, onDismiss, onSwipeRight, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx, disarm, restAt]);
 
     const style = {
         // Only emit a transform while actually offset. A non-`none` transform at
@@ -231,6 +301,7 @@ export function useSwipeRow(
         style,
         swiping: dragging,        // true only while a horizontal drag is in progress
         dragging,
+        armed,                    // hold landed — the row is live and will slide
         dx,                       // total translate (px); sign tells direction (− left, + right)
         pending,                  // null | 'left' | 'right' | 'open' | 'close' while awaiting undo
         undoMs,                   // the configured grace window (for rendering a countdown)

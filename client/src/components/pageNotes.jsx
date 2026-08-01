@@ -87,10 +87,15 @@ function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, o
     // can only be archived once complete — when it isn't, the right swipe still
     // tracks and explains why via a toast (onBlockedArchive) instead of doing
     // nothing silently.
+    // holdMs: 0 — notes keep the plain touch-and-slide. Everywhere else a slide
+    // must be armed by a hold first, but here sliding IS the primary way to work
+    // a list (remove / archive, item after item), and these rows already spend
+    // the hold gesture on rename.
     const swipe = useSwipeRow(onRemove, {
         onSwipeRight: onArchive,
         onBlockedRight: onArchive ? null : onBlockedArchive,
         undoMs: 3000,
+        holdMs: 0,
     });
     const taRef = useRef(null);
 
@@ -248,6 +253,7 @@ function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabl
         onSwipeRight: canArchive ? onArchive : null,
         onBlockedLeft: blockedDelete ? onBlockedDelete : null,
         undoMs: 3000,
+        holdMs: 0,   // see TodoItem — notes opt out of hold-to-arm
     });
 
     // A freshly added card grabs focus: a text note focuses its body; a new

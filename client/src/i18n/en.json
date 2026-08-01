@@ -706,6 +706,7 @@
   "iconpicker.default": "Default",
   "locations.none": "No locations configured.",
   "location.long_press_rename": "Long-press to rename",
+  "location.rename": "Rename",
   "location.devices_here": "Devices here",
   "location.move": "Move",
   "location.name_placeholder": "Location name",

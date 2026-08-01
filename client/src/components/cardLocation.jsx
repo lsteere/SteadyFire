@@ -23,29 +23,26 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import styles from './cardLocation.module.css';
-import { CancelIcon, SaveIcon, MoveIcon, AddIcon, ChevyRightIcon, BeginningIcon, DeviceIcon } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon, MoveIcon, AddIcon, ChevyRightIcon, BeginningIcon, DeviceIcon, EditIcon } from '../utils/Icons.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import NameInput from './_nameInput.jsx';
-import { useLongPress } from '../hooks/useLongPress.js';
 import { cardActivate } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 
-// Location name span: tap drills/toggles, long-press renames (established
-// pattern, replaces the old per-row Edit icon). One place so root and the
-// child/grandchild rows behave identically.
+// Location name span: plain row content. Tapping it drills/toggles by falling
+// through to the ROW's own click handler — the span carries no handler of its
+// own, so there is exactly one definition of what tapping a row does.
 //
-// The name owns its own tap because useLongPress suppresses the native click on
-// touch (it preventDefaults touchstart to kill the context menu), so a tap on
-// the text would never reach the row. data-own-tap keeps the row's own handler
-// off this span — otherwise a mouse tap would fire both and cancel out. It is
-// deliberately NOT data-no-activate: the span is flex:1, so calling it a control
-// would hand it every pixel of the row and leave nowhere to start a swipe.
-function LocName({ name, count = 0, showArrow, arrowOpen = false, onTap, onRename, className, style }) {
-    const { t } = useT();
-    const longPress = useLongPress(onRename, { onTap });
+// Renaming used to be a long-press here. It is a button in RowActions now: a
+// hold on a row is the app-wide gesture that arms the slide (see _swipeRow.jsx),
+// and one gesture cannot mean two things on the same row. The span must also
+// stay plain content for the SWIPE's sake — it is flex:1, so marking it a
+// control or an own-tap child would hand it every pixel of the row and leave
+// nowhere to start the gesture (see _OWN_TAP_SELECTOR in helpers.js).
+function LocName({ name, count = 0, showArrow, arrowOpen = false, className, style }) {
     return (
-        <span className={className} data-own-tap="" style={{ display: 'inline-flex', alignItems: 'center', ...style }} title={t('location.long_press_rename')} {...longPress}>
+        <span className={className} style={{ display: 'inline-flex', alignItems: 'center', ...style }}>
             {name}
             {count > 0 && <span className="count-badge ml-sm">{count}</span>}
             {showArrow && (
@@ -56,12 +53,13 @@ function LocName({ name, count = 0, showArrow, arrowOpen = false, onTap, onRenam
 }
 
 // Trailing action buttons shown on every non-editing location row (root, child,
-// grandchild): pick the devices assigned here, and move the location itself.
-// One place so all three row levels stay identical.
-function RowActions({ onDevices, onMove }) {
+// grandchild): rename this location, pick the devices assigned here, and move the
+// location itself. One place so all three row levels stay identical.
+function RowActions({ onRename, onDevices, onMove }) {
     const { t } = useT();
     return (
         <div className="row-actions">
+            <button className="btn btn-icon" title={t('location.rename')} onClick={onRename}><EditIcon /></button>
             <button className="btn btn-icon" title={t('location.devices_here')} onClick={onDevices}><DeviceIcon /></button>
             <button className="btn btn-icon" title={t('location.move')} onClick={onMove}><MoveIcon /></button>
         </div>
@@ -339,8 +337,6 @@ export default function CardLocation({
                                 count={subLocationCounts[loc.location_id] || 0}
                                 showArrow={hasChildren(loc)}
                                 arrowOpen={isOpen}
-                                onTap={toggleDrawer}
-                                onRename={() => { setNameValue(loc.name || ''); setEditingName(true); }}
                               />
                         }
                     </div>
@@ -353,6 +349,7 @@ export default function CardLocation({
                                 <button className="btn btn-icon" title={t('common.save')} onMouseDown={e => e.preventDefault()} onClick={commitName} disabled={!nameValue.trim()}><SaveIcon /></button>
                               </div>
                             : <RowActions
+                                onRename={() => { setNameValue(loc.name || ''); setEditingName(true); }}
                                 onDevices={() => onDevicesRequest?.(loc.location_id)}
                                 onMove={() => onMoveRequest?.(loc.location_id)}
                               />
@@ -430,8 +427,6 @@ export default function CardLocation({
                                                     count={subLocationCounts[item.location_id] || 0}
                                                     showArrow={children.length > 0}
                                                     arrowOpen={isExpanded}
-                                                    onTap={() => handleItemClick(item)}
-                                                    onRename={() => startEdit(item)}
                                                 />
                                             )}
                                             {editingId === item.location_id
@@ -440,6 +435,7 @@ export default function CardLocation({
                                                     <button className="btn btn-icon" title={t('common.save')} onClick={saveEdit} disabled={editSaving || !editChildName.trim()}><SaveIcon /></button>
                                                   </div>
                                                 : <RowActions
+                                                    onRename={() => startEdit(item)}
                                                     onDevices={() => onDevicesRequest?.(item.location_id)}
                                                     onMove={() => onMoveRequest?.(item.location_id)}
                                                   />
@@ -469,8 +465,6 @@ export default function CardLocation({
                                                                     name={child.name}
                                                                     count={subLocationCounts[child.location_id] || 0}
                                                                     showArrow={hasChildren(child)}
-                                                                    onTap={() => handleChildClick(item.location_id, child)}
-                                                                    onRename={() => startEdit(child)}
                                                                 />
                                                             )}
                                                             {editingId === child.location_id
@@ -479,6 +473,7 @@ export default function CardLocation({
                                                                     <button className="btn btn-icon" title={t('common.save')} onClick={saveEdit} disabled={editSaving || !editChildName.trim()}><SaveIcon /></button>
                                                                   </div>
                                                                 : <RowActions
+                                                                    onRename={() => startEdit(child)}
                                                                     onDevices={() => onDevicesRequest?.(child.location_id)}
                                                                     onMove={() => onMoveRequest?.(child.location_id)}
                                                                   />
