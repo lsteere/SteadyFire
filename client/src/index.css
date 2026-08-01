@@ -1415,12 +1415,10 @@ header h1 {
 /* The count is the thing the eye comes here for, so it is the only emphasised
    element in the row. Never coloured by state — a number of switched-off things
    is not good or bad, it is just true. */
-.monitor-inventory-count {
-    font-weight: var(--font-weight-semibold);
-    font-variant-numeric: tabular-nums;
-}
-.monitor-inventory-note {
-    padding-left: calc(1em + var(--space-sm));
+/* The separator between the two readings on the offline row
+   ("Devices offline 3 : Ack'd 1"). */
+.monitor-inventory-sep {
+    margin-left: var(--space-xs);
 }
 .monitor-inventory-detail {
     display: flex;
@@ -1440,6 +1438,22 @@ header h1 {
 .monitor-inventory-item:disabled {
     color: var(--text-muted);
     cursor: default;
+}
+
+/* Offline device names carry their own severity, from the same ramp the cards
+   use. This list paints the TEXT, unlike .severity-text above, which paints only
+   its ⚠ mark — there the sentence is the thing to read and a level-1 grey made a
+   problem look like a footnote; here the name IS the item, and its level is the
+   fastest way to see which of several dark devices actually matters.
+
+   Level 0 never reaches here (--severity-0-pip is `transparent`, which would
+   paint the name invisible) — the component omits the attribute instead, and
+   the row keeps the ordinary link colour. */
+.monitor-inventory-item[data-severity="1"] { color: var(--severity-1-pip); }
+.monitor-inventory-item[data-severity="2"] { color: var(--severity-2-pip); }
+.monitor-inventory-item[data-severity="3"] {
+    color: var(--severity-3-pip);
+    font-weight: var(--font-weight-semibold);
 }
 
 /* Favorites lists are nested full-width blocks inside the card-grid flow;

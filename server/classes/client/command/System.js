@@ -30,6 +30,7 @@ async function _offlineSummary(app) {
     const holes = cids.map(() => '?').join(',');
     const rows  = await app.Database.all(
         `SELECT n.node_cid,
+                n.importance,
                 n.offline_acked_since,
                 (SELECT MAX(e.timestamp) FROM event_log e
                   WHERE e.event_type = 'node_status'
@@ -43,6 +44,8 @@ async function _offlineSummary(app) {
     const acked = rows.filter(r =>
         r.offline_since != null && r.offline_acked_since === r.offline_since).length;
 
+    const importanceOf = new Map(rows.map(r => [r.node_cid, r.importance]));
+
     // Named HERE, through cidName — the app's one cid→readable chokepoint, and
     // the same call the offline ALERT uses to name the very same device.
     //
@@ -52,9 +55,15 @@ async function _offlineSummary(app) {
     // loosen a shared helper that six other callers depend on, the name is
     // resolved where a function that already handles node cids lives. Only dark
     // devices are named, so this costs nothing on a healthy system.
+    // `importance` rides along as a FACT, not a level — the same contract the
+    // device list uses (Device.getAll): the server never stamps a severity, so
+    // a policy edit costs a client re-render rather than a rebroadcast. The
+    // strip resolves it through the shared resolver, so this list cannot drift
+    // from the colour the device's own card shows.
     const items = await Promise.all(cids.map(async cid => ({
         cid,
-        name: await cidName(app, cid),
+        name:       await cidName(app, cid),
+        importance: importanceOf.get(cid) ?? null,
     })));
 
     return { count: dark.length, acked, items };

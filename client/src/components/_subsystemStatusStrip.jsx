@@ -59,6 +59,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT }     from '../context/I18nContext.jsx';
+import { useSeverity } from '../context/SeverityContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon,
     BluetoothIcon, DatabaseIcon, NetworkIcon,
@@ -114,6 +115,10 @@ export default function SubsystemStatusStrip({
     inventory: providedInventory = null, onOpenCid = null,
 }) {
     const { t } = useT();
+    // Severity comes from the SHARED resolver, given the importance the server
+    // shipped — never stamped server-side — so an offline device reads the same
+    // level in this list as on its own card.
+    const { forDevice: severityOfDevice } = useSeverity();
     const [fetched, setFetched] = useState(null); // null = not loaded yet
     const [fetchedInv, setFetchedInv] = useState(null);
     const subsystems = provided ?? fetched;
@@ -264,11 +269,14 @@ export default function SubsystemStatusStrip({
                 <div className="monitor-inventory">
                     {inventory.offline?.count > 0 && (
                         <InventoryGroup
-                            label={t('monitor.offline_devices')}
-                            count={inventory.offline.count}
-                            note={inventory.offline.acked > 0
-                                ? t('monitor.offline_acked', { n: inventory.offline.acked })
-                                : null}
+                            // Two counts on ONE line — "Devices offline 3 : Ack'd 1"
+                            // — rather than a count plus a note underneath. The
+                            // acked figure is a reading of the same number, not a
+                            // remark about it, so it belongs beside it.
+                            parts={[
+                                { label: t('monitor.offline_devices'), count: inventory.offline.count },
+                                { label: t('monitor.offline_ackd'),    count: inventory.offline.acked ?? 0 },
+                            ]}
                             expanded={expanded === 'offline'}
                             onToggle={() => toggleGroup('offline')}
                             // Names come from the server (cidName), because a node
@@ -276,8 +284,13 @@ export default function SubsystemStatusStrip({
                             // resolves from depth 4 up — every client-side attempt
                             // printed the raw cid. A cid must never reach the
                             // screen as a name.
+                            //
+                            // `severity` is resolved through the shared resolver from
+                            // the importance the server shipped, so a device reads the
+                            // same level here as on its own card.
                             rows={(inventory.offline.items || []).map(it => ({
                                 id: it.cid, owner: it.cid, label: it.name,
+                                severity: severityOfDevice({ status: 2, importance: it.importance }).level,
                             }))}
                             onOpenCid={onOpenCid}
                             t={t}
@@ -293,8 +306,7 @@ export default function SubsystemStatusStrip({
                                 // words — "Watch → When", not `watch_source` —
                                 // because whoever reads this list is the person
                                 // who has to go and find the thing.
-                                label={`${t(`monitor.fn_${fn}`)} · ${t(`monitor.lvl_${level}`)}`}
-                                count={count}
+                                parts={[{ label: `${t(`monitor.fn_${fn}`)} · ${t(`monitor.lvl_${level}`)}`, count }]}
                                 expanded={expanded === key}
                                 onToggle={() => toggleGroup(key, fn, level)}
                                 rows={detail}
@@ -313,7 +325,11 @@ export default function SubsystemStatusStrip({
 // to the record's OWNER page. Sub-rows have no page of their own — a switched-off
 // routine step lives in the routine editor — so the link target is always the
 // owner cid, which is why nothing here needed a cid of its own.
-function InventoryGroup({ label, count, note, expanded, onToggle, rows, onOpenCid, t }) {
+// `parts` is a list of { label, count } rendered inline, each number in the same
+// .count-badge pip the location cards use for their device counts — one visual
+// grammar for "how many are in here" across the app. Most groups pass one part;
+// the offline row passes two ("Devices offline 3 : Ack'd 1").
+function InventoryGroup({ parts, expanded, onToggle, rows, onOpenCid, t }) {
     return (
         <div className="monitor-inventory-group">
             <button
@@ -323,10 +339,16 @@ function InventoryGroup({ label, count, note, expanded, onToggle, rows, onOpenCi
                 onClick={onToggle}
             >
                 <span className="monitor-inventory-caret" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
-                <span className="grow">{label}</span>
-                <span className="monitor-inventory-count">{count}</span>
+                <span className="grow row-inline gap-xs">
+                    {parts.map((part, i) => (
+                        <span key={part.label} className="row-inline gap-xs">
+                            {i > 0 && <span className="dim monitor-inventory-sep">:</span>}
+                            <span>{part.label}</span>
+                            <span className="count-badge">{part.count}</span>
+                        </span>
+                    ))}
+                </span>
             </button>
-            {note && <div className="monitor-inventory-note dim font-sm">{note}</div>}
 
             {expanded && (
                 <div className="monitor-inventory-detail">
@@ -338,6 +360,12 @@ function InventoryGroup({ label, count, note, expanded, onToggle, rows, onOpenCi
                             key={`${row.id}-${i}`}
                             type="button"
                             className="monitor-inventory-item"
+                            // Level 0 is "Ignore", whose pip token is literally
+                            // `transparent` — setting it here would paint the name
+                            // invisible. Absent attribute = the ordinary link
+                            // colour, which is what "no level applies" should look
+                            // like anyway.
+                            data-severity={row.severity ? row.severity : undefined}
                             onClick={onOpenCid ? () => onOpenCid(row.owner) : undefined}
                             disabled={!onOpenCid}
                         >
