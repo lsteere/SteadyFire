@@ -189,14 +189,34 @@ export class Mode {
         );
     }
 
-    async addModeAction(mode_cid, action_cid, on_event, execution_order) {
+    /**
+     * Put an action on a mode's list, or update the one already there.
+     *
+     * An UPSERT rather than a plain insert, because (owner_cid, action_cid,
+     * on_event) is the row's whole identity: everything else about it —
+     * position, and whether the user has parked it — is a mutable property of a
+     * link that already exists. Inserting-only forced the editor to work out
+     * which rows were new and route every other change down a separate command,
+     * and left "the user switched this one off" with no path at all. One
+     * idempotent write is a smaller idea than a fourth single-purpose command,
+     * and it is what the watch and routine editors already do with their own
+     * action lists.
+     *
+     * @param {number} [enabled=1] 0 parks the link — the mode still fires, this
+     *                             one entry sits it out. Mode.js skips it at run
+     *                             time and the System Monitor counts it.
+     */
+    async setModeAction(mode_cid, action_cid, on_event, execution_order, enabled = 1) {
         if (on_event !== 'select' && on_event !== 'deselect') {
             throw new Error(`Invalid on_event: ${on_event}`);
         }
         await this.app.Database.run(
             `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled)
-             VALUES (?, ?, ?, ?, 1)`,
-            [mode_cid, action_cid, on_event, execution_order]
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (owner_cid, action_cid, on_event)
+             DO UPDATE SET execution_order = excluded.execution_order,
+                           enabled         = excluded.enabled`,
+            [mode_cid, action_cid, on_event, execution_order, enabled === 0 ? 0 : 1]
         );
         return await this.app.Database.get(
             `SELECT a.owner_cid AS mode_cid, a.action_cid, a.on_event,

@@ -23,7 +23,14 @@
 // Row shape (client):
 //   { _key, spec:{type,time|offset_minutes}, days:bitmask,
 //     holidays:'ignore'|'skip'|'only', special_date:{name,offset_days}|null,
-//     run:[linkedAction] }
+//     run:[linkedAction], enabled:0|1 }
+//
+// ⚠ `enabled` must survive every trip through this file. It is the user's park
+// switch on a single time-frame, it lives on watch_source, and the server treats
+// a missing flag as ON — so a row that reads it on the way in but forgets it on
+// the way out doesn't fail loudly, it silently un-parks the row on the next save
+// of anything else. Read it in fromSources, write it in toSources, sign it in
+// rowSig; all three or none.
 //
 // Which DAYS a row may fire on is gated one of two ways, mirroring "Allow":
 // either a weekday set (optionally narrowed by a holiday rule), or an anchor to
@@ -68,7 +75,7 @@ let _seq = 0;
 export function newScheduleDoRow() {
     return {
         _key: `pr-${++_seq}`, spec: { type: 'fixed', time: '' }, days: 0,
-        holidays: 'ignore', special_date: null, run: [],
+        holidays: 'ignore', special_date: null, run: [], enabled: 1,
     };
 }
 
@@ -128,6 +135,7 @@ export function scheduleDoRowsFromSources(sources, watchDefaultRun, keyOf) {
                 ? { name: spec.special_date.name, offset_days: spec.special_date.offset_days ?? 0 }
                 : null,
             run:          own ?? (sched.length === 1 ? (watchDefaultRun || []) : []),
+            enabled:      s.enabled === 0 ? 0 : 1,
         };
     });
 }
@@ -156,16 +164,21 @@ export function scheduleDoRowsToSources(rows) {
                 ...(special ? { special_date: special } : {}),
             },
             evaluation_order: i + 1,
+            enabled:          r.enabled === 0 ? 0 : 1,
             actions:          actionsFromLinked(r.run),   // per-row run (override)
         };
     });
 }
 
-// Serialize a row for an editor's dirty signature (time + day gate + run identity).
+// Serialize a row for an editor's dirty signature (time + day gate + run identity
+// + park switch). Parking a time-frame is an edit, so it has to reach the
+// signature or Save stays greyed out on the one change the user just made.
 export function scheduleDoRowSig(r) {
     return [JSON.stringify(r.spec ?? null), r.days || 0,
             r.holidays || 'ignore', JSON.stringify(r.special_date ?? null),
-            (r.run || []).map(a => [a.kind ?? 'routine', a.kind === 'alert' ? a.alert_id : a.routine_cid])];
+            (r.run || []).map(a => [a.kind ?? 'routine', a.kind === 'alert' ? a.alert_id : a.routine_cid,
+                                    a.enabled === 0 ? 0 : 1]),
+            r.enabled === 0 ? 0 : 1];
 }
 
 export default function ScheduleDoGrid({
@@ -196,6 +209,13 @@ export default function ScheduleDoGrid({
     function deleteRow(key) {
         onChange(rows.filter(r => r._key !== key));
         if (expandedKey === key) setExpandedKey(null);
+    }
+    // Park (disable) / resume one time-frame. Buffered like every other edit
+    // here — it rides the editor's Save and a Cancel discards it. Parking is the
+    // reversible answer to "not this season": deleting the row throws away the
+    // time, the day gate and the run list it took to build.
+    function setRowEnabled(key, on) {
+        patchRow(key, { enabled: on ? 1 : 0 });
     }
 
     function timeSummary(row) {
@@ -244,7 +264,10 @@ export default function ScheduleDoGrid({
                 const open = expandedKey === row._key;
                 return (
                     <div key={row._key}>
-                        <SwipeRow className="item-row item-row--compact" onDelete={() => deleteRow(row._key)}>
+                        <SwipeRow className="item-row item-row--compact" onDelete={() => deleteRow(row._key)}
+                            onDisable={row.enabled !== 0 ? () => setRowEnabled(row._key, false) : undefined}
+                            onEnable={row.enabled === 0 ? () => setRowEnabled(row._key, true)  : undefined}
+                            open={row.enabled === 0}>
                             <div className="item-header">
                                 <span className="font-md flex-1 pointer"
                                     onClick={() => setExpandedKey(open ? null : row._key)}>
@@ -278,7 +301,10 @@ export default function ScheduleDoGrid({
                                             {isAlert
                                                 ? <AlertIcon  size={ICON_SIZE_SM} className="shrink-0" />
                                                 : <ActionIcon size={ICON_SIZE_SM} className="shrink-0" />}
-                                            <span className="font-md grow ellipsis">{a.name || '?'}</span>
+                                            {/* A parked run is dimmed here: the collapsed row is the only
+                                                place it shows while the drawer is shut, and listing it at
+                                                full strength would read as something that still fires. */}
+                                            <span className={`font-md grow ellipsis${a.enabled === 0 ? ' dim' : ''}`}>{a.name || '?'}</span>
                                         </div>
                                     );
                                 })
@@ -346,12 +372,16 @@ export default function ScheduleDoGrid({
                                             )}
                                         </div>
 
-                                        {/* This row's own Run (per-source override of the watch default) */}
+                                        {/* This row's own Run (per-source override of the watch default).
+                                            `holdable` because these are `action` rows exactly like the
+                                            Watch editor's Run list, so one entry can be parked without
+                                            parking the whole time-frame. */}
                                         <RoutineList
                                             routines={routines}
                                             alerts={alerts}
                                             linked={row.run}
                                             label={t('scheddo.run')}
+                                            holdable
                                             dragKey={row._key}
                                             onChange={run => patchRow(row._key, { run })}
                                             active={active}

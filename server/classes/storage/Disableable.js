@@ -98,7 +98,7 @@
 // is top-level and always counts.
 // ============================================================================
 
-import { log } from '../../../shared/Utils.js';
+import { log, cidName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
 
@@ -372,12 +372,29 @@ export async function readDisabled(App) {
         }
 
         for (const row of rows) {
+            const owner = Entry.owner_cid(row);
             out.push({
                 function: typeof Entry.function === 'function' ? Entry.function(row, ctx) : Entry.function,
                 level:    typeof Entry.level    === 'function' ? Entry.level(row, ctx)    : Entry.level,
                 id:       row.id,
-                owner:    Entry.owner_cid(row),
-                label:    row.label ?? null,
+                owner,
+                // ★ A row leaves here NAMED or not at all. `label_sql` can't reach
+                // an owner on the polymorphic entries — `action` alone can be owned
+                // by a mode, a watch or a watch source, in three different tables —
+                // so those declare NULL and are finished here through cidName, the
+                // app's one cid→readable chokepoint.
+                //
+                // Not left to the caller: the Monitor renders `label || owner`, so a
+                // half-labelled row doesn't look broken, it quietly prints a raw cid
+                // as the record's name. Same failure the offline section already hit,
+                // and the standing rule that a name never contains a cid.
+                //
+                // watchCidOfOwner first, because a watch SOURCE has no name of its
+                // own and cidName has no resolver for one. The name a user would
+                // recognise is the record it belongs to, and the context already
+                // holds that mapping. Every other owner kind passes through it
+                // unchanged.
+                label:    row.label ?? await cidName(App, ctx.watchCidOfOwner(owner)),
             });
         }
     }

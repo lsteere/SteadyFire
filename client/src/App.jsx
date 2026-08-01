@@ -1022,6 +1022,22 @@ export default function App() {
             if ((groups || []).some(g => g.cluster_group_cid === cid)) openDeviceOrService(null, null, cid);
             return;
         }
+        if (type_id === ENTITY.WATCH_SOURCE) {
+            // A switched-off Run row hung off ONE time-frame: its owner is the
+            // source, not the watch. Resolve back to the record whose editor
+            // holds that row — the Do grid renders each time-frame's Run list
+            // inside the watch/schedule editor, so that is where the user lands.
+            const watch = (watches || []).find(w =>
+                (w.sources || []).some(s => s.source_cid === cid));
+            if (watch) openWatchEdit({ watch });
+            return;
+        }
+        if (type_id === ENTITY.MODE) {
+            // A switched-off On Select / On Deselect row; its owner is the mode.
+            const mode = (modes || []).find(m => m.mode_cid === cid);
+            if (mode) openModeEdit(mode);
+            return;
+        }
         if (type_id === ENTITY.ALERT) {
             // Reached from the System Monitor's disabled inventory: a switched-off
             // alert, and — the case that matters more — a switched-off ACTION on

@@ -70,21 +70,28 @@ export default function ModeEditPage({
     // MODE_GET_ACTIONS row → kind-tagged RoutineList item. The kind comes from
     // the action_cid prefix (routine vs alert).
     function toLinkedItem(r) {
-        const base = { name: r.name, execution_order: r.execution_order, _key: nextKey() };
+        const base = {
+            name: r.name, execution_order: r.execution_order, _key: nextKey(),
+            enabled: r.enabled === 0 ? 0 : 1,
+        };
         return parseId(r.action_cid).type_id === ENTITY.ALERT
             ? { ...base, kind: 'alert',   alert_id:    r.action_cid }
             : { ...base, kind: 'routine', routine_cid: r.action_cid };
     }
 
     const actionCidOf = (it) => (it.kind === 'alert' ? it.alert_id : it.routine_cid);
+    const sigOfItem   = (it) => [it.kind ?? 'routine', actionCidOf(it),
+                                 it.execution_order ?? 0, it.enabled === 0 ? 0 : 1];
 
-    // Dirty signature — a stable snapshot of every editable field.
+    // Dirty signature — a stable snapshot of every editable field, the parked
+    // flag included: switching one entry off is the whole edit in that case, and
+    // a signature blind to it leaves Save greyed out.
     const sigOf = (name, desc, icon, sel, desel) => JSON.stringify({
         name:  (name || '').trim(),
         desc:  (desc || '').trim(),
         icon:  icon || null,
-        sel:   sel.map(it   => [it.kind ?? 'routine', actionCidOf(it)]),
-        desel: desel.map(it => [it.kind ?? 'routine', actionCidOf(it)]),
+        sel:   sel.map(sigOfItem),
+        desel: desel.map(sigOfItem),
     });
     const loadedSig = useRef('');
 
@@ -112,31 +119,28 @@ export default function ModeEditPage({
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Save (memory-only edits committed here) ───────────────────────────────
-    // Diff linked actions for one event against the as-loaded snapshot. For a
-    // brand-new mode, `original` is empty so every item is an add.
+    // Commit one event's linked actions against the as-loaded snapshot: drop what
+    // the user removed, then write every row that survives.
+    //
+    // MODE_ADD_ACTION is an upsert, so the second pass covers new links, moved
+    // ones and parked ones alike — the editor no longer has to sort rows into
+    // new-vs-existing, nor route order down a command of its own. That split was
+    // what left "switched off" with nowhere to go: it is neither an add nor a
+    // remove, and a third category would have needed a fourth command.
     async function saveActionDiff(on_event, original, current, mode_cid) {
-        const origMap = new Map(original.map(it => [actionCidOf(it), it]));
-        const currMap = new Map(current.map(it  => [actionCidOf(it), it]));
+        const currCids = new Set(current.map(actionCidOf));
 
-        for (const [action_cid] of origMap) {
-            if (!currMap.has(action_cid)) {
+        for (const it of original) {
+            const action_cid = actionCidOf(it);
+            if (!currCids.has(action_cid)) {
                 await send(COMMANDS.MODE_REMOVE_ACTION, { mode_cid, action_cid, on_event });
             }
         }
-        for (const [action_cid, item] of currMap) {
-            if (!origMap.has(action_cid)) {
-                await send(COMMANDS.MODE_ADD_ACTION, { mode_cid, action_cid, on_event, execution_order: item.execution_order });
-            }
-        }
-        const reordered = current.filter(it => {
-            const orig = origMap.get(actionCidOf(it));
-            return orig && orig.execution_order !== it.execution_order;
-        });
-        if (reordered.length > 0) {
-            await send(COMMANDS.MODE_REORDER_ACTIONS, {
-                items: current
-                    .filter(it => origMap.has(actionCidOf(it)))
-                    .map(it => ({ mode_cid, action_cid: actionCidOf(it), on_event, execution_order: it.execution_order })),
+        for (const it of current) {
+            await send(COMMANDS.MODE_ADD_ACTION, {
+                mode_cid, action_cid: actionCidOf(it), on_event,
+                execution_order: it.execution_order,
+                enabled:         it.enabled === 0 ? 0 : 1,
             });
         }
     }
@@ -209,11 +213,14 @@ export default function ModeEditPage({
 
                     <IconPicker value={iconValue} onChange={setIconValue} label={t('modeedit.icon_label')} />
 
-                    {/* Linked actions — routines + alerts, one ordered list per event */}
+                    {/* Linked actions — routines + alerts, one ordered list per event.
+                        `holdable`: these are `action` rows like the watch editor's Run
+                        list, so an entry can be parked instead of unlinked and retyped. */}
                     <RoutineList
                         routines={routines}
                         linked={selectActions}
                         label={t('modeedit.on_select')}
+                        holdable
                         onChange={setSelectActions}
                         {...newActionProps}
                     />
@@ -221,6 +228,7 @@ export default function ModeEditPage({
                         routines={routines}
                         linked={deselectActions}
                         label={t('modeedit.on_deselect')}
+                        holdable
                         onChange={setDeselectActions}
                         {...newActionProps}
                     />

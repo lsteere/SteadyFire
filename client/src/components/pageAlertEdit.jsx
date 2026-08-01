@@ -70,6 +70,9 @@ function actionsSig(list) {
         a.action_type, a.target_users ?? null, a.target_role ?? null, a.user_id ?? null,
         a.audio_device_id ?? null, a.sound_type ?? null, a.subject_template ?? null,
         a.sound_id ?? null, a.volume ?? null,
+        // Switching an action off is an edit like any other — leave it out and
+        // the Save button never lights up for the one change the user made.
+        a.enabled === 0 ? 0 : 1,
     ]));
 }
 
@@ -180,6 +183,20 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     // any of its actions, which is where all the noise actually comes from, so
     // nothing about this takes away control over being paged.
     const canDisable = !initialAlert?.is_system;
+
+    // Hold (disable) / resume (enable) one ACTION. Unlike the record-level flag
+    // above this is BUFFERED — it saves with the rest of the row and a Cancel
+    // discards it. Writing an action's flag through immediately while its other
+    // fields wait for Save would let Cancel leave the action switched off with
+    // its edits thrown away. Matches every other sub-row disable in the app
+    // (watch sources, routine actions, run lists).
+    //
+    // Offered on system alerts too: a switched-off action on a live system alert
+    // is the state the System Monitor most needs to be able to report, because
+    // nothing else in the UI shows it.
+    function setActionEnabled(index, on) {
+        setEditActions(prev => prev.map((a, i) => i === index ? { ...a, enabled: on ? 1 : 0 } : a));
+    }
 
     // ── Save ────────────────────────────────────────────────────────────────
     async function saveEditor() {
@@ -479,7 +496,10 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                                 <div key={action._key ?? action.action_id ?? index}>
                                     <SwipeRow className="item-row"
                                         disabled={!!actionForm}
-                                        onDelete={() => setPendingDeleteIdx(index)}>
+                                        onDelete={() => setPendingDeleteIdx(index)}
+                                        onDisable={action.enabled !== 0 ? () => setActionEnabled(index, false) : undefined}
+                                        onEnable={action.enabled === 0 ? () => setActionEnabled(index, true)  : undefined}
+                                        open={action.enabled === 0}>
                                         <div className="item-header">
                                             <span className="font-md flex-1 pointer"
                                                 onClick={() => {

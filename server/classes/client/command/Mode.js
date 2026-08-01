@@ -97,13 +97,17 @@ export function modeHandlers(app) {
             return { actions };
         },
 
+        // Idempotent: links the action if it isn't linked, and updates its
+        // position / parked flag if it is. The editor sends every current row
+        // through here rather than sorting them into new-vs-existing itself.
         [COMMANDS.MODE_ADD_ACTION]: async (params, user) => {
             requireParams(params, ['mode_cid', 'action_cid', 'on_event']);
-            const row = await app.Mode.addModeAction(
+            const row = await app.Mode.setModeAction(
                 params.mode_cid,
                 params.action_cid,
                 params.on_event,
-                params.execution_order ?? 0
+                params.execution_order ?? 0,
+                params.enabled ?? 1
             );
             return { action: row };
         },
@@ -118,6 +122,10 @@ export function modeHandlers(app) {
             return { success: true };
         },
 
+        // Standalone reorder. The mode editor no longer needs it — MODE_ADD_ACTION
+        // carries execution_order for every row it writes — but it stays as the
+        // narrow "just move these" operation for callers that aren't saving a
+        // whole list (the MCP interface).
         [COMMANDS.MODE_REORDER_ACTIONS]: async (params, user) => {
             requireParams(params, ['items']);
             if (!Array.isArray(params.items) || params.items.length === 0) {

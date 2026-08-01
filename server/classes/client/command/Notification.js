@@ -262,6 +262,16 @@ export function notificationHandlers(app) {
             const action_id = is_update ? params.action_id : buildCid(ENTITY.ACTION);
 
             if (is_update) {
+                // `enabled` rides the upsert like every other field, because the
+                // editor is buffered: a slide-to-disable has to survive the same
+                // Save that carries the rest of the row, and be discarded by the
+                // same Cancel.
+                //
+                // ⚠ COALESCE, not `?? 1`. A caller that doesn't send the flag
+                // (the MCP interface, an older client) keeps whatever is stored;
+                // defaulting it to 1 would silently switch a parked action back
+                // on every time anything else about it was edited — the failure
+                // this same column's siblings have hit twice.
                 await app.Database.run(
                     `UPDATE alert_action SET
                         action_type      = ?,
@@ -272,7 +282,8 @@ export function notificationHandlers(app) {
                         sound_type       = ?,
                         sound_id         = ?,
                         subject_template = ?,
-                        volume           = ?
+                        volume           = ?,
+                        enabled          = COALESCE(?, enabled)
                      WHERE action_id = ?`,
                     [
                         params.action_type,
@@ -284,6 +295,7 @@ export function notificationHandlers(app) {
                         params.sound_id         ?? null,
                         params.subject_template ?? null,
                         params.volume           ?? null,
+                        params.enabled === undefined ? null : (params.enabled === 0 ? 0 : 1),
                         action_id,
                     ]
                 );
@@ -292,7 +304,7 @@ export function notificationHandlers(app) {
                     `INSERT INTO alert_action
                         (action_id, alert_id, action_type, target_users, target_role,
                          user_id, audio_device_id, sound_type, sound_id, subject_template, volume, enabled)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                     [
                         action_id,
                         params.alert_id,
@@ -305,6 +317,7 @@ export function notificationHandlers(app) {
                         params.sound_id         ?? null,
                         params.subject_template ?? null,
                         params.volume           ?? null,
+                        params.enabled === 0 ? 0 : 1,
                     ]
                 );
             }
