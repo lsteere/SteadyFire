@@ -214,12 +214,11 @@ export function systemConfigHandlers(app) {
         // ── System power ────────────────────────────────────────────────────
         // Three actions, three blast radii, one place to read all of them.
         //
-        // Each returns BEFORE the machine acts on it — the reply has to reach
-        // the client across a socket that the action itself is about to kill.
-        // The work is scheduled behind a short grace period for that reason, so
-        // "success" here means "accepted and permitted", not "completed". For
-        // reboot/shutdown, permission is proven before we answer at all (see
-        // Host._power), so an accepted call is one that will really happen.
+        // Reboot and shutdown are fully attempted before they answer — see
+        // Host._power for why that is not optional — so an error here is a real
+        // one and success means the transition is enqueued. Restart is the
+        // exception: it cannot report on itself, because the reply has to leave
+        // across a socket the exit is about to close.
 
         [COMMANDS.SYSTEM_RESTART]: async (_params, user) => {
             // The same path a restart-class config save takes. Needs no

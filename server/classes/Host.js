@@ -57,10 +57,11 @@ export function sudoersRule(os_user, extra = []) {
     return `${user} ALL=(root) NOPASSWD: ${[...extra, ...PRIVILEGED_COMMANDS].join(', ')}`;
 }
 
-// Long enough for the command's own reply to reach the client before the socket
-// dies with the box, short enough that nobody wonders if the tap registered.
-// The same reason Config.restart() waits before exiting.
-const _GRACE_MS = 500;
+// A hung systemctl must not hang the request forever. reboot/poweroff enqueue
+// and return in milliseconds, so this only ever fires when something is badly
+// wrong — and if it does fire while the machine is in fact going down, a
+// spurious error message is the harmless outcome.
+const _EXEC_TIMEOUT_MS = 10000;
 
 export class Host {
     constructor(App) {
@@ -92,13 +93,27 @@ export class Host {
     // ========================================================================
 
     /**
-     * Check permission, tell everyone, then fire.
+     * Check permission, run it, then answer.
      *
-     * ★ The permission check happens BEFORE we return, not as a failure of the
-     * command itself. If we fired and returned success, a missing sudoers rule
-     * would surface as a house that stayed up after the user was told it was
-     * going down — a silent no-op is the worst possible outcome for a power
-     * button. `sudo -l` asks "may I run exactly this?" without running it.
+     * ★ NOTHING THAT CAN FAIL HAPPENS AFTER THE REPLY. Both halves of this were
+     * learned the hard way, in one bug:
+     *
+     *   1. ONE `argv`, handed to both _sudoAllows() and _sudo(). The first cut
+     *      probed `sudo -n -l <argv>` and then ran a BARE `<argv>`. The probe
+     *      passed, and systemctl answered "Interactive authentication required"
+     *      — polkit will not let an unprivileged process reboot a machine. A
+     *      check that tests a different string than the one you run is not a
+     *      check. The two prefixes now live in the two helpers below.
+     *
+     *   2. The command is AWAITED, not fired behind a timer. The failure above
+     *      landed 500ms after the client had already been told the machine was
+     *      going down, so it went into a log nobody reads while the page showed
+     *      a reboot that never happened. Reboot and shutdown both silently
+     *      no-opped and the only symptom was a machine that stayed up.
+     *
+     * The permission probe stays even though the command is now awaited: it
+     * turns the most likely failure into a typed PERMISSION_DENIED with a repair
+     * instruction, rather than a raw sudo message the user has to interpret.
      *
      * Nothing here shuts the server down by hand first. systemd stops our unit
      * as part of the transition, and Server.js's SIGTERM handler already runs
@@ -115,35 +130,33 @@ export class Host {
         // uses, and the wire event carries the product's word.
         const action = verb === 'poweroff' ? 'shutdown' : 'reboot';
 
-        this.App.broadcastEvent(EVENTS.SYSTEM_GOING_DOWN, { action });
         log(this.App, 'WARN', 'Host', `Host ${action} requested by ${who}`);
 
-        setTimeout(() => {
-            this._exec(argv).catch(err => {
-                // Only reachable if the command dies between the permission
-                // check and here. Worth a log line: it is the case where the
-                // user was told the box was going down and it did not.
-                log(this.App, 'ERROR', 'Host', `Host ${action} FAILED to start`, err);
-            });
-        }, _GRACE_MS);
+        // ★ AWAITED, not fired behind a timer. systemctl's reboot/poweroff/halt
+        // are asynchronous by design — they return as soon as the job is
+        // enqueued and leave systemd to stop units over the following seconds —
+        // so waiting costs nothing and buys the only thing that matters here: a
+        // failure arrives as an ordinary command error the user SEES.
+        //
+        // Firing this after the reply is what hid the polkit refusal. The reply
+        // said "going down", the exec failed 500ms later into a log nobody
+        // reads, and the page sat there claiming a reboot that never happened.
+        // Anything that can fail must fail before we answer.
+        await this._sudo(argv);
 
+        this.App.broadcastEvent(EVENTS.SYSTEM_GOING_DOWN, { action });
         return { success: true, action };
     }
 
     /**
      * Throw PERMISSION_DENIED unless sudoers allows this exact command.
      *
-     * -n (non-interactive) is what makes this safe to call from a daemon: a
-     * plain `sudo` with no rule would sit waiting on a password prompt that no
-     * one can ever answer, and the client would hang instead of being told what
-     * to fix. -l asks the policy without executing anything.
-     *
      * The error CODE is the contract — the client matches on it to show the
      * one-time sudoers rule, the same way the Bluetooth adapter flow does.
      */
     async _requirePermission(argv) {
         try {
-            await this._exec(`sudo -n -l ${argv}`);
+            await this._sudoAllows(argv);
         } catch {
             const err = new Error('PERMISSION_DENIED');
             err.code  = 'PERMISSION_DENIED';
@@ -151,10 +164,28 @@ export class Host {
         }
     }
 
+    // Run a privileged command. -n (non-interactive) is what makes this safe to
+    // call from a daemon: a plain `sudo` with no matching rule would sit waiting
+    // on a password prompt nobody can answer, hanging the request instead of
+    // failing it.
+    _sudo(argv) {
+        return this._exec(`sudo -n ${argv}`);
+    }
+
+    // Ask the sudoers policy about a command WITHOUT running it. Same argv, same
+    // -n, one extra flag — that is the whole difference, and keeping the pair
+    // adjacent is what makes a mismatch visible.
+    _sudoAllows(argv) {
+        return this._exec(`sudo -n -l ${argv}`);
+    }
+
     _exec(cmd) {
         return new Promise((resolve, reject) => {
-            exec(cmd, (err, stdout, stderr) => {
-                if (err) reject(new Error(stderr || err.message));
+            exec(cmd, { timeout: _EXEC_TIMEOUT_MS }, (err, stdout, stderr) => {
+                // stderr first: sudo and systemctl both put the useful sentence
+                // there ("Interactive authentication required"), while err.message
+                // is only the exit status.
+                if (err) reject(new Error((stderr || '').trim() || err.message));
                 else resolve(stdout);
             });
         });
