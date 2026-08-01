@@ -75,6 +75,10 @@ if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
     chown -R "$SUDO_USER":"$(id -gn "$SUDO_USER")" "$RELEASE_DIR"
 fi
 
+# Deliver this release's systemd unit before the restart, so a unit-level fix
+# lands on existing installs and not just new ones.
+refresh_server_unit "$RELEASE_DIR"
+
 # Flip + restart. The Migrator backs up the DB and applies any pending
 # migrations on startup; its downgrade guard refuses to run old code against
 # a newer schema, so a failed flip can always be reverted safely.

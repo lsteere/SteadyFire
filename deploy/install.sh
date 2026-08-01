@@ -179,17 +179,12 @@ fi
 
 if [ "$NO_SYSTEMD" -eq 0 ]; then
     NODE_BIN=$(command -v node)
-    # __WORKDIR__ is separate from __PREFIX__ so the same unit definition serves
-    # a released install (which runs out of the `current` symlink) and a working
-    # checkout run in place. Without it a dev box needs a second, hand-written
-    # copy of this unit, and the two drift.
-    render_unit() {
-        sed -e "s|__PREFIX__|$PREFIX|g" -e "s|__NODE__|$NODE_BIN|g" -e "s|__USER__|$SERVICE_USER|g" \
-            -e "s|__WORKDIR__|$PREFIX/current/server|g" \
-            "$RELEASE_DIR/deploy/systemd/$1.template" > "/etc/systemd/system/$1"
-    }
-    render_unit rapidfyer-server.service
-    [ "$NO_MATTER" -eq 0 ] && render_unit matterjs-server.service
+    # render_unit lives in _lib.sh so update.sh can re-render the server unit
+    # too — see refresh_server_unit(). A unit rendered once at install and never
+    # again means template fixes only ever reach new installs.
+    unit() { render_unit "$1" "$RELEASE_DIR" "$NODE_BIN" "$SERVICE_USER" "$PREFIX/current/server"; }
+    unit rapidfyer-server.service
+    [ "$NO_MATTER" -eq 0 ] && unit matterjs-server.service
     systemctl daemon-reload
     if [ "$NO_START" -eq 0 ]; then
         [ "$NO_MATTER" -eq 0 ] && systemctl enable --now matterjs-server.service

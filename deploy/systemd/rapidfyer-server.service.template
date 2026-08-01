@@ -13,7 +13,20 @@ WorkingDirectory=__WORKDIR__
 # always exits 0, so it can delay this server but never block it.
 ExecStartPre=__NODE__ ../deploy/Preflight.js
 ExecStart=__NODE__ Server.js
-Restart=on-failure
+# ★ `always`, not `on-failure`, and the difference is load-bearing. The server
+# restarts ITSELF by exiting cleanly — Config.restart() calls process.exit(0)
+# after a restart-class config save (port, db, matter, yolink...) and behind the
+# "Restart server" button. Under `on-failure` systemd reads exit 0 as "the job
+# is done" and leaves the unit STOPPED, so the one action whose entire purpose
+# is to come back never comes back.
+#
+# The exit code here and the exit code in Config.restart() are one contract
+# split across two files. Do not narrow this to `on-failure` without changing
+# how that function exits.
+#
+# An explicit `systemctl stop` still stops the unit: a stop job always beats the
+# Restart= policy, which is what keeps reboot/poweroff from fighting this.
+Restart=always
 RestartSec=5
 
 [Install]

@@ -126,6 +126,24 @@ export class Config {
         log(this.App, 'INFO', 'Config', `Updated env key: ${key}`);
     }
 
+    /**
+     * Restart the server process by exiting and letting the supervisor relaunch.
+     *
+     * ★ Exiting ZERO here is only a restart because the systemd unit says
+     * `Restart=always`. Under `Restart=on-failure` — what the unit shipped with
+     * originally — systemd reads exit 0 as a job well done and leaves the unit
+     * stopped, so every restart-class config save silently took the house
+     * offline until someone noticed and started it by hand.
+     *
+     * The exit code and the unit's Restart= policy are ONE decision living in
+     * two files (deploy/systemd/rapidfyer-server.service.template). Changing
+     * either alone reintroduces the outage. Exiting non-zero to force a restart
+     * is not the fix: it would log a clean reconfigure as a crash and count
+     * against systemd's start-limit burst.
+     *
+     * Run under something other than systemd (a bare `node Server.js`), this
+     * exits and stays exited — correct, because there is nothing to restart it.
+     */
     async restart() {
         this.App.broadcastEvent(EVENTS.SYSTEM_RESTARTING, {});
         log(this.App, 'INFO', 'Config', 'Restarting server...');

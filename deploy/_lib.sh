@@ -99,6 +99,62 @@ converge_matterjs() {
 }
 
 # ----------------------------------------------------------------------------
+# render_unit <unit-name> <release-dir> <node-bin> <user> <workdir>
+#
+# Expand a systemd unit template into /etc/systemd/system. __WORKDIR__ is passed
+# separately from __PREFIX__ so one template serves both a released install
+# (which runs out of the `current` symlink) and a working checkout run in place.
+# ----------------------------------------------------------------------------
+render_unit() {
+    local unit="$1" release_dir="$2" node_bin="$3" user="$4" workdir="$5"
+    sed -e "s|__PREFIX__|$PREFIX|g" -e "s|__NODE__|$node_bin|g" -e "s|__USER__|$user|g" \
+        -e "s|__WORKDIR__|$workdir|g" \
+        "$release_dir/deploy/systemd/$unit.template" > "/etc/systemd/system/$unit"
+}
+
+# ----------------------------------------------------------------------------
+# refresh_server_unit <release-dir> — re-render the installed rapidfyer unit
+#
+# ★ Units were rendered by install.sh and NEVER AGAIN. A fix to the unit — the
+# Restart=always that makes an in-app restart actually come back, say — shipped
+# in a release that only new installs would ever see, while every existing box
+# kept the broken copy forever. The template is code; an update has to deliver
+# it like code.
+#
+# Re-renders in place, reusing the User=, WorkingDirectory= and node binary the
+# ORIGINAL install chose, so install-time decisions survive and only the
+# template body changes. Re-deriving node from `command -v node` would be wrong:
+# the updater runs under sudo, where an nvm-installed node is not on PATH.
+#
+# Deliberately does NOT touch matterjs-server.service. That unit is legitimately
+# hand-tuned after install (BLE adapter index, log level), so re-rendering it
+# would silently revert the user's Bluetooth selection. rapidfyer-server.service
+# has no user-tunable content — every value in it is derived here.
+# ----------------------------------------------------------------------------
+refresh_server_unit() {
+    local release_dir="$1"
+    local unit=/etc/systemd/system/rapidfyer-server.service
+
+    command -v systemctl >/dev/null 2>&1 || return 0
+    [ -f "$unit" ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — leaving $unit untouched."; return 0; }
+
+    local user workdir node_bin
+    user=$(awk    -F= '/^User=/             {print $2; exit}' "$unit")
+    workdir=$(awk -F= '/^WorkingDirectory=/ {print $2; exit}' "$unit")
+    node_bin=$(awk '/^ExecStart=/ {sub(/^ExecStart=/, ""); print $1; exit}' "$unit")
+
+    if [ -z "$user" ] || [ -z "$workdir" ] || [ -z "$node_bin" ]; then
+        say "WARNING: could not parse $unit — leaving it untouched."
+        return 0
+    fi
+
+    render_unit rapidfyer-server.service "$release_dir" "$node_bin" "$user" "$workdir"
+    systemctl daemon-reload
+    say "Refreshed rapidfyer-server.service from this release's template."
+}
+
+# ----------------------------------------------------------------------------
 # need <command> [hint] — preflight: fail with instructions if a tool is missing
 # ----------------------------------------------------------------------------
 need() {
