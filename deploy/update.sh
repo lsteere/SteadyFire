@@ -75,9 +75,13 @@ if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
     chown -R "$SUDO_USER":"$(id -gn "$SUDO_USER")" "$RELEASE_DIR"
 fi
 
-# Deliver this release's systemd unit before the restart, so a unit-level fix
-# lands on existing installs and not just new ones.
+# Deliver this release's systemd unit and sudoers rule before the restart, so
+# deployment-level fixes land on existing installs and not just new ones. The
+# service user comes from the unit rather than SUDO_USER — the person running
+# the updater is not necessarily the account the service runs as.
 refresh_server_unit "$RELEASE_DIR"
+install_sudoers "$(awk -F= '/^User=/{print $2; exit}' \
+    /etc/systemd/system/rapidfyer-server.service 2>/dev/null)"
 
 # Flip + restart. The Migrator backs up the DB and applies any pending
 # migrations on startup; its downgrade guard refuses to run old code against

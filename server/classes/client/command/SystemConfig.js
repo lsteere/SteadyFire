@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { requireParams, getLatestRelease, isNewerVersion } from './_shared.js';
+import { sudoersRule } from '../../Host.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
 import os from 'os';
@@ -84,6 +85,13 @@ export function systemConfigHandlers(app) {
                 wifi_ssid,
                 app_version:      app.version ?? null,
                 os_user:          os.userInfo().username,
+                // The one sudoers rule this install needs, composed from the
+                // commands the code actually runs (Host's, plus whatever the
+                // Matter adapter declares). The page prints it verbatim as the
+                // repair step for any PERMISSION_DENIED, so it cannot drift
+                // from what sudo is being asked to allow.
+                sudoers_rule:     sudoersRule(os.userInfo().username,
+                                              app.Matter?.sudoCommands?.() ?? []),
                 app_latest_version,
                 app_update_available: isNewerVersion(app.version, app_latest_version),
                 schema_version:   app.Migrator?.schemaVersion ?? null,
@@ -202,6 +210,29 @@ export function systemConfigHandlers(app) {
             if (app.Matter?.restartServer) await app.Matter.restartServer();
             return { success: true };
         },
+
+        // ── System power ────────────────────────────────────────────────────
+        // Three actions, three blast radii, one place to read all of them.
+        //
+        // Each returns BEFORE the machine acts on it — the reply has to reach
+        // the client across a socket that the action itself is about to kill.
+        // The work is scheduled behind a short grace period for that reason, so
+        // "success" here means "accepted and permitted", not "completed". For
+        // reboot/shutdown, permission is proven before we answer at all (see
+        // Host._power), so an accepted call is one that will really happen.
+
+        [COMMANDS.SYSTEM_RESTART]: async (_params, user) => {
+            // The same path a restart-class config save takes. Needs no
+            // privilege: the process exits and systemd relaunches it.
+            log(app, 'WARN', 'SystemConfig',
+                `Server restart requested by ${user?.email || user?.user_id || 'unknown'}`);
+            await app.Config.restart();
+            return { success: true, action: 'restart' };
+        },
+
+        [COMMANDS.SYSTEM_REBOOT]:   async (_params, user) => app.Host.reboot(user),
+
+        [COMMANDS.SYSTEM_SHUTDOWN]: async (_params, user) => app.Host.shutdown(user),
 
         [COMMANDS.SYSTEM_OTBR_DATASET_GET]: async (_params, user) => {
             const dataset = await new Promise((resolve, reject) => {

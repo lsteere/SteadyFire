@@ -113,6 +113,62 @@ render_unit() {
 }
 
 # ----------------------------------------------------------------------------
+# install_sudoers <service-user> — allow the exact privileged commands the
+# server needs, and nothing else.
+#
+# ★ ONE FILE, listing every command this server may run as root. Before this,
+# the only privileged action (restarting matterjs-server for a BLE adapter
+# change) was granted by a sudoers line the CONFIG PAGE told the user to paste
+# by hand — a setup step that reads like a workaround, that a reinstall loses,
+# and that grows a new copy-paste ritual with every feature that needs root.
+# Adding reboot and shutdown that way would have made three.
+#
+# Deliberately NOT a blanket rule. Each entry names an absolute path and its
+# full argument list, so this grants precisely: restart one named unit, reboot,
+# power off. It cannot start an arbitrary unit, edit a unit, or run systemctl
+# with any other verb. `sudo -n -l <cmd>` against these exact strings is how
+# Host.js checks permission before promising the user anything.
+#
+# Written 0440 root:root via a temp file + visudo -c: a sudoers file that fails
+# to parse can lock the machine out of sudo entirely, so it is validated before
+# it is ever placed.
+#
+# The authoritative list is in the code that invokes it: Host.PRIVILEGED_COMMANDS
+# plus each adapter's sudoCommands(). That is what the running server composes
+# into the rule the config page tells the user to paste, so if this ever falls
+# behind, the UI still prints the correct line. Keep this a superset of both.
+# ----------------------------------------------------------------------------
+install_sudoers() {
+    local user="$1"
+    local dest=/etc/sudoers.d/rapidfyer
+    local tmp
+
+    [ "$(id -u)" -eq 0 ] || { say "Not root — skipping sudoers rule."; return 0; }
+    [ -n "$user" ]       || { say "No service user — skipping sudoers rule."; return 0; }
+
+    tmp=$(mktemp)
+    cat > "$tmp" <<EOF
+# Installed by RapidFyer. Do not edit by hand — reinstalling overwrites it.
+# Grants the RapidFyer server the exact privileged commands it invokes:
+#   Matter.restartServer()  — apply a Bluetooth adapter change
+#   Host.reboot()           — Server Config -> Reboot
+#   Host.shutdown()         — Server Config -> Shut Down
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
+EOF
+
+    if ! visudo -cqf "$tmp" 2>/dev/null; then
+        rm -f "$tmp"
+        say "WARNING: generated sudoers rule failed validation — NOT installed."
+        say "         Reboot/shutdown and the Bluetooth adapter change will report a permission error."
+        return 0
+    fi
+
+    install -m 0440 -o root -g root "$tmp" "$dest"
+    rm -f "$tmp"
+    say "Installed $dest (restart matterjs-server, reboot, poweroff)."
+}
+
+# ----------------------------------------------------------------------------
 # refresh_server_unit <release-dir> — re-render the installed rapidfyer unit
 #
 # ★ Units were rendered by install.sh and NEVER AGAIN. A fix to the unit — the

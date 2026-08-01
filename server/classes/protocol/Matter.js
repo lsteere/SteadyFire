@@ -60,6 +60,7 @@ const execAsync = promisify(exec);
 // the file and restarting the unit — matterjs-server specifics that live here,
 // never leaking into the host/system layer.
 const _MATTERJS_SERVICE  = '/etc/systemd/system/matterjs-server.service';
+const _MATTERJS_RESTART  = '/usr/bin/systemctl restart matterjs-server';
 const _MATTERJS_ENV_FILE = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)), '../../..', 'matter_data', 'matterjs.env');
 
@@ -1266,12 +1267,24 @@ export class Matter extends ProtocolAdapter {
         await fsp.writeFile(_MATTERJS_ENV_FILE, `BLUETOOTH_ADAPTER=${adapter}\n`, 'utf8');
     }
 
+    // The privileged commands THIS adapter runs, for the one sudoers rule the
+    // installer writes and the config page displays. Declared here, not in the
+    // host layer, because 'matterjs-server' is a Matter deployment detail —
+    // Host.sudoersRule() takes these as `extra` precisely so it never has to
+    // know a protocol's unit name.
+    sudoCommands() {
+        return [_MATTERJS_RESTART];
+    }
+
     // Restart matterjs-server so it re-reads its env (e.g. after a BLE-adapter
     // change). Throws 'PERMISSION_DENIED' if the unprivileged restart isn't
     // permitted, so the client can surface the one-time sudoers rule.
     async restartServer() {
         try {
-            await execAsync('sudo systemctl restart matterjs-server');
+            // -n so a missing rule fails immediately instead of blocking on a
+            // password prompt no daemon can answer. Absolute path because the
+            // sudoers rule grants that exact string.
+            await execAsync(`sudo -n ${_MATTERJS_RESTART}`);
         } catch {
             const err = new Error('PERMISSION_DENIED');
             err.code = 'PERMISSION_DENIED';

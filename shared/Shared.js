@@ -37,6 +37,15 @@ export const COMMANDS = {
     SYSTEM_SET_BT_ADAPTER:    'system.setBtAdapter',
     SYSTEM_GEOCODE:           'system.geocode',
 
+    // System power (admin only). Three separate commands rather than one with a
+    // mode argument: they differ in blast radius — a restart drops a socket for
+    // seconds, a shutdown ends the house until someone walks to the Pi — and
+    // authz grants capability per command, so one command could not be granted
+    // to a role that should reboot but never power off.
+    SYSTEM_RESTART:           'system.restart',
+    SYSTEM_REBOOT:            'system.reboot',
+    SYSTEM_SHUTDOWN:          'system.shutdown',
+
     // Matter (commissioning only — everything else is protocol-agnostic)
     MATTER_SET_WIFI:        'matter.setWifi',
     MATTER_SET_THREAD:      'matter.setThread',
@@ -320,7 +329,13 @@ export const EVENTS = {
     NOTIFICATION_POSTED:       'notification.posted',
     NOTIFICATION_ACKED:        'notification.acked',
 
-    SYSTEM_RESTARTING:         'system.restarting',
+    // The server is about to stop. Payload { action } is 'restart' | 'reboot' |
+    // 'shutdown' — the client has to say something different for each, because
+    // only two of the three are coming back on their own. Was SYSTEM_RESTARTING,
+    // renamed when shutdown arrived: a "Restarting…" banner in front of a box
+    // that is powering off is a lie the user acts on. Nothing consumed the old
+    // name, so this cost nothing to correct.
+    SYSTEM_GOING_DOWN:         'system.goingDown',
 
     // User — a user's role was changed by an admin (live permission update)
     USER_ROLE_CHANGED:         'user.roleChanged',

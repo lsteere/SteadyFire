@@ -88,6 +88,7 @@ import { Severity }          from './classes/managers/Severity.js';
 import { AutoName }          from './classes/managers/AutoName.js';
 import { Notification }      from './classes/notification/Notification.js';
 import { Config }            from './classes/Config.js';
+import { Host }              from './classes/Host.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -233,6 +234,7 @@ class AutoServer {
         this.Notification    = null;
         this.Session         = null;
         this.Config          = null;
+        this.Host            = null;
         this.Health          = null;
         this.Maintenance     = null;
         this.TelemetryPoller = null;
@@ -326,6 +328,9 @@ class AutoServer {
             // because it must land before anything reads a renamed key, and
             // before a client can save over the file from the config editor.
             await this.Config.upgradeLegacyKeys();
+
+            // Reboot/shutdown of the machine itself — no initialize() either.
+            this.Host = new Host(this);
 
             // Initialize watch and routine engines before connecting to any
             // protocol adapter — the startup sync may immediately detect node

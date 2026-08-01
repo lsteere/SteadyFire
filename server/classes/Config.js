@@ -145,7 +145,7 @@ export class Config {
      * exits and stays exited — correct, because there is nothing to restart it.
      */
     async restart() {
-        this.App.broadcastEvent(EVENTS.SYSTEM_RESTARTING, {});
+        this.App.broadcastEvent(EVENTS.SYSTEM_GOING_DOWN, { action: 'restart' });
         log(this.App, 'INFO', 'Config', 'Restarting server...');
         setTimeout(() => process.exit(0), 500);
     }

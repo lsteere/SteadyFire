@@ -13,10 +13,17 @@
 //   confirmLabel  — confirm button text (default "Confirm")
 //   cancelLabel   — cancel button text (default "Cancel")
 //   danger        — if true, confirm button uses btn-danger (default true)
+//   confirmWord   — if set, the user must TYPE this word before Confirm enables
 //   onConfirm()   — called when confirmed (may be async)
 //   onCancel()    — called when cancelled
+//
+// confirmWord exists for the small class of actions a wrong tap cannot undo —
+// powering off a headless machine that then needs someone to walk to it. It
+// lives here rather than in the one page that needs it so the NEXT such action
+// gets the same gate instead of inventing a second one. Ordinary destructive
+// actions should not use it: friction everywhere is friction nowhere.
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
 import { useT } from '../context/I18nContext.jsx';
@@ -28,6 +35,7 @@ export default function ModalConfirm({
     confirmLabel,            // defaults to t('common.confirm') below
     cancelLabel,             // defaults to t('common.cancel') below
     danger       = true,
+    confirmWord,
     onConfirm,
     onCancel,
 }) {
@@ -36,7 +44,17 @@ export default function ModalConfirm({
     useBodyScrollLock(open);
     // Don't let a drag on the modal reach the viewport behind it.
     useTouchScrollContain(overlayRef, open);
-    const [busy, setBusy] = useState(false);
+    const [busy,  setBusy]  = useState(false);
+    const [typed, setTyped] = useState('');
+
+    // Closing returns null but does NOT unmount — without this, a word typed
+    // once stays typed, and the second visit is a bare tap on Confirm.
+    useEffect(() => { if (!open) setTyped(''); }, [open]);
+
+    // Case- and whitespace-insensitive: the gate is proving intent, not typing
+    // accuracy, and a phone keyboard fights an exact-case match.
+    const wordOk = !confirmWord
+        || typed.trim().toLowerCase() === String(confirmWord).trim().toLowerCase();
 
     if (!open) return null;
 
@@ -51,11 +69,30 @@ export default function ModalConfirm({
             <div className="modal">
                 {title && <h2 className="font-xl">{title}</h2>}
                 {body && <div className="font-md mb-lg">{body}</div>}
+                {confirmWord && (
+                    <div className="col gap-sm mb-lg">
+                        <span className="font-md dim">
+                            {t('common.confirm_type_word', { word: confirmWord })}
+                        </span>
+                        <input
+                            type="text"
+                            value={typed}
+                            onChange={e => setTyped(e.target.value)}
+                            autoComplete="off"
+                            autoCapitalize="characters"
+                            spellCheck={false}
+                        />
+                    </div>
+                )}
                 <div className="modal-buttons">
                     <button className="btn btn-secondary font-md" onClick={onCancel} disabled={busy}>
                         {cancelLabel ?? t('common.cancel')}
                     </button>
-                    <button className={`btn ${danger ? 'btn-danger' : 'btn-primary'} font-md`} onClick={handleConfirm} disabled={busy}>
+                    <button
+                        className={`btn ${danger ? 'btn-danger' : 'btn-primary'} font-md`}
+                        onClick={handleConfirm}
+                        disabled={busy || !wordOk}
+                    >
                         {busy ? '…' : (confirmLabel ?? t('common.confirm'))}
                     </button>
                 </div>

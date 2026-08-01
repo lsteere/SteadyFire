@@ -193,6 +193,8 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     else
         say "Units created (not started; --no-start)."
     fi
+
+    install_sudoers "$SERVICE_USER"
 fi
 
 # ============================================================================

@@ -20,6 +20,7 @@ import Page                    from './_page.jsx';
 import BottomSheet             from './_bottomSheet.jsx';
 import SwipeRow           from './_swipeRow.jsx';
 import CollapseCard            from './_collapseCard.jsx';
+import ModalConfirm            from './_modalConfirm.jsx';
 import Gate                    from './_gate.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import HelpButton, { HelpBody } from './_helpBody.jsx';
@@ -33,6 +34,48 @@ const GEO_AVAILABLE =
     typeof window !== 'undefined' &&
     window.isSecureContext &&
     !!navigator.geolocation;
+
+// The three power actions, in ascending order of how hard they are to undo:
+// restart drops a socket, reboot takes the machine away for a minute, shutdown
+// ends it until a person is physically present. `word` is set only on the last
+// one — it makes ModalConfirm demand the word be typed, which is friction worth
+// spending exactly where a mis-tap costs a walk to the Pi and nowhere else.
+//
+// One table because the three differ only in these fields; three copies of the
+// same button/confirm/status plumbing is how they drift apart.
+const POWER_ACTIONS = [
+    {
+        action:  'restart',
+        command: COMMANDS.SYSTEM_RESTART,
+        label:   'serverconfig.power_restart',
+        desc:    'serverconfig.power_restart_desc',
+        title:   'serverconfig.power_restart_title',
+        body:    'serverconfig.power_restart_body',
+        done:    'serverconfig.power_restarting',
+        danger:  false,
+    },
+    {
+        action:  'reboot',
+        command: COMMANDS.SYSTEM_REBOOT,
+        label:   'serverconfig.power_reboot',
+        desc:    'serverconfig.power_reboot_desc',
+        title:   'serverconfig.power_reboot_title',
+        body:    'serverconfig.power_reboot_body',
+        done:    'serverconfig.power_rebooting',
+        danger:  true,
+    },
+    {
+        action:  'shutdown',
+        command: COMMANDS.SYSTEM_SHUTDOWN,
+        label:   'serverconfig.power_shutdown',
+        desc:    'serverconfig.power_shutdown_desc',
+        title:   'serverconfig.power_shutdown_title',
+        body:    'serverconfig.power_shutdown_body',
+        done:    'serverconfig.power_off',
+        danger:  true,
+        word:    'serverconfig.power_shutdown_word',
+    },
+];
 
 // ---- Helpers ----------------------------------------------------------------
 
@@ -59,6 +102,36 @@ function SectionError({ msg }) {
     return (
         <div className="font-md text-danger py-xs px-0">
             {msg}
+        </div>
+    );
+}
+
+// A permission/setup failure the user fixes by pasting shell commands. Three
+// places needed this exact box — Bluetooth apply (denied), Bluetooth apply (unit
+// not wired), and the power actions — and the first two had grown separate
+// copies of the same markup and inline styles.
+function CommandFixBox({ msg, commands }) {
+    const { t } = useT();
+    const size = commands.length > 1 ? 'var(--font-size-sm)' : 'var(--font-size-md)';
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)',
+            background: 'var(--bg)', border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-md)', padding: 'var(--space-md) var(--space-md)', fontSize: 'var(--font-size-md)' }}>
+            <span className="text-danger">{msg}</span>
+            {commands.map((cmd, i) => (
+                <div key={i} className="row">
+                    <code className="mono flex-1 dim" style={{ fontSize: size, wordBreak: 'break-all' }}>
+                        {cmd}
+                    </code>
+                    <button
+                        className="btn btn-secondary shrink-0 py-xs px-md"
+                        style={{ fontSize: size }}
+                        onClick={() => navigator.clipboard.writeText(cmd)}
+                    >
+                        {t('common.copy')}
+                    </button>
+                </div>
+            ))}
         </div>
     );
 }
@@ -287,7 +360,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     // host-truth (SYSTEM_BT_INFO_GET). Applying is delegated to the BLE consumer
     // (matterjs-server today), which restarts and so needs a NOPASSWD systemctl
     // rule; `btSetup` carries the deployment paths for the one-time setup helper.
-    const [osUser,     setOsUser]     = useState(null);
+    const [osUser,      setOsUser]      = useState(null);
+    const [sudoersRule, setSudoersRule] = useState(null);  // server-composed NOPASSWD line
     const [btSetup,    setBtSetup]    = useState(null);  // { envFile, service } | null
     const [btAdapters, setBtAdapters] = useState(null);  // null = not loaded yet
     const [btAdapter,  setBtAdapter]  = useState(0);     // selected index
@@ -296,8 +370,19 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [btSetupErr, setBtSetupErr] = useState(false); // service not wired for env file
     const [btPermErr,  setBtPermErr]  = useState(false);
 
-    const osUserForCmd   = osUser || '<your-user>';
-    const restartSudoCmd = `echo "${osUserForCmd} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart matterjs-server" | sudo tee /etc/sudoers.d/matterjs-restart`;
+    // The repair line for any PERMISSION_DENIED — Bluetooth apply, reboot or
+    // shutdown. The RULE is composed server-side from the commands the code
+    // actually runs (SYSTEM_CONFIG_GET.sudoers_rule); only the shell wrapper
+    // that installs it is built here. Hand-writing the rule client-side is how
+    // a hint ends up authorising something other than what sudo is refusing.
+    const sudoRule    = sudoersRule || `${osUser || '<your-user>'} ALL=(root) NOPASSWD: …`;
+    const sudoSetupCmd = `echo "${sudoRule}" | sudo tee /etc/sudoers.d/rapidfyer && sudo chmod 0440 /etc/sudoers.d/rapidfyer`;
+
+    // Power — restart the server, reboot or shut down the machine.
+    const [powerConfirm, setPowerConfirm] = useState(null); // 'restart' | 'reboot' | 'shutdown' | null
+    const [powerStatus,  setPowerStatus]  = useState(null); // action that was accepted
+    const [powerError,   setPowerError]   = useState('');
+    const [powerPermErr, setPowerPermErr] = useState(false);
 
     // Email test
     const [emailTestStatus, setEmailTestStatus] = useState(null); // null | 'sending' | 'ok' | 'error'
@@ -335,6 +420,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         setDbRestarting(false);
         setNetworkRestarting(false);
         setBtAdapters(null); setBtError(''); setBtSetupErr(false); setBtPermErr(false);
+        setPowerConfirm(null); setPowerStatus(null); setPowerError(''); setPowerPermErr(false);
         send(COMMANDS.SYSTEM_BT_INFO_GET)
             .then(r => { setBtAdapters(r.adapters || []); setBtSetup(r.setup ?? null); })
             .catch(() => setBtAdapters([]));
@@ -350,6 +436,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     db_password_is_set:    result.db_password_is_set,
                 });
                 setOsUser(result.os_user ?? null);
+                setSudoersRule(result.sudoers_rule ?? null);
                 setBtAdapter(c.bluetooth_adapter ?? 0);
                 setSysInfo({
                     appVersion:      result.app_version          ?? null,
@@ -484,6 +571,25 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
             }
         } finally {
             setBtSaving(false);
+        }
+    }
+
+    // ---- Power --------------------------------------------------------------
+
+    // Success here means "accepted and permitted", not "finished" — the server
+    // is about to stop answering, so there is no completion to wait for. The
+    // buttons stay disabled afterwards rather than resetting: re-arming a
+    // shutdown button on a page whose server is already going down would only
+    // ever produce a confusing failure.
+    async function runPower(spec) {
+        setPowerConfirm(null);
+        setPowerError(''); setPowerPermErr(false);
+        try {
+            await send(spec.command);
+            setPowerStatus(spec);
+        } catch (e) {
+            if (e.message === 'PERMISSION_DENIED') setPowerPermErr(true);
+            else setPowerError(e.message || t('serverconfig.power_failed'));
         }
     }
 
@@ -1021,48 +1127,22 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                             {btError && <SectionError msg={btError} />}
 
                             {btPermErr && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)',
-                                    background: 'var(--bg)', border: '1px solid var(--border)',
-                                    borderRadius: 'var(--radius-md)', padding: 'var(--space-md) var(--space-md)', fontSize: 'var(--font-size-md)' }}>
-                                    <span className="text-danger">{t('serverconfig.bt_perm_denied')}</span>
-                                    <div className="row">
-                                        <code className="mono flex-1 dim" style={{ fontSize: 'var(--font-size-md)', wordBreak: 'break-all' }}>
-                                            {restartSudoCmd}
-                                        </code>
-                                        <button
-                                            className="btn btn-secondary font-md shrink-0 py-xs px-md"
-                                            onClick={() => navigator.clipboard.writeText(restartSudoCmd)}
-                                        >
-                                            {t('common.copy')}
-                                        </button>
-                                    </div>
-                                </div>
+                                <CommandFixBox
+                                    msg={t('serverconfig.bt_perm_denied')}
+                                    commands={[sudoSetupCmd]}
+                                />
                             )}
 
                             {btSetupErr && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)',
-                                    background: 'var(--bg)', border: '1px solid var(--border)',
-                                    borderRadius: 'var(--radius-md)', padding: 'var(--space-md) var(--space-md)', fontSize: 'var(--font-size-md)' }}>
-                                    <span className="text-danger">{t('serverconfig.bt_setup_required')}</span>
-                                    {[
+                                <CommandFixBox
+                                    msg={t('serverconfig.bt_setup_required')}
+                                    commands={[
                                         `sudo sed -i '/^\\[Service\\]/a EnvironmentFile=-${btSetup?.envFile ?? ''}' ${btSetup?.service ?? ''}`,
                                         `sudo sed -i 's/ --bluetooth-adapter [0-9]*//' ${btSetup?.service ?? ''}`,
                                         'sudo systemctl daemon-reload',
-                                        restartSudoCmd,
-                                    ].map((cmd, i) => (
-                                        <div key={i} className="row">
-                                            <code className="mono flex-1 dim" style={{ fontSize: 'var(--font-size-sm)', wordBreak: 'break-all' }}>
-                                                {cmd}
-                                            </code>
-                                            <button
-                                                className="btn btn-secondary font-sm shrink-0 py-xs px-md"
-                                                onClick={() => navigator.clipboard.writeText(cmd)}
-                                            >
-                                                {t('common.copy')}
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
+                                        sudoSetupCmd,
+                                    ]}
+                                />
                             )}
                         </div>
                     )}
@@ -1576,6 +1656,48 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 </CollapseCard>
                 )}
 
+                {/* ── Power ────────────────────────────────────────────────── */}
+                {/* Last card on the page, and collapsed by default like the rest:
+                    nothing here is part of configuring anything, and the further
+                    a shutdown button is from a scrolling thumb the better. */}
+                {POWER_ACTIONS.some(p => canRun(user, p.command)) && (
+                <CollapseCard title={t('serverconfig.power')} persistKey="serverconfig.power">
+
+                    <div className="drawer-item font-md dim">
+                        {t('serverconfig.power_hint')}
+                    </div>
+
+                    {POWER_ACTIONS.map(spec => (
+                        <Gate key={spec.action} run={spec.command}>
+                            <div className="drawer-item drawer-item--stack">
+                                <button
+                                    className={`btn ${spec.danger ? 'btn-danger' : 'btn-secondary'} font-md py-xs px-lg`}
+                                    style={{ alignSelf: 'flex-start' }}
+                                    onClick={() => setPowerConfirm(spec)}
+                                    disabled={!!powerStatus}
+                                >
+                                    {t(spec.label)}
+                                </button>
+                                <span className="font-md dim">{t(spec.desc)}</span>
+                            </div>
+                        </Gate>
+                    ))}
+
+                    <div className="col py-md px-lg">
+                        {powerStatus && (
+                            <span className="text-warning font-md">{t(powerStatus.done)}</span>
+                        )}
+                        <SectionError msg={powerError} />
+                        {powerPermErr && (
+                            <CommandFixBox
+                                msg={t('serverconfig.power_perm_denied')}
+                                commands={[sudoSetupCmd]}
+                            />
+                        )}
+                    </div>
+                </CollapseCard>
+                )}
+
                 </>
                 )}
 
@@ -1614,6 +1736,19 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 onSelect={addScannedDevice}
                 onClose={() => setScanSheetOpen(false)}
                 showCancel
+            />
+
+            {/* Power confirmation. Shutdown additionally requires the word to be
+                typed — see POWER_ACTIONS. */}
+            <ModalConfirm
+                open={!!powerConfirm}
+                title={powerConfirm ? t(powerConfirm.title) : ''}
+                body={powerConfirm ? t(powerConfirm.body) : ''}
+                confirmLabel={powerConfirm ? t(powerConfirm.label) : ''}
+                danger={powerConfirm?.danger ?? true}
+                confirmWord={powerConfirm?.word ? t(powerConfirm.word) : undefined}
+                onConfirm={() => runPower(powerConfirm)}
+                onCancel={() => setPowerConfirm(null)}
             />
 
             {/* Discard unsaved changes — owned by useDirtyNavGuard */}
