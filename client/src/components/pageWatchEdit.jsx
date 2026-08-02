@@ -53,7 +53,7 @@ import ModalConfirm        from './_modalConfirm.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
-import RoutineList, { actionsFromLinked } from './_routineList.jsx';
+import RoutineList, { actionsFromLinked, linkedFromAction, linkedSig } from './_routineList.jsx';
 import SwipeRow       from './_swipeRow.jsx';
 import DurationPicker      from './_durationPicker.jsx';
 import ScheduleAllowPicker      from './_scheduleAllowPicker.jsx';
@@ -85,7 +85,7 @@ function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows,
         logic:    sourceLogic,
         modes:    (modeRows || []).map(m => [m.cid, m.enabled === 0 ? 0 : 1]).sort((a, b) => a[0] < b[0] ? -1 : 1),
         scheds:   [...(scheduleAllowCids || [])].sort(),
-        routines: (routines || []).map(r => [r.kind ?? 'routine', r.kind === 'alert' ? r.alert_id : r.routine_cid, r.enabled === 0 ? 0 : 1]),
+        routines: linkedSig(routines),
         do:       (scheduleDoRows || []).map(scheduleDoRowSig),
     });
 }
@@ -398,9 +398,12 @@ export default function WatchEditPage({
                     const result = await send(COMMANDS.WATCH_GET, { watch_cid: watch.watch_cid });
                     const full = result.watch;
                     // Merge linked routines + alerts into one ordered action list.
+                    // Through RoutineList's own converter, not a mapping of its
+                    // own: hand-copying the fields here is what dropped `params`
+                    // and made a saved routine value read "?" on reopen.
                     const acts = [
-                        ...(full.routines || []).map(r => ({ kind: 'routine', routine_cid: r.routine_cid, name: r.name, execution_order: r.execution_order, enabled: r.enabled })),
-                        ...(full.alerts   || []).map(a => ({ kind: 'alert',   alert_id: a.alert_id,       name: a.name, execution_order: a.execution_order, enabled: a.enabled })),
+                        ...(full.routines || []).map(r => linkedFromAction(r, 'routine')),
+                        ...(full.alerts   || []).map(a => linkedFromAction(a, 'alert')),
                     ].sort((x, y) => (x.execution_order ?? 0) - (y.execution_order ?? 0)).map(it => ({ ...it, _key: nextAutoKey() }));
                     // The source list holds DEVICE sources (change/hold) each
                     // carrying its own fire_mode + hold params; schedule sources
@@ -1464,6 +1467,7 @@ export default function WatchEditPage({
                             onConsumeNewAlert={onConsumeNewAlert}
                             quickActions={quickActions}
                             onQuickAction={ensureQuickRoutine}
+                            send={send}
                         />
                     )}
 
@@ -1575,6 +1579,7 @@ export default function WatchEditPage({
                             onConsumeNewAlert={onConsumeNewAlert}
                             quickActions={quickActions}
                             onQuickAction={ensureQuickRoutine}
+                            send={send}
                         />
                     )}
 

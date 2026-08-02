@@ -13,17 +13,20 @@ export function modeHandlers(app) {
 
         [COMMANDS.MODE_GET_ALL]: async (_params, _user) => {
             const modes = app.Mode ? await app.Mode.getAllModes() : [];
-            // Attach each mode's routine_cids (its select/deselect routines, owned
+            // Attach each mode's routine links (its select/deselect routines, owned
             // in the unified `action` table) so the device "Control this" lens can
-            // surface modes whose routines act on a service.
+            // surface modes whose routines act on a service. Same two views as a
+            // watch's: routine_runs keeps each link's answer to a parameterized
+            // routine, routine_cids is the identity list derived from it.
             for (const mode of modes) {
                 const rows = await app.Database.all(
-                    `SELECT a.action_cid AS routine_cid
+                    `SELECT a.action_cid AS routine_cid, a.params
                      FROM action a
                      JOIN routine r ON r.routine_cid = a.action_cid
                      WHERE a.owner_cid = ?`,
                     [mode.mode_cid]
                 );
+                mode.routine_runs = rows;
                 mode.routine_cids = rows.map(r => r.routine_cid);
             }
             return {
@@ -107,7 +110,8 @@ export function modeHandlers(app) {
                 params.action_cid,
                 params.on_event,
                 params.execution_order ?? 0,
-                params.enabled ?? 1
+                params.enabled ?? 1,
+                params.params ?? null
             );
             return { action: row };
         },

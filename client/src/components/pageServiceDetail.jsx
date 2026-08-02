@@ -8,7 +8,7 @@
 // ep_filter (a tap on a service card); otherwise shows the whole device.
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS, formatDurationHMS, formatPascalCase, userCan, canRun, CAP } from '../../../shared/Shared.js';
+import { COMMANDS, formatDurationHMS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
 import { useUser }                     from '../context/UserContext.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
@@ -24,6 +24,7 @@ import {
     pickToggleAttr,
     pickLevelAttr,
     pickStateCommandAttr,
+    commandLabel,
     infoBadgeAttrs,
     primaryAttrText,
     supportsOnOffActions,
@@ -303,14 +304,6 @@ function StateCommandControl({ stateAttr, online, send }) {
     // free to be reworded for display.
     const current = stateAttr.value == null ? null : String(stateAttr.value);
 
-    // t() returns the key itself when there is no entry for it, which is the
-    // only way to ask "is this translated?" from here.
-    const commandLabel = (command_name) => {
-        const key   = `command.${command_name}`;
-        const label = t(key);
-        return label === key ? formatPascalCase(command_name) : label;
-    };
-
     return (
         <div className="row gap-xs">
             {stateAttr.state_commands.map(({ command_name, state_value }) => {
@@ -327,7 +320,7 @@ function StateCommandControl({ stateAttr, online, send }) {
                             command:     command_name,
                         }).catch(() => {})}
                     >
-                        {commandLabel(command_name)}
+                        {commandLabel(command_name, t)}
                     </button>
                 );
             })}

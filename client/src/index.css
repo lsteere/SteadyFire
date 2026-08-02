@@ -2547,6 +2547,20 @@ textarea:focus { border-color: var(--accent); }
     cursor: pointer;
 }
 
+/* ── Checkbox sitting beside a value input — "Use default", "Ask each time".
+   Reused by _argInput (every value input in the app) + pageRoutineEdit. Lifted
+   out of pageRoutineEdit.module.css when the arg inputs became shared: a
+   component used by the watch, schedule and mode editors cannot reach into one
+   page's stylesheet for its layout. ── */
+.checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    color: var(--text-muted);
+    margin-bottom: var(--space-xs);
+    cursor: pointer;
+}
+
 /* ── Swipe-action backdrop — the coloured gutter revealed behind a card or
    to-do row during a swipe gesture. Base + delete/archive modifiers.
    Reused by _swipeRow + pageNotes (card and to-do rows). ── */

@@ -77,7 +77,7 @@ export function watchHandlers(app) {
         if (sourceCids.length === 0) return;
         const ph      = sourceCids.map(() => '?').join(', ');
         const runRows = await app.Database.all(
-            `SELECT a.owner_cid, a.action_cid, a.execution_order, a.enabled,
+            `SELECT a.owner_cid, a.action_cid, a.execution_order, a.enabled, a.params,
                     r.name AS routine_name, al.name AS alert_name
              FROM action a
              LEFT JOIN routine r  ON r.routine_cid = a.action_cid
@@ -94,6 +94,9 @@ export function watchHandlers(app) {
                 kind:            row.routine_name != null ? 'routine' : 'alert',
                 execution_order: row.execution_order,
                 enabled:         row.enabled,
+                // This time-frame's answer to a parameterized routine — what
+                // makes 08:00 run "Cool To" at 72 and 11:30 run it at 73.
+                params:          row.params,
             });
         }
         for (const s of watch.sources) s.run = runBySource[s.source_cid] ?? [];
@@ -106,20 +109,25 @@ export function watchHandlers(app) {
     // Insert an owner's linked actions in list order. Routines AND alerts share
     // the unified `action` table; the cid prefix carries the kind, so one INSERT
     // covers both. on_event is '' for watches (the only owner that bulk-writes
-    // here today). `actions` is an array of { id } in user order.
+    // here today). `actions` is an array of { id, enabled, params } in user order.
     async function insertOwnerActions(tx, owner_cid, actions, on_event = '') {
         // (owner_cid, action_cid, on_event) is unique — an owner never runs the
         // same action twice, so dedupe by id (keeping first order) rather than let
         // a duplicated list violate the constraint. Order stays contiguous.
+        //
+        // ⚠ That uniqueness is also the ceiling on parameterized routines: one
+        // owner cannot run the SAME routine twice at two different values. Cool
+        // and Heat are separate routines so a thermostat time-frame is
+        // unaffected; lifting it would mean adding execution_order to the key.
         const seen = new Set();
         let order  = 0;
         for (const a of actions) {
             if (seen.has(a.id)) continue;
             seen.add(a.id);
             await tx.run(
-                `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled)
-                 VALUES (?, ?, ?, ?, ?)`,
-                [owner_cid, a.id, on_event, ++order, a.enabled === 0 ? 0 : 1]
+                `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled, params)
+                 VALUES (?, ?, ?, ?, ?, ?)`,
+                [owner_cid, a.id, on_event, ++order, a.enabled === 0 ? 0 : 1, a.params ?? null]
             );
         }
     }
@@ -259,12 +267,18 @@ export function watchHandlers(app) {
                     app, watch.sources.map(s => s.target_cid));
 
                 const routineRows = await app.Database.all(
-                    `SELECT a.action_cid AS routine_cid
+                    `SELECT a.action_cid AS routine_cid, a.params
                      FROM action a
                      JOIN routine r ON r.routine_cid = a.action_cid
                      WHERE a.owner_cid = ?`,
                     [watch.watch_cid]
                 );
+                // One query, two views of it. routine_runs carries each LINK —
+                // including its answer to a parameterized routine, which is what
+                // makes this watch's "Cool To" a different behavior from the next
+                // watch's. routine_cids is the identity view every reachability
+                // check already reads, derived here so the two cannot disagree.
+                watch.routine_runs = routineRows;
                 watch.routine_cids = routineRows.map(r => r.routine_cid);
 
                 // Watch-default alerts (fired directly, no routine wrapper) —
@@ -302,16 +316,17 @@ export function watchHandlers(app) {
             // splits them by kind without needing the cid prefix here.
             watch.routines = await app.Database.all(
                 `SELECT a.owner_cid AS watch_cid, a.action_cid AS routine_cid,
-                        r.name, a.execution_order, a.enabled
+                        r.name, a.execution_order, a.enabled, a.params
                  FROM action a
                  JOIN routine r ON r.routine_cid = a.action_cid
                  WHERE a.owner_cid = ?
                  ORDER BY a.execution_order`,
                 [watch.watch_cid]
             );
-            // Mirror WATCH_GET_ALL's flat routine_cids so every consumer (the
-            // device "Control" reverse lens) sees one canonical shape regardless
-            // of which endpoint fetched the watch.
+            // Mirror WATCH_GET_ALL's flat routine_runs / routine_cids so every
+            // consumer (the device "Control" reverse lens) sees one canonical
+            // shape regardless of which endpoint fetched the watch.
+            watch.routine_runs = watch.routines.map(r => ({ routine_cid: r.routine_cid, params: r.params }));
             watch.routine_cids = watch.routines.map(r => r.routine_cid);
 
             // Alerts fired directly by this watch (no routine wrapper).

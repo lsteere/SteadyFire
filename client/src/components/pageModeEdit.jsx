@@ -34,7 +34,7 @@ import { SaveIcon } from '../utils/Icons.jsx';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import IconPicker   from './_iconPicker.jsx';
-import RoutineList  from './_routineList.jsx';
+import RoutineList, { linkedFromAction, linkedSig } from './_routineList.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
@@ -70,18 +70,11 @@ export default function ModeEditPage({
     // MODE_GET_ACTIONS row → kind-tagged RoutineList item. The kind comes from
     // the action_cid prefix (routine vs alert).
     function toLinkedItem(r) {
-        const base = {
-            name: r.name, execution_order: r.execution_order, _key: nextKey(),
-            enabled: r.enabled === 0 ? 0 : 1,
-        };
-        return parseId(r.action_cid).type_id === ENTITY.ALERT
-            ? { ...base, kind: 'alert',   alert_id:    r.action_cid }
-            : { ...base, kind: 'routine', routine_cid: r.action_cid };
+        const kind = parseId(r.action_cid).type_id === ENTITY.ALERT ? 'alert' : 'routine';
+        return { ...linkedFromAction(r, kind), enabled: r.enabled === 0 ? 0 : 1, _key: nextKey() };
     }
 
     const actionCidOf = (it) => (it.kind === 'alert' ? it.alert_id : it.routine_cid);
-    const sigOfItem   = (it) => [it.kind ?? 'routine', actionCidOf(it),
-                                 it.execution_order ?? 0, it.enabled === 0 ? 0 : 1];
 
     // Dirty signature — a stable snapshot of every editable field, the parked
     // flag included: switching one entry off is the whole edit in that case, and
@@ -90,8 +83,8 @@ export default function ModeEditPage({
         name:  (name || '').trim(),
         desc:  (desc || '').trim(),
         icon:  icon || null,
-        sel:   sel.map(sigOfItem),
-        desel: desel.map(sigOfItem),
+        sel:   linkedSig(sel),
+        desel: linkedSig(desel),
     });
     const loadedSig = useRef('');
 
@@ -141,6 +134,7 @@ export default function ModeEditPage({
                 mode_cid, action_cid: actionCidOf(it), on_event,
                 execution_order: it.execution_order,
                 enabled:         it.enabled === 0 ? 0 : 1,
+                params:          it.kind === 'alert' ? null : (it.params ?? null),
             });
         }
     }
@@ -222,6 +216,7 @@ export default function ModeEditPage({
                         label={t('modeedit.on_select')}
                         holdable
                         onChange={setSelectActions}
+                        send={send}
                         {...newActionProps}
                     />
                     <RoutineList
@@ -230,6 +225,7 @@ export default function ModeEditPage({
                         label={t('modeedit.on_deselect')}
                         holdable
                         onChange={setDeselectActions}
+                        send={send}
                         {...newActionProps}
                     />
 

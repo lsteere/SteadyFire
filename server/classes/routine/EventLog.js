@@ -31,6 +31,7 @@
 import { log, buildCid, stripAutoName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { ORIGIN, isOrigin, RETIRED_ORIGINS } from '../../../shared/Shared.js';
+import { routineDisplayName } from '../../../shared/RoutineParam.js';
 
 // Fallback settle window (ms) when config omits event_log.coalesce_window_ms.
 const DEFAULT_COALESCE_WINDOW_MS = 2000;
@@ -190,7 +191,15 @@ export class EventLog {
             return { origin, name: stripAutoName(meta.watch_name) || null };
         }
         if (row.event_type === 'routine') {
-            return { origin: ORIGIN.ROUTINE, name: stripAutoName(meta.routine_name) || null };
+            // The run's value answers the "?" here for the same reason it is
+            // recorded at all (Routine.js): without it every run of one
+            // parameterized routine reads "Cool To ?" — five identical lines for
+            // five different temperatures.
+            const name = stripAutoName(meta.routine_name) || null;
+            return {
+                origin: ORIGIN.ROUTINE,
+                name:   name && routineDisplayName(name, meta.param_value !== undefined, meta.param_value),
+            };
         }
         return null;
     }

@@ -38,6 +38,7 @@ import { ENTITY, parseId, baseCid }     from '../../../shared/cid.js';
 import { log, cidName, isAutoName, markAutoName, stripAutoName } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
+import { PARAM_MARK, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
 
 // What a name says when the thing it describes has been deleted. The record is
 // flagged dangling too (CID_REFERENCES), so this is the wording that flag reads
@@ -430,9 +431,15 @@ export class AutoName {
 
         switch (action.action_type) {
             case 'write_attribute': {
+                // A marked value prints as "?" and so does a missing one — the
+                // same glyph this function has always used for a value it can't
+                // read, and the reason the mark needs no special case here. The
+                // derived name therefore ends "…Setpoint (?)", which is exactly
+                // the placeholder routineDisplayName() hangs each caller's value
+                // off at the call sites: "…Setpoint (?=72)".
                 const p = _tryParse(action.params);
                 return await compose(`Set ${_toWords(action.command || 'Attribute')}`,
-                                     p.value !== undefined ? String(p.value) : '?');
+                                     p.value !== undefined ? String(p.value) : PARAM_MARK);
             }
             case 'command': {
                 const p = _tryParse(action.params);
@@ -448,8 +455,16 @@ export class AutoName {
                 const s = (action.delay_ms ?? 0) / 1000;
                 return `Wait ${s} second${s === 1 ? '' : 's'}`;
             }
-            case 'run_routine':
-                return `Run routine: ${await this._routineName(action.target_routine_cid)}`;
+            case 'run_routine': {
+                // A routine calling a routine is a caller like any other, so this
+                // line answers the "?" the called routine is named after:
+                // "Run routine: Cool To (?=73)". Supplying nothing (an ordinary
+                // routine, or the mark passed straight down a chain) leaves the
+                // name as it stands.
+                const value = referenceValue(action.params);
+                const name  = await this._routineName(action.target_routine_cid);
+                return `Run routine: ${routineDisplayName(name, value !== undefined, value)}`;
+            }
             case 'alert':
                 return await this._alertName(_tryParse(action.params).alert_id);
             case 'set_mode':

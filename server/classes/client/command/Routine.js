@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueOptions, unavailableCids } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueOptions, unavailableCids, _buildRoutineParam } from './_shared.js';
+import { hasParam } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid } from '../../../../shared/Utils.js';
@@ -67,6 +68,50 @@ async function _danglingFields(app, action) {
         : { is_dangling: 1, dangling_cid: target };
 }
 
+/**
+ * Whether the STORED routine asks for a value.
+ *
+ * Read back from the database rather than from the actions the caller just
+ * sent, for the same reason the derived name is: what matters is what landed.
+ *
+ * It rides home on the create/update response because the editor upserts the
+ * saved routine straight into the client's shared list, and a field the client
+ * cannot compute is a field it will be missing until the next full refetch.
+ * That gap is invisible — a newly created "Cool To ?" simply never offers its
+ * value input, and starts working later for no apparent reason.
+ */
+async function _storedParamFlag(app, routine_cid) {
+    // action_type and command are read, not just params: the mark has two homes
+    // and a row selected without them answers "no question here" for every
+    // routine whose question is WHICH COMMAND to send.
+    const actions = await app.Database.all(
+        `SELECT action_type, command, params FROM routine_action WHERE routine_cid = ?`, [routine_cid]
+    );
+    return hasParam(actions);
+}
+
+/**
+ * Refuse to run a parameterized routine that was given no value.
+ *
+ * Without this the bind pass skips every marked action and the run "succeeds"
+ * having done nothing — the caller is told the routine ran and the device never
+ * moved. A run that cannot do its job should say so, not report a quiet
+ * no-op. (The engine's skip stays as the last line of defence; this is the one
+ * that produces an error a person can read.)
+ */
+async function _requireParamValue(app, params) {
+    if (params.value !== undefined) return;
+
+    const actions = await app.Database.all(
+        `SELECT action_type, command, params FROM routine_action WHERE routine_cid = ?`,
+        [params.routine_cid]
+    );
+    if (hasParam(actions)) {
+        throw new CommandError(ERRORS.MISSING_PARAMS,
+            'This routine asks for a value — supply one to run it');
+    }
+}
+
 export function routineHandlers(app) {
     return {
 
@@ -92,6 +137,10 @@ export function routineHandlers(app) {
                 );
                 routine.unavailable_cids = await unavailableCids(
                     app, routine.actions.map(a => a.target_cid));
+                // Enough for a picker to show the "?" and know it must ask. The
+                // descriptor behind it costs dictionary lookups per routine and
+                // is fetched only when one is actually picked.
+                routine.is_parameterized = hasParam(routine.actions);
             }
 
             return { routines };
@@ -117,8 +166,18 @@ export function routineHandlers(app) {
             );
             routine.unavailable_cids = await unavailableCids(
                 app, routine.actions.map(a => a.target_cid));
+            routine.is_parameterized = hasParam(routine.actions);
 
             return { routine };
+        },
+
+        // The value input for this routine's "?" — a picklist, a text field, or
+        // a number with the bounds and unit the device reports. Returns
+        // { param: null } for an ordinary routine, so a caller can ask without
+        // first knowing the answer.
+        [COMMANDS.ROUTINE_GET_PARAM]: async (params, _user) => {
+            requireParams(params, ['routine_cid']);
+            return { param: await _buildRoutineParam(app, params.routine_cid) };
         },
 
         // Returns watch_cids for all fires that include this routine.
@@ -167,6 +226,15 @@ export function routineHandlers(app) {
                 const cluster_name    = clusterEntry?.name ?? null;
                 const active_features = cl.active_features ?? [];
                 const dictCmds        = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
+                // Which of this cluster's commands reach a named STATE — the same
+                // set the device page's buttons are built from. A command with a
+                // sibling here is one of a mutually exclusive pair (Lock/Unlock,
+                // On/Off), which is what makes "let the caller choose" meaningful:
+                // there is a picklist to choose FROM.
+                const stateCommands = Object.values(
+                    app.DeviceService.getStateCommandsByAttribute(cl.cluster_cid, active_features)).flat();
+                const stateValueOf = (name) =>
+                    stateCommands.find(sc => sc.command_name === name)?.state_value ?? null;
                 for (const cmd of dictCmds) {
                     if (cmd.direction !== 'client' || cmd.is_provisional) continue;
                     if (cmd.suppress_routine) continue;
@@ -179,6 +247,10 @@ export function routineHandlers(app) {
                         action_name: cmd.name,
                         description: cmd.description ?? null,
                         has_args:    hasArgs.has(`${cl.cluster_id}.${cmd.command_id}`),
+                        // The state this command reaches, or null when it reaches
+                        // none. Presence — not the value — is what tells the editor
+                        // this action can be left for the caller to choose.
+                        state_value: stateValueOf(cmd.name),
                     });
                 }
             }
@@ -392,7 +464,7 @@ export function routineHandlers(app) {
             // rather than guessing at it.
             const text = await app.AutoName.refresh(ENTITY.ROUTINE, routine_cid);
 
-            return { routine_cid, ...text };
+            return { routine_cid, ...text, is_parameterized: await _storedParamFlag(app, routine_cid) };
         },
 
         // Update routine. If actions is provided, existing actions are replaced entirely.
@@ -455,7 +527,10 @@ export function routineHandlers(app) {
             // what is now stored rather than from what the caller sent.
             const text = await app.AutoName.refresh(ENTITY.ROUTINE, params.routine_cid);
 
-            return { routine_cid: params.routine_cid, ...text };
+            return {
+                routine_cid: params.routine_cid, ...text,
+                is_parameterized: await _storedParamFlag(app, params.routine_cid),
+            };
         },
 
         [COMMANDS.ROUTINE_DELETE]: async (params, user) => {
@@ -585,8 +660,9 @@ export function routineHandlers(app) {
 
         [COMMANDS.ROUTINE_RUN]: async (params, user) => {
             requireParams(params, ['routine_cid']);
+            await _requireParamValue(app, params);
 
-            await app.Routine.executeRoutine(params.routine_cid);
+            await app.Routine.executeRoutine(params.routine_cid, null, params.value);
 
             return { routine_cid: params.routine_cid, status: 'complete' };
         },
@@ -607,13 +683,14 @@ export function routineHandlers(app) {
 
         [COMMANDS.ROUTINE_DRY_RUN]: async (params, user) => {
             requireParams(params, ['routine_cid']);
+            await _requireParamValue(app, params);
 
             // Dry run is awaited — the caller wants the full result synchronously
             const context = app.Routine._buildDefaultContext(
                 params.routine_cid, true  // dry_run = true
             );
 
-            await app.Routine.executeRoutine(params.routine_cid, context);
+            await app.Routine.executeRoutine(params.routine_cid, context, params.value);
 
             return { routine_cid: params.routine_cid, status: 'dry_run_complete' };
         },

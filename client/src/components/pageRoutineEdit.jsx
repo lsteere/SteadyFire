@@ -25,7 +25,7 @@ import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } f
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
-import { deviceNameFromCid, qualifyLabel } from '../utils/helpers.js';
+import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
@@ -35,6 +35,9 @@ import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
 import SwipeRow from './_swipeRow.jsx';
+import { AskableArg, isHiddenArg } from './_argInput.jsx';
+import RoutineValueField from './_routineValue.jsx';
+import { PARAM_MARK, isMark, marksCommand, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
@@ -117,7 +120,10 @@ function actionSummary(action, devices, routines, groups, alerts, modes, { label
             return compose(t('routineedit.summary_set', { attr: attrName }), dispVal);
         }
         case 'command': {
-            const cmd     = toWords(action.command || '?');
+            // A marked command IS the "?" — the row reads "Front Door — ?", and
+            // the caller's choice fills it in wherever the routine is named.
+            const cmd     = marksCommand(action) ? PARAM_MARK
+                          : commandLabel(action.command || PARAM_MARK, t);
             const p       = tryParse(action.params);
             const entries = Object.entries(p);
             const paramStr = entries.map(([k, v]) => {
@@ -131,8 +137,14 @@ function actionSummary(action, devices, routines, groups, alerts, modes, { label
             return t('routineedit.summary_wait', { count: s });
         }
         case 'run_routine': {
+            // This row's params ARE its answer to the called routine's "?", so the
+            // row names what it will actually run: "Run Cool To (?=73)".
             const target = routines?.find(r => r.routine_cid === action.target_routine_cid);
-            return t('routineedit.summary_run', { name: target?.name ?? action.target_routine_cid ?? '?' });
+            const name   = target
+                ? routineDisplayName(target.name, !!target.is_parameterized,
+                                     paramValueLabel(referenceValue(action.params), t))
+                : (action.target_routine_cid ?? '?');
+            return t('routineedit.summary_run', { name });
         }
         case 'alert': {
             const p = tryParse(action.params);
@@ -266,7 +278,6 @@ export default function RoutineEditPage({
     const [attrValueSheetOpen,   setAttrValueSheetOpen]   = useState(false);
     const [routineSheetOpen,     setRoutineSheetOpen]     = useState(false);
     const [onErrorSheetOpen,         setOnErrorSheetOpen]         = useState(false);
-    const [argSheetOpen,             setArgSheetOpen]             = useState(null);  // arg.name or null
     const [alertList,                setAlertList]                = useState([]);
     const [alertsLoading,            setAlertsLoading]            = useState(false);
     const [alertSheetOpen,           setAlertSheetOpen]           = useState(false);
@@ -342,6 +353,12 @@ export default function RoutineEditPage({
             onSaved({ ...auto, routine_cid: cid,
                 name:        stored?.name        ?? name,
                 description: stored?.description ?? description,
+                // Server-derived, like name/description: whether this routine
+                // now asks its callers for a value. Carried through because the
+                // upserted object IS the list entry every other surface reads —
+                // omit it and a new "Cool To ?" shows no value input anywhere
+                // until the next full refetch.
+                is_parameterized: stored?.is_parameterized ?? false,
                 enabled: enabled ? 1 : 0, actions: currentActions, action_count: currentActions.length });
             // Save watch links: update any fires that were added or removed
             if (cid) {
@@ -528,6 +545,10 @@ export default function RoutineEditPage({
             target_cid:            '',
             command:               '',
             command_id:            '',
+            // The COMMAND is the question — the caller picks Lock or Unlock, On
+            // or Off. Held apart from `command` so unticking the box restores the
+            // command that was picked instead of leaving the row with nothing.
+            ask_command:           false,
             kind:                  '',    // 'command' | 'attribute' | ''
             attribute_id:          '',    // attribute ID as string, attribute kind only
             attr_value:            '',    // value to write, attribute kind only
@@ -536,6 +557,7 @@ export default function RoutineEditPage({
             params:                '',
             delay_secs:            '0',
             target_routine_cid:   '',
+            run_params:           null,   // answer to a called routine's "?"
             alert_id:             '',
             mode_cid:             '',    // set_mode target; CLEAR_MODE sentinel = clear_mode
         };
@@ -568,6 +590,9 @@ export default function RoutineEditPage({
             params:                a.params || '',
             delay_secs:            String((a.delay_ms ?? 0) / 1000),
             target_routine_cid:    a.target_routine_cid || '',
+            // A run_routine row's params ARE its answer to the callee — the same
+            // column, read as a reference rather than as command arguments.
+            run_params:            a.action_type === 'run_routine' ? (a.params || null) : null,
             on_error:              a.on_error || 'continue',
         };
         const p = tryParse(a.params);
@@ -678,6 +703,7 @@ export default function RoutineEditPage({
         const actions = await loadEndpointActions(ep_cid);
         const p       = tryParse(existing_params_json);
         let match     = null;
+        let asking    = false;
 
         if (p.attribute_id !== undefined) {
             // write_attribute action — match by cluster_cid + attribute_id
@@ -686,6 +712,15 @@ export default function RoutineEditPage({
                 a.cluster_cid === cluster_cid &&
                 String(a.attribute_id) === String(p.attribute_id)
             );
+        } else if (isMark(command_name_or_attr_name)) {
+            // The command itself is the question, so there is no one action to
+            // restore — every state command on this cluster is equally the
+            // answer. The first stands in as the representative (it carries the
+            // cluster and kind the form needs) and the box below says the caller
+            // chooses; the picker shows the question, not this stand-in.
+            match  = actions.find(a =>
+                a.kind === 'command' && a.cluster_cid === cluster_cid && a.state_value != null);
+            asking = true;
         } else {
             // command action — match by cluster_cid + action_name
             match = actions.find(a =>
@@ -701,6 +736,7 @@ export default function RoutineEditPage({
             ...prev.draft,
             target_cid:          match.cluster_cid,
             command:             match.action_name,
+            ask_command:         asking,
             kind:                match.kind,
             command_id:          match.kind === 'command'   ? match.command_id             : '',
             attribute_id:        match.kind === 'attribute' ? String(match.attribute_id)   : '',
@@ -801,6 +837,9 @@ export default function RoutineEditPage({
                     ...prev.draft,
                     target_cid:          effectiveTargetCid,
                     command:             action.action_name,
+                    // Picking an action that reaches no state is picking one that
+                    // has no alternatives to be asked between.
+                    ask_command:         prev.draft.ask_command && action.state_value != null,
                     kind:                action.kind,
                     command_id:          action.kind === 'command'    ? action.command_id            : '',
                     attribute_id:        action.kind === 'attribute'  ? String(action.attribute_id)  : '',
@@ -843,14 +882,20 @@ export default function RoutineEditPage({
                     action.target_cid  = draft.target_cid || null;
                     action.command     = draft.command || null;   // attribute name stored for summary
                     if (draft.attribute_id !== '' && draft.attr_value !== '') {
-                        const rawVal = draft.attr_value_category === 'numeric'
-                            ? Number(draft.attr_value)
-                            : draft.attr_value;
+                        // The mark is stored verbatim — it is not a value to be
+                        // coerced, it is the absence of one.
+                        const rawVal = isMark(draft.attr_value)
+                            ? PARAM_MARK
+                            : draft.attr_value_category === 'numeric'
+                                ? Number(draft.attr_value)
+                                : draft.attr_value;
                         action.params = JSON.stringify({ attribute_id: Number(draft.attribute_id), value: rawVal });
                     }
                 } else {
                     action.target_cid  = draft.target_cid || null;
-                    action.command     = draft.command || null;
+                    // The mark goes in the command's own slot: this row sends
+                    // whichever of the cluster's state commands the caller picks.
+                    action.command     = draft.ask_command ? PARAM_MARK : (draft.command || null);
                     if (argSchema?.args?.length > 0) {
                         const paramsObj = {};
                         for (const arg of argSchema.args) {
@@ -858,8 +903,9 @@ export default function RoutineEditPage({
                             if (val !== undefined) paramsObj[arg.name] = val;
                         }
                         // Transition time is hidden in the UI; send 0 (instant) for
-                        // any command that takes it (LevelControl etc.).
-                        if (argSchema.args.some(a => a.name === 'TransitionTime')) paramsObj.TransitionTime = 0;
+                        // any command that takes it (LevelControl etc.). Asked of
+                        // _argInput so the hide rule and the substitution agree.
+                        if (argSchema.args.some(isHiddenArg)) paramsObj.TransitionTime = 0;
                         if (Object.keys(paramsObj).length > 0) action.params = JSON.stringify(paramsObj);
                     }
                 }
@@ -869,6 +915,7 @@ export default function RoutineEditPage({
                 break;
             case 'run_routine':
                 action.target_routine_cid = draft.target_routine_cid || null;
+                action.params             = draft.run_params || null;
                 break;
             case 'alert':
                 action.params = JSON.stringify({ mode: 'package', alert_id: draft.alert_id });
@@ -901,115 +948,33 @@ export default function RoutineEditPage({
         if (argSchemaLoading) return <p className="status-loading">{t('routineedit.loading_params')}</p>;
         if (!argSchema) return null;
 
-        return argSchema.args.map(arg => {
-            const val   = argValues[arg.name];
-            const label = arg.is_optional ? `${arg.name} ${t('common.optional')}` : arg.name;
+        // Only one argument in a routine may carry the mark — the routine asks
+        // ONE question. Once one does, the rest offer no box.
+        const askedName = argSchema.args.find(a => isMark(argValues[a.name]))?.name ?? null;
 
-            if (arg.input_type === 'boolean') {
-                const boolOptions = [
-                    ...(arg.is_optional ? [{ value: '', label: t('routineedit.no_value') }] : []),
-                    { value: 'true',  label: t('routineedit.on_true')  },
-                    { value: 'false', label: t('routineedit.off_false') },
-                ];
-                const boolVal = val === undefined ? '' : String(val);
-                const boolLabel = boolOptions.find(o => o.value === boolVal)?.label;
-                return (
-                    <div key={arg.argument_id} className="field">
-                        <label className="dim">{label}</label>
-                        <button className="sheet-trigger" onClick={() => setArgSheetOpen(arg.name)}>
-                            {boolLabel
-                                ? <span>{boolLabel}</span>
-                                : <span className="sheet-trigger-placeholder">{t('routineedit.select')}</span>}
-                            <span className="sheet-trigger-arrow">▾</span>
-                        </button>
-                    </div>
-                );
-            }
-
-            if (arg.input_type === 'enum') {
-                const enumVal = val === undefined || val === null ? '' : String(val);
-                const enumLabel = arg.options.find(o => String(o.value) === enumVal)?.label;
-                return (
-                    <div key={arg.argument_id} className="field">
-                        <label className="dim">{label}</label>
-                        <button className="sheet-trigger" onClick={() => setArgSheetOpen(arg.name)}>
-                            {enumLabel
-                                ? <span>{enumLabel}</span>
-                                : <span className="sheet-trigger-placeholder">{t('routineedit.select')}</span>}
-                            <span className="sheet-trigger-arrow">▾</span>
-                        </button>
-                    </div>
-                );
-            }
-
-            if (arg.input_type === 'bitmap') return (
-                <div key={arg.argument_id} className="field">
-                    <label className="dim">{label}</label>
-                    <div className="bitmap-options">
-                        {arg.options.map(opt => {
-                            const bits    = typeof val === 'number' ? val : 0;
-                            const checked = !!(bits & opt.value);
-                            return (
-                                <label key={opt.value} className="bitmap-option">
-                                    <input type="checkbox" checked={checked} onChange={e => {
-                                        const current = typeof argValues[arg.name] === 'number' ? argValues[arg.name] : 0;
-                                        setArgValue(arg.name, e.target.checked ? (current | opt.value) : (current & ~opt.value));
-                                    }} />
-                                    {opt.label}
-                                </label>
-                            );
-                        })}
-                    </div>
-                </div>
-            );
-
-            if (arg.input_type === 'text') return (
-                <div key={arg.argument_id} className="field">
-                    <label className="dim">{label}</label>
-                    <input type="text" value={val ?? ''} onChange={e => setArgValue(arg.name, e.target.value || undefined)} />
-                </div>
-            );
-
-            // Transition time is intentionally hidden — unreliable on real devices
-            // (the result rarely reflects the value), so we never expose it and send
-            // 0 (instant) on save instead.
-            if (arg.name === 'TransitionTime') return null;
-
-            // integer, percent, percent100ths
-            const isP100  = arg.input_type === 'percent100ths';
-            const isP     = arg.input_type === 'percent';
-            const dispMin = isP100 ? 0   : isP ? 0   : arg.min;
-            const dispMax = isP100 ? 100 : isP ? 100 : arg.max;
-            const dispVal = isP100 && val != null ? (val / 100) : val;
-            const nulled  = arg.is_nullable && val === null;
-
-            return (
-                <div key={arg.argument_id} className="field">
-                    <label className="dim">{label}{isP100 ? ' (%)' : ''}</label>
-                    {arg.is_nullable && (
-                        <label className={styles.nullableCheck}>
-                            <input type="checkbox" checked={nulled} onChange={e => setArgValue(arg.name, e.target.checked ? null : undefined)} />
-                            {t('routineedit.use_default')}
-                        </label>
-                    )}
-                    {!nulled && (
-                        <input type="number" min={dispMin ?? undefined} max={dispMax ?? undefined} step={isP100 ? 0.01 : 1} value={dispVal ?? ''}
-                            onChange={e => {
-                                if (e.target.value === '') { setArgValue(arg.name, undefined); return; }
-                                const n = isP100 ? Math.round(parseFloat(e.target.value) * 100) : parseInt(e.target.value, 10);
-                                setArgValue(arg.name, isNaN(n) ? undefined : n);
-                            }}
-                        />
-                    )}
-                </div>
-            );
-        });
+        return argSchema.args.map(arg => (
+            <AskableArg
+                key={arg.argument_id}
+                arg={arg}
+                value={argValues[arg.name]}
+                onChange={v => setArgValue(arg.name, v)}
+                askedElsewhere={askedName !== null && askedName !== arg.name}
+            />
+        ));
     }
 
     // ── Render: device + command picker ───────────────────────────────────────
 
     function renderActionPicker() {
         const { draft } = actionForm;
+
+        // Is there a set of mutually exclusive states this cluster can be
+        // commanded into? state_value is the server's answer (from the command
+        // catalog, the same source the device page's buttons come from), and two
+        // of them is what makes a choice.
+        const askCommandOffered = draft.kind === 'command' && !pickerGroupCid && !!draft.target_cid
+            && actionsList.filter(a => a.kind === 'command'
+                && a.cluster_cid === draft.target_cid && a.state_value != null).length > 1;
 
         return (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -1043,12 +1008,17 @@ export default function RoutineEditPage({
                     <div className="field">
                         <label className="dim">{t('routineedit.action_singular')}</label>
                         <button className="sheet-trigger" onClick={() => setActionSheetOpen(true)}>
-                            {draft.target_cid && draft.command
+                            {draft.ask_command
+                                // Asking, so no one command is the answer — the
+                                // stand-in behind this would read as a promise to
+                                // send it.
+                                ? <span className="dim">{t('routineedit.ask_pending')}</span>
+                                : draft.target_cid && draft.command
                                 ? <span>{(() => {
                                     const ambiguous = actionsList.filter(a => a.action_name === draft.command).length > 1;
                                     return ambiguous
-                                        ? `${formatPascalCase(draft.command)} (${formatPascalCase(actionsList.find(a => a.cluster_cid === draft.target_cid && a.action_name === draft.command)?.cluster_name) ?? ''})`
-                                        : formatPascalCase(draft.command);
+                                        ? `${commandLabel(draft.command, t)} (${formatPascalCase(actionsList.find(a => a.cluster_cid === draft.target_cid && a.action_name === draft.command)?.cluster_name) ?? ''})`
+                                        : commandLabel(draft.command, t);
                                 })()}</span>
                                 : <span className="sheet-trigger-placeholder">{t('routineedit.select_action')}</span>}
                             <span className="sheet-trigger-arrow">▾</span>
@@ -1056,7 +1026,33 @@ export default function RoutineEditPage({
                     </div>
                 )}
 
-                {draft.kind === 'attribute' && draft.attribute_id !== '' && draft.attr_value_category === 'discrete' && (
+                {/* The "?" in place of the COMMAND — the On/Off and Lock/Unlock
+                    case. A lock has no value to write, only commands and the
+                    states they reach, so what varies between callers is WHICH
+                    command is sent. Offered only where there is a genuine choice
+                    to be asked about: two or more commands on this cluster that
+                    reach a named state. Group targets are excluded — the server
+                    resolves the option list from a live cluster, and a group is
+                    not one. */}
+                {askCommandOffered && (
+                    <label className="checkbox-row">
+                        <input
+                            type="checkbox"
+                            checked={!!draft.ask_command}
+                            onChange={e => updateDraft('ask_command', e.target.checked)}
+                        />
+                        {t('routineedit.ask_each_time')}
+                    </label>
+                )}
+
+                {draft.kind === 'attribute' && draft.attribute_id !== '' && isMark(draft.attr_value) && (
+                    <div className="field">
+                        <label className="dim">{t('common.value')}</label>
+                        <p className="font-sm dim">{t('routineedit.ask_when_used')}</p>
+                    </div>
+                )}
+
+                {draft.kind === 'attribute' && draft.attribute_id !== '' && !isMark(draft.attr_value) && draft.attr_value_category === 'discrete' && (
                     <div className="field">
                         <label className="dim">{t('common.value')}</label>
                         <button className="sheet-trigger" onClick={() => setAttrValueSheetOpen(true)}>
@@ -1068,12 +1064,26 @@ export default function RoutineEditPage({
                     </div>
                 )}
 
-                {draft.kind === 'attribute' && draft.attribute_id !== '' && draft.attr_value_category === 'numeric' && (
+                {draft.kind === 'attribute' && draft.attribute_id !== '' && !isMark(draft.attr_value) && draft.attr_value_category === 'numeric' && (
                     <div className="field">
                         <label className="dim">{t('common.value')}</label>
                         <input type="number" step="1" value={draft.attr_value}
                             onChange={e => updateDraft('attr_value', e.target.value)} />
                     </div>
+                )}
+
+                {/* The "?" for a written attribute — the thermostat setpoint case
+                    this whole feature exists for. Same box the command args get,
+                    on the value the attribute path owns. */}
+                {draft.kind === 'attribute' && draft.attribute_id !== '' && (
+                    <label className="checkbox-row">
+                        <input
+                            type="checkbox"
+                            checked={isMark(draft.attr_value)}
+                            onChange={e => updateDraft('attr_value', e.target.checked ? PARAM_MARK : '')}
+                        />
+                        {t('routineedit.ask_each_time')}
+                    </label>
                 )}
 
                 {draft.kind === 'command' && draft.command && renderArgInputs()}
@@ -1109,11 +1119,24 @@ export default function RoutineEditPage({
                             <label className="dim">{t('routineedit.routine')}</label>
                             <button className="sheet-trigger" onClick={() => setRoutineSheetOpen(true)}>
                                 {selectedRoutine
-                                    ? <span>{selectedRoutine.name}</span>
+                                    ? <span>{routineDisplayName(selectedRoutine.name, !!selectedRoutine.is_parameterized,
+                                                                paramValueLabel(referenceValue(draft.run_params), t))}</span>
                                     : <span className="sheet-trigger-placeholder">{t('routineedit.select_routine')}</span>}
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
                         </div>
+                        {/* Calling a routine that asks for a value means
+                            answering it — this routine is its caller like any
+                            other. The answer may itself be this routine's own
+                            "?", which is how a value passes down a chain. */}
+                        {selectedRoutine?.is_parameterized && (
+                            <RoutineValueField
+                                send={send}
+                                routine_cid={draft.target_routine_cid}
+                                value={referenceValue(draft.run_params)}
+                                onChange={v => updateDraft('run_params', referenceParams(v))}
+                            />
+                        )}
                         <p className={styles.formNote}>{t('routineedit.recursion_note')}</p>
                     </>
                 );
@@ -1184,7 +1207,7 @@ export default function RoutineEditPage({
             if (draft.kind === 'attribute') {
                 canSave = !!(draft.target_cid && draft.attribute_id !== '' && draft.attr_value !== '');
             } else {
-                canSave = !!(draft.target_cid && draft.command);
+                canSave = !!(draft.target_cid && (draft.command || draft.ask_command));
                 if (canSave && argSchemaLoading) canSave = false;
                 if (canSave && argSchema?.args?.length > 0) {
                     for (const arg of argSchema.args) {
@@ -1535,7 +1558,8 @@ export default function RoutineEditPage({
             <BottomSheet
                 open={routineSheetOpen}
                 title={t('routineedit.routine')}
-                options={(routines || []).filter(r => r.routine_cid !== editAuto?.routine_cid).map(r => ({ value: r.routine_cid, label: r.name }))}
+                options={(routines || []).filter(r => r.routine_cid !== editAuto?.routine_cid)
+                    .map(r => ({ value: r.routine_cid, label: routineDisplayName(r.name, !!r.is_parameterized) }))}
                 value={actionForm?.draft?.target_routine_cid || ''}
                 onSelect={v => updateDraft('target_routine_cid', v)}
                 onClose={() => setRoutineSheetOpen(false)}
@@ -1593,41 +1617,6 @@ export default function RoutineEditPage({
                 onSelect={v => { updateDraft('mode_cid', v); setModeSheetOpen(false); }}
                 onClose={() => setModeSheetOpen(false)}
             />
-            {(() => {
-                const arg = argSchema?.args?.find(a => a.name === argSheetOpen);
-                if (!arg) return null;
-                const val = argValues[arg.name];
-                if (arg.input_type === 'boolean') {
-                    const options = [
-                        ...(arg.is_optional ? [{ value: '', label: t('routineedit.no_value') }] : []),
-                        { value: 'true',  label: t('routineedit.on_true')  },
-                        { value: 'false', label: t('routineedit.off_false') },
-                    ];
-                    return (
-                        <BottomSheet
-                            open={true}
-                            title={arg.name}
-                            options={options}
-                            value={val === undefined ? '' : String(val)}
-                            onSelect={v => setArgValue(arg.name, v === '' ? undefined : v === 'true')}
-                            onClose={() => setArgSheetOpen(null)}
-                        />
-                    );
-                }
-                if (arg.input_type === 'enum') {
-                    return (
-                        <BottomSheet
-                            open={true}
-                            title={arg.name}
-                            options={arg.options.map(o => ({ value: String(o.value), label: o.label }))}
-                            value={val === undefined || val === null ? '' : String(val)}
-                            onSelect={v => setArgValue(arg.name, v === '' ? undefined : parseInt(v, 10))}
-                            onClose={() => setArgSheetOpen(null)}
-                        />
-                    );
-                }
-                return null;
-            })()}
         </Page>
     );
 }

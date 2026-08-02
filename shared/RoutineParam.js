@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// THE ROUTINE PARAMETER — one value a routine asks its caller for
+// ============================================================================
+// A routine that acts on a value ("set the cooling setpoint to 72") used to
+// need one routine per value. A thermostat schedule with five time-frames and
+// distinct temperatures meant five near-identical routines whose only
+// difference was an integer.
+//
+// A routine may now leave exactly ONE of its values unfilled. The author marks
+// it with a question mark on the action line; whoever runs the routine — a
+// watch, a Do-schedule time-frame, a mode, a person tapping Run — supplies it.
+//
+//   routine_action.params   {"attribute_id":17,"value":"?"}   the mark
+//   action.params           {"value":72}                      the binding
+//
+// ── The value is not always inside params ───────────────────────────────────
+// A setpoint is an argument, so its mark sits in params. But the two things a
+// person most wants a routine to ask about — On/Off and Lock/Unlock — are not
+// arguments at all: a lock has no switch to flip, only commands and the states
+// they reach, so "lock it" and "unlock it" are two COMMANDS with no arguments
+// between them. The value being varied IS the command.
+//
+//   routine_action.command  "?"              the mark
+//   action.params           {"value":"LockDoor"}   the binding
+//
+// So the mark has a second home — the `command` column — and it is the same
+// mark, answered by the same one value, bound at the same single point. The
+// picklist it offers is the cluster's state commands, the very set the device
+// page's own buttons are built from, so a routine's question offers exactly the
+// buttons the device offers.
+//
+// ── Why the mark is a bare "?" and not a tagged object ──────────────────────
+// It is in-band: the mark sits in the slot, and has the type, of the data it
+// stands for. That is what makes it collide with a char_string argument whose
+// genuine value is a lone "?" — a nonsense value in every field that can hold
+// it (a lock user named "?", a device labelled "?"), which is why the collision
+// is accepted rather than escaped.
+//
+// The alternative — {"$param":true} — is airtight and was rejected because this
+// exact column already carried a tagged object once. The curve argument
+// {curve:[…]} rendered as "[object Object]" in a user-facing routine name until
+// AutoName grew a special case for it, which it still carries. A bare "?"
+// degrades gracefully instead: code that has never heard of parameters prints
+// "?", and AutoName's own glyph for a value it cannot read is already "?".
+//
+// ── One value, not one per action line ──────────────────────────────────────
+// The mark may appear on SEVERAL action lines of the same routine; they all
+// receive the same value ("set all three zone thermostats to ?"). One value per
+// routine keeps the prompt a single control and keeps name substitution
+// unambiguous — there is only ever one "?" in a name to replace.
+// ============================================================================
+
+/**
+ * The mark. A params leaf exactly equal to this is the value the caller fills.
+ * Compared with ===, so "Where?" and "??" are ordinary text.
+ */
+export const PARAM_MARK = '?';
+
+/** Does this params value stand for the caller's value rather than hold one? */
+export function isMark(value) {
+    return value === PARAM_MARK;
+}
+
+// ── The reference's answer ───────────────────────────────────────────────────
+// A routine asks for one value, so a reference needs to carry one. It is still
+// stored as an object under a key rather than as a bare scalar: `action.params`
+// reads as params everywhere else in this schema, a bare `72` in that column
+// would be the only column in the system whose JSON is not an object, and the
+// shape leaves room without a migration if a second question ever earns itself.
+
+/** The key a reference stores its answer under. */
+export const PARAM_KEY = 'value';
+
+/** Pack a caller's value for storage on the reference row. */
+export function referenceParams(value) {
+    return value === undefined || value === null ? null : JSON.stringify({ [PARAM_KEY]: value });
+}
+
+/**
+ * The value a reference supplies, or undefined when it supplies none.
+ *
+ * undefined rather than null is deliberate: null is a legitimate value for a
+ * nullable argument, while undefined is the absence of an answer — which is
+ * what makes bindParams refuse to run the action.
+ *
+ * @param {string|object|null} params - an action.params value
+ */
+export function referenceValue(params) {
+    const parsed = _parse(params);
+    return Object.hasOwn(parsed, PARAM_KEY) ? parsed[PARAM_KEY] : undefined;
+}
+
+/**
+ * Does this routine ask for a value?
+ *
+ * Either slot counts — a marked argument or a marked command — because both are
+ * the same question and a routine may only ask one.
+ *
+ * @param {Array<{action_type?: string, command?: string, params?: string|object}>} actions
+ *        routine_action rows
+ * @returns {boolean}
+ */
+export function hasParam(actions) {
+    return (actions || []).some(a => marksCommand(a) || _marksIn(_parse(a?.params)).length > 0);
+}
+
+/**
+ * Does this action leave the CHOICE OF COMMAND to the caller?
+ *
+ * Asked of the row rather than of the column because `command` carries the
+ * attribute's name on a write_attribute row (it is stored there for the action
+ * summary), and an attribute named "?" must not read as a question.
+ *
+ * @param {{action_type?: string, command?: string}} action - a routine_action row
+ * @returns {boolean}
+ */
+export function marksCommand(action) {
+    return action?.action_type === 'command' && isMark(action.command);
+}
+
+/**
+ * The command to send, given the caller's value.
+ *
+ * Mirrors bindParams: unmarked rows pass through untouched, and a marked row
+ * with no value returns null so the caller SKIPS the action rather than
+ * dispatching a command literally named "?".
+ *
+ * @param {{action_type?: string, command?: string}} action
+ * @param {*} value - the caller's value (a command name, when this is marked)
+ * @returns {string|null} the command to send, or null when unbound
+ */
+export function bindCommand(action, value) {
+    if (!marksCommand(action)) return action?.command ?? null;
+    return (value === undefined || value === null || value === '') ? null : String(value);
+}
+
+/**
+ * Which params keys on one action row carry the mark ([] when none do).
+ *
+ * Used by the descriptor builder to find the argument being asked for, and by
+ * the binder to know what to replace.
+ *
+ * @param {string|object} params - a routine_action.params value
+ * @returns {string[]}
+ */
+export function markedKeys(params) {
+    return _marksIn(_parse(params));
+}
+
+/**
+ * Fill an action's marked values in, returning the params to execute.
+ *
+ * Returns the params UNCHANGED when the row carries no mark, so this is safe to
+ * run over every action of every routine — the overwhelming majority are
+ * untouched and cost one shallow scan.
+ *
+ * Returns null when the row is marked but `value` is undefined: the caller must
+ * skip the action rather than send a literal "?" to a device.
+ *
+ * @param {string|object} params - routine_action.params
+ * @param {*}             value  - the caller's value
+ * @returns {object|null} params to execute, or null when unbound
+ */
+export function bindParams(params, value) {
+    const parsed = _parse(params);
+    const keys   = _marksIn(parsed);
+    if (keys.length === 0) return parsed;
+    if (value === undefined) return null;
+
+    const bound = { ...parsed };
+    for (const key of keys) bound[key] = value;
+    return bound;
+}
+
+/**
+ * What a routine is called, given what it was asked to do.
+ *
+ * ONE rule serving both name sources. An auto-derived name already ends in the
+ * value it sets — "Thermostat (Hall) — Set Occupied Cooling Setpoint (?)" — so
+ * the mark is simply there. A hand-typed name has none, so one is appended:
+ * "Cool To" reads "Cool To ?". Either way the LAST "?" is the placeholder.
+ *
+ * Binding ANSWERS the mark rather than erasing it: "…Setpoint (?=72)",
+ * "Cool To ?=72". The name is the routine's, and the routine is still the one
+ * that asks — a row reading "…Setpoint (72)" is indistinguishable from a fixed
+ * routine that always sets 72, which is exactly the thing a reader needs to be
+ * able to tell apart. The "?" says a value is being passed in; the "=72" says
+ * which one THIS caller passes.
+ *
+ * Unbound (a picker, the routine list) shows the bare "?" — the same signal with
+ * no answer yet.
+ *
+ * @param {string}  name          - routine.name as stored
+ * @param {boolean} parameterized - does the routine ask for a value?
+ * @param {*}       [value]       - the bound value, when there is one
+ * @returns {string}
+ */
+export function routineDisplayName(name, parameterized, value) {
+    const base = name ?? '';
+    if (!parameterized) return base;
+
+    const marked = base.includes(PARAM_MARK) ? base : `${base} ${PARAM_MARK}`;
+    if (value === undefined || value === null || value === '') return marked;
+
+    const at = marked.lastIndexOf(PARAM_MARK);
+    return marked.slice(0, at) + `${PARAM_MARK}=${value}` + marked.slice(at + PARAM_MARK.length);
+}
+
+/**
+ * The re-entrancy key for one execution.
+ *
+ * The guard that stops a routine re-entering itself is keyed on the routine
+ * ALONE, which was right while a routine could only ever mean one thing. Two
+ * time-frames running the same routine at 72 and at 73 are not the same work,
+ * and keying them together would silently drop one of them with only a log
+ * line. The value is part of what is running.
+ *
+ * @param {string} routine_cid
+ * @param {*}      [value]
+ * @returns {string}
+ */
+export function runKey(routine_cid, value) {
+    return value === undefined ? routine_cid : `${routine_cid}|${JSON.stringify(value)}`;
+}
+
+// ── internals ───────────────────────────────────────────────────────────────
+
+/** params as an object, whether it arrives as JSON text, an object, or null. */
+function _parse(params) {
+    if (params == null) return {};
+    if (typeof params === 'object') return params;
+    try {
+        const parsed = JSON.parse(params);
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * Marked keys of an already-parsed params object.
+ *
+ * Deliberately shallow. Every argument the editors can write is a leaf of this
+ * object, and a shallow scan cannot mistake a nested structure — a curve's rows,
+ * say — for a mark.
+ */
+function _marksIn(parsed) {
+    return Object.keys(parsed).filter(k => parsed[k] === PARAM_MARK);
+}

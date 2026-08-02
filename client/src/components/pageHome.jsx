@@ -27,6 +27,7 @@ import Gate    from './_gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns } from './_activeTimerCard.jsx';
 import DiscoverySection from './_discoverySection.jsx';
+import { useRoutineRun } from './_routineValue.jsx';
 
 // ── formatOffline / locationName — Current Issues header helpers ─────────────
 
@@ -530,9 +531,16 @@ export default function HomePage({
         ));
     }
 
-    async function handleAutoRun(routine_cid) {
-        await send(COMMANDS.ROUTINE_RUN, { routine_cid }).catch(() => {});
+    async function doAutoRun(routine_cid, _dryRun, value) {
+        await send(COMMANDS.ROUTINE_RUN,
+                   value === undefined ? { routine_cid } : { routine_cid, value }).catch(() => {});
     }
+
+    // A favourited routine that asks for a value is asked here too. Without
+    // this the tap would send a run the server refuses, and the .catch above
+    // would swallow the refusal — a button that looks like it worked.
+    const { runRoutine: handleAutoRun, prompt: autoRunPrompt } =
+        useRoutineRun(send, routines, doAutoRun);
 
 
     // ── Mode bar ───────────────────────────────────────────────────────────────
@@ -869,6 +877,9 @@ export default function HomePage({
                     </div>
                 </>
             )}
+
+            {/* Asks a favourited routine's question before running it. */}
+            {autoRunPrompt}
 
         </main>
     );

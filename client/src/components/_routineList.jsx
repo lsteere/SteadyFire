@@ -26,6 +26,9 @@ import { useDragReorder }   from '../hooks/useDragReorder.js';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import SwipeRow        from './_swipeRow.jsx';
 import { DragIcon, AddIcon, AlertIcon, ActionIcon } from '../utils/Icons.jsx';
+import RoutineValueField    from './_routineValue.jsx';
+import { routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
+import { paramValueLabel }  from '../utils/helpers.js';
 import { useT }             from '../context/I18nContext.jsx';
 
 const itemKind = (item) => item.kind ?? 'routine';
@@ -40,17 +43,47 @@ const encodeItem = (item) => (itemKind(item) === 'alert' ? `a:${itemId(item)}` :
 // and from the server's `actions` payload lives here too — anything that edits a
 // run list (watch, Do row, mode) converts through these rather than
 // open-coding the mapping and drifting from the shape.
-export function linkedFromAction(a) {
-    return itemKind(a) === 'alert'
+// `params` is this link's answer to a parameterized routine's "?" — it belongs
+// to the LINK, not the routine, which is the whole point: one "Cool To ?" run
+// at 72 by one time-frame and at 73 by the next.
+//
+// `kind` is passed when the payload doesn't carry one — a watch returns its
+// routines and alerts in two lists, a mode returns one list whose kind is in the
+// cid prefix. Every caller lands here either way, so a field added to the shape
+// is added once.
+export function linkedFromAction(a, kind = itemKind(a)) {
+    return kind === 'alert'
         ? { kind: 'alert',   alert_id:    a.action_cid ?? a.alert_id,    name: a.name, execution_order: a.execution_order, enabled: a.enabled }
-        : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order, enabled: a.enabled };
+        : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order, enabled: a.enabled, params: a.params ?? null };
 }
 export function actionsFromLinked(linked) {
     return (linked || []).map(it => ({
         kind:    itemKind(it),
         id:      itemId(it),
         enabled: it.enabled === 0 ? 0 : 1,
+        params:  itemKind(it) === 'alert' ? null : (it.params ?? null),
     }));
+}
+
+/**
+ * A run list as its owner's dirty signature sees it.
+ *
+ * Third field of the same tuple, in the third editor, was where this broke: the
+ * watch, the Do row and the mode each hand-listed the fields that count as an
+ * edit, so `params` reached one of the three and changing a routine's value left
+ * the other two calling themselves clean with Save greyed out. The list owns
+ * what a link IS, so it owns what a changed link looks like too — a field added
+ * to the shape above is now covered here by construction.
+ *
+ * Position carries execution_order (this list renumbers on every add, remove and
+ * reorder), so it is the array order and not a field.
+ */
+export function linkedSig(linked) {
+    return (linked || []).map(it => [
+        itemKind(it), itemId(it),
+        it.enabled === 0 ? 0 : 1,
+        it.params ?? '',
+    ]);
 }
 
 // Sentinel option values for the "create a new …" rows in the add sheet.
@@ -84,6 +117,10 @@ export default function RoutineList({
     // yet appear here (once created they show as a normal routine row), so the
     // list never duplicates an existing routine.
     quickActions = [], onQuickAction,
+    // Server comms — needed only to ask what a parameterized routine's value
+    // input should look like. Without it such a routine still links and still
+    // shows its "?"; it just cannot be answered here.
+    send,
 }) {
     const { t } = useT();
     const [sheetOpen, setSheetOpen] = useState(false);
@@ -214,6 +251,27 @@ export default function RoutineList({
         onChange(linked.map((a, i) => i === index ? { ...a, enabled: on ? 1 : 0 } : a));
     }
 
+    // This link's answer to a parameterized routine. Buffered like everything
+    // else here and written by the caller's Save.
+    function setItemValue(index, value) {
+        onChange(linked.map((a, i) => i === index ? { ...a, params: referenceParams(value) } : a));
+    }
+
+    /** Does this linked routine ask for a value? */
+    function isParameterized(item) {
+        return itemKind(item) === 'routine'
+            && !!routineByCid.get(itemId(item))?.is_parameterized;
+    }
+
+    // What a row is called: the routine's name with this link's value answering
+    // its "?", so the list reads "Cool To ?=72" rather than "Cool To ?" five
+    // times over. Unanswered, the bare "?" stays — the row saying so.
+    function rowName(item) {
+        const base = item.name || itemId(item);
+        if (!isParameterized(item)) return base;
+        return routineDisplayName(base, true, paramValueLabel(referenceValue(item.params), t));
+    }
+
     // Full routine lookup so a linked routine that is broken can be flagged
     // inline — the same way the routine editor flags a broken action.
     const routineByCid = new Map((routines || []).map(r => [r.routine_cid, r]));
@@ -233,8 +291,14 @@ export default function RoutineList({
         ...quickActions.map((qa, i) => ({
             value: `${QUICK_PREFIX}${i}`, label: qa.label, icon: <ActionIcon />, action: true, atTop: true,
         })),
+        // A parameterized routine wears its "?" in the picker too — you can see
+        // it will ask for something before you choose it.
         ...(routines || [])
-            .map(r => ({ value: `r:${r.routine_cid}`, label: r.name || r.routine_cid, icon: <ActionIcon /> })),
+            .map(r => ({
+                value: `r:${r.routine_cid}`,
+                label: routineDisplayName(r.name || r.routine_cid, !!r.is_parameterized),
+                icon:  <ActionIcon />,
+            })),
         ...(alerts || [])
             .filter(a => !a.is_system)
             .map(a => ({ value: `a:${a.alert_id}`, label: a.name || a.alert_id, icon: <AlertIcon /> })),
@@ -281,7 +345,7 @@ export default function RoutineList({
                         <div className="item-header">
                             <span className={`font-md row-inline gap-sm${canOpen ? ' pointer' : ''}`}
                                 onClick={canOpen ? () => onOpenRoutine(itemId(item)) : undefined}>
-                                {item.execution_order}: {itemKind(item) === 'alert' ? <AlertIcon /> : <ActionIcon />}{item.name || itemId(item)}
+                                {item.execution_order}: {itemKind(item) === 'alert' ? <AlertIcon /> : <ActionIcon />}{rowName(item)}
                             </span>
                             <div className="row-actions">
                                 {linked.length > 1 && (
@@ -296,6 +360,26 @@ export default function RoutineList({
                         {missing && (
                             <div className="pl-xs">
                                 <span className="font-sm text-amber">{t('common.broken_missing', { refs: missing })}</span>
+                            </div>
+                        )}
+                        {/* The routine's question, asked here because here is
+                            where it was linked. Answering is not optional: a
+                            marked action with no value is skipped at run time,
+                            so an unanswered row says so rather than looking
+                            finished. */}
+                        {isParameterized(item) && (
+                            <div className="pl-xs">
+                                {send
+                                    ? <RoutineValueField
+                                        send={send}
+                                        routine_cid={itemId(item)}
+                                        value={referenceValue(item.params)}
+                                        onChange={v => setItemValue(index, v)}
+                                      />
+                                    : null}
+                                {referenceValue(item.params) === undefined && (
+                                    <span className="font-sm text-amber">{t('routinelist.needs_value')}</span>
+                                )}
                             </div>
                         )}
                     </SwipeRow>

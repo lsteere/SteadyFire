@@ -154,6 +154,9 @@ export const COMMANDS = {
     ROUTINE_GET_ALL:         'routine.getAll',
     ROUTINE_GET:             'routine.get',
     ROUTINE_GET_WATCHES:    'routine.getWatches',
+    // What the input for a routine's "?" should look like — asked by whoever is
+    // linking it (a watch, a Do time-frame, a mode), not by the routine editor.
+    ROUTINE_GET_PARAM:       'routine.getParam',
     ROUTINE_CREATE:          'routine.create',
     ROUTINE_UPDATE:          'routine.update',
     ROUTINE_DELETE:          'routine.delete',

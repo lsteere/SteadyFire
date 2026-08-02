@@ -14,6 +14,7 @@ import Page            from './_page.jsx';
 import styles          from './pageRoutines.module.css';
 import CardRoutine from './cardRoutine.jsx';
 import ModalConfirm    from './_modalConfirm.jsx';
+import { useRoutineRun } from './_routineValue.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -93,15 +94,20 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
         setDeleteTarget(null);
     }
 
-    async function runRoutine(routine_cid, dryRun = false) {
+    async function doRun(routine_cid, dryRun, value) {
         setRunMsg(dryRun ? t('routines.running_dry') : t('routines.running'));
         try {
-            await send(dryRun ? COMMANDS.ROUTINE_DRY_RUN : COMMANDS.ROUTINE_RUN, { routine_cid });
+            await send(dryRun ? COMMANDS.ROUTINE_DRY_RUN : COMMANDS.ROUTINE_RUN,
+                       value === undefined ? { routine_cid } : { routine_cid, value });
             setRunMsg(dryRun ? t('routines.dry_started') : t('routines.started'));
         } catch (err) {
             setRunMsg(t('common.error', { error: err.message }));
         }
     }
+
+    // Asks for the routine's value first when it has one; `runPrompt` is the
+    // modal that does the asking and is rendered below.
+    const { runRoutine, prompt: runPrompt } = useRoutineRun(send, routines, doRun);
 
     // ── Render ────────────────────────────────────────────────────────────────
 
@@ -180,6 +186,10 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
                 onConfirm={handleDeleteConfirm}
                 onCancel={() => { setDeleteConfirmOpen(false); setDeleteTarget(null); }}
             />
+
+            {/* Running a parameterized routine by hand asks its question first,
+                with the same control every other caller gets. */}
+            {runPrompt}
         </Page>
     );
 }

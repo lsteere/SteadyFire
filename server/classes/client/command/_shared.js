@@ -15,6 +15,7 @@ import { fileURLToPath } from 'url';
 import { ERRORS, CAP } from '../../../../shared/Shared.js';
 import { isProtocolCid, nodeCidOf, parseId, baseCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
+import { markedKeys, marksCommand } from '../../../../shared/RoutineParam.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
@@ -382,6 +383,43 @@ export function _buildWatchAttrs(rows, cidFor) {
     }));
 }
 
+// ============================================================================
+// LIVE ATTRIBUTE BOUNDS
+// ============================================================================
+
+/**
+ * The usable min/max for a writable attribute, or {min:null,max:null}.
+ *
+ * attribute_dict carries min/max, but for the attributes that most need bounds
+ * they are the PROTOCOL's type limits rather than the device's: a Matter
+ * setpoint reads min_value -27315 (absolute zero in centi-°C) with no maximum
+ * at all. A control built from those spans −273° to infinity.
+ *
+ * The device knows better, and says so in sibling attributes — which sibling is
+ * protocol knowledge, so the adapter answers that via getAttrLimits() and no
+ * cluster number appears here. Values come back already resolved (Celsius, not
+ * centi-°C), because they are read through the same Cluster the UI reads.
+ *
+ * @param {AutoServer} app
+ * @param {object} Cluster      - live Cluster for the attribute's cluster_cid
+ * @param {string} protocol
+ * @param {number} cluster_id
+ * @param {number} attribute_id
+ * @returns {{min: number|null, max: number|null}}
+ */
+export function _liveAttrBounds(app, Cluster, protocol, cluster_id, attribute_id) {
+    const empty  = { min: null, max: null };
+    const limits = app[protocol]?.getAttrLimits?.(cluster_id, attribute_id);
+    if (!limits || !Cluster) return empty;
+
+    const min = Cluster.getAttribute(limits.min_attr_id);
+    const max = Cluster.getAttribute(limits.max_attr_id);
+    return {
+        min: min != null ? min : null,
+        max: max != null ? max : null,
+    };
+}
+
 // Group resolved rows by (cluster, attribute), collecting mapped values into
 // value_options[]. Returns one entry per attribute.
 export function _groupAttrValueOptions(rows) {
@@ -405,6 +443,157 @@ export function _groupAttrValueOptions(rows) {
         }
     }
     return [...attrMap.values()];
+}
+
+// ============================================================================
+// ROUTINE PARAMETER DESCRIPTOR
+// ============================================================================
+
+/**
+ * What the value input for a routine's "?" should look like.
+ *
+ * A routine may leave one value for its caller to supply, and the caller is a
+ * watch, a Do-schedule time-frame or a mode — surfaces that know nothing about
+ * clusters, attributes or argument types. This answers the only question they
+ * need to ask: what control do I show, and what may the user put in it.
+ *
+ * The shape returned is the SAME arg shape the routine editor already renders
+ * (input_type / options / min / max / is_nullable / hint), so one input
+ * component serves the routine editor and every call site. A second shape here
+ * would have meant a second set of inputs to keep in step.
+ *
+ * @returns {Promise<object|null>} the descriptor, or null when this routine
+ *                                asks for nothing.
+ */
+export async function _buildRoutineParam(app, routine_cid) {
+    const actions = await app.Database.all(
+        `SELECT * FROM routine_action WHERE routine_cid = ? ORDER BY execution_order`,
+        [routine_cid]
+    );
+
+    // The mark may sit on several action lines — they all take the same value,
+    // so the first one describes the question for all of them.
+    for (const action of actions) {
+        if (marksCommand(action)) return _describeCommandChoice(app, action);
+        const keys = markedKeys(action.params);
+        if (keys.length === 0) continue;
+        return action.action_type === 'write_attribute'
+            ? await _describeAttrParam(app, action)
+            : await _describeCommandParam(app, action, keys[0]);
+    }
+    return null;
+}
+
+/**
+ * The "?" in place of the COMMAND — a picklist of the states this cluster can be
+ * commanded into (Lock/Unlock, On/Off).
+ *
+ * The option set is the cluster's state commands, which is the same call the
+ * device page's own buttons are built from: a routine's question therefore
+ * offers exactly the buttons the device offers, and a cluster that grows a
+ * third state grows a third option with no code here changing. Commands that
+ * take arguments never appear — reaching a named state is what qualifies one,
+ * and that is a property of the catalog row, not a list kept in this file.
+ *
+ * The options carry command NAMES with no labels. 'LockDoor' is an identifier
+ * and has no business in front of a person, but the word that replaces it is
+ * i18n and lives on the client; input_type 'command' is how this says so.
+ */
+function _describeCommandChoice(app, action) {
+    const Cluster = app.DeviceService.getCluster(action.target_cid);
+    if (!Cluster) return null;
+
+    const { protocol, cluster_id } = parseId(action.target_cid);
+    const byAttribute = app.DeviceService.getStateCommandsByAttribute(
+        action.target_cid, Cluster.active_features ?? []);
+
+    // One cluster, one commanded state in every case built so far; if a cluster
+    // ever commands two different attributes, the first is the one the routine
+    // was authored against and the rest are a separate question.
+    const [attribute_id, commands] = Object.entries(byAttribute)[0] ?? [];
+    if (!commands || commands.length === 0) return null;
+
+    const ad = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[Number(attribute_id)];
+    return {
+        name:       ad?.name ?? app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? 'State',
+        input_type: 'command',
+        options:    commands.map(c => ({ value: c.command_name })),
+    };
+}
+
+/** The "?" in a write_attribute action — a picklist or a bounded number. */
+async function _describeAttrParam(app, action) {
+    const { protocol, cluster_id, endpoint_cid } = parseId(action.target_cid ?? '');
+    const attribute_id = _tryParseJson(action.params).attribute_id;
+    if (attribute_id == null) return null;
+
+    const ad = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
+    const Ep = app.DeviceService.getEndpoint(endpoint_cid);
+
+    // Mapped values make it a picklist; anything else is a number. Same test
+    // ROUTINE_GET_ENDPOINT_ACTIONS uses, asked of one attribute.
+    const rows = await _resolveEndpointAttrRows(app, {
+        endpoint_type_id: Ep?.endpoint_type_id,
+        protocol,
+        cluster_ids: [cluster_id],
+        kind: 'routine',
+    });
+    const entry   = _groupAttrValueOptions(rows).find(a => a.attribute_id === attribute_id);
+    const options = entry?.value_options ?? [];
+
+    if (options.length > 0) {
+        return {
+            name:        ad?.name ?? action.command ?? 'Value',
+            input_type:  'option',   // string-valued, unlike a command's int enum
+            options:     options.map(o => ({ value: o.internal_value, label: o.display_name })),
+            is_nullable: !!ad?.is_nullable,
+        };
+    }
+
+    const Cluster = app.DeviceService.getCluster(action.target_cid);
+    const live    = _liveAttrBounds(app, Cluster, protocol, cluster_id, attribute_id);
+
+    return {
+        name:        ad?.name ?? action.command ?? 'Value',
+        input_type:  'integer',
+        // Live device limits win; the dict's are the protocol's type range and
+        // are worse than nothing for a control (see _liveAttrBounds).
+        min:         live.min,
+        max:         live.max,
+        // `type` travels with the unit because for a temperature the unit is not
+        // ours to state: the dict says °C, the value the user works in follows
+        // their own setting, and only the client knows which. Bounds arrive in
+        // Celsius for the same reason and are converted there.
+        type:        ad?.type ?? null,
+        unit:        ad?.unit ?? null,
+        precision:   ad?.precision ?? null,
+        is_nullable: !!ad?.is_nullable,
+    };
+}
+
+/** The "?" in a cluster-command action — one arg out of that command's schema. */
+async function _describeCommandParam(app, action, arg_name) {
+    const { protocol, cluster_id } = parseId(action.target_cid ?? '');
+
+    const commands   = app.Dictionaries?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {};
+    const command_id = Object.values(commands).find(c => c.name === action.command)?.command_id;
+    if (command_id == null) return null;
+
+    const arg_rows = await app.Database.all(
+        `SELECT * FROM cluster_command_arg_dict
+         WHERE protocol = ? AND cluster_id = ? AND command_id = ?
+         ORDER BY argument_id`,
+        [protocol, cluster_id, command_id]
+    );
+
+    const args = await _buildArgList(app, protocol, cluster_id, arg_rows);
+    return args.find(a => a.name === arg_name) ?? null;
+}
+
+function _tryParseJson(text) {
+    if (text == null) return {};
+    if (typeof text === 'object') return text;
+    try { return JSON.parse(text) ?? {}; } catch { return {}; }
 }
 
 // ============================================================================

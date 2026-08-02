@@ -2,13 +2,16 @@
 /* Copyright (C) 2026 Larry Steere */
 
 /* ============================================================================
-   _durationPicker.module.css — the three HH:MM:SS scroll wheels.
+   _durationPicker.module.css — the three HH:MM:SS scroll wheels, and the
+   single-value wheel (.horizontal) that reuses them.
 
    Geometry is driven by two local variables so the whole control resizes from
    one place: --wheel-row (one row's height) and --wheel-rows (how many rows are
    visible). Everything else — the spacer padding, the centre band offset, the
    wheel height — is derived from them, so a row lands dead centre at
-   scrollTop = index * --wheel-row. _durationPicker.jsx relies on that identity.
+   scrollTop = index * --wheel-row. _durationPicker.jsx relies on that identity,
+   and the horizontal variant at the foot of this file preserves it along its own
+   axis (scrollLeft = index * --wheel-cell).
    ============================================================================ */
 
 .picker {
@@ -84,6 +87,61 @@
 .rowSelected {
     color: var(--text-bright);
     font-weight: var(--font-weight-semibold);
+}
+
+/* ============================================================================
+   HORIZONTAL VARIANT — the same wheel spun sideways.
+   ============================================================================
+   Applied alongside .picker (so it must stay AFTER it in source order — same
+   specificity, last one wins). The geometry identity is unchanged, only
+   rotated: cell n is centred at scroll offset n * --wheel-cell, which is what
+   _durationPicker.jsx relies on down either axis.
+
+   It exists because of WHERE a value wheel is used. The duration picker spins
+   inside a modal that scrolls nowhere, but a routine's value is dialled in a
+   form the page scrolls — and there a vertical wheel is competing with the
+   page's own flick for the same gesture. Sideways, it cannot be.
+   ============================================================================ */
+.horizontal {
+    --wheel-cell: var(--space-3xl);   /* one cell — the step along the scroll axis */
+    --wheel-pad:  calc(var(--wheel-cell) * (var(--wheel-rows) - 1) / 2);
+    /* Shrink to the wheel it holds, then centre in the field. The band is
+       positioned against THIS box, so a box wider than the wheel would leave the
+       rules standing off-centre from the cell they mark. */
+    width: max-content;
+    margin-inline: auto;
+}
+
+/* A vertical pair of rules down the centre cell, instead of a horizontal pair
+   across the centre row. */
+.horizontal .band {
+    top: 0;
+    height: var(--wheel-row);
+    left: var(--wheel-pad);
+    right: auto;
+    width: var(--wheel-cell);
+    border-top: none;
+    border-bottom: none;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+}
+
+.horizontal .wheel {
+    width: calc(var(--wheel-cell) * var(--wheel-rows));
+    height: var(--wheel-row);
+    display: flex;
+    padding-block: 0;
+    padding-inline: var(--wheel-pad);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    -webkit-mask-image: linear-gradient(to right, transparent, black 35%, black 65%, transparent);
+            mask-image: linear-gradient(to right, transparent, black 35%, black 65%, transparent);
+}
+
+.horizontal .row {
+    flex: 0 0 var(--wheel-cell);
+    width: var(--wheel-cell);
 }
 
 /* The ":" between wheels — full wheel height so it centres on the band. */

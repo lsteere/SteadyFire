@@ -178,7 +178,7 @@ export class Mode {
     async getModeActions(mode_cid) {
         return await this.app.Database.all(
             `SELECT a.owner_cid AS mode_cid, a.action_cid, a.on_event,
-                    a.execution_order, a.enabled,
+                    a.execution_order, a.enabled, a.params,
                     COALESCE(r.name, al.name) AS name
              FROM action a
              LEFT JOIN routine r  ON r.routine_cid = a.action_cid
@@ -205,22 +205,27 @@ export class Mode {
      * @param {number} [enabled=1] 0 parks the link — the mode still fires, this
      *                             one entry sits it out. Mode.js skips it at run
      *                             time and the System Monitor counts it.
+     * @param {string|null} [params=null] This mode's answer to a parameterized
+     *                             routine's question, as JSON. Part of the link,
+     *                             like position and enabled, so it is written by
+     *                             the same idempotent upsert.
      */
-    async setModeAction(mode_cid, action_cid, on_event, execution_order, enabled = 1) {
+    async setModeAction(mode_cid, action_cid, on_event, execution_order, enabled = 1, params = null) {
         if (on_event !== 'select' && on_event !== 'deselect') {
             throw new Error(`Invalid on_event: ${on_event}`);
         }
         await this.app.Database.run(
-            `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled)
-             VALUES (?, ?, ?, ?, ?)
+            `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled, params)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (owner_cid, action_cid, on_event)
              DO UPDATE SET execution_order = excluded.execution_order,
-                           enabled         = excluded.enabled`,
-            [mode_cid, action_cid, on_event, execution_order, enabled === 0 ? 0 : 1]
+                           enabled         = excluded.enabled,
+                           params          = excluded.params`,
+            [mode_cid, action_cid, on_event, execution_order, enabled === 0 ? 0 : 1, params]
         );
         return await this.app.Database.get(
             `SELECT a.owner_cid AS mode_cid, a.action_cid, a.on_event,
-                    a.execution_order, a.enabled,
+                    a.execution_order, a.enabled, a.params,
                     COALESCE(r.name, al.name) AS name
              FROM action a
              LEFT JOIN routine r  ON r.routine_cid = a.action_cid

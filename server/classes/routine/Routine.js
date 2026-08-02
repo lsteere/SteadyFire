@@ -15,6 +15,13 @@
 //   - dry_run support (validates the full chain without sending commands)
 //   - Per-action on_error policy (continue | abort)
 //   - Template resolution for notification and log messages
+//   - Binding the caller's value into a parameterized routine's actions
+//
+// ★ Parameter binding happens ONCE, here, between loading the action rows and
+// dispatching them — never inside a handler. Every handler below therefore
+// receives an action whose params are already final and none of them knows that
+// parameters exist. Binding per-handler would have spread one idea across six
+// methods permanently. See shared/RoutineParam.js for the rule itself.
 //
 // Call chain:
 //   Event → Watch.evaluateWatch() → Routine.executeRoutine()
@@ -30,6 +37,7 @@ import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 import { ORIGIN } from '../../../shared/Shared.js';
+import { bindParams, bindCommand, marksCommand, markedKeys, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 
 const MAX_DEPTH = 10;
 
@@ -37,9 +45,12 @@ export class Routine {
     constructor(app) {
         this.app = app;
 
-        // Tracks routine_cids currently executing to prevent re-entrant runs.
-        // Catches direct cycles (A → A). Indirect cycles (A → B → A) are caught
-        // by the depth guard.
+        // Tracks executions in flight to prevent re-entrant runs. Catches direct
+        // cycles (A → A); indirect cycles (A → B → A) are caught by the depth
+        // guard. Keyed by runKey() rather than routine_cid, because the same
+        // parameterized routine run at two different values is two different
+        // pieces of work — one Do schedule setting 72 at 08:00 and 73 at 11:30
+        // would otherwise have one of them silently dropped.
         this._runningRoutines = new Set();
     }
 
@@ -70,8 +81,11 @@ export class Routine {
      * @param {string} routine_cid
      * @param {object} [context]        Built by Watch._buildContext(); optional
      *                                  for manual invocation.
+     * @param {*}      [param_value]    The value a parameterized routine asked
+     *                                  its caller for. undefined for the
+     *                                  ordinary case.
      */
-    async executeRoutine(routine_cid, context = null) {
+    async executeRoutine(routine_cid, context = null, param_value = undefined) {
         context = context ?? this._buildDefaultContext(routine_cid);
 
         if (context.depth > MAX_DEPTH) {
@@ -80,13 +94,14 @@ export class Routine {
             return;
         }
 
-        if (this._runningRoutines.has(routine_cid)) {
+        const run_key = runKey(routine_cid, param_value);
+        if (this._runningRoutines.has(run_key)) {
             log(this.app, 'WARN', 'Routine',
                 `${routine_cid} already running — skipping to prevent re-entrant execution`);
             return;
         }
 
-        this._runningRoutines.add(routine_cid);
+        this._runningRoutines.add(run_key);
 
         try {
             const routine = await this.app.Database.get(
@@ -112,6 +127,10 @@ export class Routine {
                 [routine_cid]
             );
 
+            // The value is recorded beside the name because without it the
+            // history of a parameterized routine reads "Cool To ?" for every
+            // run it ever made — the same line five times for five different
+            // temperatures.
             this.app.EventLog.record({
                 event_id:        context.event_id,
                 parent_event_id: context.parent_event_id,
@@ -123,6 +142,7 @@ export class Routine {
                     routine_name: routine.name,
                     depth:        context.depth,
                     dry_run:      context.dry_run,
+                    ...(param_value !== undefined ? { param_value } : {}),
                 },
             });
 
@@ -158,8 +178,36 @@ export class Routine {
                     continue;
                 }
 
+                // THE bind point. An unmarked row is passed through untouched
+                // rather than re-serialized, so the overwhelming majority of
+                // actions reach their handler as the exact row the database
+                // returned.
+                //
+                // Both slots the mark can occupy are answered here by the one
+                // value: an argument inside params (a setpoint) or the command
+                // itself (Lock vs Unlock, On vs Off). Unbound, either one is the
+                // same skip — and it is the skip that must never be allowed to
+                // fall through, because dispatching would send the literal "?"
+                // to a device as a setpoint, or as a command name.
+                let prepared = action;
+                const unbound = () => {
+                    log(this.app, 'WARN', 'Routine',
+                        `Skipping action [order ${action.execution_order}] in ${routine_cid} — ` +
+                        `routine asks for a value and its caller supplied none`);
+                    actionsSkipped++;
+                };
+                if (marksCommand(action)) {
+                    const command = bindCommand(action, param_value);
+                    if (command === null) { unbound(); continue; }
+                    prepared = { ...action, command };
+                } else if (markedKeys(action.params).length > 0) {
+                    const bound = bindParams(action.params, param_value);
+                    if (bound === null) { unbound(); continue; }
+                    prepared = { ...action, params: JSON.stringify(bound) };
+                }
+
                 try {
-                    const ran = await this._executeAction(action, context);
+                    const ran = await this._executeAction(prepared, context);
                     if (ran === false) {
                         actionsSkipped++;
                     } else {
@@ -200,7 +248,7 @@ export class Routine {
                 `${prefix}${allSkipped ? 'No actions succeeded' : 'Completed'} "${routine.name}"${suffix}`);
 
         } finally {
-            this._runningRoutines.delete(routine_cid);
+            this._runningRoutines.delete(run_key);
         }
     }
 
@@ -215,6 +263,11 @@ export class Routine {
      * sharing the caller's parent_event_id); an 'Alert.…' fires the notification
      * directly. No kind column — the cid is self-describing.
      *
+     * `a.params` is this reference's answer to a parameterized routine's
+     * question — the value THIS watch, time-frame or mode wants it run with. It
+     * belongs to the reference rather than the routine precisely because the
+     * next time-frame down wants the same routine run with a different one.
+     *
      * @param {string} owner_cid    'Wtch.…' or 'Mode.…'
      * @param {string} [on_event]   '' for watches; 'select'/'deselect' for modes
      * @param {object} [context]    execution context passed to each action
@@ -222,7 +275,7 @@ export class Routine {
      */
     async runActions(owner_cid, on_event = '', context = {}) {
         const rows = await this.app.Database.all(
-            `SELECT a.action_cid, a.execution_order, r.enabled AS routine_enabled
+            `SELECT a.action_cid, a.execution_order, a.params, r.enabled AS routine_enabled
              FROM action a
              LEFT JOIN routine r ON r.routine_cid = a.action_cid
              WHERE a.owner_cid = ? AND a.on_event = ? AND a.enabled = 1
@@ -246,7 +299,11 @@ export class Routine {
                         `${row.routine_enabled == null ? 'missing' : 'disabled'}`);
                     continue;
                 }
-                await this.executeRoutine(row.action_cid, { ...context, event_id: buildCid(ENTITY.EVENT) });
+                await this.executeRoutine(
+                    row.action_cid,
+                    { ...context, event_id: buildCid(ENTITY.EVENT) },
+                    referenceValue(row.params)
+                );
             }
             dispatched++;
         }
@@ -644,6 +701,12 @@ export class Routine {
      * Invoke another routine recursively.
      * Passes a new context with incremented depth and updated run_by.
      * The depth guard in executeRoutine catches runaway chains.
+     *
+     * A nested routine is a caller like any other, so it answers the callee's
+     * question from its own params. This needs no param-passing machinery: the
+     * bind pass has already run over THIS action, so a run_routine row whose
+     * params read {"value":"?"} arrives here holding the outer routine's value,
+     * and one holding a literal passes that literal down.
      */
     async _executeRunRoutine(action, context) {
         const target_cid = action.target_routine_cid;
@@ -664,7 +727,7 @@ export class Routine {
             parent_event_id: context.event_id,
         };
 
-        await this.executeRoutine(target_cid, nested_context);
+        await this.executeRoutine(target_cid, nested_context, referenceValue(action.params));
     }
 
     /**

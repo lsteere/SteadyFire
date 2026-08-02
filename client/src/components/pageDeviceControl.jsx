@@ -19,7 +19,7 @@ import { COMMANDS }                         from '../../../shared/Shared.js';
 import { parseId }                          from '../../../shared/cid.js';
 import { useBodyScrollLock }                from '../hooks/useBodyScrollLock.js';
 import { useUser }                          from '../context/UserContext.js';
-import { parseAttributeValue, formatAttributeValue, serviceLabel } from '../utils/helpers.js';
+import { parseAttributeValue, formatAttributeValue, serviceLabel, toDisplayTemp } from '../utils/helpers.js';
 import { formatPascalCase }                from '../../../shared/Shared.js';
 import Header                              from './_header.jsx';
 import styles                              from './pageDeviceControl.module.css';
@@ -239,12 +239,8 @@ function WritableAttrRow({ attr, dirtyValue, offline, onAttrChange, onAttrSave, 
     const inputVal = isDirty ? dirtyValue
         : (tempDisplayStr ?? (attr.value != null ? String(attr.value) : ''));
 
-    const attrMin = isTemp && attr.min_value != null
-        ? (settings?.temperature === 'F' ? (attr.min_value * 9 / 5) + 32 : attr.min_value)
-        : attr.min_value;
-    const attrMax = isTemp && attr.max_value != null
-        ? (settings?.temperature === 'F' ? (attr.max_value * 9 / 5) + 32 : attr.max_value)
-        : attr.max_value;
+    const attrMin = isTemp ? toDisplayTemp(attr.min_value, settings) : attr.min_value;
+    const attrMax = isTemp ? toDisplayTemp(attr.max_value, settings) : attr.max_value;
 
     const inputType = attr.options?.length > 0 ? 'enum'
                     : attr.type === 'boolean' ? 'boolean'

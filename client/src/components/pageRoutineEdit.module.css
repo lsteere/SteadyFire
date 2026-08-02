@@ -25,12 +25,4 @@
 
 /* Bitmap multi-select checkboxes → global .bitmap-option(s) */
 
-/* ── Nullable "Use default" checkbox ── */
-.nullableCheck {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    color: var(--text-muted);
-    margin-bottom: var(--space-xs);
-    cursor: pointer;
-}
+/* Value-side checkboxes ("Use default", "Ask each time") → global .checkbox-row */

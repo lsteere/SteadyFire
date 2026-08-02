@@ -10,6 +10,7 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 import { qualifyLabel } from '../../../shared/Utils.js';
 import { parseId, nodeCidOf, isAttrSuffixOf } from '../../../shared/cid.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
+import { referenceValue, runKey } from '../../../shared/RoutineParam.js';
 
 // What is WRONG with a watch or routine (dangling / offline target / does
 // nothing) moved to shared/Broken.js once the SERVER needed the same answer for
@@ -181,16 +182,50 @@ export function watchWatchesGroup(watch, cluster_group_cid) {
         s.target_type === 'group' && isAttrSuffixOf(s.target_cid || '', cluster_group_cid));
 }
 
-// The routine_cids a watch runs: its watch-default routines plus any per-source
-// run routines (the Do-grid per-row Run). De-duped.
-export function watchRoutineCids(watch) {
-    const cids = new Set(watch.routine_cids || []);
+// ── What an owner RUNS ───────────────────────────────────────────────────────
+// One link as the behavior it is: the routine plus the value this link supplies
+// to its "?" — keyed so that the same routine at two values stays two things.
+// A routine's value belongs to the LINK, so "run this routine" is not a
+// complete answer to what an owner does; this is.
+function routineRun(routine_cid, params) {
+    const value = referenceValue(params);
+    return { key: runKey(routine_cid, value), routine_cid, value };
+}
+
+// The routine links an owner holds directly. A payload carries either the links
+// (routine_runs) or the identity list alone (routine_cids, which the inventory
+// and older callers build) — with only cids nothing is answered, which is what
+// an unparameterized link supplies anyway. Watches and modes carry the same
+// pair of fields, so they are read the same way.
+export function linkedRoutineRuns(owner) {
+    const links = owner?.routine_runs
+        ?? (owner?.routine_cids || []).map(routine_cid => ({ routine_cid, params: null }));
+    return links.filter(l => l.routine_cid).map(l => routineRun(l.routine_cid, l.params));
+}
+
+// Everything a watch runs: its watch-default routines plus any per-source run
+// routines (the Do-grid per-row Run). De-duped by routine AND value — one Do
+// schedule running "Cool To" at 67 in the morning and at 72 at noon runs it
+// twice, and collapsing those to one would name a value half the schedule does
+// not use.
+export function watchRoutineRuns(watch) {
+    const runs = new Map();   // runKey → run
+    const add  = (run) => { if (!runs.has(run.key)) runs.set(run.key, run); };
+    for (const r of linkedRoutineRuns(watch)) add(r);
     for (const s of (watch.sources || [])) {
         for (const r of (s.run || [])) {
-            if (r.kind === 'routine' && r.action_cid) cids.add(r.action_cid);
+            if (r.kind === 'routine' && r.action_cid) add(routineRun(r.action_cid, r.params));
         }
     }
-    return [...cids];
+    return [...runs.values()];
+}
+
+// The routine_cids a watch runs — the identity view of watchRoutineRuns, for the
+// reachability questions ("does this watch touch that service?") where the value
+// is beside the point. Derived rather than walked a second time: two traversals
+// of the same wiring are two chances to disagree about what a watch runs.
+export function watchRoutineCids(watch) {
+    return [...new Set(watchRoutineRuns(watch).map(r => r.routine_cid))];
 }
 
 // The alert_ids a watch fires: its watch-default alerts plus any per-source run
@@ -422,6 +457,20 @@ export function isHotValue(attr) {
     return !!attr && attr.hot_value !== 0;
 }
 
+// The unit a temperature is shown in, per the user's setting. One expression so
+// a label and the numbers beside it can never disagree.
+export function tempUnitLabel(settings) {
+    return settings?.temperature === 'F' ? '°F' : '°C';
+}
+
+// A Celsius number (what the server and device speak) in the user's unit.
+// Bounds, not just readings: a setpoint's limits arrive in Celsius, and an input
+// offering 16–32 to someone typing 72 is worse than offering no limits at all.
+export function toDisplayTemp(celsius, settings) {
+    if (celsius == null) return null;
+    return settings?.temperature === 'F' ? (celsius * 9 / 5) + 32 : celsius;
+}
+
 // Inverse of formatAttributeValue — converts a display-unit string back to
 // the raw integer value the server/device expects.
 // For temperature: display value (°C or °F) → raw Matter integer (hundredths of °C).
@@ -626,6 +675,52 @@ export function pickStateCommandAttr(primary_attrs) {
     return (primary_attrs || []).find(a =>
         a.is_primary && a.state_commands?.length > 1)
         ?? null;
+}
+
+/**
+ * The word for a protocol command — "Lock", not 'LockDoor'.
+ *
+ * A command name is an identifier. It is not a phrase to show a person in any
+ * language, so the word comes from i18n keyed by the command name, and a command
+ * with no key falls back to its spaced name: a newly seeded cluster reads "Open
+ * Valve" rather than 'OpenValve' while it waits for a better word — unlabelled,
+ * never unreadable.
+ *
+ * Lives here because the lock's BUTTONS and a routine's "?=Unlock" must say the
+ * same word. It was a local function on the device page until the routine
+ * parameter needed it; two copies would have drifted the first time a command
+ * earned a better word.
+ *
+ * @param {string}   command_name
+ * @param {Function} t - the i18n lookup, which returns the key when unmapped
+ * @returns {string}
+ */
+export function commandLabel(command_name, t) {
+    if (!command_name) return '';
+    const key   = `command.${command_name}`;
+    const label = t(key);
+    return label === key ? formatPascalCase(command_name) : label;
+}
+
+/**
+ * A caller's answer to a routine's "?", as a person should read it.
+ *
+ * The answer is stored as the thing the DEVICE needs: a number for a setpoint, a
+ * command name for a lock. A number is already readable; 'UnlockDoor' is not,
+ * and a name reading "Front Door — ?=UnlockDoor" puts an identifier in front of
+ * a person exactly where the buttons stopped doing so.
+ *
+ * Every string answer goes through the command rule, not just the ones that came
+ * from a command: a protocol string is an identifier whichever column it was
+ * read from, and the fallback (spaced words) is what this UI does with every
+ * other identifier it shows. Numbers pass through untouched.
+ *
+ * @param {*}        value
+ * @param {Function} t
+ * @returns {*} the value to print
+ */
+export function paramValueLabel(value, t) {
+    return typeof value === 'string' ? commandLabel(value, t) : value;
 }
 
 /**

@@ -50,7 +50,7 @@
 import { useState } from 'react';
 import { TimeSpecField, DayChips, specLabel, specValid, specMinutes, DAY_LABELS,
          HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.jsx';
-import RoutineList, { linkedFromAction, actionsFromLinked } from './_routineList.jsx';
+import RoutineList, { linkedFromAction, actionsFromLinked, linkedSig } from './_routineList.jsx';
 import SwipeRow  from './_swipeRow.jsx';
 import BottomSheet    from './_bottomSheet.jsx';
 import { AddIcon, ActionIcon, AlertIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
@@ -172,12 +172,13 @@ export function scheduleDoRowsToSources(rows) {
 
 // Serialize a row for an editor's dirty signature (time + day gate + run identity
 // + park switch). Parking a time-frame is an edit, so it has to reach the
-// signature or Save stays greyed out on the one change the user just made.
+// signature or Save stays greyed out on the one change the user just made. The
+// run list serializes ITSELF (linkedSig) — this row knows when it changed, not
+// what a changed link looks like.
 export function scheduleDoRowSig(r) {
     return [JSON.stringify(r.spec ?? null), r.days || 0,
             r.holidays || 'ignore', JSON.stringify(r.special_date ?? null),
-            (r.run || []).map(a => [a.kind ?? 'routine', a.kind === 'alert' ? a.alert_id : a.routine_cid,
-                                    a.enabled === 0 ? 0 : 1]),
+            linkedSig(r.run),
             r.enabled === 0 ? 0 : 1];
 }
 
@@ -191,6 +192,9 @@ export default function ScheduleDoGrid({
     onOpenRoutine,
     // One-tap quick actions for the Do schedule's target service (see RoutineList).
     quickActions = [], onQuickAction,
+    // Forwarded to each row's RoutineList so a parameterized routine can be
+    // answered per time-frame — the case this grid exists for.
+    send,
 }) {
     const { t } = useT();
     const { settings } = useUser();
@@ -394,6 +398,7 @@ export default function ScheduleDoGrid({
                                             onConsumeNewAlert={onConsumeNewAlert}
                                             quickActions={quickActions}
                                             onQuickAction={onQuickAction}
+                                            send={send}
                                         />
                                     </div>
                                 )}

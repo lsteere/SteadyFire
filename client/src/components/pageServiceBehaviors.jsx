@@ -71,17 +71,20 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { parseId, baseCid, isAttrSuffixOf } from '../../../shared/cid.js';
 import { stripAutoName } from '../../../shared/Utils.js';
+import { routineDisplayName } from '../../../shared/RoutineParam.js';
 import {
     deviceFromCid,
     watchFireMode,
     watchWatchesEndpoint,
     watchWatchesGroup,
-    watchRoutineCids,
+    watchRoutineRuns,
+    linkedRoutineRuns,
     watchAlertIds,
     routineControlsEndpoint,
     routineControlsGroup,
     groupBySharedParents,
     pickLevelAttr,
+    paramValueLabel,
 } from '../utils/helpers.js';
 import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
@@ -177,9 +180,24 @@ export default function ServiceBehaviorsPage({
     const routineHitsSubject = (r) => isGroup
         ? routineControlsGroup(r, groupCid)
         : routineControlsEndpoint(r, epCids, groups);
-    // The routine objects a watch/mode runs that actually act on THIS subject.
-    const subjectRoutinesOf = (cids) => (cids || [])
-        .map(c => routineMap.get(c)).filter(r => r && routineHitsSubject(r));
+    // A routine as ONE invoker runs it — the routine, plus the value that link
+    // supplies to its "?" folded into the name ("Cool To ?=67"). Two invokers
+    // running one parameterized routine at different values are two behaviors,
+    // not one listed twice, so this and not the routine is what the lenses list,
+    // key and group on. Unparameterized routines carry no value and come through
+    // as themselves.
+    const runViewOf = (run) => {
+        const routine = routineMap.get(run.routine_cid);
+        return routine && {
+            ...routine,
+            key:  run.key,
+            name: routineDisplayName(routine.name, !!routine.is_parameterized,
+                                     paramValueLabel(run.value, t)),
+        };
+    };
+    // The routines a watch/mode runs that actually act on THIS subject.
+    const subjectRunsOf = (runs) => (runs || [])
+        .map(runViewOf).filter(r => r && routineHitsSubject(r));
 
     // The cluster ids this service offers — used to decide which groups it can join.
     const svcClusterIds = new Set((service?.primary_attrs || [])
@@ -223,7 +241,7 @@ export default function ServiceBehaviorsPage({
     const whenEntries = whenSources.map(({ watch: tg }) => {
         const keys = [];
         for (const r of subjectRoutinesAll(tg)) {
-            const k = `r-${r.routine_cid}`; runByKey.set(k, { routine: r }); keys.push(k);
+            const k = `r-${r.key}`;         runByKey.set(k, { routine: r }); keys.push(k);
         }
         for (const a of subjectAlertsAll(tg)) {
             const k = `a-${a.alert_id}`;    runByKey.set(k, { alert: a });   keys.push(k);
@@ -242,7 +260,7 @@ export default function ServiceBehaviorsPage({
     })).sort((a, b) => whenOrder.get(a.sources[0].watch.watch_cid)
                      - whenOrder.get(b.sources[0].watch.watch_cid));
     function subjectRoutinesAll(tg) {
-        return watchRoutineCids(tg).map(c => routineMap.get(c)).filter(Boolean);
+        return watchRoutineRuns(tg).map(runViewOf).filter(Boolean);
     }
     // The alerts a watch fires. Per-source run alerts always resolve (their name
     // rides along in s.run); watch-default alerts resolve via the alerts list.
@@ -268,10 +286,10 @@ export default function ServiceBehaviorsPage({
     // (schedule-fired watches) that don't already control this service, offered
     // when "On a schedule" is picked so a new light can join "Evening Lights"
     // instead of forcing a brand-new Do schedule every time. A Do schedule already
-    // driving this service runs a routine that hits it (subjectRoutinesOf
-    // non-empty), so those are excluded — you'd edit it from the Controls list.
+    // driving this service runs a routine that hits it (subjectRunsOf non-empty),
+    // so those are excluded — you'd edit it from the Controls list.
     const scheduleAddCandidates = watches.filter(tg =>
-        watchFireMode(tg) === 'schedule_do' && subjectRoutinesOf(watchRoutineCids(tg)).length === 0);
+        watchFireMode(tg) === 'schedule_do' && subjectRunsOf(watchRoutineRuns(tg)).length === 0);
 
     // ── "Control this" — blocks of one INVOKER SET (invoker(s) → routine(s)) ─
     // groupBySharedParents owns the rule (see helpers.js); this only says what an
@@ -284,27 +302,37 @@ export default function ServiceBehaviorsPage({
     // a leading "*" would sort every auto-named object ahead of the rest.
     const byName = (a, b) => stripAutoName(a.name).localeCompare(stripAutoName(b.name));
     const invokerByKey = new Map();   // invoker key → { kind, record?, schedule? }
-    const routineByCid = new Map();   // routine_cid → routine
+    const runByKeyCtl  = new Map();   // run key → the routine as that link runs it
     const controlEntries = [];
-    const addInvoker = (key, inv, routine_cids) => {
-        const rs = subjectRoutinesOf(routine_cids);
+    const addInvoker = (key, inv, runs) => {
+        const rs = subjectRunsOf(runs);
         if (rs.length === 0) return;
         invokerByKey.set(key, inv);
-        for (const r of rs) routineByCid.set(r.routine_cid, r);
-        controlEntries.push([key, rs.map(r => r.routine_cid)]);
+        for (const r of rs) runByKeyCtl.set(r.key, r);
+        controlEntries.push([key, rs.map(r => r.key)]);
     };
     for (const tg of watches)
         addInvoker(`w-${tg.watch_cid}`,
             { kind: 'watch', record: tg, schedule: watchFireMode(tg) === 'schedule_do' },
-            watchRoutineCids(tg));
+            watchRoutineRuns(tg));
     for (const m of (modes || []))
-        addInvoker(`m-${m.mode_cid ?? m.name}`, { kind: 'mode', record: m }, m.routine_cids);
-    const manualCids = (routines || [])
-        .filter(r => routineHitsSubject(r) && !routineByCid.has(r.routine_cid))
-        .map(r => { routineByCid.set(r.routine_cid, r); return r.routine_cid; });
-    if (manualCids.length > 0) {
+        addInvoker(`m-${m.mode_cid ?? m.name}`, { kind: 'mode', record: m }, linkedRoutineRuns(m));
+    // Run by hand: no link, so nothing has answered a "?" — the routine keeps it,
+    // which is the row saying the value is asked for at the moment you tap Run.
+    // Matched against the routines any invoker reaches (identity, not value): a
+    // routine one schedule runs at 67 is not ALSO a by-hand routine.
+    const invokedCids = new Set([...runByKeyCtl.values()].map(r => r.routine_cid));
+    const manualRuns  = (routines || [])
+        .filter(r => routineHitsSubject(r) && !invokedCids.has(r.routine_cid))
+        .map(r => {
+            const view = { ...r, key: r.routine_cid,
+                           name: routineDisplayName(r.name, !!r.is_parameterized) };
+            runByKeyCtl.set(view.key, view);
+            return view.key;
+        });
+    if (manualRuns.length > 0) {
         invokerByKey.set('manual', { kind: 'manual' });
-        controlEntries.push(['manual', manualCids]);
+        controlEntries.push(['manual', manualRuns]);
     }
 
     const controlBlocks = groupBySharedParents(controlEntries).map(b => ({
@@ -313,7 +341,7 @@ export default function ServiceBehaviorsPage({
         // always the single 'manual' invoker — never sorted against a record.
         invokers: b.parents.map(k => invokerByKey.get(k))
             .sort((x, y) => byName(x.record, y.record)),
-        routines: b.children.map(c => routineByCid.get(c)).sort(byName),
+        routines: b.children.map(k => runByKeyCtl.get(k)).sort(byName),
     }));
     // Invoked blocks first (alphabetical by their leading invoker), manual last.
     const isManual = (b) => b.invokers[0].kind === 'manual';
@@ -459,8 +487,11 @@ export default function ServiceBehaviorsPage({
     // the lens: in Watches the watch reads the subject and its routines are the
     // downstream consequence (muted), while in Controls the routine is the thing
     // touching the subject and its invoker is the context (muted).
+    // Keyed on the RUN, not the routine: one schedule listing "Cool To ?=67" and
+    // "Cool To ?=72" is two rows of one routine, and a routine_cid key would make
+    // them one React key for two rows.
     const routineChildren = (rs, keyPrefix, counted = false) => rs.map(r => linkRow(
-        `${keyPrefix}-${r.routine_cid}`, r.name,
+        `${keyPrefix}-${r.key ?? r.routine_cid}`, r.name,
         () => onOpenRoutineEdit?.(r.routine_cid),
         { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted, disabled: r.enabled === 0 },
     ));

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _buildArgList } from './_shared.js';
+import { CommandError, requireParams, _buildArgList, _liveAttrBounds } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 
 // ============================================================================
@@ -351,20 +351,12 @@ export function nodeHandlers(app) {
                             }
                         }
 
-                        // For temperature attrs, live sibling attrs supply min/max
-                        // (DB values are raw wire format and not useful here).
-                        let min_value = null;
-                        let max_value = null;
-                        if (ad.type === 'temperature') {
-                            const Adapter = app[protocol];
-                            const limits  = Adapter?.getAttrLimits?.(cluster_id, attribute_id);
-                            if (limits) {
-                                const liveMin = cl.getAttribute(limits.min_attr_id);
-                                const liveMax = cl.getAttribute(limits.max_attr_id);
-                                if (liveMin != null) min_value = liveMin;
-                                if (liveMax != null) max_value = liveMax;
-                            }
-                        }
+                        // Live sibling attrs supply min/max (DB values are raw
+                        // wire format and not useful here). Shared with the
+                        // routine-parameter descriptor, which needs the same
+                        // bounds to build the same control.
+                        const { min: min_value, max: max_value } =
+                            _liveAttrBounds(app, cl, protocol, cluster_id, attribute_id);
 
                         writable_attrs.push({
                             attribute_id,
