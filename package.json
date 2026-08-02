@@ -2,6 +2,9 @@
   "license": "AGPL-3.0-or-later",
   "author": "Larry Steere",
   "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
   "dependencies": {
     "fast-xml-parser": "^5.9.3",
     "pg": "^8.19.0"
