@@ -128,6 +128,46 @@ export class Dictionaries {
     }
 
     /**
+     * Choose the ONE type that represents an endpoint, out of the several a
+     * protocol may declare for it.
+     *
+     * An endpoint can conform to more than one device type: at most one
+     * APPLICATION type (class 'Simple' — what the endpoint is for), any number
+     * of UTILITY types riding alongside it, and on a root endpoint the type
+     * standing for the node itself. Taking the first entry off the wire is a
+     * coin flip between them, and it lands wrong: a lock listing OTARequestor
+     * ahead of RootNode on endpoint 0 became an OTA Requestor SERVICE sitting
+     * beside the lock, because the service filter (isNodeEndpointType) only
+     * ever saw the utility type that won the toss.
+     *
+     * Precedence, and each rank is load-bearing:
+     *   1. 'Simple' — the application type; what the endpoint DOES
+     *   2. 'Node'   — the root; isNodeEndpointType then excludes it as always
+     *   3. first    — a utility-only endpoint (ElectricalSensor, PowerSource,
+     *                 BridgedNode on their own endpoints) is a real service and
+     *                 must keep resolving to itself
+     *
+     * Rank 3 is why this is a precedence and not a filter: the same type that
+     * must be suppressed when it shares the root endpoint is a legitimate
+     * service when it has an endpoint to itself. The endpoint it sits on, not
+     * the type, is what separates the two cases.
+     *
+     * @param {string} protocol
+     * @param {Array<{endpoint_type_id: number}>} candidates - declared types, wire order
+     * @returns {object|null} the winning candidate, or null when there are none
+     */
+    pickEndpointType(protocol, candidates) {
+        if (!Array.isArray(candidates) || candidates.length === 0) return null;
+        if (candidates.length === 1) return candidates[0];
+
+        const classOf = (c) => this.ENDPOINT_TYPE_DICT?.[protocol]?.[c.endpoint_type_id]?.class ?? null;
+
+        return candidates.find(c => classOf(c) === 'Simple')
+            ?? candidates.find(c => classOf(c) === 'Node')
+            ?? candidates[0];
+    }
+
+    /**
      * Load a database table into a nested in-memory map and store it as an
      * UPPERCASE property on this instance (e.g. attribute_dict →
      * this.ATTRIBUTE_DICT).

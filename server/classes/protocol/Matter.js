@@ -1170,6 +1170,14 @@ export class Matter extends ProtocolAdapter {
      *
      * Matter's EndpointTypeList is an array of objects. The spec uses numeric
      * keys ('0', '1') but some implementations use named keys. Both are handled.
+     *
+     * An endpoint may conform to SEVERAL device types, so every entry is parsed
+     * and the representative one chosen by class (Dictionaries.pickEndpointType)
+     * rather than by position. This used to take type_list[0], which is a coin
+     * toss between an endpoint's application type and the utility types riding
+     * along with it — and on a root endpoint listing OTARequestor before
+     * RootNode it came up utility, turning administrative plumbing into a
+     * service beside the real one.
      */
     _parseEndpointType(Raw_Node, endpoint_id) {
         const type_list = this._getRawAttr(
@@ -1182,16 +1190,32 @@ export class Matter extends ProtocolAdapter {
             return null;
         }
 
-        const entry = type_list[0];
-        if (typeof entry !== 'object' || entry === null) {
-            log(this.app, 'WARN', 'Matter._parseEndpointType', `Unexpected EndpointTypeList entry: ${JSON.stringify(entry)}`);
-            return null;
+        // A malformed entry is skipped, not fatal: one unreadable type must not
+        // cost the endpoint the types alongside it that parsed cleanly.
+        const candidates = [];
+        for (const entry of type_list) {
+            if (typeof entry !== 'object' || entry === null) {
+                log(this.app, 'WARN', 'Matter._parseEndpointType', `Unexpected EndpointTypeList entry: ${JSON.stringify(entry)}`);
+                continue;
+            }
+            const endpoint_type_id = entry['0'] ?? entry.endpoint_type_id ?? null;
+            const revision         = entry['1'] ?? entry.revision         ?? 1;
+            if (endpoint_type_id !== null) candidates.push({ endpoint_type_id, revision });
         }
 
-        const endpoint_type_id = entry['0'] ?? entry.endpoint_type_id ?? null;
-        const revision         = entry['1'] ?? entry.revision         ?? 1;
+        if (candidates.length === 0) return null;
 
-        return endpoint_type_id !== null ? { endpoint_type_id, revision } : null;
+        const picked = this.app.Dictionaries?.pickEndpointType(this.protocol, candidates) ?? candidates[0];
+
+        // Multi-type endpoints are where this decision is made, and the whole
+        // list is what makes a wrong pick readable after the fact.
+        if (candidates.length > 1) {
+            log(this.app, 'DEBUG', 'Matter._parseEndpointType',
+                `endpoint=${endpoint_id} declared [${candidates.map(c => c.endpoint_type_id).join(', ')}] ` +
+                `→ picked ${picked.endpoint_type_id}`);
+        }
+
+        return picked;
     }
 
     /**
