@@ -14,72 +14,8 @@
 
 import { useState } from 'react';
 import Sheet        from './_sheet.jsx';
-import { formatClock } from '../utils/helpers.js';
+import { normalizeSpec, specSummary } from './_timeSpec.js';
 import { useT } from '../context/I18nContext.jsx';
-
-// Day chips, bit order matching the shared DAYS bitmask (Sunday = bit 0).
-// i18n keys (bit order matches DAYS; Sunday = bit 0). Resolve with t() at use.
-export const DAY_LABELS = ['weekday.su', 'weekday.mo', 'weekday.tu', 'weekday.we', 'weekday.th', 'weekday.fr', 'weekday.sa'];
-
-// How a day-of-week rule treats holidays. Shared by both scheduler substrates —
-// "Allow" spans (pageScheduleAllowEdit) and "Do" grids (_scheduleDoGrid) — so the
-// wording and the stored values stay identical on both sides of the wire.
-// Mirrors Calendar.passesHolidayRule on the server.
-export const HOLIDAY_RULES = [
-    { value: 'ignore', labelKey: 'timespec.holiday_ignore' },
-    { value: 'skip',   labelKey: 'timespec.holiday_skip' },
-    { value: 'only',   labelKey: 'timespec.holiday_only' },
-];
-
-export const holidayRuleLabel = (v, t) =>
-    t(HOLIDAY_RULES.find(r => r.value === v)?.labelKey ?? 'timespec.holiday_ignore');
-
-export function normalizeSpec(spec) {
-    if (!spec) return null;
-    return typeof spec === 'string' ? { type: 'fixed', time: spec } : spec;
-}
-
-export function specValid(spec) {
-    if (!spec) return false;
-    if (spec.type === 'fixed') return /^\d{1,2}:\d{2}$/.test(spec.time ?? '');
-    return spec.type === 'sunrise' || spec.type === 'sunset';
-}
-
-// Approximate minutes-from-midnight, for ordering a list of specs by time.
-// Fixed times are exact; sun events use nominal anchors (sunrise ≈ 6:00,
-// sunset ≈ 18:00) plus their offset so they sort into a sensible position
-// relative to fixed times. Unset specs sort last.
-export function specMinutes(spec) {
-    spec = normalizeSpec(spec);
-    if (!spec) return Number.MAX_SAFE_INTEGER;
-    if (spec.type === 'fixed') {
-        const m = /^(\d{1,2}):(\d{2})$/.exec(spec.time ?? '');
-        return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : Number.MAX_SAFE_INTEGER;
-    }
-    const anchor = spec.type === 'sunrise' ? 6 * 60 : 18 * 60;
-    return anchor + (spec.offset_minutes ?? 0);
-}
-
-// Short display label for a saved spec, honoring the user's time_format
-// ("9:30 AM" / "21:30", "sunset −30m").
-export function specLabel(spec, settings, t) {
-    spec = normalizeSpec(spec);
-    if (!spec) return '';
-    if (spec.type === 'fixed') return spec.time ? formatClock(spec.time, settings) : '';
-    const base = t ? t('timespec.' + spec.type) : spec.type;
-    const off = spec.offset_minutes ?? 0;
-    if (off === 0) return base;
-    return `${base} ${off > 0 ? '+' : '−'}${Math.abs(off)}m`;
-}
-
-// One-line summary shown on the collapsed field button.
-function _summaryOf(value, settings, allowNone, t) {
-    if (!value || !value.type) return allowNone ? t('timespec.any_time') : t('timespec.set_time');
-    if (value.type === 'fixed') return value.time ? formatClock(value.time, settings) : t('timespec.set_time');
-    const off  = value.offset_minutes ?? 0;
-    const base = value.type === 'sunrise' ? t('timespec.sunrise') : t('timespec.sunset');
-    return off === 0 ? base : `${base} ${off > 0 ? '+' : '−'}${Math.abs(off)}m`;
-}
 
 // Single-tap time editor. The collapsed field is one summary button; tapping it
 // opens a sheet where the user picks the kind (a friendly clock time, or
@@ -110,7 +46,7 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
     return (
         <>
             <button className="sheet-trigger" onClick={() => setOpen(true)}>
-                <span className={kind ? undefined : 'sheet-trigger-placeholder'}>{_summaryOf(value, settings, allowNone, t)}</span>
+                <span className={kind ? undefined : 'sheet-trigger-placeholder'}>{specSummary(value, settings, allowNone, t)}</span>
                 <span className="sheet-trigger-arrow">▾</span>
             </button>
 

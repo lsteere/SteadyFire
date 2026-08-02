@@ -18,7 +18,7 @@ import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import CurveEditor  from './_curveEditor.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
-import { specValid } from './_timeSpec.jsx';
+import { specValid } from './_timeSpec.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }    from '../context/I18nContext.jsx';
 

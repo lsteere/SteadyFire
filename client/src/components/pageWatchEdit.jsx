@@ -22,7 +22,7 @@
 // of the Do kind is a watch, so it is edited here. pageScheduleAllowEdit.jsx is the
 // other kind (Allow: a reusable window that GATES a watch); both are titled
 // "Edit Schedule" because that is the user's word for both. Everything about a
-// Do row — shape, order, validity, wire translation — is in _scheduleDoGrid.jsx.
+// Do row — shape, order, validity, wire translation — is in _scheduleDoRow.js.
 //
 // Props:
 //   open           — whether the page is visible
@@ -53,12 +53,14 @@ import ModalConfirm        from './_modalConfirm.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
-import RoutineList, { actionsFromLinked, linkedFromAction, linkedSig } from './_routineList.jsx';
+import RoutineList from './_routineList.jsx';
+import { actionsFromLinked, linkedFromAction, linkedSig } from './_routineLink.js';
 import SwipeRow       from './_swipeRow.jsx';
 import DurationPicker      from './_durationPicker.jsx';
 import ScheduleAllowPicker      from './_scheduleAllowPicker.jsx';
-import ScheduleDoGrid, { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
-         scheduleDoRowSig } from './_scheduleDoGrid.jsx';
+import ScheduleDoGrid from './_scheduleDoGrid.jsx';
+import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
+         scheduleDoRowSig } from './_scheduleDoRow.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }            from '../context/I18nContext.jsx';
 import { useLabel }        from '../context/LabelContext.jsx';

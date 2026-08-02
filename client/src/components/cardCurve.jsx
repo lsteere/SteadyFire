@@ -22,7 +22,7 @@ import EditableCard from './_editableCard.jsx';
 import { CARD_TAG_STYLE } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
-import { specLabel } from './_timeSpec.jsx';
+import { specLabel } from './_timeSpec.js';
 
 export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true, tag = null }) {
     const { t } = useT();

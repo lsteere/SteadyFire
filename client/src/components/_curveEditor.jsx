@@ -26,7 +26,8 @@
 // ============================================================================
 
 import { useState } from 'react';
-import { TimeSpecField, specLabel, specValid, specMinutes } from './_timeSpec.jsx';
+import { TimeSpecField } from './_timeSpec.jsx';
+import { specLabel, specValid, specMinutes } from './_timeSpec.js';
 import SwipeRow from './_swipeRow.jsx';
 import { AddIcon, SaveIcon, CancelIcon } from '../utils/Icons.jsx';
 import { useUser } from '../context/UserContext.js';

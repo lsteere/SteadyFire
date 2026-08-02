@@ -34,7 +34,8 @@ import { SaveIcon } from '../utils/Icons.jsx';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import IconPicker   from './_iconPicker.jsx';
-import RoutineList, { linkedFromAction, linkedSig } from './_routineList.jsx';
+import RoutineList from './_routineList.jsx';
+import { linkedFromAction, linkedSig } from './_routineLink.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 

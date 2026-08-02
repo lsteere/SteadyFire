@@ -33,8 +33,9 @@ import NameInput    from './_nameInput.jsx';
 import EditorFooter, { WatchImpacts } from './_editorFooter.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import SwipeRow from './_swipeRow.jsx';
-import { DAY_LABELS, normalizeSpec, specValid, specLabel, specMinutes, TimeSpecField, DayChips,
-         HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.jsx';
+import { TimeSpecField, DayChips } from './_timeSpec.jsx';
+import { DAY_LABELS, normalizeSpec, specValid, specLabel, specMinutes,
+         HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.js';
 import { useUser }   from '../context/UserContext.js';
 import { formatClock } from '../utils/helpers.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';

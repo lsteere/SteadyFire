@@ -9,10 +9,10 @@
 // editor), the picker also offers alerts, so one ordered list can mix routines
 // and alerts.
 //
-// Linked item shape:
-//   routine → { kind:'routine', routine_cid, name, execution_order, _key }
-//   alert   → { kind:'alert',   alert_id,    name, execution_order, _key }
-//   (legacy items with no `kind` are treated as routines — mode editor.)
+// This file is the CONTROL. What a link IS — its shape, its wire translation,
+// its dirty signature and its name — lives in _routineLink.js, so the three
+// editors that build run lists can be tested without a DOM. Import the rule
+// from there, never from here.
 //
 // Props:
 //   routines — full routine list (for the picker)
@@ -27,99 +27,12 @@ import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import SwipeRow        from './_swipeRow.jsx';
 import { DragIcon, AddIcon, AlertIcon, ActionIcon } from '../utils/Icons.jsx';
 import RoutineValueField    from './_routineValue.jsx';
+// routineDisplayName is used directly for the PICKER label, which names a
+// routine rather than a link: there is no caller yet, so no value to show.
 import { routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
-import { paramValueLabel, newKey }  from '../utils/helpers.js';
+import { newKey } from '../utils/helpers.js';
+import { itemKind, itemId, encodeItem, linkedName } from './_routineLink.js';
 import { useT }             from '../context/I18nContext.jsx';
-
-const itemKind = (item) => item.kind ?? 'routine';
-const itemId   = (item) => (itemKind(item) === 'alert' ? item.alert_id : item.routine_cid);
-// Encode a linked item to its picker option value ("r:<cid>" | "a:<id>"), so the
-// sheet can seed its checkmarks from the current selection and buildItem() can
-// round-trip a picked value back to an item.
-const encodeItem = (item) => (itemKind(item) === 'alert' ? `a:${itemId(item)}` : `r:${itemId(item)}`);
-
-// ── Linked item ⇄ server `actions` shape ────────────────────────────────────
-// This list owns the linked-item shape documented above, so the translation to
-// and from the server's `actions` payload lives here too — anything that edits a
-// run list (watch, Do row, mode) converts through these rather than
-// open-coding the mapping and drifting from the shape.
-// `params` is this link's answer to a parameterized routine's "?" — it belongs
-// to the LINK, not the routine, which is the whole point: one "Cool To ?" run
-// at 72 by one time-frame and at 73 by the next.
-//
-// `kind` is passed when the payload doesn't carry one — a watch returns its
-// routines and alerts in two lists, a mode returns one list whose kind is in the
-// cid prefix. Every caller lands here either way, so a field added to the shape
-// is added once.
-//
-// `_key` is part of the shape, so it is minted HERE rather than bolted on by
-// each caller afterwards. Two of the three callers did bolt it on and the Do
-// grid did not, leaving its run rows keyed by array index — and the two that did
-// used their own per-mount counters, the pattern documented on newKey().
-//
-// ⚠ Not safe as a bare `.map(linkedFromAction)`: map passes the INDEX as the
-// second argument, which lands in `kind` and silently makes every alert read as
-// a routine. Call it as `.map(a => linkedFromAction(a))`.
-export function linkedFromAction(a, kind = itemKind(a)) {
-    return kind === 'alert'
-        ? { kind: 'alert',   alert_id:    a.action_cid ?? a.alert_id,    name: a.name, execution_order: a.execution_order, enabled: a.enabled, _key: newKey('al') }
-        : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order, enabled: a.enabled, params: a.params ?? null, _key: newKey('al') };
-}
-export function actionsFromLinked(linked) {
-    return (linked || []).map(it => ({
-        kind:    itemKind(it),
-        id:      itemId(it),
-        enabled: it.enabled === 0 ? 0 : 1,
-        params:  itemKind(it) === 'alert' ? null : (it.params ?? null),
-    }));
-}
-
-/**
- * A run list as its owner's dirty signature sees it.
- *
- * Third field of the same tuple, in the third editor, was where this broke: the
- * watch, the Do row and the mode each hand-listed the fields that count as an
- * edit, so `params` reached one of the three and changing a routine's value left
- * the other two calling themselves clean with Save greyed out. The list owns
- * what a link IS, so it owns what a changed link looks like too — a field added
- * to the shape above is now covered here by construction.
- *
- * Position carries execution_order (this list renumbers on every add, remove and
- * reorder), so it is the array order and not a field.
- */
-export function linkedSig(linked) {
-    return (linked || []).map(it => [
-        itemKind(it), itemId(it),
-        it.enabled === 0 ? 0 : 1,
-        it.params ?? '',
-    ]);
-}
-
-/**
- * What ONE linked row is called.
- *
- * A parameterized routine's name carries the "?" it asks about, and the link
- * carries the answer, so a row reads "Cool To ?=73" — the "?" saying a value is
- * passed in, the "=73" saying which one THIS link passes. Neither half is
- * knowable from the routine alone or from the link alone, which is why the rule
- * lives with the link shape rather than in whichever surface is drawing it: the
- * Do grid's collapsed time-frame printed `item.name` raw and showed five
- * identical "Cool To ?" rows for five different temperatures.
- *
- * The routine record is passed in rather than looked up here — callers already
- * hold a map or a list for their own reasons, and the RULE is what needs one
- * home, not the lookup.
- *
- * @param {object}   item    - a linked item (see the shape above)
- * @param {object}   routine - the routine record it points at, when known
- * @param {Function} t       - i18n lookup, for naming a command-valued answer
- * @returns {string}
- */
-export function linkedName(item, routine, t) {
-    const base = item.name || itemId(item);
-    if (itemKind(item) !== 'routine' || !routine?.is_parameterized) return base;
-    return routineDisplayName(base, true, paramValueLabel(referenceValue(item.params), t));
-}
 
 // Sentinel option values for the "create a new …" rows in the add sheet.
 const ADD_ROUTINE = '__add_routine__';
