@@ -611,6 +611,48 @@ export class DeviceService {
     }
 
     /**
+     * Every STATE the cluster's commands can put an attribute into, keyed by the
+     * attribute they land on.
+     *
+     * A command that declares result_type 'static' names the exact value it
+     * produces (LockDoor → LockState 'Locked'), which makes the command/state
+     * pairing a fact the catalog already states — the same fact
+     * resolveCommandExpectedValue reads to verify the echo. Reused here rather
+     * than re-derived, so a cluster whose commands are seeded correctly gets a
+     * control surface with no code that knows what a lock is.
+     *
+     * Only 'static' qualifies: 'inverted' (Toggle) has no fixed destination,
+     * 'from_param' and 'any' depend on arguments — none of them name a state a
+     * user could pick.
+     *
+     * @param {string} cluster_cid
+     * @param {string[]} active_features - the cluster's live feature list
+     * @returns {Object<number, Array<{command_name: string, state_value: string}>>}
+     */
+    getStateCommandsByAttribute(cluster_cid, active_features = []) {
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        const cmdDict = this.app.Dictionaries.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {};
+
+        const byAttribute = {};
+        for (const cmd of Object.values(cmdDict)) {
+            if (cmd.direction !== 'client' || cmd.is_provisional) continue;
+            if (cmd.result_type !== 'static') continue;
+            // A command the device doesn't implement (UnboltDoor without UBOLT)
+            // must not become a button that fails when pressed.
+            if (cmd.required_feature != null && !active_features.includes(cmd.required_feature)) continue;
+
+            const resolved = this.resolveCommandExpectedValue(cluster_cid, cmd.name);
+            if (!resolved || resolved.expected_value == null) continue;
+
+            (byAttribute[resolved.attribute_id] ??= []).push({
+                command_name: cmd.name,
+                state_value:  resolved.expected_value,
+            });
+        }
+        return byAttribute;
+    }
+
+    /**
      * Resolve the full effect set a command produces: the primary outcome (the
      * attribute its confirmation awaits) plus any sibling effects the adapter
      * declared it also drives (e.g. MoveToLevelWithOnOff → CurrentLevel + OnOff).

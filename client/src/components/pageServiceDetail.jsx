@@ -23,6 +23,7 @@ import {
     pickPrimaryAttr,
     pickToggleAttr,
     pickLevelAttr,
+    pickStateCommandAttr,
     infoBadgeAttrs,
     primaryAttrText,
     supportsOnOffActions,
@@ -271,6 +272,48 @@ function LevelSlider({ levelAttr, online, send }) {
             <span className="font-md dim">
                 {pct}%
             </span>
+        </div>
+    );
+}
+
+// ---- StateCommandControl ----------------------------------------------------
+// One button per state the service's commands can put it in, the current state
+// selected. For a service whose state is COMMANDED rather than written, so
+// there is no value to toggle — a lock has LockDoor and UnlockDoor, not an
+// on/off flag, and 'Toggle' is not among its commands.
+//
+// The buttons ARE the states (server-derived state_commands), never a hardcoded
+// pair, so a cluster seeded with the same result_type 'static' rows gets its
+// control with no change here. Showing every state — including the one already
+// active — is what makes the control read as the lock's position rather than as
+// an action whose effect you have to infer.
+
+function StateCommandControl({ stateAttr, online, send }) {
+    // The active button is the one whose command lands on the CURRENT value.
+    // Compared against value (the internal state), not display_value, which is
+    // free to be reworded for display.
+    const current = stateAttr.value == null ? null : String(stateAttr.value);
+
+    return (
+        <div className="row gap-xs">
+            {stateAttr.state_commands.map(({ command_name, state_value }) => {
+                const active = current === String(state_value);
+                return (
+                    <button
+                        key={command_name}
+                        className={`btn ${active ? 'btn-primary' : 'btn-secondary'} font-sm py-xs px-sm`}
+                        // A state already reached needs no command; offline, none
+                        // of them can be reached at all.
+                        disabled={!online || active}
+                        onClick={() => send(COMMANDS.CLUSTER_TOGGLE, {
+                            cluster_cid: stateAttr.cluster_cid,
+                            command:     command_name,
+                        }).catch(() => {})}
+                    >
+                        {state_value}
+                    </button>
+                );
+            })}
         </div>
     );
 }
@@ -758,11 +801,12 @@ export default function ServiceDetailPage({
             const primaryAttr = pickPrimaryAttr(svc.primary_attrs);
             const onOffAttr  = pickToggleAttr(svc.primary_attrs);
             const levelAttr  = pickLevelAttr(svc.primary_attrs);
+            const stateAttr  = pickStateCommandAttr(svc.primary_attrs);
             const thermoAttr = (svc.primary_attrs || []).find(a => a.cluster_system_name === 'Thermostat');
             const thermoDisplay = thermoAttr
                 ? (formatAttributeValue(thermoAttr.value, thermoAttr.type, settings, thermoAttr.precision) ?? thermoAttr.display_value ?? null)
                 : null;
-            return { svc, primaryAttr, onOffAttr, levelAttr, thermoDisplay };
+            return { svc, primaryAttr, onOffAttr, levelAttr, stateAttr, thermoDisplay };
         });
 
     // First OnOff cluster across all services — drives the action-bar power button.
@@ -911,7 +955,7 @@ export default function ServiceDetailPage({
                 {/* Hero — the single scoped service. */}
                 {serviceRows.length > 0 && (
                     <div className={styles.servicesSection}>
-                        {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, thermoDisplay }) => {
+                        {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, stateAttr, thermoDisplay }) => {
                             const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
                             if (CustomControl) {
                                 // The headline attribute's OWN change time; falls back
@@ -976,6 +1020,19 @@ export default function ServiceDetailPage({
                                             {lastChanged}
                                         </span>
                                     )}
+
+                                    {/* Commanded-state control (lock/unlock), directly
+                                        under the artwork it acts on. Services with an
+                                        on/off toggle are excluded by the pick itself —
+                                        the power button in the action row is theirs. */}
+                                    {!isGroup && stateAttr && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
+                                        <StateCommandControl
+                                            stateAttr={stateAttr}
+                                            online={online}
+                                            send={send}
+                                        />
+                                    )}
+
                                     {levelAttr && (
                                         <div style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 'var(--space-2xl)' }}>
                                             <LevelSlider

@@ -555,6 +555,32 @@ export function pickToggleAttr(primary_attrs) {
 }
 
 /**
+ * Pick the state-command control attribute: one whose state is reached by
+ * COMMAND rather than by writing a value (LockState via LockDoor/UnlockDoor).
+ * The server derives state_commands from the command catalog, so any cluster
+ * seeded the same way gets the control — nothing here knows what a lock is.
+ *
+ * Yields to pickToggleAttr on purpose. An OnOff cluster also declares static
+ * state commands (On → 'True', Off → 'False'), so without this a light would
+ * grow a second, redundant control beside its power button. A service gets ONE
+ * primary control: the toggle where there is one, this where there isn't.
+ *
+ * Gated on is_primary — the headline state the service is ABOUT — and
+ * deliberately not on user_interactive. That flag says how to attribute a
+ * change the device reports on its own; whether a state can be commanded is a
+ * different question, answered by the command catalog.
+ *
+ * @param {object[]} primary_attrs
+ * @returns {object|null}
+ */
+export function pickStateCommandAttr(primary_attrs) {
+    if (pickToggleAttr(primary_attrs)) return null;
+    return (primary_attrs || []).find(a =>
+        a.is_primary && a.state_commands?.length > 1)
+        ?? null;
+}
+
+/**
  * Pick the level/slider control attribute: user-interactive ranged numeric
  * (CurrentLevel today). Replaces system_name === 'CurrentLevel' matching.
  *

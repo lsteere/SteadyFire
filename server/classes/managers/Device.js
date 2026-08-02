@@ -520,6 +520,15 @@ export class Device {
             const in_primary_cluster = primary_cluster_id != null && cl.cluster_id === primary_cluster_id;
             const primaryAttrDef    = clusterAttrs[0] ?? null;  // attribute_id 0 = primary
 
+            // The states this cluster's commands can put an attribute into
+            // (LockDoor → 'Locked'), so a service whose state is COMMANDED rather
+            // than written gets a control surface from its catalog rows alone.
+            // Resolved once per cluster, and only for the primary cluster — the
+            // headline state is the one the service page controls.
+            const state_commands_by_attr = in_primary_cluster
+                ? this.App.DeviceService.getStateCommandsByAttribute(cl.cluster_cid, cl.active_features ?? [])
+                : {};
+
             // One payload entry per attribute — shape is identical for attr 0
             // and the extras; only the role flags differ per attribute.
             const buildEntry = (attrDef, value, display_name, hot_value, is_active) => ({
@@ -548,6 +557,10 @@ export class Device {
                 // assume they must.
                 hot_value,
                 is_active:           is_active ?? null,
+                // Commands that set this attribute to a named state. Null (not
+                // []) when there are none, so the client's pick is a plain
+                // presence test.
+                state_commands:      state_commands_by_attr[attrDef.attribute_id ?? 0] ?? null,
             });
 
             // Primary attribute entry — only when the cluster actually exposes
