@@ -213,6 +213,9 @@ client/
     style.css                        — PWA dark theme styles
     sw.js                            — Service worker (offline caching)
     manifest.json                    — PWA manifest
+
+test/
+  <Module>.test.js                   — one file per module under test
 ```
 
 ---
@@ -260,6 +263,32 @@ client/
 - Commission via device broadcast.
 - Routine and watch conflict detection logic
 - Zigbee/Z-Wave protocol adapters
+
+---
+
+## Testing
+
+`npm test` from the repo root — `node --test` (stdlib, no dependency). One test
+file per module under test, in `test/`.
+
+**Only invariants earn a test, not coverage.** Every assertion should be a rule
+already stated somewhere in a comment — the `⚠` blocks across `shared/` are the
+richest source. A rule enforced by a comment is enforced by whoever remembers it.
+
+**A bug fix ships with the assertion that would have caught it.** This is the
+whole mechanism: it only ever tests code already being read, so it rides on
+bug-fixing instead of competing with it, and each bug is spent once rather than
+recurring.
+
+**Check that a new test can actually fail** — break the property deliberately and
+watch it go red. A green suite can contain assertions doing no work; two of the
+first seventy-two did.
+
+Scope is what loads under plain node: `shared/` and `client/src/utils/`. A `.jsx`
+file cannot be imported, so pure logic that needs testing belongs in a `.js`
+sibling rather than above a component.
+
+`deploy/make-release.sh` refuses to package a ref whose tests fail.
 
 ---
 
