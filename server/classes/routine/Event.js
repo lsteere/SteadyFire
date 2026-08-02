@@ -57,6 +57,18 @@ import { parseId, ENTITY } from '../../../shared/cid.js';
 // nothing fails. Generous because some adapters report state seconds later.
 const ORIGIN_STAMP_TTL_MS = 15000;
 
+// How long after a command an UNDECLARED change on the same endpoint is still
+// read as that command's doing. A command declares the attribute it sets, but a
+// device moves more than that: on a dimmable light bound to LevelControl, Off
+// ramps CurrentLevel down and back as part of going off, and On/Toggle do the
+// same. Nothing stamps that ramp, so it fell through to the user_interactive
+// fallback below and every mode-driven Off logged a phantom "someone moved the
+// dimmer" a second later. Far shorter than the stamp TTL: a stamp waits for an
+// echo that may be seconds out, while collateral movement begins immediately
+// (measured at ~26ms) — and every extra second here is a second in which a real
+// physical touch would be miscredited to us.
+const COLLATERAL_ORIGIN_WINDOW_MS = 3000;
+
 export class Event {
     constructor(app) {
         this.app = app;
@@ -90,6 +102,16 @@ export class Event {
         // Key:   `${cluster_cid}.${attribute_id}`
         // Value: { expected_value: string, resolve: fn, timer: Timeout }
         this._verifyWaiters = new Map();
+        // Command marks — the endpoint-wide companion to the origin stamps above.
+        // A stamp claims ONE attribute, the one the command declared; this records
+        // that we commanded the ENDPOINT at all, so an undeclared change the same
+        // command physically caused (a fade ramp on a sibling cluster) can be
+        // credited to it instead of being guessed at. Unlike a stamp it is never
+        // claimed — one command can cause several collateral changes — it only
+        // expires, and fast (COLLATERAL_ORIGIN_WINDOW_MS).
+        // Key:   endpoint_cid
+        // Value: { origin: string, command_event_id: string|null, timer: Timeout }
+        this._commandMarks = new Map();
     }
 
     // ========================================================================
@@ -117,6 +139,50 @@ export class Event {
         if (timer.unref) timer.unref();   // a pending stamp must not keep the process alive
 
         this._originStamps.set(key, { origin, source, command_event_id: commandEventId, timer });
+        this._markCommandedEndpoint(cluster_cid, origin, commandEventId);
+    }
+
+    /**
+     * Record that we just commanded this endpoint, so a change the command caused
+     * but never declared can still be credited to it. Re-arms on every stamp; the
+     * newest command owns the window.
+     */
+    _markCommandedEndpoint(cluster_cid, origin, commandEventId) {
+        const { endpoint_cid } = parseId(cluster_cid);
+        const existing = this._commandMarks.get(endpoint_cid);
+        if (existing) clearTimeout(existing.timer);
+
+        const timer = setTimeout(() => this._commandMarks.delete(endpoint_cid), COLLATERAL_ORIGIN_WINDOW_MS);
+        if (timer.unref) timer.unref();   // a pending mark must not keep the process alive
+
+        this._commandMarks.set(endpoint_cid, { origin, command_event_id: commandEventId, timer });
+    }
+
+    /**
+     * Read the live command mark for an attribute's endpoint, but ONLY for an
+     * attribute that transitions — one flagged coalesce_transitions, which is the
+     * schema's word for "this value ramps through intermediate readings". That is
+     * exactly the class of change a command causes as collateral, and it excludes
+     * the discrete ones (OnOff above all) where an unstamped change really is a
+     * person and MUST stay attributed to them: physical is what arms the user
+     * override, and a mislabeled OnOff would let a routine countermand a hand on
+     * the switch. So a ramp inside the window is ours; a flip never is.
+     *
+     * @returns {{origin, command_event_id}|null}
+     */
+    _collateralOrigin(cluster_cid, attrDef) {
+        if (attrDef?.coalesce_transitions !== 1) return null;
+        return this._commandMarks.get(parseId(cluster_cid).endpoint_cid) ?? null;
+    }
+
+    /** Drop an endpoint's command mark — the send failed, so nothing it would explain happened. */
+    clearCommandMark(cluster_cid) {
+        const { endpoint_cid } = parseId(cluster_cid);
+        const mark = this._commandMarks.get(endpoint_cid);
+        if (mark) {
+            clearTimeout(mark.timer);
+            this._commandMarks.delete(endpoint_cid);
+        }
     }
 
     /**
@@ -150,7 +216,10 @@ export class Event {
 
     /** Drop the stamps for a whole effect set (e.g. the send failed). */
     clearStampEffects(effects) {
-        for (const e of effects) this.clearStamp(e.cluster_cid, e.attribute_id);
+        for (const e of effects) {
+            this.clearStamp(e.cluster_cid, e.attribute_id);
+            this.clearCommandMark(e.cluster_cid);
+        }
     }
 
     // ========================================================================
@@ -272,19 +341,30 @@ export class Event {
         // Look up attribute definition first — needed for source and log_changes checks.
         const attrDef = this.app.Dictionaries.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
 
-        // Three-way source detection via the origin stamp left by our own command:
+        // Four-way source detection, most specific claim first:
         //   'system' — echo of a command we sent (a stamp claims this report)
+        //   'system' — collateral of a command we sent (its endpoint mark explains it)
         //   'user'   — physical user interaction with the device (user_interactive = 1)
-        //   'device' — autonomous device change (no stamp, not user_interactive)
+        //   'device' — autonomous device change (nothing above claimed it)
         // The stamp is value-agnostic, so it works even when the echoed value can't
         // be predicted (protocol rounding) — the thing strict confirmations couldn't.
+        //
+        // The collateral rung exists because 'user' is a GUESS, not a claim: it is
+        // reached by elimination, so every change we cause but do not declare lands
+        // there and is reported as a person. A ramp on an endpoint we commanded a
+        // moment ago has a better explanation than a person, and this rung gives it
+        // one before the guess is made.
         const key   = `${cluster_cid}.${attribute_id}`;
         const stamp = this._originStamps.get(key);
+        const mark  = stamp ? null : this._collateralOrigin(cluster_cid, attrDef);
 
         let source, initiated_by;
         if (stamp) {
             source       = 'system';
             initiated_by = stamp.origin ?? ORIGIN.ROUTINE;
+        } else if (mark) {
+            source       = 'system';
+            initiated_by = mark.origin ?? ORIGIN.ROUTINE;
         } else if (attrDef?.user_interactive) {
             source       = 'user';
             initiated_by = ORIGIN.PHYSICAL;
@@ -296,7 +376,14 @@ export class Event {
         // The stamp is claimed by the first echo that matches it, then cleared so a
         // later unrelated report on the same attribute isn't mislabeled. Its audit
         // link (the command's event_id) and command source are read off first.
-        const command_event_id = stamp?.command_event_id ?? null;
+        //
+        // A collateral change inherits the audit link — it chains to the command
+        // that caused it — but NOT stamp_source. Cascade suppression below turns on
+        // stamp_source, and only an attribute a command DECLARED is known to have
+        // settled where the command asked; a ramp is inference. Letting inference
+        // silence watches would quietly stop a level watch from ever firing, so
+        // collateral is relabeled and nothing more.
+        const command_event_id = stamp?.command_event_id ?? mark?.command_event_id ?? null;
         const stamp_source     = stamp?.source ?? null;
         if (stamp) this.clearStamp(cluster_cid, attribute_id);
 

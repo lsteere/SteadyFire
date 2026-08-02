@@ -260,6 +260,16 @@ export class EventLog {
         slot.timer.unref?.();
     }
 
+    // True when a burst settled on the value it started from. The start is
+    // firstEntry.old_value — the reading before the transition began — so this
+    // asks the only question that matters of a finished transition: did anything
+    // actually move? A burst with no prior reading (old_value null) is a first
+    // sighting, which IS a change and is kept.
+    _isNetUnchanged(slot, candidate) {
+        const started_at = slot.firstEntry?.old_value;
+        return started_at != null && String(candidate.new_value) === String(started_at);
+    }
+
     // Emit the settled value for a target and clear its burst.
     _flushBurst(target) {
         const slot = this._bursts.get(target);
@@ -268,8 +278,14 @@ export class EventLog {
         this._bursts.delete(target);
         const candidate = slot.candidate;
         // Suppress a settle that only restates the value already anchored for
-        // this target (e.g. a mid-ramp value that tripped a Watch was the last).
-        if (candidate && String(candidate.new_value) !== slot.lastValue) {
+        // this target (e.g. a mid-ramp value that tripped a Watch was the last),
+        // and one that lands back where the burst started. A transition that
+        // returns to its own starting value changed nothing — a dimmable light
+        // ramps CurrentLevel down and back as part of going off, so every Off
+        // used to leave a "50 → 50" row behind. The row is not a change, and the
+        // audit log records changes.
+        if (candidate && String(candidate.new_value) !== slot.lastValue
+                      && !this._isNetUnchanged(slot, candidate)) {
             // Emit the burst's IDENTITY (origin, start value, audit links) with
             // only the settled value swapped in — so the row reads start →
             // settled and keeps the initiator's attribution. A FRESH event_id is

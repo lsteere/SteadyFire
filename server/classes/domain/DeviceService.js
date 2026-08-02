@@ -1735,6 +1735,7 @@ export class DeviceService {
             await Adapter.writeClusterAttribute(cluster_cid, attribute_id, value);
         } catch (error) {
             this.app.Event.clearStamp(cluster_cid, attribute_id);
+            this.app.Event.clearCommandMark(cluster_cid);
             log(this.app, 'ERROR', 'DeviceService.writeClusterAttribute',
                 `Attribute write failed on ${cluster_cid} attr=${attribute_id}: ${error.message}`);
             throw markReported(error);
