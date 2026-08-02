@@ -8,7 +8,7 @@
 // ep_filter (a tap on a service card); otherwise shows the whole device.
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS, formatDurationHMS, userCan, canRun, CAP } from '../../../shared/Shared.js';
+import { COMMANDS, formatDurationHMS, formatPascalCase, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
 import { useUser }                     from '../context/UserContext.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
@@ -282,17 +282,34 @@ function LevelSlider({ levelAttr, online, send }) {
 // there is no value to toggle — a lock has LockDoor and UnlockDoor, not an
 // on/off flag, and 'Toggle' is not among its commands.
 //
-// The buttons ARE the states (server-derived state_commands), never a hardcoded
-// pair, so a cluster seeded with the same result_type 'static' rows gets its
-// control with no change here. Showing every state — including the one already
-// active — is what makes the control read as the lock's position rather than as
-// an action whose effect you have to infer.
+// The buttons are the server-derived state_commands, never a hardcoded pair, so
+// a cluster seeded with the same result_type 'static' rows gets its control with
+// no change here.
+//
+// Each button is LABELLED with its action ("Lock") and SELECTED by its state
+// (the door is locked), which is why the active one is shown rather than hidden:
+// a lone "Unlock" button would leave the current position to be inferred from
+// the artwork. Labels come from i18n keyed by command name — a protocol command
+// name is an identifier, not a phrase a person should be shown, and 'LockDoor'
+// has no business on a button. An unlabelled command falls back to its spaced
+// name, so a newly seeded cluster reads as "Open Valve" until someone writes it
+// a better word.
 
 function StateCommandControl({ stateAttr, online, send }) {
+    const { t } = useT();
+
     // The active button is the one whose command lands on the CURRENT value.
     // Compared against value (the internal state), not display_value, which is
     // free to be reworded for display.
     const current = stateAttr.value == null ? null : String(stateAttr.value);
+
+    // t() returns the key itself when there is no entry for it, which is the
+    // only way to ask "is this translated?" from here.
+    const commandLabel = (command_name) => {
+        const key   = `command.${command_name}`;
+        const label = t(key);
+        return label === key ? formatPascalCase(command_name) : label;
+    };
 
     return (
         <div className="row gap-xs">
@@ -310,7 +327,7 @@ function StateCommandControl({ stateAttr, online, send }) {
                             command:     command_name,
                         }).catch(() => {})}
                     >
-                        {state_value}
+                        {commandLabel(command_name)}
                     </button>
                 );
             })}

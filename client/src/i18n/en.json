@@ -348,6 +348,8 @@
   "detail.origin_curve_follow": "Curve (following)",
   "detail.origin_indicator": "Override indicator",
   "detail.origin_unknown": "Unrecognized origin",
+  "command.LockDoor": "Lock",
+  "command.UnlockDoor": "Unlock",
   "detail.hold_engaged": "Hold engaged",
   "detail.hold_released": "Hold released",
   "detail.hold_held_on": "held On",
