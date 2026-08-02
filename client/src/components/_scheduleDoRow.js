@@ -114,8 +114,7 @@ export function scheduleDoRowsFromSources(sources, watchDefaultRun) {
         .slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0));
     return sched.map(s => {
         const spec = _parseSpec(s.time_spec);
-        // Not `.map(linkedFromAction)` — map's index argument would land in its
-        // `kind` parameter and every alert would read as a routine.
+        // Each row's payload carries its own kind, so none is passed here.
         const own  = (s.run && s.run.length) ? s.run.map(a => linkedFromAction(a)) : null;
         return {
             _key:         rowKey(),

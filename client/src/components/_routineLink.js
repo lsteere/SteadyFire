@@ -64,11 +64,18 @@ export const encodeItem = (item) =>
 // grid did not, leaving its run rows keyed by array index — and the two that did
 // used their own per-mount counters, the pattern documented on newKey().
 //
-// ⚠ Not safe as a bare `.map(linkedFromAction)`: map passes the INDEX as the
-// second argument, which lands in `kind` and silently makes every alert read as
-// a routine. Call it as `.map(a => linkedFromAction(a))`.
-export function linkedFromAction(a, kind = itemKind(a)) {
-    return kind === 'alert'
+// `kind` used to default to `itemKind(a)` and accept whatever it was given, which
+// made a bare `.map(linkedFromAction)` silently turn every alert into a routine —
+// map passes the INDEX as the second argument, and `1 === 'alert'` is false. The
+// comment here used to ask callers to write `.map(a => linkedFromAction(a))`
+// instead, and asking is what failed. There are only two kinds, so anything that
+// is not one of them is not an answer to this question: it falls back to the
+// payload's own kind, and the misuse is now harmless rather than merely
+// discouraged.
+const LINK_KINDS = new Set(['alert', 'routine']);
+
+export function linkedFromAction(a, kind) {
+    return (LINK_KINDS.has(kind) ? kind : itemKind(a)) === 'alert'
         ? { kind: 'alert',   alert_id:    a.action_cid ?? a.alert_id,    name: a.name, execution_order: a.execution_order, enabled: a.enabled, _key: newKey('al') }
         : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order, enabled: a.enabled, params: a.params ?? null, _key: newKey('al') };
 }
