@@ -64,14 +64,11 @@ export default function ModeEditPage({
     const [saving, setSaving] = useState(false);
     const [loaded, setLoaded] = useState(false);
 
-    const keyRef  = useRef(0);
-    const nextKey = () => `ma-${++keyRef.current}`;
-
     // MODE_GET_ACTIONS row → kind-tagged RoutineList item. The kind comes from
-    // the action_cid prefix (routine vs alert).
+    // the action_cid prefix (routine vs alert). linkedFromAction mints the _key.
     function toLinkedItem(r) {
         const kind = parseId(r.action_cid).type_id === ENTITY.ALERT ? 'alert' : 'routine';
-        return { ...linkedFromAction(r, kind), enabled: r.enabled === 0 ? 0 : 1, _key: nextKey() };
+        return { ...linkedFromAction(r, kind), enabled: r.enabled === 0 ? 0 : 1 };
     }
 
     const actionCidOf = (it) => (it.kind === 'alert' ? it.alert_id : it.routine_cid);

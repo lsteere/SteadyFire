@@ -25,6 +25,7 @@ import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { CancelIcon, SaveIcon, AddIcon } from '../utils/Icons.jsx';
 import { PRIORITY_OPTIONS, priorityToDb, priorityFromAlert } from '../utils/priority.js';
+import { newKey }   from '../utils/helpers.js';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
@@ -149,7 +150,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
             }
             if (cancelled) return;
             setIsEnabled(on);
-            const keyed = actions.map((a, i) => ({ ...a, _key: a._key ?? `ak-${i}` }));
+            const keyed = actions.map(a => ({ ...a, _key: a._key ?? newKey('ak') }));
             setNameValue(initialAlert?.name ?? '');
             setDescValue(initialAlert?.description ?? '');
             setMessageTemplate(initialAlert?.message_template ?? '');
@@ -268,7 +269,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
         const { draft, mode, index } = actionForm;
         if (!draft.action_type) { setActionForm(null); return; }
         if (mode === 'add') {
-            setEditActions(prev => [...prev, { ...draft, _key: `ak-${Date.now()}` }]);
+            setEditActions(prev => [...prev, { ...draft, _key: newKey('ak') }]);
         } else {
             setEditActions(prev => prev.map((a, i) => i === index ? { ...a, ...draft } : a));
         }

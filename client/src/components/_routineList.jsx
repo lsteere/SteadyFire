@@ -28,7 +28,7 @@ import SwipeRow        from './_swipeRow.jsx';
 import { DragIcon, AddIcon, AlertIcon, ActionIcon } from '../utils/Icons.jsx';
 import RoutineValueField    from './_routineValue.jsx';
 import { routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
-import { paramValueLabel }  from '../utils/helpers.js';
+import { paramValueLabel, newKey }  from '../utils/helpers.js';
 import { useT }             from '../context/I18nContext.jsx';
 
 const itemKind = (item) => item.kind ?? 'routine';
@@ -51,10 +51,19 @@ const encodeItem = (item) => (itemKind(item) === 'alert' ? `a:${itemId(item)}` :
 // routines and alerts in two lists, a mode returns one list whose kind is in the
 // cid prefix. Every caller lands here either way, so a field added to the shape
 // is added once.
+//
+// `_key` is part of the shape, so it is minted HERE rather than bolted on by
+// each caller afterwards. Two of the three callers did bolt it on and the Do
+// grid did not, leaving its run rows keyed by array index — and the two that did
+// used their own per-mount counters, the pattern documented on newKey().
+//
+// ⚠ Not safe as a bare `.map(linkedFromAction)`: map passes the INDEX as the
+// second argument, which lands in `kind` and silently makes every alert read as
+// a routine. Call it as `.map(a => linkedFromAction(a))`.
 export function linkedFromAction(a, kind = itemKind(a)) {
     return kind === 'alert'
-        ? { kind: 'alert',   alert_id:    a.action_cid ?? a.alert_id,    name: a.name, execution_order: a.execution_order, enabled: a.enabled }
-        : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order, enabled: a.enabled, params: a.params ?? null };
+        ? { kind: 'alert',   alert_id:    a.action_cid ?? a.alert_id,    name: a.name, execution_order: a.execution_order, enabled: a.enabled, _key: newKey('al') }
+        : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order, enabled: a.enabled, params: a.params ?? null, _key: newKey('al') };
 }
 export function actionsFromLinked(linked) {
     return (linked || []).map(it => ({
@@ -84,6 +93,32 @@ export function linkedSig(linked) {
         it.enabled === 0 ? 0 : 1,
         it.params ?? '',
     ]);
+}
+
+/**
+ * What ONE linked row is called.
+ *
+ * A parameterized routine's name carries the "?" it asks about, and the link
+ * carries the answer, so a row reads "Cool To ?=73" — the "?" saying a value is
+ * passed in, the "=73" saying which one THIS link passes. Neither half is
+ * knowable from the routine alone or from the link alone, which is why the rule
+ * lives with the link shape rather than in whichever surface is drawing it: the
+ * Do grid's collapsed time-frame printed `item.name` raw and showed five
+ * identical "Cool To ?" rows for five different temperatures.
+ *
+ * The routine record is passed in rather than looked up here — callers already
+ * hold a map or a list for their own reasons, and the RULE is what needs one
+ * home, not the lookup.
+ *
+ * @param {object}   item    - a linked item (see the shape above)
+ * @param {object}   routine - the routine record it points at, when known
+ * @param {Function} t       - i18n lookup, for naming a command-valued answer
+ * @returns {string}
+ */
+export function linkedName(item, routine, t) {
+    const base = item.name || itemId(item);
+    if (itemKind(item) !== 'routine' || !routine?.is_parameterized) return base;
+    return routineDisplayName(base, true, paramValueLabel(referenceValue(item.params), t));
 }
 
 // Sentinel option values for the "create a new …" rows in the add sheet.
@@ -128,9 +163,6 @@ export default function RoutineList({
     // same buffered multi-select the Kit member picker uses. Reset each open.
     const [pending,   setPending]   = useState([]);
 
-    const keyRef = useRef(0);
-    const nextKey = () => `al-${++keyRef.current}`;
-
     // Armed while the user is off creating a new routine/alert in its editor;
     // the baseline is the newest id at arm time, so only an id that changed on
     // return (something was actually created) gets auto-appended.
@@ -154,7 +186,7 @@ export default function RoutineList({
     // the new row scrolls into view. One path for both manual picks and the
     // auto-append after creating a new routine/alert.
     function appendItem(item) {
-        const _key = nextKey();
+        const _key = newKey('al');
         onChange([...linked, { ...item, execution_order: linked.length + 1, _key }]);
         setScrollKey(_key);
     }
@@ -204,7 +236,7 @@ export default function RoutineList({
         const next = pending
             .map(val => existingByVal.get(val) ?? buildItem(val))
             .filter(Boolean)
-            .map((it, i) => ({ ...it, execution_order: i + 1, _key: it._key ?? nextKey() }));
+            .map((it, i) => ({ ...it, execution_order: i + 1, _key: it._key ?? newKey('al') }));
         onChange(next);
         // Scroll to the last freshly-added row, if any were newly checked.
         const added = next.filter(it => !existingByVal.has(encodeItem(it)));
@@ -263,14 +295,9 @@ export default function RoutineList({
             && !!routineByCid.get(itemId(item))?.is_parameterized;
     }
 
-    // What a row is called: the routine's name with this link's value answering
-    // its "?", so the list reads "Cool To ?=72" rather than "Cool To ?" five
-    // times over. Unanswered, the bare "?" stays — the row saying so.
-    function rowName(item) {
-        const base = item.name || itemId(item);
-        if (!isParameterized(item)) return base;
-        return routineDisplayName(base, true, paramValueLabel(referenceValue(item.params), t));
-    }
+    // What a row is called — the shared rule (linkedName), so this list and the
+    // Do grid's collapsed time-frames cannot come to name one link two ways.
+    const rowName = (item) => linkedName(item, routineByCid.get(itemId(item)), t);
 
     // Full routine lookup so a linked routine that is broken can be flagged
     // inline — the same way the routine editor flags a broken action.

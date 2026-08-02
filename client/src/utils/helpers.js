@@ -17,6 +17,38 @@ import { referenceValue, runKey } from '../../../shared/RoutineParam.js';
 // the System Monitor's Broken inventory. Import it from there — a rule with a
 // caller on each side of the wire cannot live on one side of it.
 
+/**
+ * A unique key for one row of a buffered editor list.
+ *
+ * Every editor here holds its rows in state and identifies each by a `_key`:
+ * it is what patch/delete match on, what `expanded` points at, and what React
+ * reconciles on. Two rows sharing one key is not a cosmetic clash — patching
+ * one patches both, deleting one deletes both, and expanding one expands both.
+ *
+ * ⚠ THE COUNTER IS MODULE-LEVEL AND SHARED BY EVERY PREFIX ON PURPOSE. Each
+ * list used to mint from its own `useRef(0)`, which restarts on every mount
+ * while the keyed rows live in state that OUTLIVES the mount — reopen an editor
+ * and the counter hands out keys the surviving rows are already using. The
+ * Do-schedule grid had it twice over: rows loaded from the server were keyed by
+ * the page's per-mount ref and rows added by the button by this file's own
+ * module counter, both spelling "pr-<n>", so adding a row eventually minted a
+ * key an existing row already held and the two rows became one.
+ *
+ * One counter for the whole app means no two calls can ever return the same
+ * string, whoever calls and however many times a component has remounted. The
+ * prefix is a debugging label only — it carries no uniqueness.
+ *
+ * Mint in an event handler, an effect, or a state initializer. NEVER during
+ * render: a fresh key every render remounts the row on every keystroke.
+ *
+ * @param {string} prefix - short tag naming the list, for readable DOM keys
+ * @returns {string}
+ */
+let _keySeq = 0;
+export function newKey(prefix) {
+    return `${prefix}-${++_keySeq}`;
+}
+
 // i18n key per node status — resolve with t() at the usage site
 // (helpers.js stays UI-framework-free, so it stores keys, not text).
 export const STATUS_LABELS = {

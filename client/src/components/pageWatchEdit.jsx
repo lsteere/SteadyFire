@@ -41,7 +41,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid, splitAttrSuffix, withAttrSuffix } from '../../../shared/cid.js';
-import { nodeCidOf, watchFireMode, routinesControlEndpoint, qualifyLabel, findAtomicCommandRoutine } from '../utils/helpers.js';
+import { nodeCidOf, watchFireMode, routinesControlEndpoint, qualifyLabel, findAtomicCommandRoutine, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
@@ -198,10 +198,9 @@ export default function WatchEditPage({
     const onDescChange = (v) => setDescriptionValue(v);
 
     // ── Source list / keys ───────────────────────────────────────────────────
-    const sourceKeyRef = useRef(0);
-    const nextSourceKey = () => `sk-${++sourceKeyRef.current}`;
-    const autoKeyRef = useRef(0);
-    const nextAutoKey = () => `ak-${++autoKeyRef.current}`;
+    // From the one app-wide counter (see newKey) — a per-mount ref restarts each
+    // time this editor opens while the rows it keyed are still in state.
+    const nextSourceKey = () => newKey('sk');
 
     // The source list is device-only (change/hold); a schedule source is surfaced
     // through the "Fires on" picker, so it's filtered out here.
@@ -219,9 +218,6 @@ export default function WatchEditPage({
     // 'condition' = watch a device changing (change/hold sources); 'do' =
     // run on a schedule (schedule sources rendered as a Time→Run grid). On a NEW
     // watch the entry-point `intent` decides; on EDIT the saved sources decide.
-    const rowKeyRef = useRef(0);
-    const nextRowKey = () => `pr-${++rowKeyRef.current}`;
-
     const [editorMode] = useState(
         () => (watch.sources?.length
             ? (watchFireMode(watch) === 'schedule_do' ? 'do' : 'condition')
@@ -231,7 +227,7 @@ export default function WatchEditPage({
 
     // Do rows (one per schedule source). Seeded from the summary for the
     // pre-load view; the full-detail load effect re-seeds with per-row runs.
-    const [scheduleDoRows, setScheduleDoRows] = useState(() => scheduleDoRowsFromSources(watch.sources, [], nextRowKey));
+    const [scheduleDoRows, setScheduleDoRows] = useState(() => scheduleDoRowsFromSources(watch.sources, []));
     const [holidayNames, setHolidayNames] = useState([]);   // for the Do schedule special-date picker
 
     // Run picklist scoping: when a Do schedule is authored against a device service
@@ -404,7 +400,7 @@ export default function WatchEditPage({
                     const acts = [
                         ...(full.routines || []).map(r => linkedFromAction(r, 'routine')),
                         ...(full.alerts   || []).map(a => linkedFromAction(a, 'alert')),
-                    ].sort((x, y) => (x.execution_order ?? 0) - (y.execution_order ?? 0)).map(it => ({ ...it, _key: nextAutoKey() }));
+                    ].sort((x, y) => (x.execution_order ?? 0) - (y.execution_order ?? 0));
                     // The source list holds DEVICE sources (change/hold) each
                     // carrying its own fire_mode + hold params; schedule sources
                     // become Do-grid rows instead. editorMode was fixed at
@@ -413,7 +409,7 @@ export default function WatchEditPage({
                     const sortedSources = deviceSrcs.slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }));
                     const modeRows     = (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: m.enabled === 0 ? 0 : 1 }));
                     const scheduleAllowCids = full.schedule_allow_cids ?? [];
-                    const rows         = scheduleDoRowsFromSources(full.sources, acts, nextRowKey);
+                    const rows         = scheduleDoRowsFromSources(full.sources, acts);
 
                     setNameValue(full.name || '');
                     setDescriptionValue(full.description || '');

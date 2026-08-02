@@ -25,7 +25,7 @@ import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } f
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
-import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel } from '../utils/helpers.js';
+import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
@@ -248,8 +248,9 @@ export default function RoutineEditPage({
     // Refreshed from the server's copy by the load effect below.
     const [enabled, setEnabled] = useState(auto?.enabled !== 0);
 
-    const actionKeyRef = useRef(0);
-    const nextActionKey = () => `ak-${++actionKeyRef.current}`;
+    // From the one app-wide counter (see newKey) — a per-mount ref restarts each
+    // time this editor opens while the rows it keyed are still in state.
+    const nextActionKey = () => newKey('ak');
 
     // ── Watch links state ──────────────────────────────────────────────────
     const [selectedWatchCids, setSelectedWatchCids] = useState([]);

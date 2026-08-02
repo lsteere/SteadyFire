@@ -47,13 +47,15 @@
 // (one per row, scoped by a unique dragKey).
 // ============================================================================
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { TimeSpecField, DayChips, specLabel, specValid, specMinutes, DAY_LABELS,
          HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.jsx';
-import RoutineList, { linkedFromAction, actionsFromLinked, linkedSig } from './_routineList.jsx';
+import RoutineList, { linkedFromAction, actionsFromLinked, linkedSig,
+                      linkedName } from './_routineList.jsx';
 import SwipeRow  from './_swipeRow.jsx';
 import BottomSheet    from './_bottomSheet.jsx';
 import { AddIcon, ActionIcon, AlertIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { newKey }     from '../utils/helpers.js';
 import { useUser }    from '../context/UserContext.js';
 import { useT }       from '../context/I18nContext.jsx';
 
@@ -71,10 +73,17 @@ export function daysToMask(arr) {
     return (arr || []).reduce((m, i) => m | (1 << i), 0);
 }
 
-let _seq = 0;
+// A row's identity. This file makes every Do row — the fresh one below and the
+// loaded ones in scheduleDoRowsFromSources — so it mints every Do row key, from
+// the one app-wide counter. The editor used to pass its own `keyOf` for the
+// loaded rows while this file keyed the added ones, and the two spellings of
+// "pr-<n>" eventually collided: patchRow edited two rows, deleteRow deleted two,
+// and expanding one opened both. There is nothing for a caller to hand in.
+const rowKey = () => newKey('pr');
+
 export function newScheduleDoRow() {
     return {
-        _key: `pr-${++_seq}`, spec: { type: 'fixed', time: '' }, days: 0,
+        _key: rowKey(), spec: { type: 'fixed', time: '' }, days: 0,
         holidays: 'ignore', special_date: null, run: [], enabled: 1,
     };
 }
@@ -119,15 +128,17 @@ function _specOnly(spec) {
 
 // Build rows from a watch's schedule sources. A source's own per-source run
 // (s.run) wins; a migrated single-source watch with no per-source run folds the
-// watch-default run into its one row. `keyOf` mints the row's _key.
-export function scheduleDoRowsFromSources(sources, watchDefaultRun, keyOf) {
+// watch-default run into its one row.
+export function scheduleDoRowsFromSources(sources, watchDefaultRun) {
     const sched = (sources || []).filter(s => s.fire_mode === 'schedule_do')
         .slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0));
     return sched.map(s => {
         const spec = _parseSpec(s.time_spec);
-        const own  = (s.run && s.run.length) ? s.run.map(linkedFromAction) : null;
+        // Not `.map(linkedFromAction)` — map's index argument would land in its
+        // `kind` parameter and every alert would read as a routine.
+        const own  = (s.run && s.run.length) ? s.run.map(a => linkedFromAction(a)) : null;
         return {
-            _key:         keyOf(),
+            _key:         rowKey(),
             spec:         _specOnly(spec),
             days:         spec?.days ? daysToMask(spec.days) : 0,
             holidays:     spec?.holidays ?? 'ignore',
@@ -198,6 +209,10 @@ export default function ScheduleDoGrid({
 }) {
     const { t } = useT();
     const { settings } = useUser();
+    // Routine lookup for the collapsed rows' names — a linked routine's value
+    // lives on the LINK, but whether it asks for one lives on the routine.
+    const routineByCid = useMemo(
+        () => new Map((routines || []).map(r => [r.routine_cid, r])), [routines]);
     const [expandedKey,    setExpandedKey]    = useState(null);
     const [ruleSheetFor,   setRuleSheetFor]   = useState(null);  // row key whose holiday-rule sheet is open
     const [specialSheetFor, setSpecialSheetFor] = useState(null); // row key whose special-date sheet is open
@@ -307,8 +322,12 @@ export default function ScheduleDoGrid({
                                                 : <ActionIcon size={ICON_SIZE_SM} className="shrink-0" />}
                                             {/* A parked run is dimmed here: the collapsed row is the only
                                                 place it shows while the drawer is shut, and listing it at
-                                                full strength would read as something that still fires. */}
-                                            <span className={`font-md grow ellipsis${a.enabled === 0 ? ' dim' : ''}`}>{a.name || '?'}</span>
+                                                full strength would read as something that still fires.
+                                                Named through the run list's own rule, so a time-frame
+                                                reads "Cool To ?=73" — the whole reason five time-frames
+                                                can share one routine — and not five identical "?"s. */}
+                                            <span className={`font-md grow ellipsis${a.enabled === 0 ? ' dim' : ''}`}>
+                                                {linkedName(a, routineByCid.get(a.routine_cid), t)}</span>
                                         </div>
                                     );
                                 })
