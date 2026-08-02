@@ -10,7 +10,7 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import DeviceSummary    from './cardDevice.jsx';
 import CardRoutine from './cardRoutine.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { deviceLabel, nodeCidOf, formatElapsedSince, formatDateTime } from '../utils/helpers.js';
+import { deviceLabel, nodeCidOf, formatElapsedSince, formatDateTime, groupBySharedParents } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
@@ -398,8 +398,9 @@ export default function HomePage({
         const _listed = d => levelOfResponse(d.importance) > LEVEL.NOMINAL;
         const offlineDevices = (devices || []).filter(d => d.status !== 1 && !d.is_group && !d.is_kit && _listed(d) && !d.offline_acked);
 
-        // Per device: watches (each with the broken routines it runs nested
-        // beneath it) and loose routines (broken, but run by no affected watch).
+        // Per device: watches (each with the broken routines it runs, regrouped
+        // into watchBlocks by pass D so neither side repeats) and loose routines
+        // (broken, but run by no affected watch).
         const groups = new Map(offlineDevices.map(d => [d.node_cid, { device: d, watches: [], looseRoutines: [] }]));
         const otherRoutines = [];
         const otherWatches = [];
@@ -477,6 +478,22 @@ export default function HomePage({
             for (const nc of routineNodes.get(r.routine_cid)) {
                 if (!nested.has(`${nc}|${r.routine_cid}`)) groups.get(nc).looseRoutines.push(r);
             }
+        }
+
+        // Pass D — collapse each device's watch list so a routine two watches
+        // both run isn't listed under each of them. Same rule as the Behaviors
+        // lenses (groupBySharedParents): watches that run the same broken
+        // routines stack, and those routines are named once beneath them.
+        for (const g of groups.values()) {
+            const watchByCid   = new Map(g.watches.map(w => [w.watch.watch_cid, w.watch]));
+            const order        = new Map(g.watches.map((w, i) => [w.watch.watch_cid, i]));
+            g.watchBlocks = groupBySharedParents(
+                g.watches.map(({ watch, routines: kids }) => [watch.watch_cid, kids.map(r => r.routine_cid)]),
+            ).map(b => ({
+                key:      b.key,
+                watches:  b.parents.map(c => watchByCid.get(c)),
+                routines: b.children.map(rc => routineByCid.get(rc)),
+            })).sort((a, b) => order.get(a.watches[0].watch_cid) - order.get(b.watches[0].watch_cid));
         }
 
         return {
@@ -669,7 +686,7 @@ export default function HomePage({
                         )}
                     </div>
 
-                    {issueGroups.devices.map(({ device, watches, looseRoutines }) => {
+                    {issueGroups.devices.map(({ device, watchBlocks, looseRoutines }) => {
                         const sev     = forDevice(device);
                         // Location and offline duration each get their own line —
                         // the duration is the reason the card is here, so it reads
@@ -701,12 +718,15 @@ export default function HomePage({
                                         <ForwardIcon />
                                     </div>
                                 </div>
-                                {(watches.length > 0 || looseRoutines.length > 0) && (
+                                {(watchBlocks.length > 0 || looseRoutines.length > 0) && (
                                     <>
                                         <div className="drawer-divider" />
-                                        {watches.map(({ watch, routines: kids }) => (
-                                            <div key={watch.watch_cid}>
-                                                <IssueRow kind={t('home.kind_watch')} name={watch.name} cid={watch.watch_cid} onOpen={onNavigateToCid} />
+                                        {/* Watches that broke on the same routines are
+                                            stacked, so a routine two of them run is
+                                            named once rather than under each. */}
+                                        {watchBlocks.map(({ key, watches: ws, routines: kids }) => (
+                                            <div key={key}>
+                                                {ws.map(w => <IssueRow key={w.watch_cid} kind={t('home.kind_watch')} name={w.name} cid={w.watch_cid} onOpen={onNavigateToCid} />)}
                                                 {kids.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} depth={2} />)}
                                             </div>
                                         ))}

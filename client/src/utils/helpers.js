@@ -257,6 +257,54 @@ export function watchControlsEndpoint(watch, epCids, routineMap, groups) {
     return routinesControlEndpoint(watchRoutineCids(watch), epCids, routineMap, groups);
 }
 
+// ── groupBySharedParents ─────────────────────────────────────────────────────
+// Collapses a two-level "parent → the things it runs" listing so that NEITHER
+// side repeats. The relation is many-to-many — three modes can run one routine,
+// one schedule can run three — so rooting the tree on either side alone
+// re-lists the other: root on the child and the schedule names itself once per
+// routine, root on the parent and the routine is listed under each of the three
+// modes. Instead every child is tagged with the parents that reach it, and the
+// children reached by the SAME SET of parents form one block. Inside a block
+// every parent reaches every child, so both sides are named exactly once and
+// both shapes collapse to the one they should: three modes stack over their one
+// routine, and one schedule heads its three.
+//
+// This is the single rule for every parent → child behavior listing (the
+// Behaviors lenses, the Home issue list); each caller decides only what a
+// parent and a child ARE, and how the result is ordered.
+//
+//   entries — [[parent_key, [child_key, ...]], ...]
+//   returns — [{ key, parents: [parent_key], children: [child_key] }], parents
+//             in the order the entries were passed and children in the order
+//             first seen. SORTING is the caller's — only grouping is decided
+//             here.
+export function groupBySharedParents(entries) {
+    const parentsOf = new Map();          // child_key → [parent_key]
+    for (const [parent_key, child_keys] of entries) {
+        for (const child_key of (child_keys || [])) {
+            if (!parentsOf.has(child_key)) parentsOf.set(child_key, []);
+            const ps = parentsOf.get(child_key);
+            if (!ps.includes(parent_key)) ps.push(parent_key);
+        }
+    }
+    const blocks = new Map();             // signature → block
+    // A parent that runs nothing has no one to stand with, so it is its own
+    // block. Seeded first so it keeps its place among the blocks that do have
+    // children; its key can't collide with a set-signature below, since a parent
+    // reached by that signature would have had a child to begin with.
+    for (const [parent_key, child_keys] of entries)
+        if ((child_keys || []).length === 0)
+            blocks.set(parent_key, { key: parent_key, parents: [parent_key], children: [] });
+    for (const [child_key, parents] of parentsOf) {
+        // Signed over SORTED keys, so the same set groups no matter which order
+        // a child happened to collect its parents in.
+        const key = [...parents].sort().join('|');
+        if (!blocks.has(key)) blocks.set(key, { key, parents, children: [] });
+        blocks.get(key).children.push(child_key);
+    }
+    return [...blocks.values()];
+}
+
 // "Control this" reverse lens for a WATCH against a GROUP subject: does any
 // routine it runs act on the group directly (action target_cid === group_cid)?
 export function watchControlsGroup(watch, cluster_group_cid, routineMap) {

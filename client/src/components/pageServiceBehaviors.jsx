@@ -14,19 +14,28 @@
 // The subject is named ONCE, in the page header ("Name (Location)"), so the two
 // cards below are titled plainly:
 //
-//   • "Watches" — the subject as a SOURCE (outbound edges): each
-//     watch reading one of its attributes, with the routine(s) that watch runs
-//     nested beneath it (service changes → watch fires → routine runs).
+//   • "Watches" — the subject as a SOURCE (outbound edges): the watches reading
+//     one of its attributes, with the routine(s) and alert(s) they run nested
+//     beneath them (service changes → watch fires → routine runs). Watches that
+//     run the same things stack, so what they run is named once — the same
+//     grouping rule as Controls below.
 //
 //   • "Controls" — the subject as a TARGET (inbound edges): everything
-//     that drives it, INVOKER-ROOTED (invoker → routine(s) → this service), the
-//     same shape as the Watches lens above. A schedule (or mode, or device
-//     watch) that runs three routines over this service is ONE thing the user
-//     set up, so it names itself ONCE and every routine it runs nests beneath
-//     it; a small kind glyph marks the invoker (schedule/device watch or mode).
-//     Routines nothing here invokes are run by hand (or by another routine), so
-//     they nest under a "Manual only" heading — by-hand is an execution method
-//     like the rest, and it appears only when nothing else executes them.
+//     that drives it, grouped by INVOKER SET (invoker(s) → routine(s) → this
+//     service). Invokers and routines are many-to-many, so rooting the tree on
+//     either side alone repeats the other: rooted on the routine, a schedule
+//     running three routines named itself three times; rooted on the invoker,
+//     three modes running one routine listed that routine three times. A block
+//     is therefore one distinct SET of invokers — every invoker in it runs
+//     exactly the same routines over this subject, so the invokers stack and
+//     the routines they share nest ONCE beneath them. Both shapes collapse to
+//     the one they should: three modes over a routine are three stacked rows
+//     with one routine under them, and a schedule over three routines is one
+//     row with three routines under it. A small kind glyph marks each invoker
+//     (schedule/device watch or mode). Routines nothing here invokes are run by
+//     hand (or by another routine), so they gather under a "Manual only"
+//     heading — by-hand is an execution method like the rest, and it appears
+//     only when nothing else executes them.
 //
 //     Controls also leads with the subject's brightness time-curve, if it has
 //     one. A curve drives the service on a clock with no watch and no routine in
@@ -71,6 +80,7 @@ import {
     watchAlertIds,
     routineControlsEndpoint,
     routineControlsGroup,
+    groupBySharedParents,
     pickLevelAttr,
 } from '../utils/helpers.js';
 import Page          from './_page.jsx';
@@ -180,15 +190,19 @@ export default function ServiceBehaviorsPage({
         (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.'))));
 
     // ── "When this changes" — this subject as a SOURCE ──────────────────────
-    // [{ watch, viaGroup, groupCid, routines }] — direct sources first, then
-    // (service only) group-inherited. `routines` = everything the watch runs, so
-    // each row reads "when this changes → watch fires → these routines run".
-    const whenRows = [];
+    // The watches reading this subject: direct sources first, then (service
+    // only) group-inherited. They are then cut into blocks by the SET of things
+    // they run — groupBySharedParents, the same rule the Controls lens uses — so
+    // two watches that fire the same routine stack together and that routine is
+    // named ONCE beneath them instead of repeating under each. A block reads
+    // "when any of these change → these run"; a watch that runs nothing is a
+    // block of its own, which is what makes it visible as doing nothing.
+    const whenSources = [];
     const seenWhen = new Set();
     for (const tg of watches) {
         const isSource = isGroup ? watchWatchesGroup(tg, groupCid) : watchWatchesEndpoint(tg, epCids);
         if (isSource) {
-            whenRows.push({ watch: tg, routines: subjectRoutinesAll(tg), alerts: subjectAlertsAll(tg) });
+            whenSources.push({ watch: tg });
             seenWhen.add(tg.watch_cid);
         }
     }
@@ -196,11 +210,37 @@ export default function ServiceBehaviorsPage({
         for (const tg of watches) {
             if (seenWhen.has(tg.watch_cid)) continue;
             if (watchWatchesGroup(tg, g.cluster_group_cid)) {
-                whenRows.push({ watch: tg, viaGroup: g.name, groupCid: g.cluster_group_cid, routines: subjectRoutinesAll(tg), alerts: subjectAlertsAll(tg) });
+                whenSources.push({ watch: tg, viaGroup: g.name, groupCid: g.cluster_group_cid });
                 seenWhen.add(tg.watch_cid);
             }
         }
     }
+    // A watch runs routines AND alerts, so the child keys are kind-prefixed to
+    // keep the two id spaces apart; the block hands each kind back to its own
+    // renderer, which is why they are split apart again below.
+    const runByKey  = new Map();   // child key → { routine } | { alert }
+    const srcByCid  = new Map(whenSources.map(s => [s.watch.watch_cid, s]));
+    const whenEntries = whenSources.map(({ watch: tg }) => {
+        const keys = [];
+        for (const r of subjectRoutinesAll(tg)) {
+            const k = `r-${r.routine_cid}`; runByKey.set(k, { routine: r }); keys.push(k);
+        }
+        for (const a of subjectAlertsAll(tg)) {
+            const k = `a-${a.alert_id}`;    runByKey.set(k, { alert: a });   keys.push(k);
+        }
+        return [tg.watch_cid, keys];
+    });
+    // Blocks keep the source order above (direct before group-inherited) by
+    // their EARLIEST watch, which is their first parent — groupBySharedParents
+    // hands parents back in the order they were passed.
+    const whenOrder  = new Map(whenSources.map((s, i) => [s.watch.watch_cid, i]));
+    const whenBlocks = groupBySharedParents(whenEntries).map(b => ({
+        key:      b.key,
+        sources:  b.parents.map(c => srcByCid.get(c)),
+        routines: b.children.map(k => runByKey.get(k).routine).filter(Boolean),
+        alerts:   b.children.map(k => runByKey.get(k).alert).filter(Boolean),
+    })).sort((a, b) => whenOrder.get(a.sources[0].watch.watch_cid)
+                     - whenOrder.get(b.sources[0].watch.watch_cid));
     function subjectRoutinesAll(tg) {
         return watchRoutineCids(tg).map(c => routineMap.get(c)).filter(Boolean);
     }
@@ -233,38 +273,52 @@ export default function ServiceBehaviorsPage({
     const scheduleAddCandidates = watches.filter(tg =>
         watchFireMode(tg) === 'schedule_do' && subjectRoutinesOf(watchRoutineCids(tg)).length === 0);
 
-    // ── "Control this" — invoker-rooted hierarchy (invoker → routine(s)) ────
-    // Pivot on the INVOKER so every routine it runs over this subject sits under
-    // the one heading. Pivoting on the routine instead re-listed the same
-    // schedule once per routine it ran, which read as several unrelated things
-    // driving the service when it is one. Each block:
-    // { key, inv:{kind, record?, schedule?}, routines:[] }. Routines nothing here
-    // invokes are run BY HAND (or by another routine), which is itself an
-    // execution method — so they gather under one 'manual' invoker heading rather
-    // than standing as bare tagged rows. Manual is listed only when it applies:
-    // a routine reached by a schedule/watch/mode appears under that instead.
-    // Names are compared WITHOUT the auto marker — a leading "*" would sort
-    // every auto-named object ahead of the rest.
+    // ── "Control this" — blocks of one INVOKER SET (invoker(s) → routine(s)) ─
+    // groupBySharedParents owns the rule (see helpers.js); this only says what an
+    // invoker is here and how the result is ordered. An invoker that runs nothing
+    // over THIS subject is not controlling it, so it never becomes an entry.
+    // Routines nothing invokes are run BY HAND (or by another routine), which is
+    // itself an execution method — they take a 'manual' invoker so they gather
+    // under the one heading rather than standing as bare tagged rows, and it is
+    // listed only when it applies. Names are compared WITHOUT the auto marker —
+    // a leading "*" would sort every auto-named object ahead of the rest.
     const byName = (a, b) => stripAutoName(a.name).localeCompare(stripAutoName(b.name));
-    const controlBlocks       = [];
-    const invokedRoutineCids  = new Set();
-    const addInvokerBlock = (inv, key, routine_cids) => {
-        const rs = subjectRoutinesOf(routine_cids).sort(byName);
+    const invokerByKey = new Map();   // invoker key → { kind, record?, schedule? }
+    const routineByCid = new Map();   // routine_cid → routine
+    const controlEntries = [];
+    const addInvoker = (key, inv, routine_cids) => {
+        const rs = subjectRoutinesOf(routine_cids);
         if (rs.length === 0) return;
-        for (const r of rs) invokedRoutineCids.add(r.routine_cid);
-        controlBlocks.push({ key, inv, routines: rs });
+        invokerByKey.set(key, inv);
+        for (const r of rs) routineByCid.set(r.routine_cid, r);
+        controlEntries.push([key, rs.map(r => r.routine_cid)]);
     };
     for (const tg of watches)
-        addInvokerBlock({ kind: 'watch', record: tg, schedule: watchFireMode(tg) === 'schedule_do' },
-            `w-${tg.watch_cid}`, watchRoutineCids(tg));
+        addInvoker(`w-${tg.watch_cid}`,
+            { kind: 'watch', record: tg, schedule: watchFireMode(tg) === 'schedule_do' },
+            watchRoutineCids(tg));
     for (const m of (modes || []))
-        addInvokerBlock({ kind: 'mode', record: m }, `m-${m.mode_cid ?? m.name}`, m.routine_cids);
-    // Invoked blocks first (alphabetical by invoker), then the manual block last.
-    controlBlocks.sort((a, b) => byName(a.inv.record, b.inv.record));
-    const manualRoutines = (routines || [])
-        .filter(r => routineHitsSubject(r) && !invokedRoutineCids.has(r.routine_cid)).sort(byName);
-    if (manualRoutines.length > 0)
-        controlBlocks.push({ key: 'manual', inv: { kind: 'manual' }, routines: manualRoutines });
+        addInvoker(`m-${m.mode_cid ?? m.name}`, { kind: 'mode', record: m }, m.routine_cids);
+    const manualCids = (routines || [])
+        .filter(r => routineHitsSubject(r) && !routineByCid.has(r.routine_cid))
+        .map(r => { routineByCid.set(r.routine_cid, r); return r.routine_cid; });
+    if (manualCids.length > 0) {
+        invokerByKey.set('manual', { kind: 'manual' });
+        controlEntries.push(['manual', manualCids]);
+    }
+
+    const controlBlocks = groupBySharedParents(controlEntries).map(b => ({
+        key:      b.key,
+        // Manual's routines are the ones nothing else reaches, so its block is
+        // always the single 'manual' invoker — never sorted against a record.
+        invokers: b.parents.map(k => invokerByKey.get(k))
+            .sort((x, y) => byName(x.record, y.record)),
+        routines: b.children.map(c => routineByCid.get(c)).sort(byName),
+    }));
+    // Invoked blocks first (alphabetical by their leading invoker), manual last.
+    const isManual = (b) => b.invokers[0].kind === 'manual';
+    controlBlocks.sort((a, b) => (isManual(a) - isManual(b))
+        || (isManual(a) ? 0 : byName(a.invokers[0].record, b.invokers[0].record)));
     const controlCount = controlBlocks.length;
 
     // ── Brightness time-curve — the subject's standing controller ────────────
@@ -411,8 +465,9 @@ export default function ServiceBehaviorsPage({
         { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted, disabled: r.enabled === 0 },
     ));
 
-    // The heading row of one Controls block: the EXECUTION METHOD that runs the
-    // routines nested under it. Every kind resolves here — schedule, device watch,
+    // A heading row of a Controls block: one EXECUTION METHOD that runs the
+    // routines nested under it. A block may stack several (everything in it runs
+    // the same routines), and every kind resolves here — schedule, device watch,
     // mode, and by-hand — so they are one row rendered one way, differing only in
     // glyph, name and what the name opens. Manual has no object behind it (a null
     // onClick), which is the only thing that sets it apart.
@@ -515,15 +570,17 @@ export default function ServiceBehaviorsPage({
                             curve — that IS something controlling it. */}
                         {controlCount === 0 && !levelCurveCid && emptyHint(t('behaviors.control_none'))}
 
-                        {/* Each block = one execution method, named once, with every
-                            routine it runs over this subject nested beneath it —
-                            "Manual only" included, since being run by hand is how
-                            those routines execute. `.behavior-set` pulls the rows of
-                            one block tight and rules off the next, so a schedule's
-                            routines read as tied to it, not as a flat list. */}
-                        {controlBlocks.map(({ key, inv, routines: rs }) => (
+                        {/* Each block = the execution methods that run the SAME
+                            routines over this subject, stacked, with those
+                            routines nested once beneath them — "Manual only"
+                            included, since being run by hand is how those
+                            routines execute. `.behavior-set` pulls the rows of
+                            one block tight and rules off the next, so the
+                            routines read as tied to the methods above them, not
+                            as a flat list. */}
+                        {controlBlocks.map(({ key, invokers, routines: rs }) => (
                             <div key={`blk-${key}`} className="behavior-set">
-                                {invokerRow(inv, key)}
+                                {invokers.map(inv => invokerRow(inv, `${key}-${inv.key}`))}
                                 {routineChildren(rs, `blk-${key}`, true)}
                             </div>
                         ))}
@@ -543,10 +600,12 @@ export default function ServiceBehaviorsPage({
                             </button>
                         )}
                     >
-                        {whenRows.length === 0 && emptyHint(t('behaviors.when_none'))}
-                        {whenRows.map(({ watch, viaGroup, groupCid: gc, routines: rs, alerts: as }) => (
-                            <div key={watch.watch_cid} className="behavior-set">
-                                {linkRow(
+                        {whenBlocks.length === 0 && emptyHint(t('behaviors.when_none'))}
+                        {/* Each block = the watches that fire the SAME things,
+                            stacked, with those things named once beneath them. */}
+                        {whenBlocks.map(({ key, sources, routines: rs, alerts: as }) => (
+                            <div key={`blk-${key}`} className="behavior-set">
+                                {sources.map(({ watch, viaGroup, groupCid: gc }) => linkRow(
                                     `w-${watch.watch_cid}`,
                                     viaGroup ? `${watch.name} ${t('behaviors.via_group', { name: viaGroup })}` : watch.name,
                                     () => onOpenWatchEdit({
@@ -555,9 +614,9 @@ export default function ServiceBehaviorsPage({
                                         intent: 'condition',
                                     }),
                                     { icon: watchFireMode(watch) === 'schedule_do' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true, disabled: watch.enabled === 0 },
-                                )}
-                                {routineChildren(rs, `w-${watch.watch_cid}`)}
-                                {alertChildren(as, `w-${watch.watch_cid}`)}
+                                ))}
+                                {routineChildren(rs, `blk-${key}`)}
+                                {alertChildren(as, `blk-${key}`)}
                             </div>
                         ))}
                         {addExistingCandidates.length > 0 && actionRow(t('behaviors.add_to_existing'), () => setAddExistingOpen(true))}
