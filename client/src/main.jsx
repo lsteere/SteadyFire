@@ -4,6 +4,7 @@
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.jsx';
+import ErrorBoundary from './components/_errorBoundary.jsx';
 import { I18nProvider } from './context/I18nContext.jsx';
 import { applyIconSizeVars } from './utils/Icons.jsx';
 import { applyStoredOverrides as applySeverityColors } from './utils/severityColors.js';
@@ -21,9 +22,14 @@ applySeverityColors();
 
 // I18nProvider wraps everything (including the login screen, which renders
 // before App's other providers) so useT() is available app-wide.
+// ErrorBoundary sits INSIDE I18nProvider so the crash screen can be translated,
+// and wraps App so a render error anywhere below shows a readable message
+// instead of unmounting the tree to a black screen with a dead back button.
 createRoot(document.getElementById('root')).render(
     <I18nProvider>
-        <App />
+        <ErrorBoundary>
+            <App />
+        </ErrorBoundary>
     </I18nProvider>
 );
 

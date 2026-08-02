@@ -1269,5 +1269,9 @@
   "severitycolors.copy": "Copy CSS",
   "severitycolors.reset": "Reset",
   "severitycolors.copied": "CSS copied \u2014 paste it into index.css",
-  "serverconfig.severity_colors": "Severity Colours"
+  "serverconfig.severity_colors": "Severity Colours",
+  "crash.title": "Something broke on this screen",
+  "crash.body": "The screen you were on hit an error and could not finish drawing. Reloading will get you back to a working app.",
+  "crash.reload": "Reload",
+  "crash.copy": "Copy details"
 }
