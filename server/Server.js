@@ -562,7 +562,7 @@ class AutoServer {
             // DB-backed logging waits for this: on a fresh install system_log
             // doesn't exist until the baseline migration above has run.
             this.Database.schema_ready = true;
-            this.log('INFO', 'Server', `Rapidfyer server v${this.version} · schema v${this.Migrator.schemaVersion}`);
+            this.log('INFO', 'Server', `Rapidfyer server v${this.version} · schema v${this.Migrator.schemaVersionLabel}`);
         } catch (err) {
             this.log('ERROR', 'Database', 'Failed to connect', err);
             throw err;

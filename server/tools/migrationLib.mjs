@@ -9,6 +9,7 @@
 import fs   from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { epochOf, formatSchemaVersion, EPOCH_SPAN } from '../../shared/SchemaVersion.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -33,15 +34,31 @@ const SUFFIX = { generic: '', sqlite: '.sqlite', postgres: '.postgres' };
 
 export const pad = (v) => String(v).padStart(4, '0');
 
-// Highest existing migration number + 1 (1 if the dir is empty/missing).
-export function nextVersion(dir = MIGRATIONS_DIR) {
-    if (!fs.existsSync(dir)) return 1;
+// Highest existing migration number in the stream (0 if the dir is empty/missing).
+export function headVersion(dir = MIGRATIONS_DIR) {
+    if (!fs.existsSync(dir)) return 0;
     let max = 0;
     for (const f of fs.readdirSync(dir)) {
         const m = f.match(/^(\d+)_.*\.sql$/);
         if (m) max = Math.max(max, parseInt(m[1], 10));
     }
-    return max + 1;
+    return max;
+}
+
+// Next number in the CURRENT epoch. New migrations always extend the epoch the
+// stream is already in — opening a new one is consolidate-migrations' job, never
+// a side effect of scaffolding a file.
+export function nextVersion(dir = MIGRATIONS_DIR) {
+    const head = headVersion(dir);
+    if (head === 0) return 1;
+
+    const next = head + 1;
+    if (epochOf(next) !== epochOf(head)) {
+        throw new Error(
+            `Schema epoch ${epochOf(head)} is full at v${formatSchemaVersion(head)} (${EPOCH_SPAN - 1} migrations). ` +
+            `Run consolidate-migrations.mjs to open epoch ${epochOf(head) + 1}.`);
+    }
+    return next;
 }
 
 export function migrationPath(version, slug, dialect = 'sqlite', dir = MIGRATIONS_DIR) {
@@ -55,7 +72,7 @@ export function sanitizeSlug(parts) {
 
 export function header(version, slug, note) {
     return `-- ============================================================================
--- ${pad(version)} — ${slug.replace(/[-_]/g, ' ')}
+-- ${pad(version)} — ${slug.replace(/[-_]/g, ' ')}   (schema v${formatSchemaVersion(version)})
 -- ${note}
 -- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
 -- Auto-applied at startup by Migrator.js; do NOT wrap in BEGIN/COMMIT (the
@@ -63,6 +80,45 @@ export function header(version, slug, note) {
 -- ============================================================================
 
 `;
+}
+
+/**
+ * Is a column DEFAULT a fixed literal, or an expression evaluated per insert?
+ *
+ * Literals are whitelisted and everything else is treated as computed, because
+ * the failure is one-directional: mistaking a literal for an expression costs a
+ * redundant default, while mistaking `strftime(…)` for a literal bakes one
+ * moment in time into every install forever.
+ *
+ * ⚠ SQLite strips the outer parens, so `DEFAULT (strftime('…','now'))` comes back
+ * from PRAGMA table_info as bare `strftime('…','now')` — there is no paren to key
+ * on, which is exactly how the first version of this missed it.
+ */
+export function isLiteralDefault(dflt) {
+    if (dflt === null || dflt === undefined) return true;    // no default at all
+    const d = String(dflt).trim();
+    return /^-?\d+(\.\d+)?$/.test(d)          // number
+        || /^'([^']|'')*'$/.test(d)           // string
+        || /^[xX]'[0-9a-fA-F]*'$/.test(d)     // blob
+        || /^(NULL|TRUE|FALSE)$/i.test(d);
+}
+
+/**
+ * Columns a generated seed must leave OUT: non-key columns whose default is
+ * computed at insert time.
+ *
+ * ⚠ OMIT, don't NULL, and don't dump the value. These columns exist so the value
+ * stamps when the row is created — `created_at`, `last_seen_at`. Dumping whatever
+ * sits in the source database hard-codes the moment the dump ran, so every fresh
+ * install claims its rows were created then. NULLing instead is worse: the
+ * columns are NOT NULL, so `INSERT OR IGNORE` swallows the row silently and the
+ * seed under-delivers with no error at all. Paid for twice now — once in the
+ * 2026-07-18 squash, once in the epoch-2 consolidation.
+ */
+export function stampedColumns(db, table) {
+    return db.prepare(`PRAGMA table_info(${JSON.stringify(table)})`).all()
+        .filter(c => !c.pk && !isLiteralDefault(c.dflt_value))
+        .map(c => c.name);
 }
 
 // SQL literal for a node:sqlite value (null/number/bigint/blob/string).

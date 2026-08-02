@@ -18,8 +18,12 @@
 //     NNNN_description.sqlite.sql        SQLite-only override for that version
 //     NNNN_description.postgres.sql      PostgreSQL-only override for that version
 // For a given version the runner prefers the file matching db.dialect and falls
-// back to the generic one. The baseline (0001) is per-dialect; incremental
-// migrations are normally a single generic file.
+// back to the generic one. The baseline is per-dialect; incremental migrations
+// are normally a single generic file.
+//
+// Version numbers carry an EPOCH — see shared/SchemaVersion.js. The stream is
+// consolidated periodically so the file count resets rather than growing
+// forever; each consolidation opens a new epoch and v2001 displays as "v2.1".
 //
 // Guarantees:
 //   - Ordered by the numeric NNNN prefix; each applies inside a transaction and
@@ -32,6 +36,9 @@
 //     applied file being edited after the fact).
 //   - Adopt-at-head: a pre-existing (pre-migration-system) database is stamped
 //     as already at head instead of re-running SQL against populated tables.
+//   - Consolidation: a file declaring "-- @supersedes N" rebuilds everything up
+//     to v N in one shot. A database already past N records it WITHOUT running
+//     it; a database short of N is told which release to install first.
 // ============================================================================
 
 import fs      from 'fs';
@@ -40,6 +47,7 @@ import crypto  from 'crypto';
 import { fileURLToPath } from 'url';
 import { log } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { formatSchemaVersion } from '../../../shared/SchemaVersion.js';
 import { auditCidCoverage } from './CidReferences.js';
 import { auditDisableCoverage } from './Disableable.js';
 
@@ -80,6 +88,12 @@ const DEFAULT_MIGRATIONS_DIR = path.join(__dirname, '..', '..', 'data', 'migrati
 // schema_migrations table means the DB predates the migration system.
 const SENTINEL_TABLE = 'node';
 
+// Consolidation marker, written into a baseline/seed by consolidate-migrations:
+//     -- @supersedes 33
+// "this file reproduces everything up to and including v33". Anchored to a
+// comment at the start of a line so it can never be matched inside seed data.
+const SUPERSEDES_RE = /^--\s*@supersedes\s+(\d+)\s*$/m;
+
 // How many pre-migration SQLite backups to retain (newest kept, older pruned).
 const BACKUP_KEEP = 3;
 
@@ -93,6 +107,12 @@ export class Migrator {
         this.appVersion = options.appVersion ?? null;
         // The schema head after migrate() runs (0 = empty). Read by server-info.
         this.schemaVersion = 0;
+    }
+
+    // The head in epoch.seq display form ("2.1"). Everything user-facing shows
+    // this; the raw integer stays internal to the ordering guards.
+    get schemaVersionLabel() {
+        return formatSchemaVersion(this.schemaVersion);
     }
 
     // ========================================================================
@@ -184,7 +204,8 @@ export class Migrator {
         const maxAvailable = files.length ? files[files.length - 1].version : 0;
         if (maxApplied > maxAvailable) {
             throw new Error(
-                `Database schema is at v${maxApplied} but this build only ships migrations up to v${maxAvailable}. ` +
+                `Database schema is at v${formatSchemaVersion(maxApplied)} but this build only ships migrations ` +
+                `up to v${formatSchemaVersion(maxAvailable)}. ` +
                 `The server is older than the database (a downgrade) — update the server to continue.`);
         }
 
@@ -194,12 +215,65 @@ export class Migrator {
             return;
         }
 
-        await this._backupIfSqlite(pending);
+        const plan = this._planPending(pending, applied, maxApplied);
 
-        for (const m of pending) await this._apply(m);
+        // Only back up when SQL will actually execute — a boot that merely stamps
+        // a consolidation as adopted changes no data and needs no rollback copy.
+        if (plan.some(step => step.run)) await this._backupIfSqlite(pending);
 
-        const head = pending[pending.length - 1].version;
-        log(this.app, 'INFO', 'Migrator', `Applied ${pending.length} migration(s); schema now at v${head}`);
+        let ran = 0, adopted = 0;
+        for (const { m, run } of plan) {
+            if (run) { await this._apply(m);  ran++; }
+            else     { await this._adopt(m);  adopted++; }
+        }
+
+        const head  = pending[pending.length - 1].version;
+        const parts = [];
+        if (ran)     parts.push(`applied ${ran}`);
+        if (adopted) parts.push(`adopted ${adopted}`);
+        log(this.app, 'INFO', 'Migrator',
+            `Migrations: ${parts.join(', ')}; schema now at v${formatSchemaVersion(head)}`);
+    }
+
+    /**
+     * Decide, for each pending migration, whether its SQL runs or is merely
+     * recorded — and refuse the boot outright when neither is safe.
+     *
+     * A consolidation file (one carrying "-- @supersedes N") is a regenerated
+     * baseline: it reproduces, from scratch, everything the stream did up to v N.
+     * That makes it right for exactly two databases and wrong for a third.
+     *
+     *   - Empty ledger (fresh install) — RUN it. That is what it is for.
+     *   - Ledger already at or past v N — RECORD it. Those tables exist and hold
+     *     data; re-running CREATE TABLE would fail, and re-running a seed that
+     *     reloads catalog tables would trample curated rows. The database is
+     *     already, by construction, in the state the file builds.
+     *   - Ledger short of v N — REFUSE. This is the case that must not be
+     *     guessed at: the database sits somewhere mid-stream, the files that
+     *     would carry it to v N have been pruned from this release, and neither
+     *     running nor skipping the baseline produces a correct schema. The
+     *     stepping stone is the last release of the previous epoch, which still
+     *     ships those files.
+     *
+     * ⚠ Adoption is EARNED, not assumed. The old squash was done by hand-emptying
+     * schema_migrations so the pre-migration adopt-at-head path would fire, which
+     * silently accepts whatever schema happens to be there. Requiring the ledger
+     * to prove it reached v N is the whole difference.
+     */
+    _planPending(pending, applied, maxApplied) {
+        return pending.map((m) => {
+            if (m.supersedes === null || applied.size === 0) return { m, run: true };
+
+            if (maxApplied < m.supersedes) {
+                throw new Error(
+                    `Cannot upgrade directly: v${formatSchemaVersion(m.version)} (${m.file}) consolidates the ` +
+                    `migration stream through v${formatSchemaVersion(m.supersedes)}, but this database is only at ` +
+                    `v${formatSchemaVersion(maxApplied)}. The migrations between the two no longer ship in this ` +
+                    `release. Install the final release of schema epoch ${formatSchemaVersion(m.supersedes).split('.')[0]} ` +
+                    `first, let it migrate to v${formatSchemaVersion(m.supersedes)}, then upgrade to this one.`);
+            }
+            return { m, run: false };
+        });
     }
 
     // Highest applied migration version (0 when none).
@@ -239,9 +313,17 @@ export class Migrator {
                     `Skipping v${entry.version} (${entry.name}) — no ${dialect} or generic variant`);
                 continue;
             }
-            const sql      = fs.readFileSync(path.join(this.dir, fname), 'utf8');
-            const checksum = crypto.createHash('sha256').update(sql).digest('hex');
-            resolved.push({ version: entry.version, name: entry.name, file: fname, sql, checksum });
+            const sql        = fs.readFileSync(path.join(this.dir, fname), 'utf8');
+            const checksum   = crypto.createHash('sha256').update(sql).digest('hex');
+            const supersedes = SUPERSEDES_RE.exec(sql);
+            resolved.push({
+                version:    entry.version,
+                name:       entry.name,
+                file:       fname,
+                sql,
+                checksum,
+                supersedes: supersedes ? parseInt(supersedes[1], 10) : null,
+            });
         }
         return resolved;
     }
@@ -298,7 +380,15 @@ export class Migrator {
                 'INSERT INTO schema_migrations (version, name, checksum, applied_at, app_version) VALUES (?, ?, ?, ?, ?)',
                 [m.version, m.name, m.checksum, new Date().toISOString(), this.appVersion]);
         });
-        log(this.app, 'INFO', 'Migrator', `Applied v${m.version} — ${m.name}`);
+        log(this.app, 'INFO', 'Migrator', `Applied v${formatSchemaVersion(m.version)} — ${m.name}`);
+    }
+
+    // Record a consolidation whose work this database has already done.
+    async _adopt(m) {
+        await this._record(m);
+        log(this.app, 'INFO', 'Migrator',
+            `Adopted v${formatSchemaVersion(m.version)} — ${m.name} ` +
+            `(consolidates through v${formatSchemaVersion(m.supersedes)}, already past it; no SQL executed)`);
     }
 
     // Record a migration as applied without executing its SQL (adopt-at-head).

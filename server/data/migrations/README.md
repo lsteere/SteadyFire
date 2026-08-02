@@ -17,6 +17,28 @@ For a given version the runner prefers the file matching the active adapter's
 `dialect` and falls back to the generic file. `NNNN` is a zero-padded integer;
 files apply in ascending numeric order.
 
+## Epochs — why the numbers jump
+
+The stream is **consolidated** at intervals: the accumulated files are replaced
+by a fresh baseline + seed, so the file count resets instead of growing forever.
+Each consolidation opens a new **epoch**, and the epoch is encoded in the version
+integer (see [`shared/SchemaVersion.js`](../../../shared/SchemaVersion.js)):
+
+```
+version = epoch * 1000 + seq          2001 displays as "v2.1"
+```
+
+Epoch 1 is the historical bare range 1–999, so the old `v33` is `v1.33`. The
+1000–1999 band is never minted — a one-time artifact of adopting the scheme
+mid-stream, and cheaper than renumbering a live ledger.
+
+The epoch rides *inside* the integer because `schema_migrations.version` is an
+integer primary key and every guard in the runner is an integer comparison over
+it. Encoding keeps all of them working untouched, and keeps a new epoch's file
+numbers from colliding with already-applied rows — resetting files to `0001`
+each epoch means version 1 is applied with one checksum and shipped with
+another, which the immutability guard correctly rejects as tampering.
+
 ## Rules
 
 - **Immutable once applied.** Never edit a migration that has shipped/applied —
@@ -28,146 +50,170 @@ files apply in ascending numeric order.
 - **schema_migrations** (the ledger) is owned by the runner — do not define it
   in a migration.
 - An existing pre-migration database is **adopted at head**: on first run every
-  migration here is stamped as applied *without executing its SQL* (the live
-  schema is already current by construction).
+  migration here is stamped as applied *without executing its SQL*.
+
+## Consolidating (closing an epoch)
+
+```
+node server/tools/consolidate-migrations.mjs --check-live
+```
+
+Generates `<N>001_baseline` + `<N>002_seed` for the next epoch, verifies them,
+and deletes the superseded files.
+
+**The source is the stream, not the live database.** The tool builds a scratch
+database by applying the *current* stream to an empty file and reads the new
+baseline and seed out of that. This matters: the scratch database is by
+construction exactly what a fresh install receives, so it contains no user data
+at all, and the Bucket 1/2/3 filtering that made the first squash delicate
+cannot arise — every non-empty table in it is shipped data by definition.
+Generating from the live DB would put that judgement call back, and with it the
+risk of shipping somebody's house to every install. (`--check-live` diffs the
+stream against the live DB and *reports* drift — the tell for a change made by
+hand instead of by a migration. It never adopts it.)
+
+Nothing lands in the repo until the output is proven to rebuild the scratch
+database exactly: schema compared over `sqlite_master`, every table compared by
+content hash, applied the way Migrator applies it (foreign keys ON, one
+transaction per file). A fresh install cannot pass there and fail on a real box.
+
+### What consolidation does to an existing database
+
+The baseline carries a marker naming what it reproduces:
+
+```sql
+-- @supersedes 33
+```
+
+| Ledger state | Runner does |
+|---|---|
+| Empty (fresh install) | **Runs** it — that's what it's for |
+| At or past v33 | **Records** it, executes nothing |
+| Below v33 | **Refuses to boot**, names the release to install first |
+
+Adoption is *earned*. The first squash was made to work by hand-emptying
+`schema_migrations` so the pre-migration adopt-at-head path would fire — which
+accepts whatever schema happens to be there without checking. Requiring the
+ledger to prove it reached the superseded version is the whole difference.
+
+The third row is why superseded files are **always** deleted, never left beside
+the new ones: a stream holding both would break the case it looks like it
+protects, because a fresh install would replay the old files and then run the
+new baseline against the tables it just built. The superseded files live in git
+history and in the release tag, which is also the stepping stone for a box too
+far back to adopt.
 
 ## What's seeded (three buckets)
 
 - **Bucket 1 — product catalog** (`*_dict`, `node_quirk`): developer-curated
-  lookup data loaded into memory at startup. Ships as product data (seeded in
-  `0002_seed`). Future catalog edits ship as new numbered migrations.
+  lookup data loaded into memory at startup. Ships as product data.
   *Not* in this bucket: YoLink's device definitions, which are adapter-private
-  and version-locked to `YoLink.js`, so they ship as a committed JSON file
-  (`server/data/yolink/definitions.json`) instead of catalog tables.
+  and version-locked to `YoLink.js`, so they ship as committed JSON
+  (`server/data/yolink/types/<Type>.json`) instead of catalog tables.
 - **Bucket 2 — user/runtime data** (nodes, routines, watches, groups, human
   users, …): starts empty on a fresh install; migrations never seed or mutate it.
-- **Bucket 3 — system-default rows in shared tables**: seeded with an
-  `INSERT OR IGNORE` conflict policy on fixed IDs, so a box that already carries
-  a row keeps its own edits. All of it ships in `0002_seed`:
-  - System alerts + their default actions (`alert_.system_key` is a code
-    contract for `Notification.triggerSystem()`). Scoped by
-    `system_key IS NOT NULL` — user-authored alerts have a NULL `system_key`
-    and are Bucket 2.
-  - The three default modes (Home / Away / Sleep), scoped by fixed `mode_cid`.
-    Modes a user adds later are Bucket 2.
-  - The authz policy tables (`authz_role`, `authz_role_grant`, `authz_command`)
-    — wholly system-owned, seeded in full.
-  - The `ai-agent` service account (a fixed-ID `user_account` row the MCP bridge
-    authenticates as — a system identity, not a human user). Its session token
-    is a per-install secret, minted per box and never seeded here; runtime
-    columns (`last_seen_at`, `last_login_at`) are omitted so their column
-    defaults stamp at install time.
+- **Bucket 3 — system-default rows in shared tables**: seeded `INSERT OR IGNORE`
+  on fixed IDs, so a box that already carries a row keeps its own edits. System
+  alerts and their actions (`alert_.system_key` is a code contract for
+  `Notification.triggerSystem()`), the three default modes, the authz policy
+  tables, the `ai-agent` service account, and the retention policy rows.
 
-  Still **not** seeded: retention policy, sound library, notification channels.
-  See the retention-policy note under "Known gaps" below.
+The bucket names still describe the data, but consolidation no longer needs you
+to classify anything — see above.
 
-## Changing catalog/table data (authoring workflow)
+**Install-stamped columns are omitted, never dumped.** A non-key column whose
+DEFAULT is an expression (`created_at`, `last_seen_at`) exists so the value
+stamps when the row is created. Dumping it hard-codes the moment the generator
+ran, so every install claims its rows were created then; NULLing it is worse,
+because those columns are NOT NULL and `INSERT OR IGNORE` then drops the row with
+no error. `stampedColumns()` in `migrationLib.mjs` decides this from the schema
+rather than a maintained list — note that SQLite reports
+`DEFAULT (strftime(…))` with the parens stripped, which is how a paren-based
+check misses it.
 
-Going forward, catalog/reference data changes **only** through migrations — never
-by editing the live DB and hoping it ships. Two tools in `server/tools/` scaffold
-the next-numbered file for you:
+## Authoring a migration
 
-**Targeted edit** (toggle a `suppress_` flag, fix one value):
-```
-node server/tools/new-migration.mjs hide-foo-attribute
-# → creates 0003_hide-foo-attribute.sqlite.sql; write the UPDATE/INSERT, restart, commit
-```
-
-**Bulk snapshot** of curated tables (after adding a device type + curating its
-rows in the DB) — dumps the tables as a full `DELETE`+`INSERT` reload with **all
-columns**, so curated columns (`suppress_*`, precision, `system_name`, `_map`
-rows) are preserved:
-```
-node server/tools/dump-and-reload-migration.mjs new-device-types \
-     endpoint_type_dict endpoint_type_cluster_dict
-# → creates 0004_new-device-types.sqlite.sql; restart (no-op on this DB), commit
-```
-Only dump **Bucket-1** tables (product-owned, no user rows). Applying a
-dump-and-reload migration reproduces the dumped contents exactly on every
-deployment; re-applying it on the DB it came from is a no-op. This is the
-brute-force option — for a change to a handful of rows, prefer `diff-migration`
-(surgical) or `new-migration` (hand-written) instead.
-
-## Schema changes (DDL)
-
-Schema changes are migrations too — the everyday case. Scaffold one and write the
-DDL:
+**Schema changes (DDL)** — the everyday case:
 ```
 node server/tools/new-migration.mjs add-node-battery-column
 #   ALTER TABLE node ADD COLUMN battery integer;
 # restart → applied in a transaction, recorded, shipped
 ```
-You may combine DDL + a backfill in one migration (it's atomic). Use
-`new-migration` (never `dump-and-reload-migration`, which is data-only).
+DDL + a backfill may share one migration (it's atomic).
+
+**Targeted data edit** (toggle a `suppress_` flag, fix one value): same tool.
+For surgical row-level deltas use `diff-migration.mjs`.
+
+**Bulk snapshot** of curated Bucket-1 tables, after adding a device type and
+curating its rows:
+```
+node server/tools/dump-and-reload-migration.mjs new-device-types \
+     endpoint_type_dict endpoint_type_cluster_dict
+```
+Full `DELETE`+`INSERT` with all columns, so curated columns (`suppress_*`,
+precision, `system_name`) survive. Brute force — prefer `diff-migration` for a
+handful of rows.
 
 Caveats:
-- **Never edit `0001_baseline`** to reflect a schema change — it's frozen (the
-  checksum guard rejects edits). New schema = a new numbered migration; the
-  baseline stays a point-in-time snapshot and deltas accumulate after it.
+- **Never edit the baseline** to reflect a schema change — it's frozen (the
+  checksum guard rejects edits). New schema = a new numbered migration.
 - **SQLite `ALTER TABLE` is limited** to `ADD COLUMN` / `RENAME COLUMN` /
-  `RENAME TABLE` / `DROP COLUMN`. To change a column type or a constraint, do the
-  table-rebuild dance (create new table → `INSERT … SELECT` → drop old → rename).
-- Keep dialect-specific DDL (`boolean`, `serial`, autoincrement) in `.sqlite.sql`;
-  `--generic` only for genuinely neutral statements.
+  `RENAME TABLE` / `DROP COLUMN`. To change a column type or constraint, do the
+  table-rebuild dance (create new → `INSERT … SELECT` → drop old → rename).
+- Keep dialect-specific DDL in `.sqlite.sql`; `--generic` only for genuinely
+  neutral statements.
+- `new-migration` mints within the **current** epoch and refuses at seq 999.
+  Opening an epoch is `consolidate-migrations`' job, never a side effect of
+  scaffolding.
 
 ## Current migrations
 
 | Version | File | Purpose |
 |---|---|---|
-| 0001 | `0001_baseline.sqlite.sql` | Full schema for a fresh SQLite install. |
-| 0002 | `0002_seed.sqlite.sql`     | Shipped product catalog (Bucket 1) + system defaults (Bucket 3). |
+| v2.1 | `2001_baseline.sqlite.sql` | Full schema for a fresh SQLite install (56 tables). |
+| v2.2 | `2002_seed.sqlite.sql` | Shipped catalog + system defaults (21 tables, 8,623 rows). |
+| v2.3 | `2003_capture-curated-catalog.sqlite.sql` | 19 curated catalog rows edited on live and never migrated. |
+| v2.4 | `2004_capture-curated-authz.sql` | `curve.*` capability re-pointed to `routine.run` on live, never migrated. |
 
-### Squash history
+⚠ v2.3/v2.4 are the standing lesson: a consolidation reproduces **the stream**,
+so anything curated directly in the live database and never written as a
+migration does not survive it. Run `diff-migration.mjs --check` against a
+freshly-built install *before* consolidating, not after.
 
-These two files replace an earlier 33-migration stream (old `0001`–`0033`),
-squashed once the alpha schema settled. That stream had stopped being honest: a
-fresh install built a months-old schema and then mutated it 31 times — dropping
-a whole table (`endpoint`) and a dozen columns along the way. Both files here
-were regenerated **from the live database**, which is the source of truth for
-schema and curated catalog data, and verified by applying them to an empty
-scratch DB and diffing schema + seed contents against live.
+### Epoch history
 
-The old migrations remain in git history. Existing boxes were carried across by
-Migrator's adopt-at-head path (empty `schema_migrations` + an existing `node`
-table ⇒ stamp the new stream as applied without executing it).
+- **Epoch 1** — `0001`–`0033`. Began as a hand-built stream, itself squashed once
+  from an earlier 33-file stream (commit `bb78f9c`) by a manual, scripted
+  procedure. Closed at v1.33.
+- **Epoch 2** — opened by `consolidate-migrations.mjs`, the first consolidation
+  the runner performs rather than a human. Existing box adopted at head, no SQL
+  executed, data verified untouched.
+
+Both squashes fixed the same rot: a fresh install building a months-old schema
+and then mutating it dozens of times to catch up. Epoch 1 ended with the stream
+creating 62 tables and then dropping 6 of them; the epoch-2 baseline just builds
+the 56 that survive.
 
 ## ⚠️ Dict table customization
 
-Dict tables (`*_dict`, `*_map`) are product-owned lookup data. The `dump-and-reload-migration` tool snapshots them with full `DELETE`+`INSERT`, which will **overwrite any local customizations** on upgrade. 
+Dict tables (`*_dict`, `*_map`) are product-owned lookup data. The
+`dump-and-reload-migration` tool snapshots them with full `DELETE`+`INSERT`,
+which will **overwrite any local customizations** on upgrade.
 
-If you (or downstream users) want to customize dict tables, do NOT edit them directly—instead:
-- Create parallel override/extension tables
-- Load product defaults, then merge in your local customizations at runtime
-- Keep your changes in a separate, user-owned layer
-
-This pattern lets users upgrade without losing their customizations. TBD: implement this layer.
+If you (or downstream users) want to customize dict tables, do NOT edit them
+directly — instead create parallel override/extension tables, load product
+defaults and merge local customizations at runtime, keeping changes in a
+separate user-owned layer. TBD: implement this layer.
 
 ## Known gaps
 
 ### PostgreSQL is not supported during alpha
 
-The whole stream ships **SQLite only**, and that is a deliberate alpha decision,
-not an oversight. Every initial install is SQLite; anyone wanting a different
-backend gets a migration path later, once that path has been simplified.
+The whole stream ships **SQLite only** — a deliberate alpha decision. Every
+initial install is SQLite; anyone wanting a different backend gets a migration
+path later.
 
 A fresh PostgreSQL install does **not** work today: the runner finds no
-`postgres` or generic variant for `0001`/`0002`, logs a DEBUG skip for each, and
-leaves an empty database. If PG support is revived, the squash made it cheap —
-it now needs one translated `0001_baseline.postgres.sql`, not a 33-file
-dialect-parallel stream.
-
-### `retention_policy` ships empty — FIXED in `0003`
-
-`Maintenance.js` purges log tables according to `retention_policy` rows, but
-`0001`/`0002` never seeded them — the defaults on existing boxes came from a
-hand-run `add_retention_policy.sql` in the pre-migration era that never made it
-into the stream. A fresh install therefore started with an empty
-`retention_policy`, so `Maintenance._runSweep()` early-returned on zero rules and
-`system_log`, `event_log`, `notification_log`, and `telemetry` grew without bound.
-
-This predated the squash and was deliberately **not** fixed there (a squash
-reproduces shipped behaviour, not change it). It is now closed by
-`0003_seed_retention_policy.sqlite.sql`, a Bucket-3 addition that seeds the five
-default policy rows with `INSERT OR IGNORE` (a no-op on boxes that already carry
-them).
-
+`postgres` or generic variant for the baseline, logs a DEBUG skip, and leaves an
+empty database. Consolidation keeps reviving PG cheap — it needs one translated
+`<N>001_baseline.postgres.sql` per epoch, not a dialect-parallel stream.

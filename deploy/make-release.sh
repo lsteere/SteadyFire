@@ -79,11 +79,20 @@ find "$STAGE/client" -mindepth 1 -maxdepth 1 \
 rm -rf "$STAGE/package.json" "$STAGE/package-lock.json"
 
 # --- Manifest check: refuse to ship a broken artifact ------------------------
-for f in server/Server.js server/package.json server/data/migrations/0001_baseline.sqlite.sql \
+for f in server/Server.js server/package.json \
          shared/Shared.js client/dist/index.html config.example.json \
          deploy/install.sh deploy/update.sh deploy/_lib.sh deploy/Preflight.js \
          deploy/systemd/rapidfyer-server.service.template; do
     [ -e "$STAGE/$f" ] || fail "Manifest check failed: $f missing from release."
+done
+
+# The schema baseline and seed are numbered by epoch and get renumbered at every
+# consolidation (see server/data/migrations/README.md), so match the shape rather
+# than a filename that is designed to move. Without these a fresh install comes
+# up with an empty database.
+for kind in baseline seed; do
+    compgen -G "$STAGE/server/data/migrations/*_$kind.sqlite.sql" >/dev/null \
+        || fail "Manifest check failed: no schema $kind in server/data/migrations/."
 done
 
 # YoLink device definitions are a DIRECTORY of per-type files, so a name check

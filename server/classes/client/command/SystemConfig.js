@@ -94,7 +94,7 @@ export function systemConfigHandlers(app) {
                                               app.Matter?.sudoCommands?.() ?? []),
                 app_latest_version,
                 app_update_available: isNewerVersion(app.version, app_latest_version),
-                schema_version:   app.Migrator?.schemaVersion ?? null,
+                schema_version:   app.Migrator?.schemaVersionLabel ?? null,
                 matterjs_server_version,
                 // The version THIS RapidFyer release is pegged to (tested against);
                 // the update target and the basis for the "update available" prompt.

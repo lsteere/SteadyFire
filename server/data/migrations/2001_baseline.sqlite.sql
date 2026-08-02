@@ -1,14 +1,23 @@
--- 0001_baseline.sqlite.sql
--- Full schema baseline for a fresh SQLite install.
--- Generated from the live database (the source of truth) on 2026-07-18T06:46:35.565Z.
--- Squashes the previous 0001-0033 incremental stream into an honest snapshot.
--- The schema_migrations ledger is owned by Migrator.js and is NOT defined here.
+-- 2001_baseline.sqlite.sql
+-- Full schema for a fresh SQLite install.
+--
+-- Schema v2.1. Generated 2026-08-02T22:22:27.999Z by
+-- server/tools/consolidate-migrations.mjs from the v1.33 migration
+-- stream — NOT from any live database, so it carries no user data.
+--
+-- @supersedes 33
+--
+-- The line above is read by Migrator: a database already at or past
+-- v1.33 records this file without executing it. A database short of
+-- v1.33 is refused, and told to install the last epoch-1 release first.
+-- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
 
-PRAGMA foreign_keys = OFF;
+-- 56 table(s), 21 index(s).
+-- The schema_migrations ledger is owned by Migrator.js and is NOT defined here.
 
 
 -- ========================================================================
--- TABLES (62)
+-- TABLES
 -- ========================================================================
 
 CREATE TABLE action (
@@ -16,23 +25,21 @@ CREATE TABLE action (
     action_cid text NOT NULL,
     on_event text DEFAULT '' NOT NULL,
     execution_order integer NOT NULL,
-    enabled integer DEFAULT 1 NOT NULL,
+    enabled integer DEFAULT 1 NOT NULL, params text,
     CONSTRAINT action_pkey PRIMARY KEY (owner_cid, action_cid, on_event)
 );
-
 CREATE TABLE alert_ (
     alert_id text NOT NULL,
     name text NOT NULL,
     description text,
     priority text DEFAULT 'normal' NOT NULL,
     is_emergency integer DEFAULT 0 NOT NULL,
-    is_active integer DEFAULT 1 NOT NULL,
+    enabled integer DEFAULT 1 NOT NULL,
     created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) NOT NULL,
     message_template text, system_key text,
     CONSTRAINT alert__name_key UNIQUE (name),
     CONSTRAINT alert__pkey PRIMARY KEY (alert_id)
 );
-
 CREATE TABLE alert_action (
     action_id text NOT NULL,
     alert_id text NOT NULL,
@@ -42,7 +49,7 @@ CREATE TABLE alert_action (
     sound_type text,
     sound_id text,
     volume integer,
-    is_active integer DEFAULT 1 NOT NULL,
+    enabled integer DEFAULT 1 NOT NULL,
     target_role text,
     audio_device_id text,
     subject_template text,
@@ -51,7 +58,6 @@ CREATE TABLE alert_action (
     CONSTRAINT alert_action_sound_id_fkey FOREIGN KEY (sound_id) REFERENCES sound_library(sound_id) ON DELETE SET NULL,
     CONSTRAINT alert_action_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE SET NULL
 );
-
 CREATE TABLE attribute_dict (
     protocol text NOT NULL,
     cluster_id integer NOT NULL,
@@ -77,7 +83,6 @@ CREATE TABLE attribute_dict (
     CONSTRAINT attribute_dict_value_category_check CHECK ((value_category IN ('mapped', 'numeric', 'string', 'custom', 'ignore', 'complex'))),
     CONSTRAINT attribute_dict_pkey PRIMARY KEY (protocol, cluster_id, attribute_id)
 );
-
 CREATE TABLE cluster_bit_dict (
     protocol text DEFAULT 'Matter' NOT NULL,
     cluster_id integer NOT NULL,
@@ -88,7 +93,6 @@ CREATE TABLE cluster_bit_dict (
     is_provisional integer DEFAULT 0 NOT NULL,
     CONSTRAINT cluster_feature_dict_pkey PRIMARY KEY (protocol, cluster_id, bit_position)
 );
-
 CREATE TABLE cluster_command_arg_dict (
     protocol text DEFAULT 'Matter' NOT NULL,
     cluster_id integer NOT NULL,
@@ -103,7 +107,6 @@ CREATE TABLE cluster_command_arg_dict (
     notes text,
     CONSTRAINT cluster_command_arg_dict_pkey PRIMARY KEY (protocol, cluster_id, command_id, argument_id)
 );
-
 CREATE TABLE cluster_dict (
     protocol text NOT NULL,
     cluster_id integer NOT NULL,
@@ -116,7 +119,6 @@ CREATE TABLE cluster_dict (
     is_utility INTEGER DEFAULT 0 NOT NULL, is_common INTEGER NOT NULL DEFAULT 0,
     CONSTRAINT cluster_dict_pkey PRIMARY KEY (protocol, cluster_id)
 );
-
 CREATE TABLE cluster_event_dict (
     protocol text DEFAULT 'Matter' NOT NULL,
     cluster_id integer NOT NULL,
@@ -128,7 +130,6 @@ CREATE TABLE cluster_event_dict (
     description text,
     CONSTRAINT cluster_event_dict_pkey PRIMARY KEY (protocol, cluster_id, event_id)
 );
-
 CREATE TABLE cluster_event_field_dict (
     protocol text DEFAULT 'Matter' NOT NULL,
     cluster_id integer NOT NULL,
@@ -143,20 +144,17 @@ CREATE TABLE cluster_event_field_dict (
     notes text,
     CONSTRAINT cluster_event_field_dict_pkey PRIMARY KEY (protocol, cluster_id, event_id, field_id)
 );
-
 CREATE TABLE cluster_group (
     cluster_group_cid text NOT NULL,
     name text,
     CONSTRAINT cluster_group_pkey PRIMARY KEY (cluster_group_cid)
 );
-
 CREATE TABLE cluster_group_member (
     cluster_group_cid text NOT NULL,
     cluster_cid text NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
     CONSTRAINT cluster_group_member_pkey PRIMARY KEY (cluster_group_cid, cluster_cid)
 );
-
 CREATE TABLE cluster_type_def_dict (
     protocol text DEFAULT 'Matter' NOT NULL,
     cluster_id integer NOT NULL,
@@ -166,7 +164,6 @@ CREATE TABLE cluster_type_def_dict (
     CONSTRAINT cluster_type_dict_kind_check CHECK ((type_kind IN ('enum', 'bitmap', 'struct'))),
     CONSTRAINT cluster_type_dict_pkey PRIMARY KEY (protocol, cluster_id, type)
 );
-
 CREATE TABLE cluster_type_value_dict (
     protocol text DEFAULT 'Matter' NOT NULL,
     cluster_id integer NOT NULL,
@@ -180,7 +177,6 @@ CREATE TABLE cluster_type_value_dict (
     notes text,
     CONSTRAINT cluster_type_item_dict_pkey PRIMARY KEY (protocol, cluster_id, type, item_id)
 );
-
 CREATE TABLE device (
     device_cid text,
     node_cid text,
@@ -189,7 +185,6 @@ CREATE TABLE device (
     is_bridge integer,
     serial_number text
 , name text);
-
 CREATE TABLE device_service (
     device_cid text,
     endpoint_cid text,
@@ -197,7 +192,6 @@ CREATE TABLE device_service (
     name text, service_image text, endpoint_type_id integer, endpoint_type_revision integer,
     CONSTRAINT device_service_device_cid_endpoint_cid_key UNIQUE (device_cid, endpoint_cid)
 );
-
 CREATE TABLE endpoint_type_cluster_dict (
     protocol text NOT NULL,
     endpoint_type_id integer NOT NULL,
@@ -206,7 +200,6 @@ CREATE TABLE endpoint_type_cluster_dict (
     is_server integer DEFAULT 1 NOT NULL,
     CONSTRAINT endpoint_type_cluster_dict_pkey PRIMARY KEY (protocol, endpoint_type_id, cluster_id)
 );
-
 CREATE TABLE endpoint_type_dict (
     protocol text NOT NULL,
     endpoint_type_id integer NOT NULL,
@@ -217,7 +210,6 @@ CREATE TABLE endpoint_type_dict (
     primary_cluster_id integer, service_image text, icon_always_hot INTEGER NOT NULL DEFAULT 0, primary_attribute_id  INTEGER NOT NULL DEFAULT 0, identity_attribute_id INTEGER NOT NULL DEFAULT 0,
     CONSTRAINT endpoint_type_dict_pkey PRIMARY KEY (protocol, endpoint_type_id)
 );
-
 CREATE TABLE event_log (
     event_id text NOT NULL,
     parent_event_id text,
@@ -233,7 +225,6 @@ CREATE TABLE event_log (
     initiated_by text DEFAULT 'device' NOT NULL,
     CONSTRAINT event_log_pkey PRIMARY KEY (event_id)
 );
-
 CREATE TABLE fabric (
     fabric_cid text NOT NULL,
     protocol text NOT NULL,
@@ -242,7 +233,6 @@ CREATE TABLE fabric (
     created_at text,
     CONSTRAINT fabric_pkey PRIMARY KEY (fabric_cid)
 );
-
 CREATE TABLE holiday_custom (
     holiday_id text NOT NULL,
     name text NOT NULL,
@@ -252,7 +242,6 @@ CREATE TABLE holiday_custom (
     created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     CONSTRAINT holiday_custom_pkey PRIMARY KEY (holiday_id)
 );
-
 CREATE TABLE invite_token (
     token_id text NOT NULL,
     user_id text NOT NULL,
@@ -262,7 +251,6 @@ CREATE TABLE invite_token (
     CONSTRAINT invite_token_pkey PRIMARY KEY (token_id),
     CONSTRAINT invite_token_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
 );
-
 CREATE TABLE location (
     location_id text NOT NULL,
     name text NOT NULL,
@@ -270,7 +258,6 @@ CREATE TABLE location (
     created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     CONSTRAINT location_pkey PRIMARY KEY (location_id)
 );
-
 CREATE TABLE mode (
     mode_cid text NOT NULL,
     name text NOT NULL,
@@ -280,7 +267,6 @@ CREATE TABLE mode (
     sort integer, icon TEXT,
     CONSTRAINT mode_pkey PRIMARY KEY (mode_cid)
 );
-
 CREATE TABLE node_quirk (
     protocol text NOT NULL,
     vendor_id text NOT NULL,
@@ -289,7 +275,6 @@ CREATE TABLE node_quirk (
     correct_type_id integer NOT NULL,
     notes text
 );
-
 CREATE TABLE note (
     card_id text NOT NULL,
     owner_user_id text NOT NULL,
@@ -311,7 +296,6 @@ CREATE TABLE note (
     conflict integer DEFAULT 0 NOT NULL,
     CONSTRAINT note_pkey PRIMARY KEY (card_id)
 );
-
 CREATE TABLE note_item (
     item_id text NOT NULL,
     card_id text NOT NULL,
@@ -331,7 +315,6 @@ CREATE TABLE note_item (
     high_priority integer DEFAULT 0 NOT NULL,
     CONSTRAINT note_item_pkey PRIMARY KEY (item_id)
 );
-
 CREATE TABLE note_message (
     message_id text NOT NULL,
     owner_user_id text NOT NULL,
@@ -342,7 +325,6 @@ CREATE TABLE note_message (
     agent_model text,
     CONSTRAINT note_message_pkey PRIMARY KEY (message_id)
 );
-
 CREATE TABLE notification_channel (
     user_id text NOT NULL,
     channel_type text NOT NULL,
@@ -352,7 +334,6 @@ CREATE TABLE notification_channel (
     CONSTRAINT notification_channel_pkey PRIMARY KEY (user_id, channel_type),
     CONSTRAINT notification_channel_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
 );
-
 CREATE TABLE notification_log (
     log_id text NOT NULL,
     user_id text,
@@ -369,7 +350,6 @@ CREATE TABLE notification_log (
     acked_by text, target_cid text,
     CONSTRAINT notification_log_pkey PRIMARY KEY (log_id)
 );
-
 CREATE TABLE notification_pref (
     user_id text NOT NULL,
     event_type text NOT NULL,
@@ -379,7 +359,6 @@ CREATE TABLE notification_pref (
     CONSTRAINT notification_pref_pkey PRIMARY KEY (user_id, event_type, channel_type),
     CONSTRAINT notification_pref_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
 );
-
 CREATE TABLE retention_policy (
     policy_id text NOT NULL,
     log_table text NOT NULL,
@@ -392,16 +371,14 @@ CREATE TABLE retention_policy (
     description text,
     CONSTRAINT retention_policy_pkey PRIMARY KEY (policy_id)
 );
-
 CREATE TABLE routine (
     routine_cid text NOT NULL,
     name text NOT NULL,
     description text,
     enabled integer DEFAULT 1 NOT NULL,
-    created_at text NOT NULL, auto_derived_name        INTEGER NOT NULL DEFAULT 0, auto_derived_description INTEGER NOT NULL DEFAULT 0,
+    created_at text NOT NULL,
     CONSTRAINT routine_pkey PRIMARY KEY (routine_cid)
 );
-
 CREATE TABLE routine_action (
     routine_cid text NOT NULL,
     execution_order integer NOT NULL,
@@ -410,26 +387,24 @@ CREATE TABLE routine_action (
     command text,
     params text,
     delay_ms integer,
-    is_broken integer DEFAULT 0 NOT NULL,
-    broken_cid text,
+    is_dangling integer DEFAULT 0 NOT NULL,
+    dangling_cid text,
     target_routine_cid text,
     on_error text DEFAULT 'continue' NOT NULL,
     enabled integer DEFAULT 1,
     created_at text,
     CONSTRAINT routine_action_pkey PRIMARY KEY (routine_cid, execution_order)
 );
-
-CREATE TABLE schedule (
-    schedule_cid text NOT NULL,
+CREATE TABLE "schedule_allow" (
+    schedule_allow_cid text NOT NULL,
     name text NOT NULL,
     description text,
     created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    CONSTRAINT schedule_pkey PRIMARY KEY (schedule_cid)
+    CONSTRAINT schedule_pkey PRIMARY KEY (schedule_allow_cid)
 );
-
-CREATE TABLE schedule_segment (
+CREATE TABLE "schedule_allow_segment" (
     segment_id text NOT NULL,
-    schedule_cid text NOT NULL,
+    schedule_allow_cid text NOT NULL,
     recurrence text NOT NULL,
     start_spec text,
     end_spec text,
@@ -437,7 +412,6 @@ CREATE TABLE schedule_segment (
     created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     CONSTRAINT schedule_segment_pkey PRIMARY KEY (segment_id)
 );
-
 CREATE TABLE session_token (
     token_id text NOT NULL,
     user_id text NOT NULL,
@@ -446,7 +420,6 @@ CREATE TABLE session_token (
     CONSTRAINT session_token_pkey PRIMARY KEY (token_id),
     CONSTRAINT session_token_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
 );
-
 CREATE TABLE sound_library (
     sound_id text NOT NULL,
     name text NOT NULL,
@@ -458,7 +431,6 @@ CREATE TABLE sound_library (
     CONSTRAINT sound_library_name_key UNIQUE (name),
     CONSTRAINT sound_library_pkey PRIMARY KEY (sound_id)
 );
-
 CREATE TABLE system_log (
     "timestamp" text,
     level text,
@@ -466,13 +438,11 @@ CREATE TABLE system_log (
     message text,
     data text
 );
-
 CREATE TABLE telemetry (
     target_cid text NOT NULL,
     value real NOT NULL,
     recorded_at text NOT NULL
 );
-
 CREATE TABLE telemetry_rollup (
     target_cid text NOT NULL,
     granularity text NOT NULL,
@@ -483,7 +453,6 @@ CREATE TABLE telemetry_rollup (
     sample_count integer NOT NULL,
     CONSTRAINT telemetry_rollup_pkey PRIMARY KEY (target_cid, granularity, bucket)
 );
-
 CREATE TABLE timer (
     timer_cid text NOT NULL,
     timer_type text NOT NULL,
@@ -499,7 +468,6 @@ CREATE TABLE timer (
     CONSTRAINT timer_type_check CHECK ((timer_type IN ('adhoc', 'override'))),
     CONSTRAINT timer_pkey PRIMARY KEY (timer_cid)
 );
-
 CREATE TABLE user_account (
     user_id text NOT NULL,
     email text,
@@ -513,7 +481,6 @@ CREATE TABLE user_account (
     CONSTRAINT user_account_email_key UNIQUE (email),
     CONSTRAINT user_account_pkey PRIMARY KEY (user_id)
 );
-
 CREATE TABLE user_favorites (
     user_id text NOT NULL,
     cid text NOT NULL,
@@ -522,7 +489,6 @@ CREATE TABLE user_favorites (
     CONSTRAINT user_favorites_pkey PRIMARY KEY (user_id, cid),
     CONSTRAINT user_favorites_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
 );
-
 CREATE TABLE service_settings (
     endpoint_cid            text PRIMARY KEY,
     user_override_seconds   integer,
@@ -532,7 +498,6 @@ CREATE TABLE service_settings (
     override_held_state     text,
     override_held_since     text,
     level_curve_cid text, state_verification INTEGER NOT NULL DEFAULT 0);
-
 CREATE TABLE curve (
     curve_cid  text PRIMARY KEY,
     name       text NOT NULL,
@@ -541,20 +506,17 @@ CREATE TABLE curve (
     created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     updated_at text
 );
-
 CREATE TABLE kit (
     kit_cid text NOT NULL,
     name text,
     CONSTRAINT kit_pkey PRIMARY KEY (kit_cid)
 );
-
 CREATE TABLE kit_member (
     kit_cid text NOT NULL,
     endpoint_cid text NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
     CONSTRAINT kit_member_pkey PRIMARY KEY (kit_cid, endpoint_cid)
 );
-
 CREATE TABLE "node" (
     node_cid text NOT NULL,
     date_commissioned text,
@@ -566,10 +528,9 @@ CREATE TABLE "node" (
     node_id text,
     vendor_id text,
     product_id text,
-    offline_tier text DEFAULT 'non_critical' NOT NULL, last_wifi_rssi integer,
+    importance text DEFAULT 'non_critical' NOT NULL, last_wifi_rssi integer, offline_acked_since text, commission_acked_at text, enabled integer NOT NULL DEFAULT 1,
     CONSTRAINT node_pkey PRIMARY KEY (node_cid)
 );
-
 CREATE TABLE "cluster_adapter_dict" (
 	"protocol"	text NOT NULL,
 	"cluster_id"	integer NOT NULL,
@@ -581,7 +542,6 @@ CREATE TABLE "cluster_adapter_dict" (
 	"hot_value"	integer DEFAULT 0,
 	CONSTRAINT "cluster_adapter_dict_pkey" PRIMARY KEY("protocol","cluster_id","attribute_id","inbound_value","endpoint_type_id")
 );
-
 CREATE TABLE "cluster_command_dict" (
     protocol text DEFAULT 'Matter' NOT NULL,
     cluster_id integer NOT NULL,
@@ -600,104 +560,39 @@ CREATE TABLE "cluster_command_dict" (
     CONSTRAINT cluster_command_dict_result_type_check CHECK ((result_type IN ('static', 'inverted', 'from_param', 'any'))),
     CONSTRAINT cluster_command_dict_pkey PRIMARY KEY (protocol, cluster_id, command_id)
 );
-
-CREATE TABLE yolink_type_dict (
-    yolink_type text NOT NULL,
-    system_name text,
-    description text,
-    CONSTRAINT yolink_type_dict_pkey PRIMARY KEY (yolink_type)
-);
-
-CREATE TABLE yolink_attribute_dict (
-    yolink_type text NOT NULL,
-    field text NOT NULL,
-    data_type text,                       -- normalized: bool|int|float|string|date|array|object
-    is_required integer DEFAULT 0 NOT NULL,
-    enum_values text,                     -- JSON array of tokens, or NULL
-    description text,
-    CONSTRAINT yolink_attribute_dict_pkey PRIMARY KEY (yolink_type, field)
-);
-
-CREATE TABLE yolink_function_dict (
-    yolink_type text NOT NULL,
-    method text NOT NULL,
-    param_name text DEFAULT '' NOT NULL,
-    param_type text,
-    is_required integer DEFAULT 0 NOT NULL,
-    description text,
-    CONSTRAINT yolink_function_dict_pkey PRIMARY KEY (yolink_type, method, param_name)
-);
-
-CREATE TABLE yolink_attribute_map (
-    yolink_type text NOT NULL,
-    endpoint_id integer NOT NULL,
-    source_field text NOT NULL,
-    cluster_id integer NOT NULL,
-    attribute_id integer NOT NULL,
-    transform text NOT NULL,
-    transform_arg text,
-    CONSTRAINT yolink_attribute_map_pkey PRIMARY KEY (yolink_type, endpoint_id, cluster_id, attribute_id)
-);
-
-CREATE TABLE yolink_command_map (
-    yolink_type text NOT NULL,
-    cluster_id integer NOT NULL,
-    command_name text NOT NULL,
-    method text NOT NULL,
-    params_template text,                 -- static JSON params, or NULL when computed
-    param_transform text,                 -- names a param-builder in YoLink._PARAM_BUILDERS
-                                          -- (e.g. 'level_params' for MoveToLevel); overrides params_template
-    echo text,                            -- optimistic result JSON for state-less devices (garage)
-    CONSTRAINT yolink_command_map_pkey PRIMARY KEY (yolink_type, cluster_id, command_name)
-);
-
-CREATE TABLE "yolink_endpoint_map" (
-	"yolink_type"	text NOT NULL,
-	"endpoint_id"	integer NOT NULL,
-	"endpoint_type_id"	integer NOT NULL,
-	CONSTRAINT "yolink_endpoint_map_pkey" PRIMARY KEY("yolink_type","endpoint_id")
-);
-
 CREATE TABLE authz_role (
     role_name     text PRIMARY KEY,
     extends_role  text,
     is_assignable integer DEFAULT 1 NOT NULL,
     tier    integer DEFAULT 0 NOT NULL
 );
-
 CREATE TABLE authz_role_grant (
     role_name  text NOT NULL,
     capability text NOT NULL,
     PRIMARY KEY (role_name, capability)
 );
-
 CREATE TABLE authz_command (
     command    text PRIMARY KEY,
     capability text NOT NULL
 );
-
 CREATE TABLE watch (
     watch_cid text NOT NULL,
     name text,
     enabled integer,
     created_at text,
-    is_broken integer DEFAULT 0 NOT NULL,
-    broken_cid text,
+    is_dangling integer DEFAULT 0 NOT NULL,
+    dangling_cid text,
     description text,
     source_logic text DEFAULT 'or' NOT NULL,
-    auto_derived_name        INTEGER NOT NULL DEFAULT 0,
-    auto_derived_description INTEGER NOT NULL DEFAULT 0,
     CONSTRAINT watch_pk PRIMARY KEY (watch_cid)
 );
-
 CREATE TABLE watch_mod (
     watch_cid text NOT NULL,
     modifier text NOT NULL,
-    value text NOT NULL,
-    created_at text,
-    CONSTRAINT watch_mod_pkey PRIMARY KEY (watch_cid, modifier, value)
+    ref_cid text NOT NULL,
+    created_at text, enabled integer NOT NULL DEFAULT 1,
+    CONSTRAINT watch_mod_pkey PRIMARY KEY (watch_cid, modifier, ref_cid)
 );
-
 CREATE TABLE watch_source (
     watch_cid text NOT NULL,
     target_cid text,
@@ -717,52 +612,29 @@ CREATE TABLE watch_source (
     CONSTRAINT watch_source_pk PRIMARY KEY (source_cid)
 );
 
-
 -- ========================================================================
--- INDEXES (21)
+-- INDEXS
 -- ========================================================================
 
 CREATE INDEX idx_action_owner ON action (owner_cid, on_event, execution_order);
-
 CREATE INDEX idx_event_log_target_time ON event_log (target_cid, "timestamp" DESC);
-
 CREATE INDEX idx_event_log_timestamp ON event_log ("timestamp");
-
 CREATE INDEX idx_invite_token_user ON invite_token (user_id);
-
 CREATE INDEX idx_note_archived ON note (archived, archived_at);
-
 CREATE INDEX idx_note_flagged ON note (flagged);
-
 CREATE INDEX idx_note_item_archived ON note_item (archived, archived_at);
-
 CREATE INDEX idx_note_item_card ON note_item (card_id);
-
 CREATE INDEX idx_note_message_owner ON note_message (owner_user_id, created_at);
-
 CREATE INDEX idx_note_owner ON note (owner_user_id);
-
 CREATE INDEX idx_notification_log_inbox ON notification_log (channel_type, acked_at);
-
 CREATE INDEX idx_notification_log_sent_at ON notification_log (sent_at);
-
-CREATE INDEX idx_schedule_segment_cid ON schedule_segment (schedule_cid);
-
 CREATE INDEX idx_system_log_timestamp ON system_log ("timestamp");
-
 CREATE INDEX idx_telemetry_recorded_at ON telemetry (recorded_at);
-
 CREATE INDEX idx_telemetry_rollup_bucket ON telemetry_rollup (bucket);
-
 CREATE INDEX idx_telemetry_target_time ON telemetry (target_cid, recorded_at);
-
 CREATE UNIQUE INDEX timer_one_active_adhoc_per_target ON timer (target_cid) WHERE ((timer_type = 'adhoc') AND (status = 'active'));
-
 CREATE UNIQUE INDEX timer_one_active_override_per_target ON timer (target_cid) WHERE ((timer_type = 'override') AND (status = 'active'));
-
 CREATE UNIQUE INDEX alert__system_key_key ON alert_(system_key);
-
 CREATE INDEX idx_watch_source_watch ON watch_source (watch_cid);
-
-
-PRAGMA foreign_keys = ON;
+CREATE INDEX idx_schedule_allow_segment_cid
+    ON schedule_allow_segment (schedule_allow_cid);
