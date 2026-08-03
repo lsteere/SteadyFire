@@ -157,6 +157,18 @@ export class Authz {
         return this._assignable;
     }
 
+    // Which of those an actor at `actor_role` is allowed to hand out: their own
+    // tier and below, never above. Holding `user.admin` used to mean "may assign
+    // any role", so an admin could promote themselves to dev and the ladder
+    // enforced nothing.
+    //
+    // ★ ONE RULE, THREE CALLERS — the picker the client renders, the guard on
+    // USER_UPDATE_ROLE, and the guard on USER_CREATE all read this. A picker
+    // offering a role the guard then refuses is a bug report waiting to happen.
+    grantableRoles(actor_role) {
+        return this._assignable.filter(role => this.roleAtLeast(actor_role, role));
+    }
+
     // Every command the policy lists. Used by Commands.auditPolicy() to detect
     // policy that has drifted out of step with the registered handlers.
     policyCommands() {

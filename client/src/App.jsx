@@ -226,6 +226,11 @@ export default function App() {
     // identity instantly and the app works offline before the WS can re-auth.
     const [user,       setUser]       = useState(() => readCache('user', null));
     const [needsLogin, setNeedsLogin] = useState(false);
+    // Is an AI agent actually connected to this box (an 'ai' account holding a
+    // live session token)? Gates the whole AI surface on the Notes page. Not
+    // cached and defaults FALSE: showing a chat window that turns out to point
+    // at nothing is worse than showing it one round-trip late.
+    const [aiAgent,    setAiAgent]    = useState(false);
     const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
     const [setupUserId,        setSetupUserId]         = useState(null);
     const [inviteToken,        setInviteToken]         = useState(null);
@@ -817,6 +822,7 @@ export default function App() {
         send(COMMANDS.USER_AUTH)
             .then(result => {
                 setUser(result.user);
+                setAiAgent(!!result.ai_agent);
                 setTheme(result.user.settings.theme);
                 localStorage.setItem('theme', result.user.settings.theme);
                 loadAuthenticatedData(result.user);
@@ -867,9 +873,13 @@ export default function App() {
 
     // ---- Login -------------------------------------------------------------
 
-    function handleLogin(loggedInUser, token) {
+    function handleLogin(loggedInUser, token, aiAgent) {
         setToken(token);
         setUser(loggedInUser);
+        // USER_AUTH only runs on socket connect, and logging in doesn't reconnect
+        // — so the login response has to carry this or the AI surface stays
+        // hidden until the next reload.
+        setAiAgent(!!aiAgent);
         setNeedsLogin(false);
         setTheme(loggedInUser.settings.theme);
         localStorage.setItem('theme', loggedInUser.settings.theme);
@@ -1677,7 +1687,7 @@ export default function App() {
                 );
 
             case 'notes':
-                return <NotesPage open send={send} connected={connected} user={user} onClose={popPage} showToast={showToast} />;
+                return <NotesPage open send={send} connected={connected} user={user} aiAgent={aiAgent} onClose={popPage} showToast={showToast} />;
 
             case 'server_config':
                 return (

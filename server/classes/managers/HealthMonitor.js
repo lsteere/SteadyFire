@@ -25,6 +25,8 @@
 //                    keeping the Thread-specific detail inside Matter.js.
 //   yolink         — YoLink cloud MQTT link (adapter isConnected; not_configured
 //                    when the adapter isn't enabled).
+//   email          — SMTP delivery. not_configured until credentials exist,
+//                    which on a fresh install is the normal, correct state.
 //
 // Only `alerting` subsystems announce transitions (via Notification
 // .fireSubsystem, severity-gated). The rest are status-only: they surface in
@@ -78,6 +80,7 @@ export class HealthMonitor {
         { key: 'matter',        alerting: true  },
         { key: 'border_router', alerting: true  },
         { key: 'yolink',        alerting: true  },
+        { key: 'email',         alerting: false },
     ];
 
 
@@ -182,6 +185,8 @@ export class HealthMonitor {
                 return (await this.App.Matter?.isBorderRouterReachable?.()) ?? null;
             case 'bluetooth':
                 return await this._isBluetoothReady();
+            case 'email':
+                return this._isEmailReady();
             case 'network':
                 return await this._isNetworkReachable();
             case 'database':
@@ -420,6 +425,24 @@ export class HealthMonitor {
         if (/Powered:\s*yes/i.test(stdout)) return { tooling: true, powered: true };
         if (/Powered:\s*no/i.test(stdout))  return { tooling: true, powered: false };
         return { tooling: true, powered: null };   // no default controller
+    }
+
+    // Email delivery. A new user had no way to tell whether email was working,
+    // broken, or simply never set up — the monitor did not carry it at all, and
+    // the only evidence was ERROR lines in a log they had no reason to read.
+    //
+    // ★ NOT CONFIGURED IS NOT DOWN. Email is optional; an install with no SMTP
+    // credentials is complete, not broken, and reports the same grey `–` as a
+    // box with no YoLink account. Only a server that HAS credentials and is
+    // being refused with them is red.
+    //
+    // No probe of its own: the answer comes from the one verify done at startup
+    // plus every real send since. See Notification.emailHealthy() for why a
+    // per-poll SMTP round-trip is the wrong price for this answer.
+    _isEmailReady() {
+        const N = this.App.Notification;
+        if (!N || N.channelUnavailable('email')) return null;
+        return N.emailHealthy();
     }
 
     // ⚠ ALSO USED TO BE A LIE, for the same reason: `isConnected()` on the

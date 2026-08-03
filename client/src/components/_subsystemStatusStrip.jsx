@@ -73,7 +73,7 @@ import { useT }     from '../context/I18nContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon,
-    BluetoothIcon, DatabaseIcon, NetworkIcon,
+    BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon,
     ICON_SIZE_LG,
 } from '../utils/Icons.jsx';
 
@@ -117,6 +117,7 @@ function SubsystemIcon({ subKey, detail }) {
         case 'matter':        return <ProtoBadge protocol="Matter" size={ICON_PX} />;
         case 'border_router': return <ThreadBadge isThread size={ICON_PX} />;
         case 'yolink':        return <ProtoBadge protocol="YoLink" size={ICON_PX} />;
+        case 'email':         return <MailIcon     size={ICON_PX} />;
         default:              return null;
     }
 }
@@ -201,6 +202,7 @@ export default function SubsystemStatusStrip({
         matter:        { name: 'Matter',                     link: true },
         border_router: { name: t('serverconfig.sub_thread'), link: true },
         yolink:        { name: 'YoLink',                     link: true },
+        email:         { name: t('serverconfig.sub_email')              },
     };
 
     // Network names the medium it actually measured, and its strength on WiFi,

@@ -173,6 +173,7 @@ const _FILE_MAP = {
     Bluetooth:           'bluetooth',
     Database:            'database',
     Network:             'network',
+    Mail:                'mail',
     NodeHardwareOutline: 'node-hardware-outline',
     Save:                'save',
     SliderVertical:      'git-commit-vertical',
@@ -247,6 +248,7 @@ export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...pr
 export const BluetoothIcon        = (props) => <Glyph d={_d('Bluetooth')} {...props} />;
 export const DatabaseIcon         = (props) => <Glyph d={_d('Database')} {...props} />;
 export const NetworkIcon          = (props) => <Glyph d={_d('Network')} {...props} />;
+export const MailIcon             = (props) => <Glyph d={_d('Mail')} {...props} />;
 export const UserAdminIcon        = (props) => <Glyph d={_d('Users')} {...props} />;
 export const UserActionIcon       = (props) => <Glyph d={_d('User')} {...props} />;
 export const AccountIcon          = (props) => <Glyph d={_d('User')} {...props} />;

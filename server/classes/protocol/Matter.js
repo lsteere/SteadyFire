@@ -1638,24 +1638,41 @@ export class Matter extends ProtocolAdapter {
 
     /**
      * Thread border-router reachability, via the OTBR systemd service state.
-     * The server runs unprivileged, so `ot-ctl` isn't available; `systemctl
-     * is-active` works without sudo and reflects the failure we care about
-     * (radio unplug → otbr-agent can't run).
+     * The server runs unprivileged, so `ot-ctl` isn't available; `systemctl`
+     * works without sudo and reflects the failure we care about (radio unplug →
+     * otbr-agent can't run).
+     *
+     * ⚠ ASK LoadState FIRST, NOT `is-active`. A unit that was never installed
+     * and a unit that is installed-but-stopped BOTH answer `is-active` with
+     * "inactive" — so a fresh install, where OTBR is a documented-manual step,
+     * reported the border router DOWN and fired an outage notification for a
+     * Thread radio the user had deliberately not set up. Not installed is not a
+     * fault; it is the same "does not apply here" every other subsystem uses.
+     *
+     * LoadState separates them for free, in the same call that reads the state.
      *
      * @returns {Promise<boolean|null>} true = reachable, false = down,
-     *   null = indeterminate (systemctl/unit absent, e.g. a non-Pi dev box) so
-     *   the health monitor can skip it rather than false-alarm.
+     *   null = not applicable (no systemctl, or OTBR was never installed) so the
+     *   health monitor reports not_configured and never alerts.
      */
     async isBorderRouterReachable() {
+        let load, active;
         try {
-            const { stdout } = await execAsync(`systemctl is-active ${Matter.OTBR_SERVICE}`);
-            return stdout.trim() === 'active';
-        } catch (err) {
-            // `is-active` exits non-zero when not active; the state is on stdout.
-            const state = (err.stdout || '').trim();
-            if (state === '' || state === 'unknown') return null;
-            return false;   // inactive | failed | activating | deactivating → down
+            const { stdout } = await execAsync(
+                `systemctl show ${Matter.OTBR_SERVICE} -p LoadState -p ActiveState`,
+                { timeout: 4000 });
+            load   = stdout.match(/^LoadState=(.*)$/m)?.[1].trim();
+            active = stdout.match(/^ActiveState=(.*)$/m)?.[1].trim();
+        } catch {
+            return null;   // no systemctl at all — a non-systemd host
         }
+
+        // "not-found" = never installed. "masked" = deliberately disabled by an
+        // admin, which is a choice, not an outage.
+        if (!load || load === 'not-found' || load === 'masked') return null;
+        if (!active) return null;
+
+        return active === 'active';   // inactive | failed | activating → down
     }
 
     getFabricId() {

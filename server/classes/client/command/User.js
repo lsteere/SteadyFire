@@ -63,13 +63,18 @@ export function userHandlers(app) {
                         created_at, last_seen_at, last_login_at
                    FROM user_account ORDER BY email`
             );
-            // Assignable roles (authz_role.is_assignable) ride along so the
-            // role picker is policy-driven — never hardcoded in the client.
-            return { users: rows, roles: app.Authz.validRoles() };
+            // Assignable roles ride along so the role picker is policy-driven —
+            // never hardcoded in the client. Narrowed to what THIS caller may
+            // actually grant, so the picker cannot offer a choice the guard on
+            // USER_UPDATE_ROLE will refuse.
+            return { users: rows, roles: app.Authz.grantableRoles(user.role) };
         },
 
         [COMMANDS.USER_AUTH]: async (params, user) => {
-            return { user: app.User.parse(user) };
+            // ai_agent rides alongside the user rather than inside it: it is a
+            // fact about the BOX, not about this person, and burying a system
+            // fact in a user record is how two things start disagreeing.
+            return { user: app.User.parse(user), ai_agent: await app.User.hasActiveAiAgent() };
         },
 
         [COMMANDS.USER_GET]: async (params, user) => {
@@ -101,6 +106,12 @@ export function userHandlers(app) {
             const role = params.role || 'user';
             if (!app.Authz.validRoles().includes(role)) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Invalid role value');
+            }
+            // Creating an account is another way to grant a role — the same
+            // ceiling applies, or the guard on USER_UPDATE_ROLE is just a detour.
+            if (!app.Authz.roleAtLeast(user.role, role)) {
+                throw new CommandError(ERRORS.FORBIDDEN,
+                    'You cannot grant a role above your own');
             }
 
             let new_user;
@@ -148,6 +159,24 @@ export function userHandlers(app) {
             if (!app.Authz.validRoles().includes(params.role)) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Invalid role value');
             }
+
+            // ★ NOBODY GRANTS WHAT THEY DO NOT HOLD. Holding `user.admin` used to
+            // mean you could hand out ANY assignable role, so every admin was one
+            // click from promoting themselves to dev — the role gate was a
+            // suggestion. Tier comparison, never a name check: a future role sits
+            // wherever its tier puts it without this line changing.
+            //
+            // ⚠ Do NOT try to achieve this by clearing authz_role.is_assignable on
+            // dev. `_onLadder` is built from that same flag, so dev would drop off
+            // the tier ladder entirely and roleAtLeast('dev', 'admin') would go
+            // FALSE — stripping every real dev account of every "admin or above"
+            // gate in the system. The flag means "offered in the picker"; this is
+            // the lever for "may be granted".
+            if (!app.Authz.roleAtLeast(user.role, params.role)) {
+                throw new CommandError(ERRORS.FORBIDDEN,
+                    'You cannot grant a role above your own');
+            }
+
             const updated = await app.User.updateRole(params.target_user_id, params.role);
             // Broadcast so the affected user's open sessions update their
             // capabilities/UI live, without needing to log out and back in. The
@@ -235,9 +264,19 @@ export function userHandlers(app) {
                 // password setup.
                 if (bootstrap) {
                     user = await app.User.getOrCreateByEmail(email);
-                    // Top tier of the role ladder (dev ⊃ admin ⊃ user) — the
-                    // box's first account is its owner/developer.
-                    await app.User.updateRole(user.user_id, 'dev');
+                    // ★ ADMIN, NOT DEV. The first account owns the box and needs
+                    // every operational power — users, devices, routines, server
+                    // config — and `admin` carries all of them. What it must not
+                    // carry is `dev.tools`: a brand-new user was landing in a
+                    // developer's console, complete with an AI chat window and
+                    // per-note AI flags wired to nothing.
+                    //
+                    // dev is not a higher grade of owner, it is a different job.
+                    // It stays reachable only from an existing dev account (see
+                    // USER_UPDATE_ROLE's tier guard), which on a fresh install
+                    // means not at all — deliberately, for now. docs/ carries the
+                    // SQL to mint one on a box that needs it.
+                    await app.User.updateRole(user.user_id, 'admin');
                     return { needs_password_setup: true, user_id: user.user_id };
                 }
                 // Live system: an unknown email must be INDISTINGUISHABLE from a
@@ -269,7 +308,11 @@ export function userHandlers(app) {
             }
 
             const token = await app.Session.createToken(user.user_id);
-            return { user: app.User.parse(user), token };
+            return {
+                user:     app.User.parse(user),
+                token,
+                ai_agent: await app.User.hasActiveAiAgent(),   // see USER_AUTH
+            };
         },
 
         [COMMANDS.USER_SET_PASSWORD]: async (params) => {

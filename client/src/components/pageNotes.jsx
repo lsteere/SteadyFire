@@ -599,12 +599,23 @@ function ArchivedItemCard({ item, onUnarchive }) {
 // the item into it (routed in handleMoveSelect, distinct from a real card_id).
 const MOVE_TO_NEW_LIST = '__new_list__';
 
-export default function NotesPage({ open, send, connected, user, onClose, showToast }) {
+export default function NotesPage({ open, send, connected, user, aiAgent = false, onClose, showToast }) {
     const { t } = useT();
     const user_id = user?.user_id;
-    // Flagging notes/items and the AI chat thread are dev-only — non-dev users
-    // don't see the flag icons, the chat card, or the "Flagged for AI only" filter.
-    const isDev = userCan(user, CAP.DEV_TOOLS);
+    // The AI surface — the chat card, the per-note flag icons, the "Flagged for
+    // AI only" filter — needs BOTH permission and a reason to exist.
+    //
+    //   dev.tools  who is allowed to talk to an agent
+    //   aiAgent    whether there is an agent to talk to (an 'ai' account holding
+    //              a live session token — see UserService.hasActiveAiAgent)
+    //
+    // ★ The second half is the one that was missing. Every install shipped a
+    // seeded 'Claude Code' account and every first account was made `dev`, so a
+    // brand-new user opened Notes to a chat window wired to nothing and flag
+    // icons that fed an agent that would never read them. Permission alone was
+    // never the right question: flagging a note FOR an agent is meaningless
+    // without the agent, and that is true of a developer's box too.
+    const showAi = userCan(user, CAP.DEV_TOOLS) && aiAgent;
 
     const [cards, setCards] = useState(() => loadCards());
     const [users, setUsers] = useState([]);
@@ -945,7 +956,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
             onClose={onClose}
             onAdd={view === 'current' ? () => setTypeSheetOpen(true) : undefined}
         >
-            {isDev && <NotesChat send={send} connected={connected} user={user} flagCount={flagCount} />}
+            {showAi && <NotesChat send={send} connected={connected} user={user} flagCount={flagCount} />}
 
             <div className={styles.viewTabs}>
                 <button
@@ -1018,7 +1029,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                 {highPriority.length > 0 && (
                     <HighPriorityCard
                         entries={highPriority}
-                        canFlag={isDev}
+                        canFlag={showAi}
                         onItem={patchItem}
                         onItemFlag={(card_id, item_id) => toggleItemField(card_id, item_id, 'flagged')}
                         onItemStar={(card_id, item_id) => toggleItemField(card_id, item_id, 'high_priority')}
@@ -1043,7 +1054,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                         cardDnd={cardDnd}
                         canReorderCards={!filtersActive && shown.length > 1}
                         reorderEnabled={!filtersActive}
-                        canFlag={isDev}
+                        canFlag={showAi}
                         isOwner={card.owner_user_id === user_id}
                         onTitle={title => patchCard(card.card_id, { title })}
                         onBody={body => patchCard(card.card_id, { body })}
@@ -1099,7 +1110,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                 showCancel={false}
                 options={[
                     ...clearFiltersOption(filters.length),
-                    ...(isDev ? NOTE_FILTERS : NOTE_FILTERS.filter(o => o.value !== 'flaggedOnly')),
+                    ...(showAi ? NOTE_FILTERS : NOTE_FILTERS.filter(o => o.value !== 'flaggedOnly')),
                 ]}
                 values={filters}
                 onSelect={v => v === CLEAR_FILTERS_VALUE ? clearFilters() : toggleFilter(v)}

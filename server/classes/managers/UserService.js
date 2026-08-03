@@ -25,7 +25,10 @@
 //   quiet_end            null
 //   developer_mode       0
 //   show_quick_note_fab  0
-//   show_subsystem_monitor 0   (the monitor's home is the Server Config page)
+//   show_subsystem_monitor 1   (on by default — a new user should not have to
+//                               find a setting to learn their system is healthy;
+//                               NEW accounts only, existing ones keep their
+//                               stored choice)
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
@@ -42,7 +45,7 @@ function defaultSettings() {
         quiet_end:            null,
         developer_mode:       0,
         show_quick_note_fab:  0,
-        show_subsystem_monitor: 0,
+        show_subsystem_monitor: 1,
     };
 }
 
@@ -205,6 +208,35 @@ export class UserService {
             `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
         );
         return row ? this._parse(row) : null;
+    }
+
+    /**
+     * Is an AI agent actually wired up to this box?
+     *
+     * ★ THE ANSWER IS ALREADY IN THE DATA — no setting, no config flag. An agent
+     * reaches us through mcp-bridge, which authenticates as an 'ai'-role account
+     * using a session token (AUTO_MCP_TOKEN). A live token IS the configuration;
+     * anything else would be a second place for the same truth to be wrong.
+     *
+     * ⚠ The ACCOUNT existing is not enough, which is the whole reason this asks
+     * about tokens: 2002_seed shipped one on every install (see migration 2006).
+     * Presence of the row proved only that a seed ran.
+     *
+     * Used to decide whether the AI surface — the notes chat window, the per-note
+     * AI flags — is shown at all. A chat window wired to nothing is furniture.
+     *
+     * @returns {Promise<boolean>}
+     */
+    async hasActiveAiAgent() {
+        const row = await this.app.Database.get(
+            `SELECT 1 AS present
+               FROM user_account u
+               JOIN session_token t ON t.user_id = u.user_id
+              WHERE u.role = 'ai' AND t.expires_at > ?
+              LIMIT 1`,
+            [new Date().toISOString()]
+        );
+        return !!row;
     }
 
     /**

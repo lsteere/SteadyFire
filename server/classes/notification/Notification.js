@@ -76,6 +76,11 @@ export class Notification {
 
         this._emailTransporter = null;
 
+        // Last positive evidence about email delivery: true = a verify or a send
+        // succeeded, false = one was refused, null = never exercised. Read by the
+        // health monitor via emailHealthy(). See _initEmailTransporter.
+        this._emailHealthy = null;
+
         // Path to the optional Piper TTS binary (installed by the operator, not the installer).
         this._PIPER_BIN = this.App.config?.piper_bin || '/usr/local/bin/piper';
 
@@ -516,10 +521,57 @@ export class Notification {
     }
 
     /**
+     * Why a channel cannot deliver right now, or null when it can. The reason is
+     * a sentence, because it is written straight into the outcome log and read
+     * by a person asking why they got no email.
+     *
+     * ⚠ "Not available" here means NOT CONFIGURED or NOT BUILT — a standing
+     * fact about this install, not a delivery that went wrong. A configured
+     * channel that fails mid-send is a real failure and must not come through
+     * here; it belongs in the sender's own catch.
+     *
+     * The interactive paths (test(), sendDirectEmail()) deliberately keep their
+     * own throws instead of calling this: someone who presses "send test email"
+     * has asked a direct question and is owed an error, not a silent skip.
+     */
+    channelUnavailable(action_type) {
+        if (action_type === 'email' && !this._emailTransporter) {
+            return 'Email is not configured on this server';
+        }
+        if (action_type === 'sms') {
+            return 'SMS delivery is not available yet';
+        }
+        return null;
+    }
+
+    /**
      * Route a single action to its sender. Applies suppression checks unless
      * the alert is marked is_emergency. Logs every outcome.
      */
     async _dispatch(action, alert, context) {
+        // ★ A CHANNEL THAT WAS NEVER SET UP HAS NOT FAILED. Email is optional —
+        // a fresh install has no SMTP credentials and that is a normal, complete
+        // configuration. Dispatch used to hand the action to the sender anyway,
+        // which threw, which logged an ERROR and wrote a `failed` outcome row for
+        // every alert on every fire, forever. A new user's first impression of a
+        // healthy system was a log full of email errors.
+        //
+        // `skipped` is the word the outcome log already uses for "we did not
+        // even try, and that is correct" — the same one an unknown action_type
+        // gets below. Checked HERE rather than in each sender so every channel
+        // answers the question the same way; SMS, which is not implemented at
+        // all, was producing the identical false failure.
+        const unavailable = this.channelUnavailable(action.action_type);
+        if (unavailable) {
+            log(this.App, 'INFO', 'Notification',
+                `Skipped "${action.action_type}" for alert "${alert.name}": ${unavailable}`);
+            await this._logOutcome(alert, action.action_type, 'skipped', {
+                user_id:   action.user_id ?? null,
+                error_msg: unavailable,
+            });
+            return;
+        }
+
         const sender = this._senders[action.action_type];
         if (!sender) {
             log(this.App, 'WARN', 'Notification',
@@ -669,12 +721,14 @@ export class Notification {
     _initEmailTransporter() {
         const cfg = this.App.config?.email;
         if (!cfg?.host || !cfg?.user) {
-            log(this.App, 'WARN', 'Notification', 'Email not configured — email notifications disabled');
+            // INFO, not WARN. On a fresh install this is the normal state, and a
+            // warning about a thing the user never asked for reads as a fault.
+            log(this.App, 'INFO', 'Notification', 'Email not configured — email notifications disabled');
             return;
         }
         const password = process.env.EMAIL_PASSWORD;
         if (!password) {
-            log(this.App, 'WARN', 'Notification', 'EMAIL_PASSWORD not set — email notifications disabled');
+            log(this.App, 'INFO', 'Notification', 'EMAIL_PASSWORD not set — email notifications disabled');
             return;
         }
 
@@ -689,6 +743,35 @@ export class Notification {
         });
 
         log(this.App, 'INFO', 'Notification', `Email transporter ready (${cfg.host}:${cfg.port ?? 587})`);
+
+        // Credentials are checked ONCE here — at startup and again whenever the
+        // email config is saved (Config.js re-inits) — and never on a timer. A
+        // verify is a real SMTP connection; doing it every health poll would
+        // hammer the provider (and some rate-limit or flag it) to answer a
+        // question whose answer almost never changes. What DOES change is
+        // reported for free by actual sends, below.
+        //
+        // ⚠ Deliberately not awaited: a slow or hanging SMTP host must not delay
+        // boot or a config save. Same lesson as the matterjs-server status hang.
+        this._emailHealthy = null;
+        this._emailTransporter.verify()
+            .then(() => { this._emailHealthy = true; })
+            .catch(err => {
+                this._emailHealthy = false;
+                log(this.App, 'WARN', 'Notification',
+                    `Email credentials rejected by ${cfg.host}: ${err.message}`);
+            });
+    }
+
+    // Is email believed deliverable? TRUE unless we hold positive evidence of a
+    // problem — a rejected verify, or a send that actually failed. Configured
+    // but never exercised reads healthy: absence of evidence is not evidence.
+    //
+    // Says nothing about whether email is CONFIGURED — that is
+    // channelUnavailable('email'), and the two must not be collapsed. Not set up
+    // is not_configured; set up and refusing us is down.
+    emailHealthy() {
+        return this._emailHealthy !== false;
     }
 
     /**
@@ -770,12 +853,17 @@ export class Notification {
 
                 try {
                     await this._emailTransporter.sendMail({ from, to, subject, text: body });
+                    // Real deliveries are the health signal the monitor runs on —
+                    // cheaper and more truthful than any probe, because this is
+                    // the actual thing we need email to do.
+                    this._emailHealthy = true;
                     await this._logOutcome(alert, 'email', 'sent', {
                         user_id, title: subject, message: body,
                     });
                     log(this.App, 'INFO', 'Notification',
                         `Email sent to ${to} for alert "${alert.name}"`);
                 } catch (error) {
+                    this._emailHealthy = false;
                     log(this.App, 'ERROR', 'Notification',
                         `Email failed for ${to}: ${error.message}`);
                     await this._logOutcome(alert, 'email', 'failed', {

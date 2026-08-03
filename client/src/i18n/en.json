@@ -960,6 +960,7 @@
   "serverconfig.sub_wifi": "Wi-Fi",
   "serverconfig.sub_wired": "Wired network",
   "serverconfig.sub_database": "Database",
+  "serverconfig.sub_email": "Email",
   "serverconfig.state_up": "Up",
   "serverconfig.state_down": "Down",
   "serverconfig.state_degraded": "Degraded",
