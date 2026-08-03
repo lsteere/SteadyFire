@@ -13,10 +13,27 @@ CLAUDE.md                  export-ignore
 .gitattributes             export-ignore
 .gitignore                 export-ignore
 
-# make-release.sh runs the suite against the ARCHIVE, so a test may only import
-# files the archive still contains. A test of an excluded dev tool therefore has
-# to leave with it — otherwise it fails on a missing import and blocks the
-# release, which is what it did the day v0.2.0-alpha was cut. Excluding the file
-# is honest in a way that skipping it would not be: it does not ship, so it is
-# not reported as passing. It still runs on every local `npm test`.
+# ★ WHAT A TEST MAY IMPORT, and it is narrower than it looks.
+#
+# make-release.sh runs the suite against the STAGED ARCHIVE, which has neither
+# the excluded files above NOR any node_modules. So a test may only reach code
+# whose whole import graph is stdlib plus our own shipped files. Two different
+# ways to break that, one per release so far:
+#
+#   1. Importing an EXCLUDED FILE. test/migrationLib.test.js imports
+#      server/tools/, which is export-ignore — it blocked the day v0.2.0-alpha
+#      was cut. The fix is to exclude the test alongside its subject, below.
+#      That is honest in a way skipping would not be: the subject does not ship,
+#      so the test is not reported as passing. It still runs on `npm test`.
+#
+#   2. Importing a THIRD-PARTY DEPENDENCY, transitively. test/Notification.test.js
+#      imported Notification.js, which imports nodemailer — green locally, red
+#      here, on the day v0.2.1-alpha was cut. Excluding it would have been the
+#      WRONG fix: Notification.js does ship, so the gate would have gone quiet on
+#      shipped code. The rule moved to shared/ChannelAvailability.js instead,
+#      where nothing third-party stands behind it, and the test followed.
+#
+# Rule of thumb: if the subject does not ship, exclude the test. If the subject
+# ships but drags a dependency in behind it, move the RULE somewhere that does
+# not — usually shared/.
 test/migrationLib.test.js  export-ignore

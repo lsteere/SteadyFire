@@ -35,6 +35,7 @@ import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS }            from '../../../shared/Shared.js';
 import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY } from '../../../shared/Severity.js';
+import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
 
 // Alert/pref priority ladder for min_priority comparisons in _isSuppressed().
 const _PRIORITY_RANK = { low: 0, normal: 1, high: 2, urgent: 3 };
@@ -521,27 +522,20 @@ export class Notification {
     }
 
     /**
-     * Why a channel cannot deliver right now, or null when it can. The reason is
-     * a sentence, because it is written straight into the outcome log and read
-     * by a person asking why they got no email.
+     * Why a channel cannot deliver right now, or null when it can.
      *
-     * ⚠ "Not available" here means NOT CONFIGURED or NOT BUILT — a standing
-     * fact about this install, not a delivery that went wrong. A configured
-     * channel that fails mid-send is a real failure and must not come through
-     * here; it belongs in the sender's own catch.
+     * This class owns the FACTS (is a transporter built?); the RULE lives in
+     * shared/ChannelAvailability.js, where it can be tested without dragging
+     * nodemailer in behind it — see that file's header.
      *
      * The interactive paths (test(), sendDirectEmail()) deliberately keep their
      * own throws instead of calling this: someone who presses "send test email"
      * has asked a direct question and is owed an error, not a silent skip.
      */
     channelUnavailable(action_type) {
-        if (action_type === 'email' && !this._emailTransporter) {
-            return 'Email is not configured on this server';
-        }
-        if (action_type === 'sms') {
-            return 'SMS delivery is not available yet';
-        }
-        return null;
+        return channelUnavailable(action_type, {
+            email_configured: !!this._emailTransporter,
+        });
     }
 
     /**
