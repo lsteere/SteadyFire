@@ -186,8 +186,17 @@ the point of no return.
 
 ## Step 9 — Publish the GitHub release
 
-**`gh` is not installed on the Pi.** Use the web UI, or a machine that has an
-authenticated GitHub CLI:
+`gh` runs on the Pi. It is in Debian trixie's own repo — no third-party apt
+source — and needs authenticating once:
+
+```bash
+sudo apt install gh
+gh auth login          # GitHub.com → HTTPS → browser; do the browser half anywhere
+gh auth status         # scopes must include `repo`
+```
+
+(Installed 2026-08-03. Before that this step said to go find another machine,
+which is why the first two releases were published from the web UI.)
 
 ```bash
 gh release create v0.2.0-alpha \
