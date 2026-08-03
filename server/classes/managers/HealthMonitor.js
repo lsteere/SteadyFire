@@ -45,6 +45,7 @@ import { promisify }       from 'util';
 import { promises as fsp } from 'fs';
 import { log }             from '../../../shared/Utils.js';
 import { SITUATIONS }     from '../../../shared/Severity.js';
+import { bleReadiness, matterReadiness } from '../../../shared/CommissionReadiness.js';
 
 const execAsync = promisify(exec);
 
@@ -96,6 +97,15 @@ export class HealthMonitor {
             this._status[key] = { failures: 0, down: false, configured: true };
         }
 
+        // Per-subsystem reasons, from shared/CommissionReadiness.js. Kept beside
+        // the debounce state rather than inside it because a gap is not a
+        // failure count — it is the answer to "why", and a subsystem can be
+        // reachable and still have one.
+        this._Gaps = {};
+
+        // Matter deployment facts, re-read once per check cycle (see _check).
+        this._Commission = {};
+
         // Medium + signal behind the default route, refreshed by the network
         // probe. Null until the first check completes.
         this._Network_Link = null;
@@ -135,6 +145,15 @@ export class HealthMonitor {
     // ========================================================================
 
     async _check() {
+        // ONE read of the Matter deployment facts per cycle, shared by the
+        // bluetooth and matter probes. Both describe halves of the same failure
+        // — can we reach a new device, and do we have a network to give it — so
+        // reading them separately would let the two pips disagree about the same
+        // instant. It also keeps the shell-outs (getcap, grep) to one per cycle.
+        this._Commission = this.App.Matter
+            ? await this.App.Matter.getCommissionFacts().catch(() => ({}))
+            : {};
+
         for (const { key, alerting } of HealthMonitor.SUBSYSTEMS) {
             await this._evaluate(key, await this._probe(key), alerting);
         }
@@ -145,7 +164,7 @@ export class HealthMonitor {
     async _probe(key) {
         switch (key) {
             case 'matter':
-                return this.App.Matter ? !!this.App.Matter.isConnected() : null;
+                return await this._isMatterReady();
             case 'yolink':
                 // Absent adapter = YoLink not enabled → not_configured.
                 return this.App.YoLink ? this.App.YoLink.isConnected() : null;
@@ -225,8 +244,24 @@ export class HealthMonitor {
             else if (s.down)         { state = 'down';           situation = SITUATIONS.SUBSYSTEM_DOWN; }
             else if (s.failures > 0) { state = 'degraded';       situation = SITUATIONS.SUBSYSTEM_DEGRADED; }
             else                     { state = 'up'; }
+
+            // ★ A subsystem can be REACHABLE and still unable to do its job —
+            // Matter with a live link but no network credentials commissions
+            // nothing. That is not an outage (nothing may alert, and every
+            // existing device still works) but it is emphatically not `up`
+            // either, and reporting it as `up` is exactly the green tick this
+            // whole change exists to remove.
+            const Gaps = this._Gaps[key] ?? [];
+            if (state === 'up' && Gaps.length > 0) {
+                state     = 'degraded';
+                situation = SITUATIONS.SUBSYSTEM_DEGRADED;
+            }
+
             const Row = { key, state, situations: situation ? [situation] : [] };
             if (key === 'network' && this._Network_Link) Row.detail = this._Network_Link;
+            // Reasons ride on `detail` alongside network's medium/RSSI — the
+            // same channel, meaning "what this subsystem needs the UI to know".
+            if (Gaps.length > 0) Row.detail = { ...(Row.detail ?? {}), gaps: Gaps };
             return Row;
         });
     }
@@ -318,12 +353,39 @@ export class HealthMonitor {
         return { link: 'wifi', rssi, iface };
     }
 
-    // Host BLE adapter readiness, via BlueZ. `bluetoothctl show` runs unprivileged
+    // ⚠ THIS USED TO BE A LIE. It asked BlueZ one question — is the radio
+    // powered — and returned true, which painted a green tick on servers where
+    // commissioning could not find a single device. A powered radio is true on
+    // every host that has ever failed this way.
+    //
+    // The radio is now only the FIRST of the facts; the rest come from the
+    // Matter adapter (it owns the middleware's unit, env file and node binary)
+    // and the verdict is resolved by the shared rule, so the pip and the
+    // Bluetooth card can never tell different stories. See
+    // shared/CommissionReadiness.js for what each fact means and why.
+    //
+    // Returns the debounce axis (true | false | null) and records the gaps for
+    // getStatus() to hand the UI.
+    async _isBluetoothReady() {
+        const { state, gaps } = bleReadiness({
+            radio_powered: await this._isRadioPowered(),
+            // Nothing else consumes BLE today, so with Matter absent
+            // (--no-matter) the middleware facts describe nobody's problem.
+            ble_consumer:  !!this.App.Matter,
+            ...this._Commission,
+        });
+
+        this._Gaps.bluetooth = gaps;
+        if (state === 'not_configured') return null;
+        return state === 'up';
+    }
+
+    // Host BLE controller power, via BlueZ. `bluetoothctl show` runs unprivileged
     // and non-interactively; it only queries BlueZ (doesn't grab the adapter), so
     // it's safe to run while matterjs-server is commissioning over BLE.
-    //   Powered: yes → up · Powered: no → down · no controller / not installed →
-    //   null (not_configured — e.g. a host without a Bluetooth radio).
-    async _isBluetoothReady() {
+    //   Powered: yes → true · Powered: no → false · no controller / not installed
+    //   → null (a host without a Bluetooth radio has nothing to report).
+    async _isRadioPowered() {
         try {
             const { stdout } = await execAsync('bluetoothctl show', { timeout: 4000 });
             if (/Powered:\s*yes/i.test(stdout)) return true;
@@ -332,5 +394,28 @@ export class HealthMonitor {
         } catch {
             return null;   // bluetoothctl absent or no controller
         }
+    }
+
+    // ⚠ ALSO USED TO BE A LIE, for the same reason: `isConnected()` on the
+    // WebSocket to matterjs-server is true on a server that cannot onboard a
+    // single device. A live link says nothing about having a network to hand a
+    // device once BLE has reached it.
+    //
+    // Missing credentials come back as `true` here on purpose — the link IS up
+    // and every commissioned device still works, so nothing may fire an outage
+    // alert. getStatus() reads the recorded gaps and renders it degraded, which
+    // is the honest word for "working, but it cannot do one of its jobs".
+    async _isMatterReady() {
+        if (!this.App.Matter) { this._Gaps.matter = []; return null; }
+
+        const { state, gaps } = matterReadiness({
+            link_up:            !!this.App.Matter.isConnected(),
+            wifi_credentials:   this._Commission.wifi_credentials   ?? null,
+            thread_credentials: this._Commission.thread_credentials ?? null,
+        });
+
+        this._Gaps.matter = gaps;
+        if (state === 'not_configured') return null;
+        return state !== 'down';
     }
 }

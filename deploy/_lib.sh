@@ -169,6 +169,58 @@ EOF
 }
 
 # ----------------------------------------------------------------------------
+# grant_ble_capability [node-binary] — let a NON-ROOT node open raw HCI sockets.
+#
+# ★ Without this, Bluetooth commissioning does not work and NOTHING SAYS SO.
+# matter.js talks to the BLE controller over raw HCI sockets, which the kernel
+# gates behind CAP_NET_RAW. matterjs-server runs as the service user, so the
+# scan simply returns nothing — no error, no warning, no log line. The only
+# symptom is:
+#
+#   Commission failed: discovery of node with discriminator N failed:
+#   No commissionable device was discovered
+#
+# which reads like a device problem and is not one. `bluetooth_enabled: true` in
+# get_server_info is no help either — it only means an adapter id was accepted.
+#
+# This went unnoticed through the whole of development because the dev host's
+# nvm node had the capability set BY HAND years earlier and nvm binaries are not
+# replaced by package upgrades. Every fresh install had it broken.
+#
+# ⚠ Re-applied on every UPDATE as well as install, deliberately: a node upgrade
+# REPLACES the binary and silently drops its capabilities. An apt-managed node
+# (/usr/bin/node) therefore loses BLE on any `apt upgrade` of nodejs, with the
+# same misleading message. Re-granting is idempotent and costs nothing.
+#
+# Never fatal — a host with no setcap, or no Bluetooth at all, installs fine and
+# the System Monitor reports the gap rather than the installer refusing to run.
+# ----------------------------------------------------------------------------
+grant_ble_capability() {
+    local node_bin="${1:-$(command -v node 2>/dev/null)}"
+    local real
+
+    [ "$(id -u)" -eq 0 ] || { say "Not root — skipping BLE capability grant."; return 0; }
+    [ -n "$node_bin" ]   || { say "No node binary found — skipping BLE capability grant."; return 0; }
+
+    if ! command -v setcap >/dev/null 2>&1; then
+        say "WARNING: setcap not found (install libcap2-bin) — Bluetooth commissioning will not work."
+        return 0
+    fi
+
+    # Capabilities attach to the real file. Setting them on a symlink succeeds
+    # and does nothing, which would be the worst possible outcome here: a silent
+    # non-fix for a silent failure.
+    real=$(readlink -f "$node_bin")
+    [ -f "$real" ] || { say "node binary not resolvable — skipping BLE capability grant."; return 0; }
+
+    if setcap cap_net_raw,cap_net_admin+eip "$real" 2>/dev/null; then
+        say "Granted cap_net_raw to $real (Bluetooth commissioning)."
+    else
+        say "WARNING: could not setcap $real — Bluetooth commissioning will not work."
+    fi
+}
+
+# ----------------------------------------------------------------------------
 # refresh_server_unit <release-dir> — re-render the installed rapidfyer unit
 #
 # ★ Units were rendered by install.sh and NEVER AGAIN. A fix to the unit — the

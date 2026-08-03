@@ -174,9 +174,23 @@ export function systemConfigHandlers(app) {
             // client needs to render one-time setup instructions; null when Matter
             // is disabled. The host owns enumerating the radios themselves.
             const setup = app.Matter?.getBluetoothSetupInfo?.() ?? null;
+
+            // What is actually stopping BLE from working, read from the SAME
+            // place the System Monitor pip reads. Deliberately not recomputed
+            // here: the card and the pip disagreeing about Bluetooth is the
+            // exact failure this whole change exists to remove, and two
+            // derivations of one fact will always eventually drift.
+            //
+            // Sent whether or not the user has tried to save, because the worst
+            // of these gaps (the server having no raw access to the radio)
+            // cannot be discovered by saving — it makes discovery return empty
+            // rather than fail, so nothing ever raises an error to react to.
+            const gaps = app.Health?.getStatus?.()
+                ?.find(Row => Row.key === 'bluetooth')?.detail?.gaps ?? [];
+
             return await new Promise((resolve) => {
                 exec('hciconfig', (error, stdout) => {
-                    if (error || !stdout) { resolve({ adapters: [], setup }); return; }
+                    if (error || !stdout) { resolve({ adapters: [], setup, gaps }); return; }
                     const adapters = [];
                     const blocks = stdout.split(/(?=^hci\d+:)/m).filter(Boolean);
                     for (const block of blocks) {
@@ -191,7 +205,7 @@ export function systemConfigHandlers(app) {
                             up,
                         });
                     }
-                    resolve({ adapters, setup });
+                    resolve({ adapters, setup, gaps });
                 });
             });
         },

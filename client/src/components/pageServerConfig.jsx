@@ -25,6 +25,7 @@ import Gate                    from './_gate.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import HelpButton, { HelpBody } from './_helpBody.jsx';
 import SubsystemStatusStrip    from './_subsystemStatusStrip.jsx';
+import { appliedAdapter, isAdapterDirty, isAdapterActive } from './_bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
@@ -368,6 +369,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [btSaving,   setBtSaving]   = useState(false);
     const [btError,    setBtError]    = useState('');
     const [btSetupErr, setBtSetupErr] = useState(false); // service not wired for env file
+    // What is actually stopping BLE from working, from the server's health probe
+    // — shown WITHOUT waiting for a failed save, because the worst gap (no raw
+    // radio access) makes discovery return empty rather than error, so there is
+    // never a failure to react to. See shared/CommissionReadiness.js.
+    const [btGaps,     setBtGaps]     = useState([]);
     const [btPermErr,  setBtPermErr]  = useState(false);
 
     // The repair line for any PERMISSION_DENIED — Bluetooth apply, reboot or
@@ -422,8 +428,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         setBtAdapters(null); setBtError(''); setBtSetupErr(false); setBtPermErr(false);
         setPowerConfirm(null); setPowerStatus(null); setPowerError(''); setPowerPermErr(false);
         send(COMMANDS.SYSTEM_BT_INFO_GET)
-            .then(r => { setBtAdapters(r.adapters || []); setBtSetup(r.setup ?? null); })
-            .catch(() => setBtAdapters([]));
+            .then(r => {
+                setBtAdapters(r.adapters || []);
+                setBtSetup(r.setup ?? null);
+                setBtGaps(r.gaps || []);
+            })
+            .catch(() => { setBtAdapters([]); setBtGaps([]); });
 
         send(COMMANDS.SYSTEM_CONFIG_GET)
             .then(result => {
@@ -437,7 +447,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 });
                 setOsUser(result.os_user ?? null);
                 setSudoersRule(result.sudoers_rule ?? null);
-                setBtAdapter(c.bluetooth_adapter ?? 0);
+                // The DRAFT selection, which may legitimately default to the
+                // first adapter so a fresh install has something to apply. The
+                // APPLIED value is a different question and must never default
+                // (btApplied) — conflating the two is what hid the Apply button.
+                setBtAdapter(appliedAdapter(c) ?? 0);
                 setSysInfo({
                     appVersion:      result.app_version          ?? null,
                     latestVersion:   result.app_latest_version   ?? null,
@@ -553,6 +567,13 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         navGuardRef, open, active, isDirty: anyDirty, onClose,
         bodyKey: 'serverconfig.discard_body',
     });
+
+    // The adapter actually in force, or null if none ever was. Derived ONCE and
+    // read everywhere — the card's badge, its row highlight and its Apply button
+    // all have to agree about whether anything has been applied, and they did
+    // not when each re-derived it with its own `?? 0`. See _bluetoothAdapter.js.
+    const btApplied = appliedAdapter(configRef);
+    const btDirty   = configRef !== null && isAdapterDirty(btAdapter, btApplied);
 
     // ---- Save handlers ------------------------------------------------------
 
@@ -1108,13 +1129,40 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                 {/* ── Bluetooth (host BLE radio) ──────────────────────────── */}
                 <CollapseCard
-                    title={<>Bluetooth {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && <RestartBadge />}</>}
+                    title={<>Bluetooth {btDirty && <RestartBadge />}</>}
                     persistKey="serverconfig.bluetooth"
                     focus={focusTokenFor('bluetooth')}
                 >
                     <div className="drawer-item font-md dim">
                         {t('serverconfig.bt_hint')}
                     </div>
+
+                    {/* Standing problems, stated before the user tries anything.
+                        A radio the server has no raw access to does not fail —
+                        it scans and finds nothing — so waiting for an error
+                        means waiting forever. `no_radio` is excluded: the
+                        "No adapters found" line below already says it, and
+                        saying it twice on one card reads as two faults. */}
+                    {btGaps.filter(gap => gap !== 'no_radio').map(gap => (
+                        <div key={gap} className="drawer-item font-md text-warning">
+                            {`⚠ ${t(`monitor.gap_${gap}`)}`}
+                        </div>
+                    ))}
+
+                    {/* The one gap the app can never fix for itself: granting a
+                        capability needs root, and the server deliberately holds
+                        no such privilege. So it hands over the command instead. */}
+                    {btGaps.includes('no_capability') && (
+                        <div className="px-lg pb-md">
+                            <CommandFixBox
+                                msg={t('serverconfig.bt_no_capability_fix')}
+                                commands={[
+                                    'sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v node)")"',
+                                    'sudo systemctl restart matterjs-server',
+                                ]}
+                            />
+                        </div>
+                    )}
 
                     {btAdapters === null && (
                         <div className="drawer-item font-md dim">{t('serverconfig.bt_loading_adapters')}</div>
@@ -1123,7 +1171,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <div className="drawer-item font-md dim">{t('serverconfig.bt_no_adapters')}</div>
                     )}
                     {btAdapters !== null && btAdapters.map((adapter, idx) => {
-                        const isActive   = idx === (configRef?.bluetooth_adapter ?? 0);
+                        const isActive   = isAdapterActive(idx, btApplied);
                         const isSelected = idx === btAdapter;
                         return (
                             <div
@@ -1157,7 +1205,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                     {btAdapters !== null && btAdapters.length > 0 && (
                         <div className="col pt-sm px-lg pb-md">
-                            {configRef !== null && btAdapter !== (configRef.bluetooth_adapter ?? 0) && (
+                            {btDirty && (
                                 <button
                                     className="btn btn-primary"
                                     style={{ alignSelf: 'flex-start', padding: 'var(--space-xs) var(--space-lg)', fontSize: 'var(--font-size-md)' }}

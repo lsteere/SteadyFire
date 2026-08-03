@@ -195,6 +195,10 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     fi
 
     install_sudoers "$SERVICE_USER"
+
+    # BLE commissioning needs raw HCI access from a non-root process. Skipped
+    # with --no-matter: nothing consumes BLE, so there is no capability to grant.
+    [ "$NO_MATTER" -eq 0 ] && grant_ble_capability "$NODE_BIN"
 fi
 
 # ============================================================================

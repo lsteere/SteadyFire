@@ -217,6 +217,13 @@ export default function SubsystemStatusStrip({
         return META.network.name;
     };
 
+    // The reasons behind any non-green pip, one per subsystem. The server sends
+    // gaps in fix order, so [0] is the thing to do first — and the only one worth
+    // putting on a strip whose job is to be read at a glance.
+    const gapRows = (subsystems ?? [])
+        .filter(Row => Row.detail?.gaps?.length)
+        .map(Row => ({ key: Row.key, gap: Row.detail.gaps[0], name: nameOf(Row.key, Row.detail) }));
+
     return (
         <>
             {/* Section header — same treatment as the page's other headers. */}
@@ -270,6 +277,38 @@ export default function SubsystemStatusStrip({
                     );
                 })}
             </div>
+
+            {/* ── Why ────────────────────────────────────────────────────────
+                A pip that is not green has to say what is wrong, in words, on
+                the screen. This is the whole point of the change that added it:
+                Bluetooth and Matter both showed green ticks on a server that
+                could not commission a single device, and when they finally went
+                red a bare red dot would only have moved the mystery.
+
+                ONE line per affected subsystem — the FIRST gap, which is the
+                most fundamental one because the server sends them in fix order.
+                The rest live on the subsystem's own page, with the commands that
+                fix them. A monitor that dumps five simultaneous complaints is
+                read as one blob and actioned as none.
+
+                Each line is the same button the inventory rows are, so tapping
+                the reason goes to the place that fixes it. Nothing renders when
+                every subsystem is clean, so a healthy system stays silent. */}
+            {gapRows.length > 0 && (
+                <div className="col gap-xs pt-sm">
+                    {gapRows.map(({ key, gap, name }) => (
+                        <button
+                            key={`${key}-${gap}`}
+                            type="button"
+                            className="monitor-inventory-item text-warning font-sm"
+                            onClick={META[key]?.link && onOpenSubsystem ? () => onOpenSubsystem(key) : undefined}
+                            disabled={!META[key]?.link || !onOpenSubsystem}
+                        >
+                            {`⚠ ${name} — ${t(`monitor.gap_${gap}`)}`}
+                        </button>
+                    ))}
+                </div>
+            )}
 
             {/* ── Inventory ──────────────────────────────────────────────────
                 One summary line over three sections. See the file header for why

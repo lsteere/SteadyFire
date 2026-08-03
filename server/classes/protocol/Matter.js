@@ -1274,6 +1274,81 @@ export class Matter extends ProtocolAdapter {
         return { envFile: _MATTERJS_ENV_FILE, service: _MATTERJS_SERVICE };
     }
 
+    /**
+     * The commissioning facts only this adapter can see, for HealthMonitor to
+     * resolve through shared/CommissionReadiness.js. Every field is
+     * true | false | null, and null means "could not determine" — never "bad".
+     *
+     * ★ `can_scan` is the one that matters and the one nothing else reports.
+     * matter.js opens RAW HCI SOCKETS, which the kernel gates behind
+     * CAP_NET_RAW. matterjs-server runs unprivileged, so without the capability
+     * the scan returns EMPTY — no error, no log line — and commissioning fails
+     * with "No commissionable device was discovered", which reads like a device
+     * fault. `bluetooth_enabled: true` from the middleware does not contradict
+     * this: it only means an adapter id was accepted, not that it can be used.
+     *
+     * ⚠ Capabilities live on the REAL file, so the ExecStart binary is resolved
+     * before it is read — getcap on a symlink reports nothing and would look
+     * exactly like a missing capability.
+     *
+     * Lives here, not in HealthMonitor, because every one of these is a
+     * matterjs-server DEPLOYMENT detail (its unit, its env file, its node
+     * binary) and those must not leak out of the Matter adapter. Same reason
+     * border_router delegates here for the OTBR service.
+     */
+    async getCommissionFacts() {
+        const Facts = {
+            can_scan:           null,
+            env_wired:          null,
+            adapter_chosen:     null,
+            middleware_ble:     null,
+            wifi_credentials:   null,
+            thread_credentials: null,
+        };
+
+        // What the middleware actually ended up with — the observed end state of
+        // the whole configuration chain, and the only fact that proves BLE runs.
+        // The same read carries the network credentials a commissioned device is
+        // handed: BLE gets us to the device, these are what it joins afterwards,
+        // and with neither stored the pairing dies at that step.
+        const Info = await this.getServerInfo().catch(() => null);
+        if (Info) {
+            Facts.middleware_ble     = !!Info.bluetooth_enabled;
+            Facts.wifi_credentials   = !!Info.wifi_credentials_set;
+            Facts.thread_credentials = !!Info.thread_credentials_set;
+        }
+
+        // Does the unit pull in the env file the picker writes? Without this the
+        // in-app adapter choice has nowhere to land.
+        Facts.env_wired = await execAsync(`grep -q "EnvironmentFile" ${_MATTERJS_SERVICE}`)
+            .then(() => true).catch(() => false);
+
+        // Has an adapter ever been chosen? The file only exists once one has.
+        Facts.adapter_chosen = await fsp.access(_MATTERJS_ENV_FILE)
+            .then(() => true).catch(() => false);
+
+        // Can the middleware's node actually open a raw HCI socket?
+        Facts.can_scan = await this._nodeCanScanBle();
+
+        return Facts;
+    }
+
+    // True/false if getcap could answer, null if the tooling or the unit is not
+    // readable — an unreadable host must not be accused of a missing capability.
+    async _nodeCanScanBle() {
+        try {
+            const { stdout: unit } = await execAsync(`cat ${_MATTERJS_SERVICE}`);
+            const bin = unit.match(/^ExecStart=(\S+)/m)?.[1];
+            if (!bin) return null;
+
+            const real = await fsp.realpath(bin).catch(() => bin);
+            const { stdout } = await execAsync(`getcap ${real}`, { timeout: 4000 });
+            return /cap_net_raw/i.test(stdout);
+        } catch {
+            return null;   // no getcap, no unit file, or nothing to read
+        }
+    }
+
     // Stage the host's chosen Bluetooth adapter for matterjs-server — the sole
     // BLE consumer today (SystemConfig owns persisting the choice). Writes the
     // env file the unit reads at startup; the restart to pick it up is a separate
