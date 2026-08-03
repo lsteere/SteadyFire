@@ -57,6 +57,7 @@ export const BLE_GAPS = {
     NOT_WIRED:      'not_wired',       // unit has no EnvironmentFile — adapter can't apply
     NO_ADAPTER:     'no_adapter',      // no adapter has been chosen yet
     MIDDLEWARE_OFF: 'middleware_off',  // middleware reports BLE off for some other reason
+    MIDDLEWARE_UNKNOWN: 'middleware_unknown',  // middleware never answered — BLE unprovable
 };
 
 // Ordered so the UI lists gaps the same way every time, regardless of the order
@@ -64,6 +65,7 @@ export const BLE_GAPS = {
 const _GAP_ORDER = [
     BLE_GAPS.NO_TOOLING, BLE_GAPS.NO_RADIO, BLE_GAPS.RADIO_OFF, BLE_GAPS.NO_CAPABILITY,
     BLE_GAPS.NOT_WIRED, BLE_GAPS.NO_ADAPTER, BLE_GAPS.MIDDLEWARE_OFF,
+    BLE_GAPS.MIDDLEWARE_UNKNOWN,
 ];
 
 /**
@@ -131,6 +133,19 @@ export function bleReadiness(Facts = {}) {
         // all, which would leave a red pip with no reason attached.
         if (env_wired !== false && adapter_chosen !== false) gaps.add(BLE_GAPS.MIDDLEWARE_OFF);
     }
+
+    // ★ A RED PIP MUST ALWAYS NAME A REASON. `middleware_ble` is the one fact
+    // that has to be a hard true for green, so a null — we never got an answer
+    // out of the middleware — lands on `down` with nothing above having anything
+    // to say. That shipped: Bluetooth showed a red X, the card showed no fault,
+    // and commissioning worked. An unexplained red is worse than no red at all;
+    // it teaches people to ignore the strip, which is how the original green
+    // tick did its damage.
+    //
+    // ⚠ This is NOT "null accuses" — the gap says the state is UNKNOWN, not that
+    // BLE is off. We are red because we cannot prove it works, and the reason we
+    // give is exactly that.
+    if (middleware_ble === null) gaps.add(BLE_GAPS.MIDDLEWARE_UNKNOWN);
 
     // `up` requires the middleware to demonstrably have BLE running, and nothing
     // to be definitively broken. Note the asymmetry: `middleware_ble` must be a

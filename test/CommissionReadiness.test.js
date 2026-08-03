@@ -106,6 +106,40 @@ test('a red pip always carries a reason', () => {
     assert.deepEqual(Out.gaps, [BLE_GAPS.MIDDLEWARE_OFF]);
 });
 
+test('★ an unanswering middleware is red but says so — it does not claim BLE is off', () => {
+    // The shipped bug: getCommissionFacts threw, every fact came back missing,
+    // and `middleware_ble: null` fell through every branch. Bluetooth went red
+    // with an EMPTY gap list — no error, no card fault — on a box that was
+    // commissioning devices fine. Unknown is a reason; silence is not.
+    const Out = bleReadiness({ ...READY, middleware_ble: null });
+    assert.equal(Out.state, 'down');
+    assert.deepEqual(Out.gaps, [BLE_GAPS.MIDDLEWARE_UNKNOWN]);
+});
+
+test('★ INVARIANT: no combination of facts can produce a red pip with no gaps', () => {
+    // Exhaustive rather than illustrative, because the bug above was not a
+    // wrong branch — it was a hole BETWEEN the branches, and only the whole
+    // space proves there is no other one.
+    const AXES = [true, false, null];
+    let downs  = 0;
+
+    for (const radio_powered of AXES)
+    for (const can_scan of AXES)
+    for (const middleware_ble of AXES)
+    for (const env_wired of AXES)
+    for (const adapter_chosen of AXES) {
+        const Facts = { radio_powered, can_scan, middleware_ble,
+                        env_wired, adapter_chosen, ble_consumer: true };
+        const Out   = bleReadiness(Facts);
+        if (Out.state !== 'down') continue;
+        downs++;
+        assert.ok(Out.gaps.length > 0,
+            `down with no reason for ${JSON.stringify(Facts)}`);
+    }
+
+    assert.ok(downs > 0, 'the sweep never hit a down state — it proves nothing');
+});
+
 test('gaps list in fix order, not discovery order', () => {
     assert.deepEqual(
         orderGaps([BLE_GAPS.NO_ADAPTER, BLE_GAPS.NO_CAPABILITY, BLE_GAPS.RADIO_OFF]),

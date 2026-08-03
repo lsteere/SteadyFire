@@ -150,8 +150,18 @@ export class HealthMonitor {
         // — can we reach a new device, and do we have a network to give it — so
         // reading them separately would let the two pips disagree about the same
         // instant. It also keeps the shell-outs (getcap, grep) to one per cycle.
+        //
+        // ⚠ SAY WHY IT FAILED. This catch used to be bare, and it swallowed a
+        // TypeError in getCommissionFacts for every cycle of its life: the facts
+        // silently became {}, Bluetooth went red, and there was not one line
+        // anywhere to say so. A probe that cannot run is news — degrading to
+        // "unknown" is right, degrading in silence is what made it undebuggable.
         this._Commission = this.App.Matter
-            ? await this.App.Matter.getCommissionFacts().catch(() => ({}))
+            ? await this.App.Matter.getCommissionFacts()
+                  .catch(err => {
+                      log(this.App, 'ERROR', 'HealthMonitor', 'Commission facts unreadable', err);
+                      return {};
+                  })
             : {};
 
         for (const { key, alerting } of HealthMonitor.SUBSYSTEMS) {

@@ -662,6 +662,7 @@
   "monitor.gap_not_wired": "Bluetooth setting can't be applied — setup needed",
   "monitor.gap_no_adapter": "No Bluetooth adapter chosen yet",
   "monitor.gap_middleware_off": "Bluetooth is off in the Matter server",
+  "monitor.gap_middleware_unknown": "Can't confirm Bluetooth — the Matter server isn't answering",
   "monitor.gap_link_down": "Can't reach the Matter server",
   "monitor.gap_no_credentials": "No Wi-Fi or Thread credentials — can't add devices",
   "monitor.gap_no_wifi": "No Wi-Fi credentials set",

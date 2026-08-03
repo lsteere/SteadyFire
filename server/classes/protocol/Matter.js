@@ -1316,7 +1316,13 @@ export class Matter extends ProtocolAdapter {
         // The same read carries the network credentials a commissioned device is
         // handed: BLE gets us to the device, these are what it joins afterwards,
         // and with neither stored the pairing dies at that step.
-        const Info = await this.getServerInfo().catch(() => null);
+        // ⚠ getServerInfo() is a SYNCHRONOUS cached read, not a round-trip. It
+        // was called here as a promise (`.catch(() => null)`), which threw
+        // TypeError on every cycle — the whole method rejected before it read a
+        // single fact, and HealthMonitor's catch turned that into "no facts at
+        // all". Bluetooth then went red with NOTHING to explain it, on a box
+        // where commissioning worked fine.
+        const Info = this.getServerInfo();
         if (Info) {
             Facts.middleware_ble     = !!Info.bluetooth_enabled;
             Facts.wifi_credentials   = !!Info.wifi_credentials_set;
