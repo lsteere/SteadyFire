@@ -12,3 +12,11 @@ server/data/yolink/dev/    export-ignore
 CLAUDE.md                  export-ignore
 .gitattributes             export-ignore
 .gitignore                 export-ignore
+
+# make-release.sh runs the suite against the ARCHIVE, so a test may only import
+# files the archive still contains. A test of an excluded dev tool therefore has
+# to leave with it — otherwise it fails on a missing import and blocks the
+# release, which is what it did the day v0.2.0-alpha was cut. Excluding the file
+# is honest in a way that skipping it would not be: it does not ship, so it is
+# not reported as passing. It still runs on every local `npm test`.
+test/migrationLib.test.js  export-ignore
