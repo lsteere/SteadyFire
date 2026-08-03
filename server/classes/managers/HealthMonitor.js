@@ -367,8 +367,11 @@ export class HealthMonitor {
     // Returns the debounce axis (true | false | null) and records the gaps for
     // getStatus() to hand the UI.
     async _isBluetoothReady() {
+        const Radio = await this._readRadio();
+
         const { state, gaps } = bleReadiness({
-            radio_powered: await this._isRadioPowered(),
+            radio_powered: Radio.powered,
+            radio_tooling: Radio.tooling,
             // Nothing else consumes BLE today, so with Matter absent
             // (--no-matter) the middleware facts describe nobody's problem.
             ble_consumer:  !!this.App.Matter,
@@ -383,17 +386,30 @@ export class HealthMonitor {
     // Host BLE controller power, via BlueZ. `bluetoothctl show` runs unprivileged
     // and non-interactively; it only queries BlueZ (doesn't grab the adapter), so
     // it's safe to run while matterjs-server is commissioning over BLE.
-    //   Powered: yes → true · Powered: no → false · no controller / not installed
-    //   → null (a host without a Bluetooth radio has nothing to report).
-    async _isRadioPowered() {
+    //
+    // ⚠ Returns TOOLING separately from POWER, because collapsing them made the
+    // monitor blame the hardware for a missing package: bluetoothctl comes from
+    // bluez, and without it every host reported "no Bluetooth adapter" — including
+    // Pis with a perfectly good controller. The two have different fixes (install
+    // a package vs. buy/enable a radio), so they cannot share an answer.
+    //
+    //   tooling false            → bluez not installed; power is unknowable
+    //   powered true/false/null  → Powered: yes / no / no default controller
+    async _readRadio() {
+        let stdout;
         try {
-            const { stdout } = await execAsync('bluetoothctl show', { timeout: 4000 });
-            if (/Powered:\s*yes/i.test(stdout)) return true;
-            if (/Powered:\s*no/i.test(stdout))  return false;
-            return null;   // no default controller / unexpected output
-        } catch {
-            return null;   // bluetoothctl absent or no controller
+            ({ stdout } = await execAsync('bluetoothctl show', { timeout: 4000 }));
+        } catch (err) {
+            // ENOENT means the command does not exist. Any other failure means
+            // bluetoothctl ran and was unhappy — tooling is present, the radio
+            // is simply not reportable.
+            const missing = err?.code === 'ENOENT' || /not found/i.test(err?.message ?? '');
+            return { tooling: !missing, powered: null };
         }
+
+        if (/Powered:\s*yes/i.test(stdout)) return { tooling: true, powered: true };
+        if (/Powered:\s*no/i.test(stdout))  return { tooling: true, powered: false };
+        return { tooling: true, powered: null };   // no default controller
     }
 
     // ⚠ ALSO USED TO BE A LIE, for the same reason: `isConnected()` on the

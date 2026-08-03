@@ -50,6 +50,7 @@
 // The gaps, in the order a person would fix them: get a radio, turn it on, let
 // the process use it, wire the setting through, then choose one.
 export const BLE_GAPS = {
+    NO_TOOLING:     'no_tooling',      // bluez absent — we cannot SEE the radio
     NO_RADIO:       'no_radio',        // no Bluetooth controller on this host
     RADIO_OFF:      'radio_off',       // controller present, powered off
     NO_CAPABILITY:  'no_capability',   // node lacks cap_net_raw — scans find nothing
@@ -61,7 +62,7 @@ export const BLE_GAPS = {
 // Ordered so the UI lists gaps the same way every time, regardless of the order
 // the probes happened to answer in.
 const _GAP_ORDER = [
-    BLE_GAPS.NO_RADIO, BLE_GAPS.RADIO_OFF, BLE_GAPS.NO_CAPABILITY,
+    BLE_GAPS.NO_TOOLING, BLE_GAPS.NO_RADIO, BLE_GAPS.RADIO_OFF, BLE_GAPS.NO_CAPABILITY,
     BLE_GAPS.NOT_WIRED, BLE_GAPS.NO_ADAPTER, BLE_GAPS.MIDDLEWARE_OFF,
 ];
 
@@ -80,6 +81,7 @@ const _GAP_ORDER = [
 export function bleReadiness(Facts = {}) {
     const {
         radio_powered  = null,
+        radio_tooling  = true,
         can_scan       = null,
         middleware_ble = null,
         env_wired      = null,
@@ -87,9 +89,24 @@ export function bleReadiness(Facts = {}) {
         ble_consumer   = true,
     } = Facts;
 
+    // ⚠ "I cannot see a radio" is not "there is no radio". Both `bluetoothctl`
+    // and `hciconfig` come from bluez, which is not guaranteed to be installed —
+    // and without it we reported NO_RADIO, blaming the hardware for a missing
+    // package on a Pi that has a perfectly good controller. Name the real
+    // problem, which is also the one the user can actually act on.
+    //
+    // Unless BLE is demonstrably running: the middleware having taken an adapter
+    // proves both that a radio exists and that it works, so there is nothing to
+    // report and no reason to nag about tooling we did not need.
+    if (radio_tooling === false && middleware_ble !== true) {
+        return { state: 'not_configured', gaps: [BLE_GAPS.NO_TOOLING] };
+    }
+
     // No controller at all is not a fault — it is a host without the hardware,
     // and the same word the rest of the monitor uses for "does not apply here".
-    if (radio_powered === null) return { state: 'not_configured', gaps: [BLE_GAPS.NO_RADIO] };
+    if (radio_powered === null && middleware_ble !== true) {
+        return { state: 'not_configured', gaps: [BLE_GAPS.NO_RADIO] };
+    }
 
     // Nothing consumes BLE (Matter installed with --no-matter, say). The radio's
     // own state is still worth reporting, but a missing capability or an unwired
@@ -115,11 +132,13 @@ export function bleReadiness(Facts = {}) {
         if (env_wired !== false && adapter_chosen !== false) gaps.add(BLE_GAPS.MIDDLEWARE_OFF);
     }
 
-    // `up` requires every fact to be affirmatively good. An indeterminate
-    // can_scan (no getcap on the host) is not a gap, but it is not proof either —
-    // and middleware_ble true means BLE genuinely came up, which is the evidence
-    // that matters. So an unknown capability rides on the observed end state.
-    const ready = radio_powered === true && can_scan !== false && middleware_ble === true;
+    // `up` requires the middleware to demonstrably have BLE running, and nothing
+    // to be definitively broken. Note the asymmetry: `middleware_ble` must be a
+    // hard true (it is the proof BLE actually works), while the host facts need
+    // only not be a hard false. An unreadable radio or an unreadable capability
+    // set does not overrule a middleware that is visibly scanning — the evidence
+    // beats the inference.
+    const ready = radio_powered !== false && can_scan !== false && middleware_ble === true;
 
     return { state: ready ? 'up' : 'down', gaps: orderGaps(gaps) };
 }

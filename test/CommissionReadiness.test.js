@@ -164,3 +164,47 @@ test('unknown credentials are not absent credentials', () => {
         { state: 'up', gaps: [] },
     );
 });
+
+// ============================================================================
+// "I cannot see it" is not "it is not there"
+// ============================================================================
+
+test('★ missing bluez blames the PACKAGE, not the hardware', () => {
+    // Without bluez there is no bluetoothctl, so power is unknowable. Reporting
+    // NO_RADIO here accused a Pi with a perfectly good controller, and pointed
+    // the user at the one thing they could not fix.
+    const Out = bleReadiness({ radio_tooling: false, radio_powered: null });
+    assert.equal(Out.state, 'not_configured');
+    assert.deepEqual(Out.gaps, [BLE_GAPS.NO_TOOLING]);
+});
+
+test('working BLE is never nagged about tooling it did not need', () => {
+    // The middleware holding an adapter proves both that a radio exists and
+    // that it works, whatever the host tools can or cannot tell us.
+    const Out = bleReadiness({ ...READY, radio_tooling: false, radio_powered: null });
+    assert.equal(Out.state, 'up');
+    assert.deepEqual(Out.gaps, []);
+});
+
+test('★ an unverifiable capability must not turn into a green tick', () => {
+    // THE REGRESSION THIS GUARDS. can_scan used to come from `getcap`, which
+    // lives in libcap2-bin — absent on some hosts. A definite false must stay a
+    // gap no matter how healthy everything downstream looks, because a process
+    // without CAP_NET_RAW scans and finds nothing, silently, forever.
+    assert.equal(bleReadiness({ ...READY, can_scan: false }).state, 'down');
+    // And an unreadable one still defers to the evidence rather than inventing a fault.
+    assert.equal(bleReadiness({ ...READY, can_scan: null }).state, 'up');
+});
+
+test('evidence beats inference — a proven-working radio outranks an unreadable one', () => {
+    const Out = bleReadiness({ ...READY, radio_powered: null });
+    assert.equal(Out.state, 'up');
+});
+
+test('but a definitively OFF radio is never overruled by the middleware', () => {
+    // middleware_ble can lag reality; a radio we can positively see is off is a
+    // hard fact and must win.
+    const Out = bleReadiness({ ...READY, radio_powered: false });
+    assert.equal(Out.state, 'down');
+    assert.ok(Out.gaps.includes(BLE_GAPS.RADIO_OFF));
+});

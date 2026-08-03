@@ -655,6 +655,7 @@
   "monitor.section_disabled": "Disabled",
   "monitor.offline_ackd": "Ack'd",
   "monitor.all_clear": "Nothing offline, broken or switched off",
+  "monitor.gap_no_tooling": "Bluetooth tools missing — install bluez",
   "monitor.gap_no_radio": "No Bluetooth adapter on this server",
   "monitor.gap_radio_off": "Bluetooth adapter is switched off",
   "monitor.gap_no_capability": "Server can't use the Bluetooth radio — setup needed",

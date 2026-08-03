@@ -90,6 +90,22 @@ for port in 8080 8443; do
     fi
 done
 
+# Bluetooth tooling. Never fatal: a headless server with no radio, or one that
+# only ever uses YoLink or already-commissioned devices, installs perfectly well
+# without either of these. But both failures are SILENT at runtime, so they are
+# worth naming here rather than leaving to be discovered as "no device found":
+#   bluez        — bluetoothctl/hciconfig. Without it the server cannot SEE the
+#                  radio, and used to report "no Bluetooth adapter" on hosts that
+#                  had one. It now says the tools are missing instead.
+#   libcap2-bin  — setcap, needed to GRANT raw HCI access below. Without it BLE
+#                  commissioning scans and finds nothing, with no error anywhere.
+if [ "$NO_MATTER" -eq 0 ]; then
+    command -v bluetoothctl >/dev/null 2>&1 \
+        || say "WARNING: bluez not installed — Bluetooth commissioning unavailable. Install it with: sudo apt install bluez"
+    command -v setcap >/dev/null 2>&1 \
+        || say "WARNING: libcap2-bin not installed — cannot grant Bluetooth access. Install it with: sudo apt install libcap2-bin"
+fi
+
 # ============================================================================
 # FETCH + UNPACK
 # ============================================================================

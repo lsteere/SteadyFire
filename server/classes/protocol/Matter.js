@@ -59,10 +59,15 @@ const execAsync = promisify(exec);
 // this env file at startup, so applying a host BLE-adapter choice means writing
 // the file and restarting the unit — matterjs-server specifics that live here,
 // never leaking into the host/system layer.
-const _MATTERJS_SERVICE  = '/etc/systemd/system/matterjs-server.service';
+const _MATTERJS_UNIT     = 'matterjs-server.service';
+const _MATTERJS_SERVICE  = `/etc/systemd/system/${_MATTERJS_UNIT}`;
 const _MATTERJS_RESTART  = '/usr/bin/systemctl restart matterjs-server';
 const _MATTERJS_ENV_FILE = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)), '../../..', 'matter_data', 'matterjs.env');
+
+// CAP_NET_RAW, from <linux/capability.h>. matter.js opens raw HCI sockets, and
+// this is the bit the kernel checks before letting an unprivileged process do it.
+const _CAP_NET_RAW = 13;
 
 export class Matter extends ProtocolAdapter {
     static TIMEOUT_MS         = 60000;   // command round-trip (commissioning can be slow)
@@ -1333,19 +1338,43 @@ export class Matter extends ProtocolAdapter {
         return Facts;
     }
 
-    // True/false if getcap could answer, null if the tooling or the unit is not
-    // readable — an unreadable host must not be accused of a missing capability.
+    // Can the RUNNING middleware process actually open a raw HCI socket?
+    //
+    // ⚠ Read from /proc/<pid>/status CapEff, NOT `getcap` on the binary, and the
+    // difference is load-bearing twice over:
+    //
+    //   • getcap lives in libcap2-bin, which is not guaranteed to be installed.
+    //     A missing getcap returned null, null meant "cannot determine", and
+    //     "cannot determine" rode on the middleware's own BLE flag — so a host
+    //     where setcap had never run reported Bluetooth UP while discovery found
+    //     nothing. That is the exact deception this whole area exists to remove,
+    //     and it had been reintroduced here. /proc is always present on Linux.
+    //
+    //   • The binary's file capabilities are an INFERENCE about the process. The
+    //     effective set is the process itself, so this is also correct when the
+    //     capability arrives some other way — running as root, systemd's
+    //     AmbientCapabilities, or a container's granted set. Asking the file
+    //     would call all three of those a missing capability.
+    //
+    // Still true/false/null: null only when there is genuinely nothing to read
+    // (no systemctl, unit not running, unreadable /proc), never as a verdict.
     async _nodeCanScanBle() {
         try {
-            const { stdout: unit } = await execAsync(`cat ${_MATTERJS_SERVICE}`);
-            const bin = unit.match(/^ExecStart=(\S+)/m)?.[1];
-            if (!bin) return null;
+            const { stdout: show } = await execAsync(
+                `systemctl show ${_MATTERJS_UNIT} -p MainPID --value`, { timeout: 4000 });
+            const pid = parseInt(show.trim(), 10);
+            // 0 = the unit isn't running. Nothing to measure, and its capability
+            // is not what is wrong — the middleware being down is, and that is
+            // reported by `middleware_ble` instead.
+            if (!Number.isInteger(pid) || pid <= 0) return null;
 
-            const real = await fsp.realpath(bin).catch(() => bin);
-            const { stdout } = await execAsync(`getcap ${real}`, { timeout: 4000 });
-            return /cap_net_raw/i.test(stdout);
+            const status = await fsp.readFile(`/proc/${pid}/status`, 'utf8');
+            const hex    = status.match(/^CapEff:\s*([0-9a-f]+)/mi)?.[1];
+            if (!hex) return null;
+
+            return (BigInt('0x' + hex) & (1n << BigInt(_CAP_NET_RAW))) !== 0n;
         } catch {
-            return null;   // no getcap, no unit file, or nothing to read
+            return null;   // no systemctl, no /proc entry, unreadable status
         }
     }
 
