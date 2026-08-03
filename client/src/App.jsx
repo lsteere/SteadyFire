@@ -13,7 +13,7 @@
 
 import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
-import { COMMANDS, EVENTS, canRun, DISCLAIMER_VERSION } from '../../shared/Shared.js';
+import { COMMANDS, EVENTS, canRun, userCan, CAP, DISCLAIMER_VERSION } from '../../shared/Shared.js';
 import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
@@ -148,8 +148,24 @@ const PAGE_COMMAND = {
     user_edit:         COMMANDS.USER_GET_ALL,
 };
 
+// The same guard for pages that have NO command of their own to key on.
+// Severity Colours is a developer tool that never talks to the server — it
+// writes a local CSS trial and offers "Copy CSS" — so there is no command whose
+// permission could stand in for it, and keying it to an unrelated dev command
+// would be a coupling nobody could explain later. It reaches the same answer by
+// asking the capability directly.
+//
+// ⚠ Do not use this where a command exists. A page guarded by the command it
+// actually sends can never drift from what the server will accept; a page
+// guarded by a capability can.
+const PAGE_CAPABILITY = {
+    severity_colors: CAP.DEV_TOOLS,
+};
+
 function pageAllowed(user, descriptor) {
-    return canRun(user, PAGE_COMMAND[descriptor?.page]);
+    const page = descriptor?.page;
+    if (PAGE_CAPABILITY[page]) return userCan(user, PAGE_CAPABILITY[page]);
+    return canRun(user, PAGE_COMMAND[page]);
 }
 
 export default function App() {

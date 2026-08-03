@@ -37,8 +37,12 @@ const GRANT_ROWS = [
     { role_name: 'ai',    capability: 'ai.tools' },
 ];
 
-// One command→capability row, enough for load() to build its map.
-const CMD_ROWS = [{ command: 'user.updateRole', capability: 'user.admin' }];
+// A command per capability, so allowedCommands can be checked for leakage.
+const CMD_ROWS = [
+    { command: 'user.updateRole', capability: 'user.admin' },
+    { command: 'node.getDetails', capability: 'dev.tools'  },
+    { command: 'node.get',        capability: 'read'       },
+];
 
 // Minimal app: load() issues three queries and logs one line.
 function fakeApp() {
@@ -94,6 +98,23 @@ test('★ INVARIANT: the picker offers exactly what the guard permits', async ()
             );
         }
     }
+});
+
+test('★ a dev command never reaches an admin — hiding the card is not the gate', async () => {
+    // The client bundle ships every command name to the browser, so a hidden
+    // Developer card stops the tidy path and nothing else. `dev` extends
+    // `admin`, so the inheritance runs one way only and this is the direction
+    // that has to hold.
+    const authz = await loadedAuthz();
+
+    assert.ok(!authz.can('admin', 'node.getDetails'));
+    assert.ok(!authz.allowedCommands('admin').includes('node.getDetails'));
+    assert.ok(!authz.allowedCommands('user').includes('node.getDetails'));
+
+    // ...and a dev still inherits everything below it, or the ladder is broken.
+    assert.ok(authz.can('dev', 'node.getDetails'));
+    assert.ok(authz.can('dev', 'user.updateRole'));
+    assert.ok(authz.can('dev', 'node.get'));
 });
 
 test('★ the machine identity is never grantable, by anyone', async () => {

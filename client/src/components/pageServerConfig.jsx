@@ -14,7 +14,7 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS, canRun }    from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP } from '../../../shared/Shared.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from './_page.jsx';
 import BottomSheet             from './_bottomSheet.jsx';
@@ -1004,8 +1004,16 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     onOpenCid={onOpenCid}
                 />
 
-                {/* ── Developer (dev tools — only shown if either row is runnable) ── */}
-                {(canRun(user, COMMANDS.AUTHZ_GET) || canRun(user, COMMANDS.CATALOG_GET)) && (
+                {/* ── Developer ─────────────────────────────────────────────
+                    ★ Gated on the CAPABILITY, not on whether two particular
+                    commands happen to be runnable. The old test —
+                    canRun(AUTHZ_GET) || canRun(CATALOG_GET) — was an inference
+                    that anyone able to run either must be a developer. True
+                    today, and silently false the moment either command is
+                    retuned in the policy: the card would appear for admins with
+                    nothing in the code saying it should. Ask the question the
+                    card is actually asking. */}
+                {userCan(user, CAP.DEV_TOOLS) && (
                     <CollapseCard title={t('serverconfig.developer')} persistKey="serverconfig.developer">
                         <Gate run={COMMANDS.AUTHZ_GET}>
                             <div
