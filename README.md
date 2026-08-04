@@ -1,21 +1,24 @@
 # RapidFyer
 
-> **⏳ Please hold off on installing for now — the installer is still being tested.** If you've stumbled across this repo, you're early. The end-to-end install is being tested and verified right now, and until that's done a fresh install probably won't work cleanly. Check back in a week or two (from **02 August 2026**) — by then this notice should be gone and the install steps below should be trustworthy. Reading and starring is very welcome in the meantime.
+> **⏳ Please hold off on installing for now — the installer is still being tested.** If you've stumbled across this repo, you're early. The end-to-end install is being tested and verified right now, and until that's done a fresh install probably won't work cleanly - especially matter Ble commissioning. Check back in a week or two (from **02 August 2026**) — by then this notice should be gone and the install steps below should be trustworthy. Reading and starring is very welcome in the meantime.
 
-What is RapidFyer? A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices - Matter and YoLink(Web), Why Matter and Yolink? Because those are the two I currently use. Others will be added if enough people ask.   It runs on a Raspberry Pi 4 or 5 or any mainstream Linux machine, and you access and use if from a phone-friendly web app - no install needed for the app since it is a PWA.
+What is RapidFyer? A home automation platform built on Node.js, React, and Javascript that connects to and controls your smart-home devices - Matter and YoLink(Web), Why Matter and Yolink? Because those are the two we currently use in our home. Others will be added if enough people ask - the software architecture is deliberatly protocol agnostic so adding other protocols is relatively straight-forward . As a bonus RapidFyer also comes with a notes page which allows you to create and use to-do lists and notes with the same app you use to control your home. That tool was created and integrated into the RapidFyer app to track this project during development, so we figured, why not leave it in.
+
+RapidFyer server runs on a Raspberry Pi 4 or 5 or any mainstream Linux machine. The user interface is a phone-friendly web app - no install needed for the app since it uses a PWA architecture. Just point your browser at your RapidFyer server and you're good to go. The app also works well on larger screens but is designed and optimized for the small screen - even the server admin features. 
 
 Beyond basic on/off, it gives you:
 
-- **Modes** (Home / Away / Sleep …) that change how the house behaves
-- **Schedules** for when things should happen.
-- **Time-Curves** for values that follow the clock - a light that dims through the evening on its own.
+- **Modes** (Home / Away / Sleep / Whatever you want…) that change how devices behave based on the current setting - eg. use motion sensors to turn on lights while you are home, and fire off an alarm while you are away.
+- **Schedules** that run routines at specified times.
+- **Time-Curves** for values that follow the clock - a light that dims through the evening on its own for example.
 
-- Ad-HocTimers that turn devices on and off based on your needs at the moment. 
-- **User Override**, Flip an light on using the light switch can automatically override automations for a period of time - you control how long - so the server doesn't fight you.
-- **Groups and Kits** to control related devices together
-- **Alerts and notifications** — in-app, email, or spoken aloud (TTS - Free third-party add-on need).
+- Ad-Hoc timers that turn devices on and off based on your needs at the moment. 
+- **User Override**, Flip a light on or off using its light switch and it will automatically override automations for a period of time - you control which devices use this feature and how long the override lasts - so the server doesn't fight you.
+- **Groups and Kits** to control related devices together - mixing devices on different protocols is not a problem.
+- **Alerts and notifications** - in-app, email, or spoken aloud using TTS - Free open-source add-on need for TTS.
 
-> **Alpha software.** Expect rough edges. Please report problems via GitHub Issues and include the versions shown on the app's System card.
+- Automatic naming of routines and watches (alpha stage - but shows promise) - I hate naming stuff!
+> **Alpha software!!** Expect quite a few rough edges. Please report problems via GitHub Issues and include the versions shown on the app's System card.
 
 > **⚠️ Read the [Disclaimer](DISCLAIMER.md) before connecting anything safety- or security-related** (locks, valves, sirens, leak/smoke sensors). RapidFyer is not a certified life-safety or security system — see the disclaimer for what that means and why it matters.
 
