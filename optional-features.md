@@ -42,7 +42,7 @@ voice-licensing choices):
 
 1. **Install the Piper binary** on the server — RapidFyer looks for it at
    `/usr/local/bin/piper` by default (override with `"piper_bin"` in
-   `config.json`). Builds: [Piper releases](https://github.com/rhasspy/piper/releases).
+   `config.json`). Builds: [Piper releases](https://github.com/OHF-Voice/piper1-gpl/releases).
 2. **Download one or more voice models** (`.onnx` + `.onnx.json`) onto the
    server. Prefer a **permissively-licensed** voice — `en_US-ljspeech` is
    public domain. Check each voice's MODEL_CARD at

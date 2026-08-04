@@ -1,22 +1,19 @@
 # RapidFyer
 
-> **⏳ Please hold off on installing for now — the installer is still being tested.**
-> If you've stumbled across this repo, you're early. The end-to-end install is being
-> verified right now, and until that's done a fresh install may not work cleanly.
-> Check back in a week or two (from **18 July 2026**) — by then this notice will be gone
-> and the install steps below will be trustworthy. Reading and starring is very welcome
-> in the meantime.
+> **⏳ Please hold off on installing for now — the installer is still being tested.** If you've stumbled across this repo, you're early. The end-to-end install is being tested and verified right now, and until that's done a fresh install probably won't work cleanly. Check back in a week or two (from **02 August 2026**) — by then this notice should be gone and the install steps below should be trustworthy. Reading and starring is very welcome in the meantime.
 
-A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices (Matter and YoLink(Web) first, with other protocols possible),  It runs on a Raspberry Pi 5 or any mainstream Linux machine, and you drive it from a phone-friendly web app rather than a cloud account — everything runs on your own hardware.
+What is RapidFyer? A protocol-agnostic home automation platform built on Node.js. It connects to your smart-home devices - Matter and YoLink(Web), Why Matter and Yolink? Because those are the two I currently use. Others will be added if enough people ask.   It runs on a Raspberry Pi 4 or 5 or any mainstream Linux machine, and you access and use if from a phone-friendly web app - no install needed for the app since it is a PWA.
 
 Beyond basic on/off, it gives you:
 
 - **Modes** (Home / Away / Sleep …) that change how the house behaves
-- **Schedules** for when things should happen, and **Time-Curves** for values that follow the clock — a light that dims through the evening on its own
-- **User Override**, so operating devices by hand pauses automatic control instead of fighting you
+- **Schedules** for when things should happen.
+- **Time-Curves** for values that follow the clock - a light that dims through the evening on its own.
+
+- Ad-HocTimers that turn devices on and off based on your needs at the moment. 
+- **User Override**, Flip an light on using the light switch can automatically override automations for a period of time - you control how long - so the server doesn't fight you.
 - **Groups and Kits** to control related devices together
-- **Alerts and notifications** — in-app, email, or spoken aloud
-- **Multiple users** with roles and invitations
+- **Alerts and notifications** — in-app, email, or spoken aloud (TTS - Free third-party add-on need).
 
 > **Alpha software.** Expect rough edges. Please report problems via GitHub Issues and include the versions shown on the app's System card.
 
