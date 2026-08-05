@@ -93,6 +93,35 @@ import { Host }              from './classes/Host.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
 
+// sysexits.h EX_CONFIG. ★ A DISTINCT code for "the configuration on disk is
+// unusable", because restarting cannot fix it — the unit pairs this with
+// `RestartPreventExitStatus=78` so systemd stops instead of relaunching every
+// 5s forever. A generic exit 1 looked identical to a crash, which is exactly
+// how a missing YoLink secret produced 125 consecutive restarts that buried the
+// real message under its own repetitions.
+//
+// ⚠ Do NOT reuse this for anything a restart could plausibly clear.
+const EX_CONFIG = 78;
+
+/**
+ * Where a human should actually go to edit .env.
+ *
+ * A released install runs out of `<prefix>/current`, a symlink into
+ * `releases/<version>/`, and `.env` inside it is itself a symlink to
+ * `<prefix>/.env`. Printing the unresolved path told the user to edit a file
+ * inside a release directory that the next update replaces. Resolve the
+ * symlink so the instruction stays true. Falls back to the literal path when
+ * the file does not exist yet — which is precisely when it is being reported.
+ */
+function envPathForHumans() {
+    const literal = path.join(__dirname, '..', '.env');
+    try {
+        return fs.realpathSync(literal);
+    } catch {
+        return literal;
+    }
+}
+
 // ============================================================================
 // CONFIG FILE
 // ============================================================================
@@ -104,7 +133,7 @@ try {
 } catch (err) {
     console.error(`ERROR: Could not load config.json: ${err.message}`);
     console.error(`       Copy config.example.json to config.json and fill in your credentials.`);
-    process.exit(1);
+    process.exit(EX_CONFIG);
 }
 
 // Merge secrets from environment — never store these in config.json.
@@ -133,16 +162,31 @@ if (!process.env.EMAIL_PASSWORD) {
 }
 
 // YoLink's account secret is only needed when the adapter is enabled.
+//
+// ★★ NOT fatal when absent, and the difference is the whole bug. This used to
+// push YOLINK_UAC_SECRET onto _requiredEnv, so an enabled adapter with no
+// secret exited the process — under `Restart=always` that is an unbounded
+// restart loop (observed: 125 in a row). And because `yolink` is a RESTART_KEY,
+// the save that enabled it had ALREADY persisted `enabled: true`, so the UI
+// that could switch it back off was served by the process that would not boot.
+// Recovery meant editing config.json over SSH. A setting reachable from the app
+// must never be able to make the app unreachable.
+//
+// The right pattern was already six lines up: EMAIL_PASSWORD absent disables
+// the email channel with a warning and boots. The adapter start site does the
+// same for YoLink — one guard, at the point of use.
 if (fileConfig.yolink?.enabled) {
     fileConfig.yolink.uac_secret = process.env.YOLINK_UAC_SECRET;
-    _requiredEnv.push('YOLINK_UAC_SECRET');
 }
 
+// ⚠ Only genuinely unrunnable configuration reaches here — today just
+// DB_PASSWORD for a Postgres install, where there is no server without it.
+// An OPTIONAL adapter's missing secret belongs above, not in this list.
 const missing = _requiredEnv.filter(k => !process.env[k]);
 if (missing.length > 0) {
     console.error(`FATAL: Missing required environment variables: ${missing.join(', ')}`);
-    console.error(`       Add them to ${path.join(__dirname, '..', '.env')}`);
-    process.exit(1);
+    console.error(`       Add them to ${envPathForHumans()}`);
+    process.exit(EX_CONFIG);
 }
 
 // ============================================================================
@@ -388,7 +432,17 @@ class AutoServer {
             // configured. Same adapter contract as Matter — SyncService.syncAdapter
             // and this.app[protocol] routing handle it generically. Opt-in via
             // config.yolink.enabled so deployments without YoLink are unaffected.
-            if (this.config.yolink?.enabled) {
+            //
+            // ★ The secret is checked HERE, at the point of use, and a missing
+            // one skips the adapter instead of ending the process. `enabled` is
+            // left exactly as the user stored it — self-healing it to false
+            // would silently rewrite their setting, and the moment they add the
+            // secret this starts working with no second trip to the UI.
+            if (this.config.yolink?.enabled && !this.config.yolink?.uac_secret) {
+                this.log('WARN', 'Server',
+                    'YoLink is enabled but YOLINK_UAC_SECRET is not set — adapter not started. '
+                    + 'Enter the account secret in YoLink settings to activate it.');
+            } else if (this.config.yolink?.enabled) {
                 this.YoLink = new YoLink(this, {
                     ...this.config.yolink,
                     onConnected: () => this.SyncService.syncAdapter(this.YoLink),

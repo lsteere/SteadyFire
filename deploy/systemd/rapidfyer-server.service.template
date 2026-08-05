@@ -2,6 +2,12 @@
 Description=RapidFyer Home Automation Server
 Wants=network-online.target
 After=network-online.target matterjs-server.service
+# A backstop for a fatal we have not classified as EX_CONFIG yet: without this,
+# any other non-zero exit loops forever at 5s. Ten tries in five minutes is
+# enough to ride out a transient dependency and few enough to leave a readable
+# log. ⚠ These are [Unit] directives — systemd ignores them under [Service].
+StartLimitBurst=10
+StartLimitIntervalSec=300
 
 [Service]
 Type=simple
@@ -28,6 +34,18 @@ ExecStart=__NODE__ Server.js
 # Restart= policy, which is what keeps reboot/poweroff from fighting this.
 Restart=always
 RestartSec=5
+# ★ The one exception to `always`. Exit 78 (sysexits EX_CONFIG) means the
+# configuration on disk cannot be booted — a required secret is absent, or
+# config.json is unreadable. Restarting re-reads the same files and fails the
+# same way, so `always` turns that into an infinite loop: a missing YoLink
+# secret produced 125 relaunches in a row, each logging the identical fatal,
+# which buried the one line that explained it.
+#
+# ⚠ This does NOT weaken the self-restart contract above — Config.restart()
+# exits ZERO, and zero is still restarted. The two exit codes are the whole
+# distinction: 0 = "bring me back", 78 = "I cannot start until a human edits
+# something". Anything else is a crash and is still retried.
+RestartPreventExitStatus=78
 
 [Install]
 WantedBy=multi-user.target

@@ -25,30 +25,140 @@ const __dirname  = path.dirname(__filename);
 const CONFIG_PATH = path.join(__dirname, '..', '..', 'config.json');
 const ENV_PATH    = path.join(__dirname, '..', '..', '.env');
 
-const ALLOWED_ENV_KEYS = ['EMAIL_PASSWORD', 'DB_PASSWORD'];
-const RESTART_KEYS     = ['port', 'pwaPort', 'matterServerUrl', 'matter', 'db', 'yolink'];
+const RESTART_KEYS = ['port', 'pwaPort', 'matterServerUrl', 'matter', 'db', 'yolink'];
 
 /**
- * Secrets that Server.js merges from .env into the live config at boot, and
- * that write() must therefore strip back out before touching disk.
+ * Secrets that Server.js merges from .env into the live config at boot.
  *
- * ★ Declared as ONE list because two places have to agree about it: the merge
- * in Server.js ("never store these in config.json") and the strip here. They
- * were maintained separately as ad-hoc `if` lines, and they diverged —
- * yolink.uac_secret was merged in but never stripped, so every config save
- * wrote the YoLink account secret into config.json in plaintext, exactly what
- * the merge site says not to do. A list makes the next injected secret one
- * edit instead of two, and forgetting the second edit is what caused this.
+ * ★ ONE list, THREE jobs, and every one of them has to agree: the merge in
+ * Server.js ("never store these in config.json"), the ROUTE to .env, and the
+ * STRIP before config.json is written. Each time one of these was maintained
+ * separately it diverged, and each divergence was a shipped bug:
+ *
+ *   • Strip missing → yolink.uac_secret was written to config.json in
+ *     plaintext, exactly what the merge site says not to do.
+ *   • Route missing → the fix for THAT bug added the strip and nothing else,
+ *     so the secret was deleted on its way to disk and never written anywhere.
+ *     The YoLink page sends it in the config patch; write() dropped it; the
+ *     restart that the same save triggers then destroyed the only copy in
+ *     memory. **The save silently deleted its own input**, and because the
+ *     adapter cannot start without it, enabling YoLink bricked the server.
+ *
+ * So the list carries the env var name too, and the behaviour is DERIVED from
+ * it rather than restated. Adding the next injected secret is one row here.
  *
  * .env stays authoritative: Server.js OVERWRITES these from the environment on
- * every boot and exits if a required one is absent, so a copy on disk is never
- * read — only leaked.
+ * every boot, so a copy in config.json is never read — only leaked.
  */
-const RUNTIME_SECRETS = [
-    ['email',  'password'],      // EMAIL_PASSWORD
-    ['db',     'password'],      // DB_PASSWORD
-    ['yolink', 'uac_secret'],    // YOLINK_UAC_SECRET
+export const RUNTIME_SECRETS = [
+    { section: 'email',  key: 'password',   env_key: 'EMAIL_PASSWORD'    },
+    { section: 'db',     key: 'password',   env_key: 'DB_PASSWORD'       },
+    { section: 'yolink', key: 'uac_secret', env_key: 'YOLINK_UAC_SECRET' },
 ];
+
+// ⚠ DERIVED, never hand-listed. This was a separate literal array that did not
+// contain YOLINK_UAC_SECRET, so writeEnv() refused the one key the YoLink page
+// most needs — a second, independent block on the same value.
+export const ALLOWED_ENV_KEYS = RUNTIME_SECRETS.map(Secret => Secret.env_key);
+
+/**
+ * Upsert `KEY=value` into .env content. Pure — the disk half lives in
+ * writeEnv().
+ *
+ * ⚠ A COMMENTED line counts as the key's home. install.sh seeds .env with
+ * `# YOLINK_UAC_SECRET=` as documentation, and a `startsWith('KEY=')` test does
+ * not match it — so the real value was appended below the comment and the file
+ * accumulated a placeholder that looks authoritative next to it. A real
+ * assignment still wins over a commented one when both are present, which is
+ * why this looks for an uncommented match first.
+ */
+export function upsertEnvLine(content, key, value) {
+    if (/[\r\n]/.test(String(value))) {
+        // A newline would end the assignment and inject whatever follows as
+        // further env lines. Never write one.
+        throw new Error(`Refusing to write env key ${key}: value contains a line break`);
+    }
+
+    const lines      = String(content).split('\n');
+    const assignment = `${key}=${value}`;
+    const isLive     = line => line.startsWith(`${key}=`);
+    const isComment  = line => /^#\s*/.test(line) && line.replace(/^#\s*/, '').startsWith(`${key}=`);
+
+    let at = lines.findIndex(isLive);
+    if (at === -1) at = lines.findIndex(isComment);
+
+    if (at !== -1) {
+        lines[at] = assignment;
+        return lines.join('\n');
+    }
+
+    // Append, keeping exactly one trailing newline at end of file.
+    if (lines.length > 0 && lines[lines.length - 1] === '') {
+        lines[lines.length - 1] = assignment;
+        lines.push('');
+    } else {
+        lines.push(assignment);
+    }
+    return lines.join('\n');
+}
+
+/**
+ * The runtime secrets carried by a config patch, ready to route to .env.
+ * Only a non-empty string counts — the YoLink page omits the field entirely
+ * when the user did not retype the secret, and an empty string must not erase
+ * a stored one.
+ */
+export function secretsInPatch(patch) {
+    return RUNTIME_SECRETS
+        .map(Secret => ({ ...Secret, value: patch?.[Secret.section]?.[Secret.key] }))
+        .filter(Secret => typeof Secret.value === 'string' && Secret.value.trim() !== '');
+}
+
+/**
+ * A patch with blank runtime secrets removed.
+ *
+ * ⚠ CONFIG_GET redacts these to `''` so they never reach a client, and the
+ * editor pages round-trip the whole section back on save. Merging that `''`
+ * over the live config ERASES the secret the running adapter is using — a
+ * write-only field that quietly clears itself whenever the user edits anything
+ * next to it. Only a value the user actually typed may change a secret.
+ */
+export function withoutBlankSecrets(patch) {
+    const clean = { ...patch };
+
+    for (const { section, key } of RUNTIME_SECRETS) {
+        const value = clean[section]?.[key];
+        if (value !== undefined && String(value).trim() === '') {
+            clean[section] = { ...clean[section] };
+            delete clean[section][key];
+        }
+    }
+    return clean;
+}
+
+/**
+ * Sections a patch would leave switched ON with no secret to run them.
+ *
+ * ★ Refusing the save is what stops the brick. `yolink` is a RESTART_KEY, so
+ * persisting `enabled: true` without a secret exits the process into a config
+ * the boot path cannot accept — and the UI that would let you undo it is served
+ * by the process that will not start. Recovery meant editing config.json over
+ * SSH. A save that cannot boot must fail while there is still something running
+ * to report it.
+ *
+ * Generic on purpose: driven entirely by the RUNTIME_SECRETS table plus the
+ * presence of an `enabled` flag, so it holds no protocol knowledge and the next
+ * adapter is covered by adding its row. Sections without an `enabled` flag
+ * (email, db) can never trip it.
+ */
+export function unbootableSections(patch, live_config = {}, env = process.env) {
+    const supplied = new Set(secretsInPatch(patch).map(Secret => Secret.env_key));
+
+    return RUNTIME_SECRETS.filter(({ section, env_key }) => {
+        const enabled = patch?.[section]?.enabled ?? live_config?.[section]?.enabled;
+        return enabled === true && !supplied.has(env_key) && !env[env_key];
+    });
+}
 
 export class Config {
     constructor(App) {
@@ -60,11 +170,34 @@ export class Config {
     // ========================================================================
 
     async write(patch) {
-        this._deepMerge(this.App.config, patch);
+        // ⚠ BEFORE the merge, so a refusal leaves the live config untouched and
+        // in step with what is on disk. See unbootableSections() for why this
+        // is a hard refusal rather than a warning.
+        const unbootable = unbootableSections(patch, this.App.config);
+        if (unbootable.length > 0) {
+            const { section, env_key } = unbootable[0];
+            throw new Error(
+                `Cannot enable ${section}: ${env_key} is not set. `
+                + 'Enter the secret and save again.');
+        }
+
+        // ⚠ Blank secrets dropped BEFORE the merge — see withoutBlankSecrets().
+        // The routing below still reads the original patch, so a real value is
+        // unaffected; only the redacted `''` round-trip is discarded.
+        this._deepMerge(this.App.config, withoutBlankSecrets(patch));
+
+        // ★ ROUTE runtime secrets to .env before they are stripped below.
+        // Stripping alone is what silently discarded the YoLink secret — see
+        // the RUNTIME_SECRETS docblock. Routing first also means a failed .env
+        // write aborts the whole save rather than persisting an `enabled: true`
+        // whose secret never landed.
+        for (const { env_key, value } of secretsInPatch(patch)) {
+            await this.writeEnv(env_key, value.trim());
+        }
 
         // Strip runtime secrets before writing — these live in .env only.
         const disk_config = JSON.parse(JSON.stringify(this.App.config));
-        for (const [section, key] of RUNTIME_SECRETS) {
+        for (const { section, key } of RUNTIME_SECRETS) {
             if (disk_config[section]) delete disk_config[section][key];
         }
 
@@ -96,29 +229,7 @@ export class Config {
             if (err.code !== 'ENOENT') throw err;
         }
 
-        const lines  = content.split('\n');
-        const prefix = `${key}=`;
-        let found    = false;
-
-        for (let i = 0; i < lines.length; i++) {
-            if (lines[i].startsWith(prefix)) {
-                lines[i] = `${key}=${value}`;
-                found = true;
-                break;
-            }
-        }
-
-        if (!found) {
-            // Append, keeping a single trailing newline at end of file.
-            if (lines.length > 0 && lines[lines.length - 1] === '') {
-                lines[lines.length - 1] = `${key}=${value}`;
-                lines.push('');
-            } else {
-                lines.push(`${key}=${value}`);
-            }
-        }
-
-        await fs.writeFile(ENV_PATH, lines.join('\n'), 'utf8');
+        await fs.writeFile(ENV_PATH, upsertEnvLine(content, key, value), 'utf8');
 
         // Reflect immediately in the running process.
         process.env[key] = value;
