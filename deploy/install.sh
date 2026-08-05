@@ -202,6 +202,23 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     unit rapidfyer-server.service
     [ "$NO_MATTER" -eq 0 ] && unit matterjs-server.service
     systemctl daemon-reload
+
+    install_sudoers "$SERVICE_USER"
+
+    # BLE commissioning needs raw HCI access from a non-root process. Skipped
+    # with --no-matter: nothing consumes BLE, so there is no capability to grant.
+    #
+    # ★★ BEFORE the services start, and that ordering is the whole point. File
+    # capabilities are applied at EXEC time, so granting this after matterjs-
+    # server is already running leaves the running process without it. The
+    # monitor reads CapEff from that live process, correctly reports "Server
+    # can't use the Bluetooth radio", and a brand-new install greets its first
+    # user with a setcap command to run by hand — which then stops appearing
+    # after the next reboot re-execs node with the capability already on the
+    # binary. A real fault that heals itself is indistinguishable from a phantom,
+    # and it teaches people to ignore the one message that is always true.
+    [ "$NO_MATTER" -eq 0 ] && grant_ble_capability "$NODE_BIN"
+
     if [ "$NO_START" -eq 0 ]; then
         [ "$NO_MATTER" -eq 0 ] && systemctl enable --now matterjs-server.service
         systemctl enable --now rapidfyer-server.service
@@ -209,12 +226,6 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     else
         say "Units created (not started; --no-start)."
     fi
-
-    install_sudoers "$SERVICE_USER"
-
-    # BLE commissioning needs raw HCI access from a non-root process. Skipped
-    # with --no-matter: nothing consumes BLE, so there is no capability to grant.
-    [ "$NO_MATTER" -eq 0 ] && grant_ble_capability "$NODE_BIN"
 fi
 
 # ============================================================================

@@ -173,7 +173,7 @@ export function systemConfigHandlers(app) {
             // matterjs-server (sole BLE consumer) supplies the deployment paths the
             // client needs to render one-time setup instructions; null when Matter
             // is disabled. The host owns enumerating the radios themselves.
-            const setup = app.Matter?.getBluetoothSetupInfo?.() ?? null;
+            const setup = (await app.Matter?.getBluetoothSetupInfo?.()) ?? null;
 
             // What is actually stopping BLE from working, read from the SAME
             // place the System Monitor pip reads. Deliberately not recomputed

@@ -46,7 +46,6 @@ import { exec }                   from 'child_process';
 import { promisify }             from 'util';
 import { promises as fsp }        from 'fs';
 import path                       from 'path';
-import { fileURLToPath }          from 'url';
 import { ProtocolAdapter }        from './ProtocolAdapter.js';
 import { EVENTS }                 from '../../../shared/Shared.js';
 import { log }                     from '../../../shared/Utils.js';
@@ -62,12 +61,33 @@ const execAsync = promisify(exec);
 const _MATTERJS_UNIT     = 'matterjs-server.service';
 const _MATTERJS_SERVICE  = `/etc/systemd/system/${_MATTERJS_UNIT}`;
 const _MATTERJS_RESTART  = '/usr/bin/systemctl restart matterjs-server';
-const _MATTERJS_ENV_FILE = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)), '../../..', 'matter_data', 'matterjs.env');
 
 // CAP_NET_RAW, from <linux/capability.h>. matter.js opens raw HCI sockets, and
 // this is the bit the kernel checks before letting an unprivileged process do it.
 const _CAP_NET_RAW = 13;
+
+/**
+ * Pull the env-file path out of `systemctl show -p EnvironmentFiles --value`.
+ *
+ * systemd prints one per line, each annotated with how a missing file is
+ * treated: `/opt/rapidfyer/matter_data/matterjs.env (ignore_errors=yes)`. The
+ * annotation is not part of the path.
+ *
+ * ⚠ The LAST entry wins. systemd applies environment files in order, so when a
+ * drop-in adds a second one it is the later assignment that takes effect — and
+ * writing BLUETOOTH_ADAPTER anywhere else would be silently overridden by it.
+ *
+ * Exported for test: this is the whole rule, and a wrong path here is invisible
+ * at runtime (the `-` prefix makes systemd tolerate a missing file in silence).
+ */
+export function parseEnvironmentFiles(stdout) {
+    const paths = String(stdout ?? '')
+        .split('\n')
+        .map(line => line.trim().replace(/\s*\(ignore_errors=\w+\)\s*$/, '').trim())
+        .filter(Boolean);
+
+    return paths.length > 0 ? paths[paths.length - 1] : null;
+}
 
 export class Matter extends ProtocolAdapter {
     static TIMEOUT_MS         = 60000;   // command round-trip (commissioning can be slow)
@@ -1275,8 +1295,44 @@ export class Matter extends ProtocolAdapter {
     // The matterjs-server deployment paths a client needs to render one-time BLE
     // setup instructions (env transport carries only code+message, so the paths
     // travel with the info read, not the error).
-    getBluetoothSetupInfo() {
-        return { envFile: _MATTERJS_ENV_FILE, service: _MATTERJS_SERVICE };
+    async getBluetoothSetupInfo() {
+        return { envFile: await this._envFilePath(), service: _MATTERJS_SERVICE };
+    }
+
+    /**
+     * Where matterjs-server actually reads BLUETOOTH_ADAPTER from — ASKED OF THE
+     * UNIT, never computed from this file's location.
+     *
+     * ★★ This is the bug that broke BLE commissioning on every released install.
+     * The path was `path.resolve(__dirname, '../../..', 'matter_data', ...)`,
+     * i.e. the repo root — which on a release install is `<prefix>/current`, a
+     * symlink into `releases/<version>/`. The unit declares
+     * `EnvironmentFile=-<prefix>/matter_data/matterjs.env`. Different
+     * directories, so the picker wrote a file nothing would ever read, the `-`
+     * prefix made systemd tolerate the missing one in silence, and the
+     * middleware started with no adapter forever.
+     *
+     * It was invisible in development because there the repo root IS the prefix.
+     * A path derived from source layout can only be right when the source layout
+     * happens to match the deployment layout — so ask the thing that reads it.
+     *
+     * ⚠ `systemctl show` and not a grep of the unit file: it is systemd's own
+     * parse, so drop-ins and overrides are already folded in. Values come back
+     * as `/path/to/file (ignore_errors=yes)`.
+     *
+     * Returns null when no unit declares one — which is exactly `env_wired:
+     * false`, the NOT_WIRED gap, and a SETUP_REQUIRED from the picker. Guessing
+     * a fallback path here would resurrect the original bug in a new place.
+     */
+    async _envFilePath() {
+        try {
+            const { stdout } = await execAsync(
+                `systemctl show ${_MATTERJS_UNIT} -p EnvironmentFiles --value`, { timeout: 4000 });
+
+            return parseEnvironmentFiles(stdout);
+        } catch {
+            return null;   // no systemctl, or no such unit
+        }
     }
 
     /**
@@ -1331,12 +1387,17 @@ export class Matter extends ProtocolAdapter {
 
         // Does the unit pull in the env file the picker writes? Without this the
         // in-app adapter choice has nowhere to land.
-        Facts.env_wired = await execAsync(`grep -q "EnvironmentFile" ${_MATTERJS_SERVICE}`)
-            .then(() => true).catch(() => false);
+        const env_file  = await this._envFilePath();
+        Facts.env_wired = env_file !== null;
 
         // Has an adapter ever been chosen? The file only exists once one has.
-        Facts.adapter_chosen = await fsp.access(_MATTERJS_ENV_FILE)
-            .then(() => true).catch(() => false);
+        // ⚠ Probed at the UNIT'S path. Probing a source-relative path is what
+        // made this read `true` on a box where nothing had ever been applied:
+        // it found the file the picker had just written somewhere harmless, so
+        // NO_ADAPTER never fired and the fault fell through to the catch-all
+        // MIDDLEWARE_OFF — a gap with no fix attached.
+        Facts.adapter_chosen = env_file !== null
+            && await fsp.access(env_file).then(() => true).catch(() => false);
 
         // Can the middleware's node actually open a raw HCI socket?
         Facts.can_scan = await this._nodeCanScanBle();
@@ -1390,15 +1451,17 @@ export class Matter extends ProtocolAdapter {
     // step so the caller can persist between staging and restart. Throws
     // 'SETUP_REQUIRED' if the unit doesn't pull in the env file.
     async prepareBluetoothAdapter(adapter) {
-        const serviceReady = await execAsync(`grep -q "EnvironmentFile" ${_MATTERJS_SERVICE}`)
-            .then(() => true).catch(() => false);
-        if (!serviceReady) {
+        // ★ The same path getCommissionFacts() probes and the unit actually
+        // reads — one question, asked once, so the writer and the reader cannot
+        // disagree about where the answer goes.
+        const env_file = await this._envFilePath();
+        if (env_file === null) {
             const err = new Error('SETUP_REQUIRED');
             err.code = 'SETUP_REQUIRED';
             throw err;
         }
-        await fsp.mkdir(path.dirname(_MATTERJS_ENV_FILE), { recursive: true });
-        await fsp.writeFile(_MATTERJS_ENV_FILE, `BLUETOOTH_ADAPTER=${adapter}\n`, 'utf8');
+        await fsp.mkdir(path.dirname(env_file), { recursive: true });
+        await fsp.writeFile(env_file, `BLUETOOTH_ADAPTER=${adapter}\n`, 'utf8');
     }
 
     // The privileged commands THIS adapter runs, for the one sudoers rule the
