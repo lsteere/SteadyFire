@@ -13,6 +13,7 @@
 // ============================================================================
 
 import fs              from 'fs/promises';
+import net             from 'net';
 import path            from 'path';
 import { fileURLToPath } from 'url';
 
@@ -51,9 +52,21 @@ const RESTART_KEYS = ['port', 'pwaPort', 'matterServerUrl', 'matter', 'db', 'yol
  * every boot, so a copy in config.json is never read — only leaked.
  */
 export const RUNTIME_SECRETS = [
-    { section: 'email',  key: 'password',   env_key: 'EMAIL_PASSWORD'    },
-    { section: 'db',     key: 'password',   env_key: 'DB_PASSWORD'       },
-    { section: 'yolink', key: 'uac_secret', env_key: 'YOLINK_UAC_SECRET' },
+    // Optional forever: Notification disables the email channel and logs a
+    // warning, so a fresh install boots with no secrets at all.
+    { section: 'email',  key: 'password',   env_key: 'EMAIL_PASSWORD',
+      requiredWhen: () => false },
+
+    // SQLite is a local file with no credentials; Postgres cannot start without
+    // one. ⚠ The Database card is hidden during the alpha and cannot edit
+    // `type`, so this is latent rather than reachable — but it is the same
+    // brick, and a hidden card is one edit away from a visible one.
+    { section: 'db',     key: 'password',   env_key: 'DB_PASSWORD',
+      requiredWhen: Section => !String(Section?.type ?? 'postgres').toLowerCase().startsWith('sqlite') },
+
+    // The YoLink adapter cannot authenticate without it.
+    { section: 'yolink', key: 'uac_secret', env_key: 'YOLINK_UAC_SECRET',
+      requiredWhen: Section => Section?.enabled === true },
 ];
 
 // ⚠ DERIVED, never hand-listed. This was a separate literal array that did not
@@ -114,6 +127,95 @@ export function secretsInPatch(patch) {
         .filter(Secret => typeof Secret.value === 'string' && Secret.value.trim() !== '');
 }
 
+// The listening ports, which are the OTHER way a save can make the app
+// unreachable — see portProblems().
+export const PORT_KEYS = ['port', 'pwaPort'];
+
+/**
+ * Ports a patch would leave the server unable to bind.
+ *
+ * ★★ THE SAME BUG SHAPE AS THE YOLINK SECRET, from a different card. Both
+ * ports are RESTART_KEYS fed by an unconstrained number input, so typing 80 into
+ * Server Config persisted a config the server cannot boot: an unprivileged
+ * process cannot bind a privileged port, `start()` rejects, initialize() throws,
+ * and under `Restart=always` that is a relaunch every 5 seconds forever — with
+ * the UI that would undo it served by the process that will not start.
+ *
+ * So this is checked BEFORE the value is persisted, while something is still
+ * running to report it. The three ways it fails:
+ *
+ *   range       — not a usable port number at all. `Number('')` is 0, which
+ *                 binds a RANDOM port: the server comes up and is simply
+ *                 unreachable, which is worse than refusing to start.
+ *   privileged  — below 1024 while not root. The service deliberately runs
+ *                 unprivileged, so this can never work here.
+ *   duplicate   — both servers on one port; whichever binds second gets
+ *                 EADDRINUSE and takes the process down with it.
+ *
+ * Pure. Occupancy by ANOTHER process is a separate, I/O question — see
+ * assertBindable() — because it can be true at save time and false by restart.
+ */
+export function portProblems(patch, live_config = {}, { uid = process.getuid?.() } = {}) {
+    const problems = [];
+    const merged   = key => patch?.[key] ?? live_config?.[key];
+
+    for (const key of PORT_KEYS) {
+        if (!Object.prototype.hasOwnProperty.call(patch ?? {}, key)) continue;
+
+        const value = patch[key];
+        if (!Number.isInteger(value) || value < 1 || value > 65535) {
+            problems.push({ key, reason: 'range' });
+        } else if (value < 1024 && uid !== 0) {
+            problems.push({ key, reason: 'privileged' });
+        }
+    }
+
+    // Only meaningful once both are real numbers, and only worth saying when
+    // this save is the thing that collides them.
+    const touched = PORT_KEYS.some(k => Object.prototype.hasOwnProperty.call(patch ?? {}, k));
+    if (touched && PORT_KEYS.every(k => Number.isInteger(merged(k)))
+        && merged('port') === merged('pwaPort')
+        && !problems.some(P => P.reason === 'range')) {
+        problems.push({ key: 'pwaPort', reason: 'duplicate' });
+    }
+
+    return problems;
+}
+
+// One message per way a port can be refused. Kept beside the rule so a new
+// reason cannot ship without words for the person who has to act on it.
+const _PORT_MESSAGE = {
+    range:      (key, value) =>
+        `${key} must be a port number between 1 and 65535 (got ${JSON.stringify(value)}).`,
+    privileged: (key, value) =>
+        `${key} ${value} needs root, and the server runs unprivileged. Use 1024 or above.`,
+    duplicate:  (key) =>
+        `${key} must differ from the other port — two servers cannot share one.`,
+};
+
+/**
+ * Can this process actually bind that port right now?
+ *
+ * ⚠ Not a duplicate of portProblems(): that asks whether the NUMBER is usable,
+ * this asks whether the MACHINE will give it to us. A port another process holds
+ * passes every static check and still takes the server down on restart.
+ *
+ * Best-effort by design — a port free now can be taken by the time the server
+ * restarts, which is why the unit also carries StartLimitBurst. This catches the
+ * common, immediately-diagnosable case while someone is watching.
+ */
+export async function assertBindable(port, key) {
+    await new Promise((resolve, reject) => {
+        const probe = net.createServer();
+        probe.unref();
+        probe.once('error', err => reject(new Error(
+            err?.code === 'EADDRINUSE'
+                ? `${key} ${port} is already in use by another program.`
+                : `${key} ${port} cannot be opened (${err?.code ?? err?.message}).`)));
+        probe.listen(port, () => probe.close(resolve));
+    });
+}
+
 /**
  * A patch with blank runtime secrets removed.
  *
@@ -146,17 +248,26 @@ export function withoutBlankSecrets(patch) {
  * SSH. A save that cannot boot must fail while there is still something running
  * to report it.
  *
- * Generic on purpose: driven entirely by the RUNTIME_SECRETS table plus the
- * presence of an `enabled` flag, so it holds no protocol knowledge and the next
- * adapter is covered by adding its row. Sections without an `enabled` flag
- * (email, db) can never trip it.
+ * ★ Driven by the SAME `requiredWhen` the boot path uses, so "this secret is
+ * required" is declared once. When the save guard and the boot check derive
+ * that separately they eventually disagree, and the disagreement is always
+ * discovered the same way: a server that will not start.
+ *
+ * Judged on the MERGED section — the patch over the live config — because the
+ * question is what the config will look like AFTER this save, not what the user
+ * happened to retype.
  */
 export function unbootableSections(patch, live_config = {}, env = process.env) {
     const supplied = new Set(secretsInPatch(patch).map(Secret => Secret.env_key));
 
-    return RUNTIME_SECRETS.filter(({ section, env_key }) => {
-        const enabled = patch?.[section]?.enabled ?? live_config?.[section]?.enabled;
-        return enabled === true && !supplied.has(env_key) && !env[env_key];
+    return RUNTIME_SECRETS.filter(({ section, env_key, requiredWhen }) => {
+        // ⚠ Only sections THIS SAVE TOUCHES. A pre-existing problem elsewhere is
+        // not this save's business, and refusing on it would lock the user out
+        // of fixing anything at all — including the thing that is wrong.
+        if (!Object.prototype.hasOwnProperty.call(patch ?? {}, section)) return false;
+
+        const merged = { ...live_config?.[section], ...patch?.[section] };
+        return requiredWhen(merged) && !supplied.has(env_key) && !env[env_key];
     });
 }
 
@@ -170,15 +281,34 @@ export class Config {
     // ========================================================================
 
     async write(patch) {
-        // ⚠ BEFORE the merge, so a refusal leaves the live config untouched and
-        // in step with what is on disk. See unbootableSections() for why this
-        // is a hard refusal rather than a warning.
+        // ⚠ EVERY refusal below runs BEFORE the merge, so a rejected save leaves
+        // the live config untouched and in step with what is on disk.
+        //
+        // ★ These guards exist because a save that cannot boot is unrecoverable
+        // FROM THE APP: the settings page is served by the process the bad value
+        // stops from starting, so the only way back is a text editor over SSH.
+        // Refuse while something is still running to say why.
         const unbootable = unbootableSections(patch, this.App.config);
         if (unbootable.length > 0) {
             const { section, env_key } = unbootable[0];
             throw new Error(
                 `Cannot enable ${section}: ${env_key} is not set. `
                 + 'Enter the secret and save again.');
+        }
+
+        const bad_port = portProblems(patch, this.App.config)[0];
+        if (bad_port) {
+            throw new Error(_PORT_MESSAGE[bad_port.reason](bad_port.key, patch[bad_port.key]));
+        }
+
+        // Occupancy is asked separately because it is I/O and it is about OTHER
+        // processes, not about the number being sane. Only a port this save
+        // actually changes is tested — re-saving the current one would collide
+        // with the server doing the asking.
+        for (const key of PORT_KEYS) {
+            if (!Object.prototype.hasOwnProperty.call(patch ?? {}, key)) continue;
+            if (patch[key] === this.App.config?.[key]) continue;
+            await assertBindable(patch[key], key);
         }
 
         // ⚠ Blank secrets dropped BEFORE the merge — see withoutBlankSecrets().

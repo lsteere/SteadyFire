@@ -117,3 +117,9 @@ converge_matterjs "$PREFIX" "$MATTER_PEG" "${SUDO_USER:-$USER}" \
 
 prune_releases 3
 say "Updated: ${CURRENT:-none} -> $VERSION"
+
+# Same report as install.sh. Worth repeating on every update because a node
+# upgrade silently drops the BLE capability, and this is where anyone would
+# notice — the alternative is finding out weeks later when a device won't pair.
+[ -f "$PREFIX/current/deploy/Verify.js" ] \
+    && "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true

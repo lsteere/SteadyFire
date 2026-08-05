@@ -87,7 +87,7 @@ import { Authz }             from './classes/managers/Authz.js';
 import { Severity }          from './classes/managers/Severity.js';
 import { AutoName }          from './classes/managers/AutoName.js';
 import { Notification }      from './classes/notification/Notification.js';
-import { Config }            from './classes/Config.js';
+import { Config, RUNTIME_SECRETS } from './classes/Config.js';
 import { Host }              from './classes/Host.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -102,6 +102,12 @@ const __dirname  = path.dirname(__filename);
 //
 // ⚠ Do NOT reuse this for anything a restart could plausibly clear.
 const EX_CONFIG = 78;
+
+// sysexits.h EX_UNAVAILABLE — "another instance already holds the lock". Also
+// unretryable, but for a different reason than EX_CONFIG: nothing on disk is
+// wrong, the service is simply already running. Kept distinct so the exit code
+// still says WHICH of the two happened.
+const EX_UNAVAILABLE = 69;
 
 /**
  * Where a human should actually go to edit .env.
@@ -137,21 +143,21 @@ try {
 }
 
 // Merge secrets from environment — never store these in config.json.
-// ★ Every secret merged below must also appear in RUNTIME_SECRETS in
-// Config.js, which is what strips them back out before config.json is
-// written. Adding one here and not there writes it to disk in plaintext.
-fileConfig.email          = fileConfig.email || {};
-fileConfig.email.password = process.env.EMAIL_PASSWORD;
+fileConfig.email = fileConfig.email || {};
+fileConfig.db    = fileConfig.db    || {};
 
-fileConfig.db             = fileConfig.db || {};
-
-// Postgres needs a password from the environment; SQLite is a local file and
-// has no credentials, so only require DB_PASSWORD for the Postgres adapter.
-const _dbType = String(fileConfig.db.type || 'postgres').toLowerCase();
-const _requiredEnv = [];
-if (!_dbType.startsWith('sqlite')) {
-    fileConfig.db.password = process.env.DB_PASSWORD;
-    _requiredEnv.push('DB_PASSWORD');
+// ★ ONE loop over the one table. Which secret goes where, and when it is
+// REQUIRED, are declared in RUNTIME_SECRETS and read by both this boot check and
+// Config.write()'s refusal to persist a config that cannot boot. Restating the
+// requirement in two places is what let the YoLink one drift: the save accepted
+// `enabled: true` that the boot path then rejected, and the process exited into
+// a config the UI could no longer reach to correct.
+//
+// ⚠ Only sections that EXIST are touched, so this never invents a `yolink` key
+// on a config that has none — write() serialises this object wholesale.
+for (const { section, key, env_key } of RUNTIME_SECRETS) {
+    if (!fileConfig[section]) continue;
+    fileConfig[section][key] = process.env[env_key];
 }
 
 // Email is optional: Notification.js disables the email channel (with a
@@ -161,28 +167,25 @@ if (!process.env.EMAIL_PASSWORD) {
     console.warn('WARN: EMAIL_PASSWORD not set — email notifications and invites are disabled until it is added to .env');
 }
 
-// YoLink's account secret is only needed when the adapter is enabled.
+// ⚠ Only GENUINELY unrunnable configuration is fatal — today just DB_PASSWORD
+// for a Postgres install, where there is no server without it.
 //
-// ★★ NOT fatal when absent, and the difference is the whole bug. This used to
-// push YOLINK_UAC_SECRET onto _requiredEnv, so an enabled adapter with no
-// secret exited the process — under `Restart=always` that is an unbounded
-// restart loop (observed: 125 in a row). And because `yolink` is a RESTART_KEY,
-// the save that enabled it had ALREADY persisted `enabled: true`, so the UI
-// that could switch it back off was served by the process that would not boot.
-// Recovery meant editing config.json over SSH. A setting reachable from the app
-// must never be able to make the app unreachable.
+// ★★ An OPTIONAL adapter's missing secret must never land here, and the
+// difference is the whole bug. YOLINK_UAC_SECRET used to be required, so an
+// enabled adapter with no secret exited the process — under `Restart=always`
+// that is an unbounded restart loop (observed: 125 in a row). And because
+// `yolink` is a RESTART_KEY, the save that enabled it had ALREADY persisted
+// `enabled: true`, so the UI that could switch it back off was served by the
+// process that would not boot. Recovery meant editing config.json over SSH.
+// A setting reachable from the app must never make the app unreachable.
 //
-// The right pattern was already six lines up: EMAIL_PASSWORD absent disables
-// the email channel with a warning and boots. The adapter start site does the
-// same for YoLink — one guard, at the point of use.
-if (fileConfig.yolink?.enabled) {
-    fileConfig.yolink.uac_secret = process.env.YOLINK_UAC_SECRET;
-}
-
-// ⚠ Only genuinely unrunnable configuration reaches here — today just
-// DB_PASSWORD for a Postgres install, where there is no server without it.
-// An OPTIONAL adapter's missing secret belongs above, not in this list.
-const missing = _requiredEnv.filter(k => !process.env[k]);
+// The right pattern was already above: EMAIL_PASSWORD absent disables the email
+// channel with a warning and boots. The YoLink adapter start site does the same
+// — one guard, at the point of use.
+const missing = RUNTIME_SECRETS
+    .filter(Secret => Secret.requiredWhen(fileConfig[Secret.section]))
+    .map(Secret => Secret.env_key)
+    .filter(env_key => !process.env[env_key]);
 if (missing.length > 0) {
     console.error(`FATAL: Missing required environment variables: ${missing.join(', ')}`);
     console.error(`       Add them to ${envPathForHumans()}`);
@@ -555,7 +558,12 @@ class AutoServer {
             }
 
             if (still_running) {
-                throw new Error(`Server is already running (PID ${existing_pid}). Exiting.`);
+                // Tagged so main() can exit with a code the supervisor won't
+                // retry — see EX_UNAVAILABLE. A bare Error here is what made
+                // this indistinguishable from a crash.
+                const err = new Error(`Server is already running (PID ${existing_pid}). Exiting.`);
+                err.code  = 'ALREADY_RUNNING';
+                throw err;
             }
 
             this.log('WARN', 'Server', `Removing stale PID file (PID ${existing_pid} is gone)`);
@@ -736,7 +744,13 @@ async function main() {
         await server.initialize();
     } catch (error) {
         console.error('FATAL: Initialization failed:', error);
-        process.exit(1);
+        // ★ Restarting cannot resolve "another instance already holds the lock"
+        // — the service is, in the only sense that matters, already running.
+        // Under `Restart=always` a generic exit 1 looked like a crash and got
+        // relaunched every 5s forever: 64 identical failures in a row, each
+        // logging the same stack, burying the one line that explained it. The
+        // unit pairs this code with RestartPreventExitStatus.
+        process.exit(error?.code === 'ALREADY_RUNNING' ? EX_UNAVAILABLE : 1);
     }
 }
 

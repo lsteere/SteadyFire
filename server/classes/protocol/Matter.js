@@ -91,7 +91,22 @@ export function parseEnvironmentFiles(stdout) {
 }
 
 export class Matter extends ProtocolAdapter {
-    static TIMEOUT_MS         = 60000;   // command round-trip (commissioning can be slow)
+    static TIMEOUT_MS         = 60000;   // ordinary command round-trip
+
+    // ★ Commissioning is not an ordinary command. It is a multi-stage
+    // conversation — BLE discovery, PASE, network onboarding, then operational
+    // discovery over the new link — and a minute is not enough: a real pairing
+    // was abandoned at 60s while matterjs-server was still working on it, and
+    // every abandoned attempt still burns a node id (observed 3 -> 4 -> 5).
+    //
+    // ⚠ Giving up EARLY is worse than waiting. The request is abandoned on our
+    // side only; the middleware carries on, so a device can finish pairing after
+    // the UI has already called it a failure — which is how a user learns to
+    // retry something that was working, and each retry fights the last.
+    //
+    // 5 minutes comfortably covers the slowest observed pairing while still
+    // bounding a genuinely hung request.
+    static COMMISSION_TIMEOUT_MS = 300000;
     static FABRIC_IPS_TTL_MS  = 5 * 60 * 1000;  // rebuild the fabric-node IP set at most every 5 min
     static CONNECT_TIMEOUT_MS = 10000;   // WS handshake to a local matterjs-server — must fail
                                          // fast so a hung server doesn't stall each reconnect
@@ -492,11 +507,13 @@ export class Matter extends ProtocolAdapter {
             message.args = args;
         }
 
+        const timeout_ms = options.timeout_ms ?? this.constructor.TIMEOUT_MS;
+
         const promise = new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 this._pendingRequests.delete(messageId);
                 reject(new Error(`Request timeout: ${command}`));
-            }, this.constructor.TIMEOUT_MS);
+            }, timeout_ms);
 
             this._pendingRequests.set(messageId, {
                 resolve: (result) => { clearTimeout(timer); resolve(result); },
@@ -1524,7 +1541,8 @@ export class Matter extends ProtocolAdapter {
         log(this.app, 'INFO', 'Matter.commissionWithCode', `Commissioning with code: ${setup_code}`);
         this._commissioning = 1;
         try {
-            return await this.sendCommand('commission_with_code', { code: setup_code });
+            return await this.sendCommand('commission_with_code', { code: setup_code },
+                { timeout_ms: this.constructor.COMMISSION_TIMEOUT_MS });
         } finally {
             this._commissioning = 0;
         }
@@ -1559,7 +1577,8 @@ export class Matter extends ProtocolAdapter {
                 args.filter_type = 2;
                 args.filter      = long_discriminator;
             }
-            return await this.sendCommand('commission_on_network', args);
+            return await this.sendCommand('commission_on_network', args,
+                { timeout_ms: this.constructor.COMMISSION_TIMEOUT_MS });
         } finally {
             this._commissioning = 0;
         }

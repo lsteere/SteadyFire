@@ -237,4 +237,14 @@ say "RapidFyer $VERSION installed at $PREFIX"
 say "Open http://${IP:-<this-machine>}:8443 in a browser."
 say "The first login creates the admin account — pick your email and password there."
 say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u rapidfyer-server -f"
+
+# Report what this install can actually DO, not just what got copied. Every
+# failure of the last two releases was silent at runtime — discovery returns
+# empty rather than erroring — so the install is the one moment anyone is
+# watching. Never fatal: a machine with no Bluetooth is a fine server.
+# ⚠ NODE_BIN is only set inside the systemd block above, so resolve it again —
+# --no-systemd would otherwise call "" and print a confusing shell error at the
+# very end of an otherwise clean install.
+[ -f "$PREFIX/current/deploy/Verify.js" ] \
+    && "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
 say "Thread devices need a border router — see README.md, section 'Thread devices: OpenThread Border Router'."

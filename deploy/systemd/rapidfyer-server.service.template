@@ -34,18 +34,20 @@ ExecStart=__NODE__ Server.js
 # Restart= policy, which is what keeps reboot/poweroff from fighting this.
 Restart=always
 RestartSec=5
-# ★ The one exception to `always`. Exit 78 (sysexits EX_CONFIG) means the
-# configuration on disk cannot be booted — a required secret is absent, or
-# config.json is unreadable. Restarting re-reads the same files and fails the
-# same way, so `always` turns that into an infinite loop: a missing YoLink
-# secret produced 125 relaunches in a row, each logging the identical fatal,
-# which buried the one line that explained it.
+# ★ The exceptions to `always`, both meaning "relaunching me changes nothing":
+#   78 (EX_CONFIG)      the configuration on disk cannot be booted — a required
+#                       secret is absent, or config.json is unreadable.
+#   69 (EX_UNAVAILABLE) another instance already holds the lock, so the service
+#                       is in the only sense that matters already running.
+# Each produced an unbounded loop at 5s: a missing YoLink secret relaunched 125
+# times, a stale lock 64 times, every attempt logging the identical failure and
+# burying the one line that explained it.
 #
 # ⚠ This does NOT weaken the self-restart contract above — Config.restart()
-# exits ZERO, and zero is still restarted. The two exit codes are the whole
-# distinction: 0 = "bring me back", 78 = "I cannot start until a human edits
-# something". Anything else is a crash and is still retried.
-RestartPreventExitStatus=78
+# exits ZERO, and zero is still restarted. The exit code is the whole
+# distinction: 0 = "bring me back", 69/78 = "I cannot start until a human
+# changes something". Anything else is a crash and is still retried.
+RestartPreventExitStatus=69 78
 
 [Install]
 WantedBy=multi-user.target

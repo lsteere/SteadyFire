@@ -28,6 +28,7 @@ import {
     secretsInPatch,
     withoutBlankSecrets,
     unbootableSections,
+    portProblems,
     ALLOWED_ENV_KEYS,
     RUNTIME_SECRETS,
 } from '../server/classes/Config.js';
@@ -166,10 +167,100 @@ test('disabling is never refused', () => {
     assert.equal(unbootableSections({ yolink: { enabled: false } }, {}, {}).length, 0);
 });
 
+// ── ports: the same brick, a different card ─────────────────────────────────
+
+test('★ a privileged port is refused — the server runs unprivileged', () => {
+    // Typing 80 into Server Config persisted a config that cannot bind, and the
+    // page that would undo it is served by the process that will not start.
+    const bad = portProblems({ port: 80 }, { port: 8080, pwaPort: 8443 }, { uid: 1000 });
+
+    assert.equal(bad.length, 1);
+    assert.equal(bad[0].reason, 'privileged');
+});
+
+test('root may use a privileged port', () => {
+    assert.deepEqual(portProblems({ port: 80 }, { pwaPort: 8443 }, { uid: 0 }), []);
+});
+
+test('★ an empty field is 0, which binds a RANDOM port', () => {
+    // Number('') === 0, and listen(0) succeeds on an arbitrary port — the server
+    // comes up and is simply unreachable, which is worse than refusing to boot.
+    assert.equal(portProblems({ port: 0 }, {}, { uid: 1000 })[0]?.reason, 'range');
+    assert.equal(portProblems({ port: 70000 }, {}, { uid: 1000 })[0]?.reason, 'range');
+    assert.equal(portProblems({ port: NaN }, {}, { uid: 1000 })[0]?.reason, 'range');
+    assert.equal(portProblems({ port: 8080.5 }, {}, { uid: 1000 })[0]?.reason, 'range');
+});
+
+test('the two servers may not share one port', () => {
+    // Whichever binds second gets EADDRINUSE and takes the process with it.
+    const bad = portProblems({ pwaPort: 8080 }, { port: 8080 }, { uid: 1000 });
+
+    assert.equal(bad.length, 1);
+    assert.equal(bad[0].reason, 'duplicate');
+});
+
+test('a good port change is allowed, and untouched ports are not judged', () => {
+    assert.deepEqual(portProblems({ port: 9000 }, { port: 8080, pwaPort: 8443 }, { uid: 1000 }), []);
+    // A live config that already collides is not this save's business — refusing
+    // here would lock the user out of fixing anything else.
+    assert.deepEqual(portProblems({ email: {} }, { port: 8080, pwaPort: 8080 }, { uid: 1000 }), []);
+});
+
 test('sections with no enabled flag can never be refused', () => {
     // email and db carry secrets but no on/off switch — the rule is generic and
     // must not invent a gate for them.
     const blocked = unbootableSections({ email: { host: 'x' } }, { email: {} }, {});
 
     assert.equal(blocked.length, 0);
+});
+
+// ── one declaration, two readers ────────────────────────────────────────────
+
+test('★ requiredWhen is the ONLY place a secret is declared mandatory', () => {
+    // Server.js's boot check and write()'s refusal both read this predicate. When
+    // they derived it separately they drifted, and the drift was only ever found
+    // as a server that would not start.
+    for (const Secret of RUNTIME_SECRETS) {
+        assert.equal(typeof Secret.requiredWhen, 'function', `${Secret.env_key} needs requiredWhen`);
+    }
+});
+
+test('Postgres requires a password; SQLite never does', () => {
+    // The Database card is hidden in the alpha, so this is latent — but it is
+    // the same brick as YoLink, and a hidden card is one edit away from visible.
+    const db = RUNTIME_SECRETS.find(S => S.env_key === 'DB_PASSWORD');
+
+    assert.equal(db.requiredWhen({ type: 'postgres' }), true);
+    assert.equal(db.requiredWhen({ type: 'sqlite'   }), false);
+    assert.equal(db.requiredWhen({ type: 'sqlite3'  }), false);
+    // Absent type historically defaulted to postgres — keep that reading.
+    assert.equal(db.requiredWhen({}), true);
+});
+
+test('switching the database to Postgres without a password is refused', () => {
+    const blocked = unbootableSections({ db: { type: 'postgres' } }, { db: { type: 'sqlite' } }, {});
+
+    assert.equal(blocked.length, 1);
+    assert.equal(blocked[0].env_key, 'DB_PASSWORD');
+});
+
+test('★ an untouched section is never this save\'s problem', () => {
+    // A config already needing DB_PASSWORD must not block an unrelated YoLink
+    // save — that would lock the user out of fixing anything, including the
+    // thing that is actually wrong.
+    const blocked = unbootableSections(
+        { yolink: { enabled: false } }, { db: { type: 'postgres' } }, {});
+
+    assert.deepEqual(blocked, []);
+});
+
+test('staying on SQLite is never refused', () => {
+    assert.deepEqual(unbootableSections({ db: { path: './x.db' } }, { db: { type: 'sqlite' } }, {}), []);
+});
+
+test('email is never required, however it is configured', () => {
+    const email = RUNTIME_SECRETS.find(S => S.env_key === 'EMAIL_PASSWORD');
+
+    assert.equal(email.requiredWhen({ host: 'smtp.example.com', user: 'a@b.c' }), false);
+    assert.deepEqual(unbootableSections({ email: { host: 'smtp.example.com' } }, {}, []), []);
 });

@@ -55,11 +55,24 @@ export class PwaServer {
         this._Wss = new WebSocketServer({ server: this._Http });
         this._Wss.on('connection', (ws) => this._onConnection(ws));
 
+        // ⚠ listen()'s callback is the 'listening' event — it is NEVER given an
+        // error. A failed bind (port in use, privileged port, unprivileged
+        // process) emits 'error' instead, and with no handler that is an
+        // UNCAUGHT exception rather than this promise rejecting: the process
+        // died somewhere else entirely, reported as a crash rather than as the
+        // bad port it was. Handle the event, and settle once either way.
         await new Promise((resolve, reject) => {
-            this._Http.listen(this.port, (err) => {
-                if (err) reject(err);
-                else resolve();
-            });
+            const onError = (err) => {
+                this._Http.removeListener('listening', onListening);
+                reject(new Error(`PWA server cannot bind port ${this.port}: ${err?.code ?? err?.message}`));
+            };
+            const onListening = () => {
+                this._Http.removeListener('error', onError);
+                resolve();
+            };
+            this._Http.once('error', onError);
+            this._Http.once('listening', onListening);
+            this._Http.listen(this.port);
         });
 
         log(this.app, 'INFO', 'PWA Server', `HTTP/WS listening on port ${this.port}`);
