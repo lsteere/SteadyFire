@@ -23,6 +23,8 @@
 #                     adapter in a freshly-created config.json)
 #   --no-systemd      skip unit creation/start (also skips the root check)
 #   --no-start        create units but do not enable/start them
+#   --force           re-install a version that is already unpacked (repairs a
+#                     run that died partway; config/database are never touched)
 #
 # Layout created:
 #   <prefix>/releases/<version>/   versioned code (from the tarball)
@@ -44,6 +46,7 @@ MATTER_REF=""   # empty = use the version pegged by the release (resolved after 
 NO_MATTER=0
 NO_SYSTEMD=0
 NO_START=0
+FORCE_REINSTALL=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -55,6 +58,7 @@ while [ $# -gt 0 ]; do
         --no-matter)  NO_MATTER=1;       shift ;;
         --no-systemd) NO_SYSTEMD=1;      shift ;;
         --no-start)   NO_START=1;        shift ;;
+        --force)      FORCE_REINSTALL=1; shift ;;
         *) echo "Unknown option: $1" >&2; exit 1 ;;
     esac
 done

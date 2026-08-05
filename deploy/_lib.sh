@@ -341,9 +341,35 @@ unpack_release() {
     [ -f "$stage/server/package.json" ] || fail "Tarball is missing server/package.json — not a RapidFyer release."
     version=$(node -p "require('$stage/server/package.json').version")
     dest="$PREFIX/releases/$version"
-    [ ! -e "$dest" ] || fail "Release $version already exists at $dest. Remove it first to re-install."
-    mkdir -p "$PREFIX/releases"
-    mv "$stage" "$dest"
+
+    # ⚠ mktemp -d is 0700, and moving that directory into place made the release
+    # tree 0700 while every other directory here is 0775 — inherited rather than
+    # chosen. Set it explicitly so the mode is a decision.
+    chmod 0755 "$stage"
+
+    if [ -e "$dest" ]; then
+        # ★ Re-running the installer is the natural way to repair a run that died
+        # partway (a matterjs build killed by a full disk, a dropped network).
+        # Refusing outright turned that instinct into "rm -rf a path you must
+        # retype correctly, while a service may still be running from it".
+        # --force replaces the release tree, which holds ONLY tarball content —
+        # config.json, .env, data/, certs/, logs/ and matter_data/ all live at
+        # the prefix and are never touched.
+        [ "${FORCE_REINSTALL:-0}" -eq 1 ] \
+            || fail "Release $version already exists at $dest.
+       Re-run with --force to replace it (your config and database are untouched)."
+
+        # Swap rather than delete-then-extract, so an interrupted replace cannot
+        # leave `current` pointing at nothing.
+        rm -rf "$dest.replacing"
+        mv "$dest" "$dest.replacing"
+        mv "$stage" "$dest"
+        rm -rf "$dest.replacing"
+    else
+        mkdir -p "$PREFIX/releases"
+        mv "$stage" "$dest"
+    fi
+
     echo "$version"
 }
 
