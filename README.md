@@ -94,13 +94,13 @@ sudo rm -rf /opt/rapidfyer        # removes the database too — back it up firs
 
 | Term | Meaning |
 |---|---|
-| **Device** | A physical product (a plug, a sensor, a bulb) |
-| **Service** | One capability of a device (a multi-sensor exposes several services) |
-| **Watch** | A condition that fires when something happens (state change, time, mode, …) |
-| **Routine** | A series of Actions executed when a Watch fires (or run manually) |
+| **Device** | A physical product (a plug, a sensor, a bulb) - the thing you can hold in your hand, or, if it's a TV or washing machine, hug. |
+| **Service** | One capability of a device (many devices offer more than one service) |
+| **Watch** | A condition that fires when something happens (state change, time, mode, …) Why call them watches instead of triggers? We call them watches because that is what they are doing, 24 hours a day, watching for a specific condition, and then they spend a fraction of a second firing a trigger. Watch just seems like a more fitting word for what they spend most of their time doing.  |
+| **Routine** | A series of Actions executed when a Watch fires (or you can run them manually) |
 | **Mode** | Mutually exclusive system states (e.g. Home / Away / Night); Watches can be tied to Modes |
-| **Time-Curve** | A value that follows the time of day — e.g. brightness that dims through the evening. Assign one to a dimmable service and it applies whenever the light turns on |
-| **User Override** | Operating a service by hand pauses Routines and Schedules from changing it back — for a set number of minutes, or until you switch it back |
+| **Time-Curve** | A value that follows the time of day — e.g. brightness that dims through the evening. Assign one to a dimmable service and it automatically updates the brightness over time based on your settings. |
+| **User Override** | Operating a device manually prevents Routines and Schedules from changing it — for a set number of minutes, or until you switch it back - your choice. |
 
 ## License
 
