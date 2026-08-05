@@ -365,7 +365,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [sudoersRule, setSudoersRule] = useState(null);  // server-composed NOPASSWD line
     const [btSetup,    setBtSetup]    = useState(null);  // { envFile, service } | null
     const [btAdapters, setBtAdapters] = useState(null);  // null = not loaded yet
-    const [btAdapter,  setBtAdapter]  = useState(0);     // selected index
+    const [btAdapter,  setBtAdapter]  = useState(null);  // selected hci id (null = none yet)
     const [btSaving,   setBtSaving]   = useState(false);
     const [btError,    setBtError]    = useState('');
     const [btSetupErr, setBtSetupErr] = useState(false); // service not wired for env file
@@ -430,6 +430,10 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         send(COMMANDS.SYSTEM_BT_INFO_GET)
             .then(r => {
                 setBtAdapters(r.adapters || []);
+                // Preselect the first radio actually present when nothing has
+                // been applied yet, so the Apply button is reachable on a
+                // single-adapter host without hunting for it.
+                setBtAdapter(prev => prev ?? r.adapters?.[0]?.hci_id ?? null);
                 setBtSetup(r.setup ?? null);
                 setBtGaps(r.gaps || []);
             })
@@ -451,7 +455,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 // first adapter so a fresh install has something to apply. The
                 // APPLIED value is a different question and must never default
                 // (btApplied) — conflating the two is what hid the Apply button.
-                setBtAdapter(appliedAdapter(c) ?? 0);
+                //
+                // ⚠ Falls back to whatever the adapter load preselected, NOT to
+                // 0: these two requests race, and 0 is a guess that a host with
+                // only hci1 gets wrong.
+                setBtAdapter(prev => appliedAdapter(c) ?? prev);
                 setSysInfo({
                     appVersion:      result.app_version          ?? null,
                     latestVersion:   result.app_latest_version   ?? null,
@@ -1178,14 +1186,18 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     {btAdapters !== null && btAdapters.length === 0 && (
                         <div className="drawer-item font-md dim">{t('serverconfig.bt_no_adapters')}</div>
                     )}
-                    {btAdapters !== null && btAdapters.map((adapter, idx) => {
-                        const isActive   = isAdapterActive(idx, btApplied);
-                        const isSelected = idx === btAdapter;
+                    {/* ⚠ Keyed on adapter.hci_id, never the map index. The row
+                        POSITION and the adapter's IDENTITY are different numbers
+                        the moment a host has hci1 without hci0 — and the one the
+                        middleware wants is the identity. */}
+                    {btAdapters !== null && btAdapters.map((adapter) => {
+                        const isActive   = isAdapterActive(adapter.hci_id, btApplied);
+                        const isSelected = adapter.hci_id === btAdapter;
                         return (
                             <div
                                 key={adapter.name}
                                 className="drawer-item drawer-item--stack"
-                                onClick={() => { setBtAdapter(idx); setBtError(''); setBtSetupErr(false); setBtPermErr(false); }}
+                                onClick={() => { setBtAdapter(adapter.hci_id); setBtError(''); setBtSetupErr(false); setBtPermErr(false); }}
                                 style={{ cursor: 'pointer', background:  isSelected ? 'var(--accent-bg)' : 'transparent', borderLeft:  isSelected ? '3px solid var(--accent)' : '3px solid transparent', paddingLeft: 'var(--space-md)' }}
                             >
                                 <div className="row w-full">

@@ -1624,6 +1624,18 @@ header h1 {
     line-height: 1;
 }
 
+/* A SECOND pip on the same icon, for a sub-capability rather than the
+   subsystem's own state — Matter's use of Bluetooth sits here while Matter's
+   link/credential state keeps the primary corner. Opposite corner so the two
+   never overlap or get mistaken for each other; GEOMETRY IS NOT RESTATED, only
+   the corner is moved, so both stay tied to .status-pip. */
+.status-pip--secondary {
+    right:  auto;
+    bottom: auto;
+    left:   -5px;
+    top:    -5px;
+}
+
 /* ── Thread-repeater badge: Thread logo + "repeat" pip ── */
 /* A Thread node that takes part in mesh routing carries a .status-pip in the
    corner, filled with the role colour: --palette-amber-vivid for an active

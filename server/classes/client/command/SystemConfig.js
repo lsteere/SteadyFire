@@ -7,6 +7,8 @@
 
 import { requireParams, getLatestRelease, isNewerVersion } from './_shared.js';
 import { sudoersRule } from '../../Host.js';
+import { listAdapters, adapterPresent } from '../../Bluetooth.js';
+import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
 import os from 'os';
@@ -185,29 +187,21 @@ export function systemConfigHandlers(app) {
             // of these gaps (the server having no raw access to the radio)
             // cannot be discovered by saving — it makes discovery return empty
             // rather than fail, so nothing ever raises an error to react to.
-            const gaps = app.Health?.getStatus?.()
-                ?.find(Row => Row.key === 'bluetooth')?.detail?.gaps ?? [];
+            //
+            // ★ BOTH subsystems, because REPAIRS LIVE IN ONE PLACE even though
+            // reporting is split by owner. The strip files a capability gap
+            // under Matter (whose middleware it is) and a dead radio under
+            // Bluetooth (whose hardware it is) — but the person fixing them does
+            // both on this one card, in one sitting, and sending them to two
+            // screens to do it would be a worse app for a tidier model.
+            const Status  = app.Health?.getStatus?.() ?? [];
+            const gapsFor = key => Status.find(Row => Row.key === key)?.detail?.gaps ?? [];
+            const gaps    = orderGaps([...gapsFor('bluetooth'), ...gapsFor('matter').filter(isBleGap)]);
 
-            return await new Promise((resolve) => {
-                exec('hciconfig', (error, stdout) => {
-                    if (error || !stdout) { resolve({ adapters: [], setup, gaps }); return; }
-                    const adapters = [];
-                    const blocks = stdout.split(/(?=^hci\d+:)/m).filter(Boolean);
-                    for (const block of blocks) {
-                        const nameMatch    = block.match(/^(hci\d+):/m);
-                        const busMatch     = block.match(/Bus:\s+(\w+)/);
-                        const addressMatch = block.match(/BD Address:\s+([0-9A-Fa-f:]+)/);
-                        const up           = /\bUP\b/.test(block);
-                        if (nameMatch) adapters.push({
-                            name:    nameMatch[1],
-                            bus:     busMatch?.[1]     ?? 'Unknown',
-                            address: addressMatch?.[1] ?? 'Unknown',
-                            up,
-                        });
-                    }
-                    resolve({ adapters, setup, gaps });
-                });
-            });
+            // Enumerated in Bluetooth.js so the picker and HealthMonitor read
+            // one list. Each entry carries hci_id — the number the middleware
+            // wants — so the client never has to infer it from row position.
+            return { adapters: await listAdapters() ?? [], setup, gaps };
         },
 
         // Bluetooth is a HOST radio setting. Converge the BLE consumer(s) around
@@ -217,8 +211,20 @@ export function systemConfigHandlers(app) {
         // SETUP_REQUIRED never leaves a persisted-but-unstaged choice behind.
         // A no-op convergence when Matter is disabled: the preference is still recorded.
         [COMMANDS.SYSTEM_SET_BT_ADAPTER]: async (params, user) => {
+            // An hci id (the number in `hci0`), NOT a row position — see
+            // Bluetooth.parseHciAdapters. The middleware takes this verbatim.
             const adapter = parseInt(params.adapter, 10);
-            if (isNaN(adapter) || adapter < 0) throw new Error('Invalid adapter index');
+            if (isNaN(adapter) || adapter < 0) throw new Error('Invalid adapter id');
+
+            // ★ Refuse an id this host does not have. Accepting one is silent:
+            // matterjs-server reports bluetooth_enabled TRUE for an adapter that
+            // does not exist, so the monitor goes green and discovery finds
+            // nothing. `null` (cannot enumerate) is not a refusal — only a
+            // definite absence is.
+            if (adapterPresent(adapter, await listAdapters()) === false) {
+                throw new Error(`No Bluetooth adapter hci${adapter} on this server`);
+            }
+
             if (app.Matter?.prepareBluetoothAdapter) await app.Matter.prepareBluetoothAdapter(adapter);
             await app.Config.write({ bluetooth_adapter: adapter });
             if (app.Matter?.restartServer) await app.Matter.restartServer();

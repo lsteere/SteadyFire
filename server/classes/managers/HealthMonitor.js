@@ -17,10 +17,14 @@
 //                    which medium the default route runs over, and the RSSI
 //                    when that is WiFi, as getStatus() `detail`.
 //   database       — SQL adapter connection.
-//   bluetooth      — host BLE adapter powered (the transport Matter/other
-//                    protocols commission over); host resource, not protocol
-//                    -specific, so probed here rather than in an adapter.
-//   matter         — connection to matterjs-server (adapter isConnected).
+//   bluetooth      — THE HOST RADIO, and nothing else: is a controller present
+//                    and powered? Whether Matter can USE it (capability,
+//                    adapter, unit) belongs to matter below. Splitting the two
+//                    is why a healthy Pi no longer reports a Bluetooth fault
+//                    for a matterjs-server deployment problem.
+//   matter         — connection to matterjs-server, the network credentials it
+//                    would hand a new device, AND its own use of Bluetooth.
+//                    Every one of those is a matterjs-server fact.
 //   border_router  — Thread border router; delegated to Matter (OTBR service),
 //                    keeping the Thread-specific detail inside Matter.js.
 //   yolink         — YoLink cloud MQTT link (adapter isConnected; not_configured
@@ -48,6 +52,7 @@ import { promises as fsp } from 'fs';
 import { log }             from '../../../shared/Utils.js';
 import { SITUATIONS }     from '../../../shared/Severity.js';
 import { bleReadiness, matterReadiness } from '../../../shared/CommissionReadiness.js';
+import { readRadio } from '../Bluetooth.js';
 
 const execAsync = promisify(exec);
 
@@ -381,50 +386,26 @@ export class HealthMonitor {
     //
     // Returns the debounce axis (true | false | null) and records the gaps for
     // getStatus() to hand the UI.
+    // ★ THE HOST RADIO ONLY. Matter's capability, adapter and middleware facts
+    // are NOT read here — they belong to Matter and are reported there. This
+    // subsystem answers one question: does this machine have a working Bluetooth
+    // controller? Mixing in the middleware's problems is what made a healthy
+    // radio report a fault under a heading that named the wrong owner.
     async _isBluetoothReady() {
-        const Radio = await this._readRadio();
+        const Radio = await readRadio();
 
         const { state, gaps } = bleReadiness({
             radio_powered: Radio.powered,
             radio_tooling: Radio.tooling,
-            // Nothing else consumes BLE today, so with Matter absent
-            // (--no-matter) the middleware facts describe nobody's problem.
-            ble_consumer:  !!this.App.Matter,
-            ...this._Commission,
+            // Corroborating EVIDENCE, not a Matter gap: a middleware visibly
+            // holding an adapter proves a radio exists even when BlueZ will not
+            // say so — which happens precisely because that process holds it.
+            ble_in_use:    this._Commission.middleware_ble === true,
         });
 
         this._Gaps.bluetooth = gaps;
         if (state === 'not_configured') return null;
         return state === 'up';
-    }
-
-    // Host BLE controller power, via BlueZ. `bluetoothctl show` runs unprivileged
-    // and non-interactively; it only queries BlueZ (doesn't grab the adapter), so
-    // it's safe to run while matterjs-server is commissioning over BLE.
-    //
-    // ⚠ Returns TOOLING separately from POWER, because collapsing them made the
-    // monitor blame the hardware for a missing package: bluetoothctl comes from
-    // bluez, and without it every host reported "no Bluetooth adapter" — including
-    // Pis with a perfectly good controller. The two have different fixes (install
-    // a package vs. buy/enable a radio), so they cannot share an answer.
-    //
-    //   tooling false            → bluez not installed; power is unknowable
-    //   powered true/false/null  → Powered: yes / no / no default controller
-    async _readRadio() {
-        let stdout;
-        try {
-            ({ stdout } = await execAsync('bluetoothctl show', { timeout: 4000 }));
-        } catch (err) {
-            // ENOENT means the command does not exist. Any other failure means
-            // bluetoothctl ran and was unhappy — tooling is present, the radio
-            // is simply not reportable.
-            const missing = err?.code === 'ENOENT' || /not found/i.test(err?.message ?? '');
-            return { tooling: !missing, powered: null };
-        }
-
-        if (/Powered:\s*yes/i.test(stdout)) return { tooling: true, powered: true };
-        if (/Powered:\s*no/i.test(stdout))  return { tooling: true, powered: false };
-        return { tooling: true, powered: null };   // no default controller
     }
 
     // Email delivery. A new user had no way to tell whether email was working,
@@ -457,7 +438,12 @@ export class HealthMonitor {
     async _isMatterReady() {
         if (!this.App.Matter) { this._Gaps.matter = []; return null; }
 
+        // ★ The BLE facts ride in here now, not on the Bluetooth subsystem —
+        // every one of them is a matterjs-server deployment detail. They come
+        // back DEGRADED, never down, for the same reason missing credentials do:
+        // commissioned devices keep working, only adding new ones is lost.
         const { state, gaps } = matterReadiness({
+            ...this._Commission,
             link_up:            !!this.App.Matter.isConnected(),
             wifi_credentials:   this._Commission.wifi_credentials   ?? null,
             thread_credentials: this._Commission.thread_credentials ?? null,

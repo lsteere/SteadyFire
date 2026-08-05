@@ -69,12 +69,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { SITUATIONS, severityOf } from '../../../shared/Severity.js';
+import { isBleGap } from '../../../shared/CommissionReadiness.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon,
     BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon,
-    ICON_SIZE_LG,
+    ICON_SIZE_LG, ICON_SIZE_XS,
 } from '../utils/Icons.jsx';
 
 const POLL_MS = 12000;
@@ -245,6 +246,8 @@ export default function SubsystemStatusStrip({
                     const s    = STATES[state] ?? STATES.not_configured;
                     const clickable = !!meta.link && typeof onOpenSubsystem === 'function';
                     const openIt = () => onOpenSubsystem(key);
+                    // Matter carries the BLE gaps now — see CommissionReadiness.
+                    const bleTrouble = key === 'matter' && (detail?.gaps ?? []).some(isBleGap);
                     return (
                         <span
                             key={key}
@@ -263,6 +266,32 @@ export default function SubsystemStatusStrip({
                             }}
                         >
                             <SubsystemIcon subKey={key} detail={detail} />
+
+                            {/* ★ Matter's use of Bluetooth is a DIFFERENT THING
+                                from the Pi having a working radio, and it used
+                                to be reported as the same thing — so a healthy
+                                controller showed a fault under a heading that
+                                named the wrong owner. The Bluetooth icon now
+                                answers only for the host; this pip answers for
+                                Matter's ability to pair over it.
+
+                                Shown only when there is something to say: a
+                                clean system stays silent, the same rule the gap
+                                rows below follow. Identity is the BLUETOOTH
+                                GLYPH and the corner it sits in, never hue —
+                                the owner is red/green colour impaired, and this
+                                disc would otherwise be one more amber dot. */}
+                            {bleTrouble && (
+                                <span
+                                    className="status-pip status-pip--secondary"
+                                    title={`${name} — Bluetooth: ${t('serverconfig.state_degraded')}`}
+                                    aria-label={`${name} Bluetooth: ${t('serverconfig.state_degraded')}`}
+                                    style={{ '--pip-bg': STATES.degraded.color, '--icon-color': STATES.degraded.ink }}
+                                >
+                                    <BluetoothIcon size={ICON_SIZE_XS} strokeWidth={2.5} />
+                                </span>
+                            )}
+
                             <span
                                 aria-hidden="true"
                                 className="status-pip"

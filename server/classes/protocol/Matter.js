@@ -50,6 +50,7 @@ import { ProtocolAdapter }        from './ProtocolAdapter.js';
 import { EVENTS }                 from '../../../shared/Shared.js';
 import { log }                     from '../../../shared/Utils.js';
 import { buildId, parseId }        from '../../../shared/cid.js';
+import { listAdapters, adapterPresent } from '../Bluetooth.js';
 import { Fabric }                 from '../domain/Fabric.js';
 
 const execAsync = promisify(exec);
@@ -1362,6 +1363,7 @@ export class Matter extends ProtocolAdapter {
             can_scan:           null,
             env_wired:          null,
             adapter_chosen:     null,
+            adapter_present:    null,
             middleware_ble:     null,
             wifi_credentials:   null,
             thread_credentials: null,
@@ -1402,7 +1404,36 @@ export class Matter extends ProtocolAdapter {
         // Can the middleware's node actually open a raw HCI socket?
         Facts.can_scan = await this._nodeCanScanBle();
 
+        // ★ Is the adapter we told it to use still on this host? A USB dongle
+        // chosen and later unplugged leaves the env file naming a radio that no
+        // longer exists, and the middleware goes on reporting BLE enabled about
+        // it — the false green this whole area exists to prevent. Reads the
+        // CONFIGURED value from the env file, not from config.json, because the
+        // env file is what the middleware was actually started with.
+        Facts.adapter_present = adapterPresent(
+            await this._configuredAdapterId(env_file), await listAdapters());
+
         return Facts;
+    }
+
+    /**
+     * The hci id the middleware was actually started with, read back out of the
+     * env file, or null if there isn't one.
+     *
+     * ⚠ Read from the ENV FILE, not config.json. config.json records what the
+     * user picked; the env file is what the unit hands the process. When those
+     * two disagree — which is precisely the bug that broke every released
+     * install — the env file is the one describing reality.
+     */
+    async _configuredAdapterId(env_file) {
+        if (!env_file) return null;
+        try {
+            const content = await fsp.readFile(env_file, 'utf8');
+            const value   = content.match(/^BLUETOOTH_ADAPTER=(\d+)\s*$/m)?.[1];
+            return value === undefined ? null : parseInt(value, 10);
+        } catch {
+            return null;   // no file yet, or unreadable
+        }
     }
 
     // Can the RUNNING middleware process actually open a raw HCI socket?
