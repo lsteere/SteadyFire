@@ -51,6 +51,7 @@ import { EVENTS }                 from '../../../shared/Shared.js';
 import { log }                     from '../../../shared/Utils.js';
 import { buildId, parseId }        from '../../../shared/cid.js';
 import { listAdapters, adapterPresent } from '../Bluetooth.js';
+import { unitProperty, parseEnvironmentFiles, parseMainPid } from '../Systemd.js';
 import { Fabric }                 from '../domain/Fabric.js';
 
 const execAsync = promisify(exec);
@@ -66,29 +67,6 @@ const _MATTERJS_RESTART  = '/usr/bin/systemctl restart matterjs-server';
 // CAP_NET_RAW, from <linux/capability.h>. matter.js opens raw HCI sockets, and
 // this is the bit the kernel checks before letting an unprivileged process do it.
 const _CAP_NET_RAW = 13;
-
-/**
- * Pull the env-file path out of `systemctl show -p EnvironmentFiles --value`.
- *
- * systemd prints one per line, each annotated with how a missing file is
- * treated: `/opt/rapidfyer/matter_data/matterjs.env (ignore_errors=yes)`. The
- * annotation is not part of the path.
- *
- * ⚠ The LAST entry wins. systemd applies environment files in order, so when a
- * drop-in adds a second one it is the later assignment that takes effect — and
- * writing BLUETOOTH_ADAPTER anywhere else would be silently overridden by it.
- *
- * Exported for test: this is the whole rule, and a wrong path here is invisible
- * at runtime (the `-` prefix makes systemd tolerate a missing file in silence).
- */
-export function parseEnvironmentFiles(stdout) {
-    const paths = String(stdout ?? '')
-        .split('\n')
-        .map(line => line.trim().replace(/\s*\(ignore_errors=\w+\)\s*$/, '').trim())
-        .filter(Boolean);
-
-    return paths.length > 0 ? paths[paths.length - 1] : null;
-}
 
 export class Matter extends ProtocolAdapter {
     static TIMEOUT_MS         = 60000;   // ordinary command round-trip
@@ -1343,14 +1321,7 @@ export class Matter extends ProtocolAdapter {
      * a fallback path here would resurrect the original bug in a new place.
      */
     async _envFilePath() {
-        try {
-            const { stdout } = await execAsync(
-                `systemctl show ${_MATTERJS_UNIT} -p EnvironmentFiles --value`, { timeout: 4000 });
-
-            return parseEnvironmentFiles(stdout);
-        } catch {
-            return null;   // no systemctl, or no such unit
-        }
+        return parseEnvironmentFiles(await unitProperty(_MATTERJS_UNIT, 'EnvironmentFiles'));
     }
 
     /**
@@ -1475,13 +1446,11 @@ export class Matter extends ProtocolAdapter {
     // (no systemctl, unit not running, unreadable /proc), never as a verdict.
     async _nodeCanScanBle() {
         try {
-            const { stdout: show } = await execAsync(
-                `systemctl show ${_MATTERJS_UNIT} -p MainPID --value`, { timeout: 4000 });
-            const pid = parseInt(show.trim(), 10);
-            // 0 = the unit isn't running. Nothing to measure, and its capability
-            // is not what is wrong — the middleware being down is, and that is
-            // reported by `middleware_ble` instead.
-            if (!Number.isInteger(pid) || pid <= 0) return null;
+            // 0 / unreadable = the unit isn't running. Nothing to measure, and
+            // its capability is not what is wrong — the middleware being down
+            // is, and that is reported by `middleware_ble` instead.
+            const pid = parseMainPid(await unitProperty(_MATTERJS_UNIT, 'MainPID'));
+            if (pid === null) return null;
 
             const status = await fsp.readFile(`/proc/${pid}/status`, 'utf8');
             const hex    = status.match(/^CapEff:\s*([0-9a-f]+)/mi)?.[1];

@@ -103,7 +103,7 @@ if [ "$NO_RESTART" -eq 0 ] && command -v systemctl >/dev/null 2>&1 \
     systemctl start rapidfyer-server.service
 else
     activate_release "$VERSION"
-    [ "$NO_RESTART" -eq 1 ] && say "Symlink flipped; restart skipped (--no-restart)."
+    if [ "$NO_RESTART" -eq 1 ]; then say "Symlink flipped; restart skipped (--no-restart)."; fi
 fi
 
 # Bring matterjs-server into line with the version this release is pegged to.
@@ -121,5 +121,6 @@ say "Updated: ${CURRENT:-none} -> $VERSION"
 # Same report as install.sh. Worth repeating on every update because a node
 # upgrade silently drops the BLE capability, and this is where anyone would
 # notice — the alternative is finding out weeks later when a device won't pair.
-[ -f "$PREFIX/current/deploy/Verify.js" ] \
-    && "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
+if [ -f "$PREFIX/current/deploy/Verify.js" ]; then
+    "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
+fi

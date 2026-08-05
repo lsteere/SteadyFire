@@ -61,30 +61,50 @@ converge_matterjs() {
         fi
     fi
 
+    local built="$dir/packages/matter-server/dist/esm/MatterServer.js"
+
     local installed
     installed=$(run_as "$user" "git -C '$dir' describe --tags --always 2>/dev/null" | tr -d '[:space:]' || true)
-    if [ "$installed" = "$target" ]; then
+
+    # ★★ The CHECKOUT being right is not the same as the middleware being USABLE.
+    # This used to return "already at pegged version" on the tag alone — so an
+    # install whose `npm install` or `npm run build` died (disk full, network
+    # drop, power cut on a Pi) left a correctly-checked-out tree with NO built
+    # artifact, and every subsequent run of the installer or updater cheerfully
+    # declared it converged. The unit's ExecStart points at a file that does not
+    # exist, matterjs-server never starts, and the installer said it was fine.
+    #
+    # Same rule as the readiness model: check the END STATE, not a component of
+    # it. A missing artifact falls through to the build below, which is idempotent.
+    if [ "$installed" = "$target" ] && [ -f "$built" ]; then
         say "matterjs-server already at pegged version ($target)."
         return 0
     fi
 
-    say "Converging matterjs-server: ${installed:-unknown} -> $target (this can take several minutes)..."
+    if [ "$installed" = "$target" ]; then
+        # Right code, no artifact. Skip the network entirely — re-fetching a tag
+        # we already have can itself fail ("would clobber existing tag") and
+        # would abort the one thing this box actually needs, which is a build.
+        say "matterjs-server is at $target but was never finished building — completing it."
+    else
+        say "Converging matterjs-server: ${installed:-unknown} -> $target (this can take several minutes)..."
 
-    # Fetch + check out the target. Try it as a tag first (the pegged case, and
-    # what makes 'git describe' report the clean version); fall back to a plain
-    # ref for an explicit branch override. -f discards the generated
-    # package-lock.json churn that 'npm install' leaves behind.
-    if ! { run_as "$user" "git -C '$dir' fetch --depth 1 origin 'refs/tags/${target}:refs/tags/${target}'" \
-            && run_as "$user" "git -C '$dir' checkout -f '$target'"; } \
-       && ! { run_as "$user" "git -C '$dir' fetch --depth 1 origin '$target'" \
-            && run_as "$user" "git -C '$dir' checkout -f FETCH_HEAD"; }; then
-        say "WARNING: matterjs-server fetch/checkout to $target FAILED — running version left untouched."
-        return 1
+        # Fetch + check out the target. Try it as a tag first (the pegged case, and
+        # what makes 'git describe' report the clean version); fall back to a plain
+        # ref for an explicit branch override. -f discards the generated
+        # package-lock.json churn that 'npm install' leaves behind.
+        if ! { run_as "$user" "git -C '$dir' fetch --depth 1 origin 'refs/tags/${target}:refs/tags/${target}'" \
+                && run_as "$user" "git -C '$dir' checkout -f '$target'"; } \
+           && ! { run_as "$user" "git -C '$dir' fetch --depth 1 origin '$target'" \
+                && run_as "$user" "git -C '$dir' checkout -f FETCH_HEAD"; }; then
+            say "WARNING: matterjs-server fetch/checkout to $target FAILED — running version left untouched."
+            return 1
+        fi
     fi
 
     if run_as "$user" "cd '$dir' && npm install --no-audit --no-fund --loglevel=error" \
        && run_as "$user" "cd '$dir' && npm run build" \
-       && [ -f "$dir/packages/matter-server/dist/esm/MatterServer.js" ]; then
+       && [ -f "$built" ]; then
         if command -v systemctl >/dev/null 2>&1 \
            && systemctl list-unit-files matterjs-server.service >/dev/null 2>&1; then
             say "Restarting matterjs-server..."

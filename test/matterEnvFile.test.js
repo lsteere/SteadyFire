@@ -24,7 +24,7 @@
 import { test } from 'node:test';
 import assert    from 'node:assert/strict';
 
-import { parseEnvironmentFiles } from '../server/classes/protocol/Matter.js';
+import { parseEnvironmentFiles, parseMainPid } from '../server/classes/Systemd.js';
 
 test('the ignore_errors annotation is not part of the path', () => {
     // Verbatim from `systemctl show matterjs-server -p EnvironmentFiles --value`
@@ -63,4 +63,14 @@ test('a path containing spaces survives', () => {
     const out = parseEnvironmentFiles('/opt/my server/matter.env (ignore_errors=yes)\n');
 
     assert.equal(out, '/opt/my server/matter.env');
+});
+
+test('a stopped unit has no main pid, and 0 is not one', () => {
+    // systemd reports 0 for a stopped unit. Treating that as a pid would send
+    // the capability probe to /proc/0/status and read "cannot determine" as a
+    // verdict about the process — there is no process.
+    assert.equal(parseMainPid('0\n'), null);
+    assert.equal(parseMainPid(''), null);
+    assert.equal(parseMainPid(null), null);
+    assert.equal(parseMainPid('24551\n'), 24551);
 });

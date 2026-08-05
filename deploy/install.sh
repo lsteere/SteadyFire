@@ -84,6 +84,33 @@ need git  "Install it with: sudo apt install git"
 need tar
 check_node
 
+# ⚠ Checked HERE, not where it is first used. The service user is not touched
+# until the chown near the end — after the download, the unpack, an npm install
+# and a matterjs-server build. A typo in --user therefore failed ten minutes in,
+# with `id: no such user` and nothing to say which flag caused it.
+id "$SERVICE_USER" >/dev/null 2>&1 \
+    || fail "No such user: '$SERVICE_USER'. Pass an existing account with --user NAME."
+
+# Running the server as root defeats the design: BLE access is granted narrowly
+# with setcap precisely so this process does not need privilege, and the sudoers
+# rule exists to hand it three exact commands. Not fatal — a deliberate root
+# install still works — but it should never happen by accident, and it does when
+# install.sh is run from a root shell where SUDO_USER is unset.
+if [ "$SERVICE_USER" = "root" ]; then
+    say "WARNING: services will run as ROOT. That is not the tested configuration."
+    say "         Prefer: sudo bash install.sh   (or pass --user NAME)"
+fi
+
+# npm install + build for matterjs-server needs room, and a Pi that runs out
+# mid-build leaves a checkout that looks complete and is not. Warn while there
+# is still time to free space.
+if command -v df >/dev/null 2>&1; then
+    _free_mb=$(df -Pm "$(dirname "$PREFIX")" 2>/dev/null | awk 'NR==2 {print $4}')
+    if [ -n "${_free_mb:-}" ] && [ "$_free_mb" -lt 2048 ]; then
+        say "WARNING: only ${_free_mb}MB free on $(dirname "$PREFIX") — the matterjs-server build wants ~2GB."
+    fi
+fi
+
 for port in 8080 8443; do
     if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":$port "; then
         say "WARNING: port $port is already in use — RapidFyer needs it. Continuing, but the server may fail to start."
@@ -139,7 +166,7 @@ fi
 
 if [ ! -f "$PREFIX/config.json" ]; then
     say "Creating config.json from template (SQLite, data under $PREFIX/data)"
-    [ "$NO_MATTER" -eq 1 ] && say "  --no-matter: disabling the Matter adapter (config.matter.enabled = false)"
+    if [ "$NO_MATTER" -eq 1 ]; then say "  --no-matter: disabling the Matter adapter (config.matter.enabled = false)"; fi
     node -e '
         const fs   = require("fs");
         const conf = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
@@ -168,6 +195,16 @@ if [ "$NO_MATTER" -eq 0 ]; then
     if [ -z "$MATTER_REF" ]; then
         MATTER_REF="$(node -p "require('$RELEASE_DIR/server/package.json').matterjsServer || 'main'" 2>/dev/null || echo main)"
     fi
+    # ⚠ Keyed on the .git directory, not on the folder existing. A clone that was
+    # interrupted (power cut, network drop, full disk — all ordinary on a Pi)
+    # leaves a directory behind, and testing `-d` alone sent that straight to
+    # convergence, which skips out with "not installed" and returns SUCCESS. The
+    # install then reported everything fine with no middleware at all.
+    if [ -d "$PREFIX/matterjs-server" ] && [ ! -d "$PREFIX/matterjs-server/.git" ]; then
+        fail "$PREFIX/matterjs-server exists but is not a git checkout (an interrupted clone?).
+       Remove it and re-run:  sudo rm -rf $PREFIX/matterjs-server"
+    fi
+
     if [ ! -d "$PREFIX/matterjs-server" ]; then
         say "Cloning matterjs-server ($MATTER_REF)..."
         git clone --depth 1 --branch "$MATTER_REF" "$MATTER_REPO" "$PREFIX/matterjs-server" \
@@ -200,7 +237,7 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     # again means template fixes only ever reach new installs.
     unit() { render_unit "$1" "$RELEASE_DIR" "$NODE_BIN" "$SERVICE_USER" "$PREFIX/current/server"; }
     unit rapidfyer-server.service
-    [ "$NO_MATTER" -eq 0 ] && unit matterjs-server.service
+    if [ "$NO_MATTER" -eq 0 ]; then unit matterjs-server.service; fi
     systemctl daemon-reload
 
     install_sudoers "$SERVICE_USER"
@@ -217,10 +254,10 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     # after the next reboot re-execs node with the capability already on the
     # binary. A real fault that heals itself is indistinguishable from a phantom,
     # and it teaches people to ignore the one message that is always true.
-    [ "$NO_MATTER" -eq 0 ] && grant_ble_capability "$NODE_BIN"
+    if [ "$NO_MATTER" -eq 0 ]; then grant_ble_capability "$NODE_BIN"; fi
 
     if [ "$NO_START" -eq 0 ]; then
-        [ "$NO_MATTER" -eq 0 ] && systemctl enable --now matterjs-server.service
+        if [ "$NO_MATTER" -eq 0 ]; then systemctl enable --now matterjs-server.service; fi
         systemctl enable --now rapidfyer-server.service
         say "Services started."
     else
@@ -245,6 +282,7 @@ say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u r
 # ⚠ NODE_BIN is only set inside the systemd block above, so resolve it again —
 # --no-systemd would otherwise call "" and print a confusing shell error at the
 # very end of an otherwise clean install.
-[ -f "$PREFIX/current/deploy/Verify.js" ] \
-    && "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
+if [ -f "$PREFIX/current/deploy/Verify.js" ]; then
+    "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
+fi
 say "Thread devices need a border router — see README.md, section 'Thread devices: OpenThread Border Router'."
