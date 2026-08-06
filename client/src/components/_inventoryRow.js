@@ -35,7 +35,10 @@ import { REASON_FIX } from '../../../shared/Broken.js';
  */
 export function brokenRowPresentation(row, t, situationKeys) {
     const fix = REASON_FIX[row?.reason] ?? null;
-    if (fix) return { group: t('monitor.why_no_location'), fix };
+    // ★ The heading IS the reason's own sentence — the same string the card
+    // shows. Naming the setting is the whole message, so a separate heading key
+    // would only be a second wording of it, free to drift.
+    if (fix) return { group: t(row.reason), fix };
 
     return {
         group: `${t(`monitor.fn_${row?.function}`)} · `

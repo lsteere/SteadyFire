@@ -35,13 +35,14 @@ test('a location-broken row is grouped by its CAUSE, not by its kind', () => {
     // both, so they belong under one heading that names that setting.
     const schedule = brokenRowPresentation(
         { function: 'schedule', situation: SITUATIONS.RECORD_NOT_CONFIGURED,
-          reason: 'watch.broken_no_location' }, t, SITUATION_KEY);
+          reason: 'broken.no_home_location' }, t, SITUATION_KEY);
     const curve = brokenRowPresentation(
         { function: 'curve', situation: SITUATIONS.RECORD_NOT_CONFIGURED,
-          reason: 'cardcurve.broken_no_location' }, t, SITUATION_KEY);
+          reason: 'broken.no_home_location' }, t, SITUATION_KEY);
 
-    assert.equal(schedule.group, 'monitor.why_no_location');
-    assert.equal(curve.group,    'monitor.why_no_location');
+    // ONE key for both, so the two can never be worded differently.
+    assert.equal(schedule.group, 'broken.no_home_location');
+    assert.equal(curve.group,    'broken.no_home_location');
     assert.equal(schedule.group, curve.group);
 });
 
@@ -50,7 +51,7 @@ test('a location-broken row goes to the SETTING, never to its own editor', () =>
     // instruction, not merely a longer route: there is nothing to change there.
     const r = brokenRowPresentation(
         { function: 'schedule', situation: SITUATIONS.RECORD_NOT_CONFIGURED,
-          reason: 'watch.broken_no_location' }, t, SITUATION_KEY);
+          reason: 'broken.no_home_location' }, t, SITUATION_KEY);
     assert.equal(r.fix, 'location');
 });
 

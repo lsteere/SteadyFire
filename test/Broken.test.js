@@ -192,7 +192,7 @@ test('a sun schedule with no home location does nothing, and says which', () => 
     };
     const r = recordSituations(watch, [], []);
     assert.deepEqual(r.situations, [SITUATIONS.RECORD_NOT_CONFIGURED]);
-    assert.equal(r.reasonKey, 'watch.broken_no_location');
+    assert.equal(r.reasonKey, 'broken.no_home_location');
 });
 
 test('the same schedule is clean once the location is set', () => {
@@ -222,7 +222,7 @@ test('the missing location outranks a dark or deleted target', () => {
         is_dangling: 1, dangling_cid: 'Rout.gone',
         unavailable_cids: [EP],
     };
-    assert.equal(recordSituations(watch, [], []).reasonKey, 'watch.broken_no_location');
+    assert.equal(recordSituations(watch, [], []).reasonKey, 'broken.no_home_location');
 });
 
 test('a broken schedule is as important as what it was built to act on', () => {
@@ -236,7 +236,7 @@ test('a broken schedule is as important as what it was built to act on', () => {
         sources: [{ target_cid: EP }],
     };
     const r = recordSituations(watch, devices, []);
-    assert.equal(r.reasonKey, 'watch.broken_no_location');
+    assert.equal(r.reasonKey, 'broken.no_home_location');
     assert.notDeepEqual(r.response, DEFAULT_RESPONSE);
 });
 
@@ -247,11 +247,6 @@ test('a ROUTINE is never reported as needing the home location', () => {
     assert.deepEqual(recordSituations(routine, [], []).situations, []);
 });
 
-test('every reason with a fix elsewhere names a real Server Config section', () => {
-    // REASON_FIX is what makes the sentence a link. An entry pointing at a
-    // section that does not exist would render a link that goes nowhere.
-    assert.equal(REASON_FIX['watch.broken_no_location'], 'location');
-});
 
 // ── Curves ─────────────────────────────────────────────────────────────────
 // A curve is neither a watch nor a routine: no sources, nothing to run, no
@@ -262,7 +257,7 @@ test('a curve with a sun point and no home location does nothing', () => {
     const curve = { curve_cid: 'Curve.1', row_count: 3, needs_home_location: 1 };
     const r = recordSituations(curve, [], []);
     assert.deepEqual(r.situations, [SITUATIONS.RECORD_NOT_CONFIGURED]);
-    assert.equal(r.reasonKey, 'cardcurve.broken_no_location');
+    assert.equal(r.reasonKey, 'broken.no_home_location');
 });
 
 test('an empty curve outranks its missing location', () => {
@@ -284,7 +279,7 @@ test('a curve reads row_count from its own rows when no count is projected', () 
         'cardcurve.broken_no_rows');
     assert.equal(recordSituations(
         { curve_cid: 'Curve.1', rows: [{ from: {} }], needs_home_location: 1 }, [], []).reasonKey,
-        'cardcurve.broken_no_location');
+        'broken.no_home_location');
 });
 
 test('a WATCH never takes a curve reason, and a curve never takes a watch one', () => {
@@ -297,7 +292,13 @@ test('a WATCH never takes a curve reason, and a curve never takes a watch one', 
     assert.deepEqual(recordSituations(curve, [], []).situations, []);
 });
 
-test('both location reasons route to the same Server Config card', () => {
-    assert.equal(REASON_FIX['cardcurve.broken_no_location'], 'location');
-    assert.equal(REASON_FIX['watch.broken_no_location'],     'location');
+test('a schedule and a curve report the SAME reason, so it can only be worded once', () => {
+    // One fault, one fix, one sentence. Two keys would be two sentences waiting
+    // to drift apart on two screens.
+    const sched = recordSituations(
+        { watch_cid: 'W', source_count: 1, routine_count: 1, needs_home_location: 1 }, [], []);
+    const curve = recordSituations(
+        { curve_cid: 'C', row_count: 1, needs_home_location: 1 }, [], []);
+    assert.equal(sched.reasonKey, curve.reasonKey);
+    assert.equal(REASON_FIX[sched.reasonKey], 'location');
 });

@@ -61,17 +61,23 @@ import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from './Severity.js';
  * Reasons whose repair is NOT inside the record, and the Server Config card
  * that holds it.
  *
- * ★ Every other reason line is fixed where it is read: a watch with no source
- * needs a source added, on the page the user is already looking at. This one is
- * different — the schedule is built correctly and the missing piece is a
- * server-wide setting — so the sentence has to be able to take the user
- * somewhere else. Kept as a map rather than a branch in the view because the
- * moment a second such reason exists it belongs beside this one, not in another
- * `if`.
+ * ★ Every other reason is fixed where it is read: a watch with no source needs
+ * a source added, on the page the user is already looking at. These are
+ * different — the record is built correctly and the missing piece is a
+ * server-wide setting — so the record's own editor is the one page that cannot
+ * repair them.
+ *
+ * Two things read this, and they must agree: the System Monitor gathers such
+ * rows under the named setting and sends a click there, and the card's reason
+ * line states the same sentence WITHOUT linking (a link inside an already-
+ * tappable card fires both). One entry decides both behaviours.
+ *
+ * ⚠ The key is shared by every record type that can hit the same wall — a
+ * schedule and a curve both report `broken.no_home_location` — because it is
+ * one fault with one fix, and two keys would be two sentences waiting to drift.
  */
 export const REASON_FIX = Object.freeze({
-    'watch.broken_no_location':     'location',
-    'cardcurve.broken_no_location': 'location',
+    'broken.no_home_location': 'location',
 });
 
 // The cids that impair a routine/watch, from BOTH causes, deduped.
@@ -280,7 +286,7 @@ export function recordSituations(record, devices, routines) {
         // record RUNS and one step of it is dead, while this means it does not
         // run at all. The more total failure claims the reason line.
         if (record.needs_home_location === 1 || record.needs_home_location === true)
-            return _doesNothing('watch.broken_no_location', response);
+            return _doesNothing('broken.no_home_location', response);
     } else if (record.routine_cid) {
         const actionCount = record.action_count ?? (record.actions || []).length;
         if (actionCount === 0) return _doesNothing('cardroutine.broken_no_action', response);
@@ -292,7 +298,7 @@ export function recordSituations(record, devices, routines) {
         const rowCount = record.row_count ?? (record.rows || []).length;
         if (rowCount === 0) return _doesNothing('cardcurve.broken_no_rows', response);
         if (record.needs_home_location === 1 || record.needs_home_location === true)
-            return _doesNothing('cardcurve.broken_no_location', response);
+            return _doesNothing('broken.no_home_location', response);
     }
 
     const { situations, dangling, unavailable } = brokenSituations(record, devices, routines);
