@@ -1675,23 +1675,27 @@ header h1 {
 
 /* ── Thread-repeater badge: Thread logo + "repeat" pip ── */
 /* A Thread node that takes part in mesh routing carries a .status-pip in the
-   corner, filled with the role colour: --palette-amber-vivid for an active
-   Router/Leader, --palette-sage for a standby REED (router-capable). Both hues
-   are the shared status tokens; the distinct glyph shape + the tooltip carry the
-   meaning, so it never depends on hue alone. */
+   corner, filled with the role colour — and it takes the SAME --status-* tokens
+   the subsystem strip uses, so "this is doing its job" is one green everywhere:
+   --status-up for an active Router/Leader, --status-off for a standby REED
+   (router-capable but not routing, which is exactly what slate says on the
+   strip). The tooltip names the state, so it never depends on hue alone. */
 .thread-badge--repeater {
     position: relative;
     display: inline-flex;
 }
-.thread-badge--repeater-active  { --pip-bg: var(--palette-amber-vivid); }  /* Router/Leader — routing now */
-.thread-badge--repeater-standby { --pip-bg: var(--palette-sage); }  /* REED — router-capable, on standby */
+.thread-badge--repeater-active  { --pip-bg: var(--status-up); }   /* Router/Leader — routing now */
+.thread-badge--repeater-standby { --pip-bg: var(--status-off); }  /* REED — router-capable, on standby */
 /* Only what differs from .status-pip: these badges sit on cards rather than the
    page, so the ring follows the card surface, and the glyph is drawn dark on the
-   light-ish disc. */
+   light-ish disc — with the same ink pairing the strip uses, which means the
+   dark slate standby disc takes the LIGHT glyph or the repeat mark disappears
+   into it. */
 .thread-repeater-pip {
     --pip-ring:   var(--card-bg, var(--surface));
-    --icon-color: var(--palette-ink);
+    --icon-color: var(--status-ink-dark);
 }
+.thread-badge--repeater-standby .thread-repeater-pip { --icon-color: var(--status-ink-mut); }
 
 /* ── Picklist option icon: service artwork + optional corner pip ──
    The anchor for the .status-pip that marks a container in a "Device or Group"

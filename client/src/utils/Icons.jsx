@@ -374,10 +374,11 @@ export function ProtoBadge({ protocol, size = ICON_SIZE, className }) {
 
 // ThreadBadge renders the Thread lettermark for devices on a Thread network. When
 // the node takes part in mesh routing it carries a small "repeat" pip in the
-// corner, coloured by its role: amber = 'active' (Router/Leader, forwarding
-// traffic now), sage = 'standby' (REED, router-capable and promoted only when the
-// mesh needs it). The pip is a distinct glyph shape and the tooltip names the
-// state, so the distinction never leans on hue alone. repeaterRole null → no pip.
+// corner, coloured by its role from the SAME --status-* tokens the subsystem
+// strip uses: sage/--status-up = 'active' (Router/Leader, forwarding traffic
+// now), slate/--status-off = 'standby' (REED, router-capable and promoted only
+// when the mesh needs it). The tooltip names the state, so the distinction never
+// leans on hue alone. repeaterRole null → no pip.
 export function ThreadBadge({ isThread, repeaterRole = null, size = ICON_SIZE, className }) {
     if (!isThread) return null;
     if (repeaterRole !== 'active' && repeaterRole !== 'standby') {
