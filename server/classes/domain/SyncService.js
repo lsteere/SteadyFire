@@ -857,9 +857,20 @@ export class SyncService {
 
         // Check current DB status before syncing.
         const existing_row = await this.App.Database.get(
-            'SELECT status FROM node WHERE node_cid = ?', [Node.node_cid]
+            'SELECT status, enabled FROM node WHERE node_cid = ?', [Node.node_cid]
         );
         const current_status = existing_row?.status;
+
+        // Carry the user's in-service decision back onto the freshly built Node.
+        // fromProtocolData() cannot know it — `enabled` is intent, and no protocol
+        // reports it — so every sync mints a Node that defaults to in-service. It
+        // is the INDEX that every reader consults (both device projections, Event's
+        // inbound gate, DeviceService's outbound one), so without this line the
+        // database quietly keeps the 0 while the running system puts the device
+        // straight back into service at the next sync. Same shape as the status
+        // restore below: protocol data supplies what the device says, the row
+        // supplies what the user said.
+        Node.enabled = existing_row?.enabled ?? 1;
 
         // If the adapter says the node is not reachable, hand it to the
         // verification queue — do NOT conclude offline here.
