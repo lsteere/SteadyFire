@@ -1,0 +1,42 @@
+-- ============================================================================
+-- 2009 — a service can be taken out of service on its own   (schema v2.9)
+-- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
+-- Auto-applied at startup by Migrator.js; do NOT wrap in BEGIN/COMMIT (the
+-- runner already applies each migration in a transaction). Restart to apply.
+-- ============================================================================
+
+-- Out of service was node-level only, and that was never a decision — it was
+-- where the flag happened to land. The switch does three things, and they do
+-- not share a shape:
+--
+--   OUTBOUND  refuse commands      — gated in DeviceService.processClusterCommand,
+--                                    which is handed a cluster_cid
+--   INBOUND   reports fire nothing — gated in Event.js, handed an attribute_cid
+--   HEALTH    no offline/recovery alert, no situations
+--
+-- Both chokepoints already receive a cid from which the endpoint is exactly as
+-- derivable as the node; they were node-gated only because that is where
+-- `enabled` lived. So the first two are ENDPOINT-shaped and move here.
+--
+-- ★ HEALTH DOES NOT MOVE, and that is the point of splitting rather than
+-- replacing. Only a node has a connection — a service cannot go offline on its
+-- own. If a disabled SERVICE silenced offline alerts, switching off one service
+-- on a four-service device would blind the user to the whole device dying. The
+-- health gate keeps reading node.enabled and nothing else.
+--
+-- The two levels are INDEPENDENT flags, not a fan-out: taking a device out of
+-- service does not write 0 to its services. That is what makes the restore
+-- lossless — re-enabling the device cannot silently resurrect a service the
+-- user had switched off separately, and the card can show both facts at once
+-- (the whole card slid open, an individually-disabled service slid open within
+-- it) rather than collapsing two flags into one appearance. The same reason
+-- watch/source and routine/action each carry their own `enabled`.
+--
+-- Gate is therefore an OR: a command or event is suppressed when its service is
+-- disabled OR its node is.
+--
+-- Defaults to 1 like node.enabled — every service is in service until said
+-- otherwise, so existing rows need no backfill beyond the default. Services with
+-- no service_settings row at all are in service by absence, which is why every
+-- reader treats a missing row as enabled rather than requiring one to exist.
+ALTER TABLE service_settings ADD COLUMN enabled integer NOT NULL DEFAULT 1;

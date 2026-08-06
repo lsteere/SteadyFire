@@ -48,6 +48,7 @@ import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, FavoriteButton } from 
 import CollapseCard                 from './_collapseCard.jsx';
 import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';
 import PageHero                     from './_pageHero.jsx';
+import DisabledBanner               from './_disabledBanner.jsx';
 import { CONTROL_REGISTRY }           from './controls/index.js';
 import { useT }                      from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns, formatCountdown } from './_activeTimerCard.jsx';
@@ -537,21 +538,36 @@ export default function ServiceDetailPage({
     }
 
     // ---- In service ---------------------------------------------------------
-    // Take the device out of service, or put it back — user intent, distinct
-    // from `status` (what the device itself is doing), which this never touches.
-    // Optimistic like the tier above; the server's DEVICE_UPDATED broadcast
-    // re-patches every other open view.
+    // Put the DEVICE, or ONE SERVICE, back into service — user intent, distinct
+    // from `status` (what the device itself is doing), which neither touches.
+    // Taking either OUT of service is the card's slide gesture; this page only
+    // ever puts things back, from the banner that says they are out (the same
+    // split routines and watches use: EditorFooter disables, the banner enables,
+    // so exactly one control for each direction is on screen at a time).
+    //
+    // The two levels are INDEPENDENT (migration 2009), so they get one function
+    // each and neither writes the other's flag — re-enabling the device must
+    // leave a separately-muted service exactly as the user left it.
+    // Optimistic; the server's DEVICE_UPDATED broadcast re-patches other views.
 
-    async function setInService(on) {
-        if (!device) return;
-        const prev = device.enabled ?? 1;
-        const next = on ? 1 : 0;
-        if (prev === next) return;
-        setDevice(p => p && { ...p, enabled: next });
+    async function enableDevice() {
+        if (!device || device.enabled !== 0) return;
+        setDevice(p => p && { ...p, enabled: 1 });
         try {
-            await send(COMMANDS.DEVICE_TOGGLE, { node_cid: device.node_cid, enabled: next });
+            await send(COMMANDS.DEVICE_TOGGLE, { node_cid: device.node_cid, enabled: 1 });
         } catch {
-            setDevice(p => p && { ...p, enabled: prev });
+            setDevice(p => p && { ...p, enabled: 0 });
+        }
+    }
+
+    async function enableService(endpoint_cid) {
+        const patch = v => p => p && { ...p, services: p.services.map(x =>
+            x.endpoint_cid === endpoint_cid ? { ...x, enabled: v } : x) };
+        setDevice(patch(1));
+        try {
+            await send(COMMANDS.DEVICE_TOGGLE, { endpoint_cid, enabled: 1 });
+        } catch {
+            setDevice(patch(0));
         }
     }
 
@@ -891,6 +907,47 @@ export default function ServiceDetailPage({
                         />
                     )}
                 />
+
+                {/* Out of service — one banner PER LEVEL, stacked, device first.
+                    (Migration 2009; the routine/watch/alert pattern.)
+
+                    Two banners rather than one message covering both, because a
+                    banner owns its own Enable button and a single button over a
+                    compound state cannot say WHICH thing it puts back. Stacking
+                    them also means "both" needs no third string: the user sees
+                    the two facts and the two controls that answer them.
+
+                    Device first because it is the wider fact — it would still
+                    gag this service after the service itself was re-enabled.
+
+                    ★ This is the gate, rendered. The gate suppresses when the
+                    service is out of service OR its node is (DeviceService
+                    .isMuted); these are that same OR, decomposed into its two
+                    operands, which is why they can never disagree with it.
+                    Groups have no node and no service settings — nothing to
+                    show, and nothing that could be out of service. */}
+                {!isGroup && (<>
+                    <DisabledBanner
+                        disabled={device.enabled === 0}
+                        message={t('disabled.device')}
+                        onEnable={canRun(user, COMMANDS.DEVICE_TOGGLE) ? enableDevice : null}
+                    />
+                    {scopedServices.filter(s => s.enabled === 0).map(s => (
+                        <DisabledBanner
+                            key={`off-${s.endpoint_cid}`}
+                            disabled
+                            // Named only when the page is showing more than one
+                            // service — on a service-scoped page the name is
+                            // already the page title, and repeating it reads as
+                            // a different service being referred to.
+                            message={scopedServices.length > 1
+                                ? t('disabled.service_named', { name: serviceLabel(s) })
+                                : t('disabled.service')}
+                            onEnable={canRun(user, COMMANDS.DEVICE_TOGGLE)
+                                ? () => enableService(s.endpoint_cid) : null}
+                        />
+                    ))}
+                </>)}
 
                 {/* Device-level rows (location + When Offline). These are
                     node-level and shared across a device's services, so every
@@ -1340,35 +1397,6 @@ export default function ServiceDetailPage({
                                 </div>
                             ))}
                             {onOffSvcs.length > 0 && <div className="drawer-divider" />}
-
-                            {/* In service — the device-level disable. Sits ABOVE
-                                "When offline" because it decides whether that
-                                question can arise at all: an out-of-service
-                                device never reports offline, so its offline
-                                response is moot while this is off.
-
-                                Node-level, like the offline tier: a device is in
-                                service or it is not, and its services cannot
-                                disagree. The consequence line spells out all
-                                three effects, because "disabled" alone does not
-                                say that commands stop working too. */}
-                            <div className="drawer-item drawer-item--spread">
-                                <span className="col">
-                                    <span className="dim">{t('detail.in_service')}</span>
-                                    {device.enabled === 0 && (
-                                        <span className="font-sm dim">{t('detail.out_of_service_note')}</span>
-                                    )}
-                                </span>
-                                <span className="toggle-switch">
-                                    <input
-                                        type="checkbox"
-                                        checked={device.enabled !== 0}
-                                        onChange={e => setInService(e.target.checked)}
-                                    />
-                                    <span className="toggle-slider" />
-                                </span>
-                            </div>
-                            <div className="drawer-divider" />
 
                             {/* "If this device goes offline, what should happen?"
                                 Since migration 0021 the choice IS the severity

@@ -17,7 +17,6 @@ import { useState } from 'react';
 import DeviceSummary from './cardDevice.jsx';
 import Header from './_header.jsx';
 import DiscoverySection from './_discoverySection.jsx';
-import SwipeRow from './_swipeRow.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from './_bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
@@ -77,22 +76,39 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
     // protocol that doesn't own its own pairing. Swiping one explains why
     // instead of walking it through a confirm dialog that would then fail.
     const blocked = removeBlockReason(device);
+
+    // The gestures are HANDED TO the card rather than wrapped around it: which
+    // region means the device and which means one service depends on the card's
+    // shape, and only cardDevice.jsx knows that shape. Wrapping from out here
+    // would either re-derive its container/bridge/single rules (a second copy of
+    // the rule, free to drift) or put one gesture over the whole card and lose
+    // the distinction entirely.
+    const swipe = {
+        onDelete: blocked
+            ? () => showToast?.(t(blocked, { protocol: device.protocol }))
+            : () => onRemove(device),
+        // Both levels flip through the same command; the cid decides which.
+        onToggleDevice: () => send(COMMANDS.DEVICE_TOGGLE, {
+            node_cid: device.node_cid, enabled: device.enabled === 0 ? 1 : 0,
+        }).catch(() => {}),
+        onToggleService: (svc) => send(COMMANDS.DEVICE_TOGGLE, {
+            endpoint_cid: svc.endpoint_cid, enabled: svc.enabled === 0 ? 1 : 0,
+        }).catch(() => {}),
+    };
+
     return (
         <div className="card" data-severity={level || undefined}>
-            <SwipeRow onDelete={blocked
-                ? () => showToast?.(t(blocked, { protocol: device.protocol }))
-                : () => onRemove(device)}>
-                <DeviceSummary
-                    device={device}
-                    send={send}
-                    locations={locations}
-                    onControl={() => onControl(device.node_cid, ep_filter, group_cid)}
-                    onProperties={() => onProperties(device.node_cid, ep_filter, group_cid)}
-                    onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
-                    favorites={favorites}
-                    onToggleFavorite={onToggleFavorite}
-                />
-            </SwipeRow>
+            <DeviceSummary
+                device={device}
+                send={send}
+                locations={locations}
+                swipe={swipe}
+                onControl={() => onControl(device.node_cid, ep_filter, group_cid)}
+                onProperties={() => onProperties(device.node_cid, ep_filter, group_cid)}
+                onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
+                favorites={favorites}
+                onToggleFavorite={onToggleFavorite}
+            />
         </div>
     );
 }

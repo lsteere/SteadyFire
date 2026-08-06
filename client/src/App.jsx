@@ -614,6 +614,31 @@ export default function App() {
                 send(COMMANDS.WATCH_GET_ALL)
                     .then(result => setWatches(result.watches || []))
                     .catch(() => {});
+            } else if (data.service_enabled !== undefined) {
+                // ONE SERVICE was taken out of service (or put back) — the
+                // second, independent level of the flag above (migration 2009).
+                // Keyed on endpoint_cid, and it must NOT touch the device's own
+                // `enabled`: a card shows both facts at once, so folding either
+                // into the other would erase which of them the user actually set.
+                setDevices(prev => prev.map(d => {
+                    if (!d.services?.some(s => s.endpoint_cid === data.endpoint_cid)) return d;
+                    return {
+                        ...d,
+                        services: d.services.map(s =>
+                            s.endpoint_cid === data.endpoint_cid
+                                ? { ...s, enabled: data.service_enabled }
+                                : s
+                        ),
+                    };
+                }));
+                // Same reason the device-level branch refetches: a muted service
+                // fires nothing, so records pointing at it have stopped working.
+                send(COMMANDS.ROUTINE_GET_ALL)
+                    .then(result => setRoutines(result.routines || []))
+                    .catch(() => {});
+                send(COMMANDS.WATCH_GET_ALL)
+                    .then(result => setWatches(result.watches || []))
+                    .catch(() => {});
             } else if (data.is_new !== undefined) {
                 // A newly-commissioned device was acknowledged — patch the flag in
                 // place, keyed on node_cid, so it leaves the home page's "Newly

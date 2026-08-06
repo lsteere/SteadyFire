@@ -47,6 +47,7 @@ export class DeviceService {
         // Per-service "brightness by time of day" config (Level only).
         this.LEVEL_CURVE_CIDS = {};  // endpoint_cid -> curve_cid (App.Curve library)
         this.STATE_VERIFICATION = {};  // endpoint_cid -> true (opt-in "Layer 3" verify; absent = off)
+        this.DISABLED_SERVICES  = {};  // endpoint_cid -> true (out of service; absent = in service)
     }
 
     // ========================================================================
@@ -1421,6 +1422,58 @@ export class DeviceService {
         return this.STATE_VERIFICATION[endpoint_cid] === true;
     }
 
+    // ── Out of service, per service (migration 2009) ─────────────────────────
+    // The node-level twin lives on the indexed Node as `enabled`. These are two
+    // INDEPENDENT flags: a device being out of service does not write 0 to its
+    // services, so re-enabling it cannot resurrect a service switched off on its
+    // own. Every gate reads the OR of the two (see isServiceDisabled callers).
+    //
+    // Held in memory for the same reason node.enabled is: the gates sit on the
+    // command and event hot paths, and a per-command SELECT to decide whether to
+    // send a command is not a trade worth making. The map holds only the
+    // disabled ones — absence means in service, which is also what a service
+    // with no service_settings row at all must mean.
+
+    /** Load the set of services the user has taken out of service, at startup. */
+    async loadDisabledServices() {
+        const rows = await this.app.Database.all(
+            `SELECT endpoint_cid FROM service_settings WHERE enabled = 0`,
+            []
+        );
+        this.DISABLED_SERVICES = {};
+        for (const row of rows) this.DISABLED_SERVICES[row.endpoint_cid] = true;
+        log(this.app, 'INFO', 'DeviceService', `${rows.length} service(s) out of service`);
+    }
+
+    /** Set/clear a service's out-of-service flag in memory (mirrors the DB). */
+    setServiceEnabled(endpoint_cid, enabled) {
+        if (enabled) delete this.DISABLED_SERVICES[endpoint_cid];
+        else this.DISABLED_SERVICES[endpoint_cid] = true;
+    }
+
+    /** True when the user has taken THIS SERVICE out of service (node ignored). */
+    isServiceDisabled(endpoint_cid) {
+        return this.DISABLED_SERVICES[endpoint_cid] === true;
+    }
+
+    /**
+     * The gate both chokepoints ask: is this cid muted, at either level?
+     *
+     * Takes any cid at or below an endpoint (endpoint, cluster, attribute) —
+     * both callers hold one of the deeper forms, and neither should have to know
+     * how to climb. Returns true when the service is out of service OR its node
+     * is; the two are independent, so either alone is enough to suppress.
+     *
+     * @param {string} cid - endpoint_cid or deeper
+     * @returns {boolean}
+     */
+    isMuted(cid) {
+        if (!cid) return false;
+        const { node_cid, endpoint_cid } = parseId(cid);
+        if (this.getNode(node_cid)?.enabled === 0) return true;
+        return this.isServiceDisabled(endpoint_cid);
+    }
+
     /**
      * Drop every service's reference to a curve that is being deleted, in both
      * the DB and the in-memory index. Called by Curve.delete() so a removed
@@ -1537,16 +1590,22 @@ export class DeviceService {
             throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
         }
 
-        // Device disable, outbound gate. A device the user has taken out of
-        // service accepts nothing — not from a routine, not from a watch, not
-        // from a tap on its own card.
+        // Out of service, outbound gate. Something taken out of service accepts
+        // nothing — not from a routine, not from a watch, not from a tap on its
+        // own card.
+        //
+        // isMuted answers for BOTH levels: this service, or the whole device
+        // (migration 2009). The two are independent flags and either alone
+        // suppresses, so the caller never has to know which one is set — and a
+        // service disabled under an enabled device behaves exactly like the
+        // whole device being off, as far as this command is concerned.
         //
         // Checked FIRST, ahead of the override guard and both command-resolution
         // layers, because everything below this line exists to shape a command
         // that is going to be sent. Placing it here is also what keeps the gate
         // to one line: every path that reaches a device passes through this
         // method, so there is no second place for a caller to forget.
-        if (this.getNode(node_cid)?.enabled === 0) {
+        if (this.isMuted(cluster_cid)) {
             return { status: 'suppressed_disabled' };
         }
 

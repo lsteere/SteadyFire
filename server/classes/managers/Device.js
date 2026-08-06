@@ -657,6 +657,18 @@ export class Device {
             // Opt-in state verification ("Layer 3"): await the state-change echo
             // confirming a command reached its commanded value (default off).
             state_verification:      s.state_verification === 1,
+            // Out of service, per service (migration 2009). INDEPENDENT of the
+            // device-level `enabled` on the device POJO — a card shows both at
+            // once and neither implies the other, so a client must read the two
+            // separately. A service with no settings row is in service.
+            //
+            // Shipped as 0/1 rather than a boolean like state_verification just
+            // above, deliberately: this is the same flag at a second level, and
+            // `x.enabled === 0` has to mean the same thing whichever of the two
+            // objects `x` is. Two spellings of one concept is how a client ends
+            // up testing a boolean against 0 and silently reading every disabled
+            // service as enabled.
+            enabled:                 s.enabled ?? 1,
         };
 
         // Endpoint not yet in the in-memory index (mid-sync / removed) — return
@@ -753,7 +765,8 @@ export class Device {
         const service_rows = await this.App.Database.all(
             `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
                     ss.user_override_seconds, ss.override_indicator_cid,
-                    ss.override_indicator_type, ss.level_curve_cid, ss.state_verification
+                    ss.override_indicator_type, ss.level_curve_cid, ss.state_verification,
+                    ss.enabled
              FROM device_service ds
              LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid`
         );

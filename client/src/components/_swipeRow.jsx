@@ -38,6 +38,10 @@ export default function SwipeRow({
     onEnable   = null,
     open       = false,              // currently disabled → the row rests slid-open
     disabled   = false,
+    // Restrict where the gesture may START, without changing what MOVES. A card
+    // that holds its own swipeable rows grabs by its header and slides whole;
+    // see the note in useSwipeRow.js.
+    handle     = null,
     background = 'var(--card-bg, var(--surface))',   // opaque colour that covers the reveal gutter
     className  = '',
     style,
@@ -50,6 +54,7 @@ export default function SwipeRow({
         open,
         onOpen:     onDisable,
         onClose:    onEnable,
+        handleSelector: handle,
     });
 
     // A row that is tappable as a whole (onClick passed through rowProps) must
@@ -82,7 +87,13 @@ export default function SwipeRow({
         // etc.) isn't trapped at rest. `is-swiping` (while dragging) lets any
         // sticky header inside fall back to normal flow so the overflow:hidden
         // clip below can't shove it down onto the first row.
-        <div className={`${styles.wrap}${active ? ' is-swiping' : ''}`} style={{ overflow: active ? 'hidden' : 'visible' }}>
+        // `is-slid-open` marks the resting-disabled state for the same reason
+        // `is-swiping` marks the drag: the row is narrowed by GUTTER here, so a
+        // child that bleeds outside its box (a sticky card header's negative
+        // side margins) would hang over the pause gutter it just exposed. It is
+        // a resting state, not a transient one, so it needs its own class —
+        // nothing else on the page is in it long enough to notice otherwise.
+        <div className={`${styles.wrap}${active ? ' is-swiping' : ''}${restingOpen ? ' is-slid-open' : ''}`} style={{ overflow: active ? 'hidden' : 'visible' }}>
             {/* Left reveal — slide-to-disable pause gutter (sliding right or resting open).
                 Fixed to the gutter width so the icon sits centred in it, not adrift. */}
             {detent && swipe.dx > 0 && (

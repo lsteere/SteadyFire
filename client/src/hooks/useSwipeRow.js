@@ -48,6 +48,21 @@
 // Pass `holdMs: 0` to opt out and get the old touch-and-slide behaviour — the
 // notes page does this, where slide-to-archive is the primary interaction and
 // the rows carry their own long-press.
+//
+// Grab HERE, move ALL OF IT (`handleSelector`). By default the element you press
+// is the element that slides, which is right for a plain row. A card that
+// contains its own swipeable rows needs the two separated: the press must start
+// on the card's own identity region (its header), but what slides is the whole
+// card, header and rows together — a header that slid out from over its own
+// content would read as the header being the thing disabled.
+//
+// So `handleSelector` says WHERE a gesture may start; the moving element is the
+// one carrying the handlers, as always. A pointerdown outside the handle is
+// ignored outright, which is also what arbitrates the nesting: the outer card
+// simply never arms on a press that landed in a service row, and the inner row
+// never sees one that landed on the header. No stopPropagation, no capture
+// fight, no _CONTROL_SELECTOR surgery — the two gestures are reading disjoint
+// regions of the same card.
 
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { isControlTarget } from '../utils/helpers.js';
@@ -75,6 +90,7 @@ export function useSwipeRow(
         onOpen = null,
         onClose = null,
         holdMs = 350,
+        handleSelector = null,
     } = {},
 ) {
     const detent = restOpenPx > 0;
@@ -161,6 +177,14 @@ export function useSwipeRow(
         // that also kills the gesture over the empty space it happens to span
         // (the right-hand badge/power column is a full-height strip).
         if (isControlTarget(e)) { startRef.current = null; return; }
+        // Scoped to a handle: a press anywhere else on the moving element is not
+        // this gesture's to claim. Checked AFTER isControlTarget so a control
+        // sitting inside the handle (the favorite star on a card header) still
+        // wins its own press.
+        if (handleSelector && !e.target?.closest?.(handleSelector)) {
+            startRef.current = null;
+            return;
+        }
         startRef.current = { x: e.clientX, y: e.clientY };
         axisRef.current  = null;
         baseRef.current  = restAt;
@@ -182,7 +206,7 @@ export function useSwipeRow(
             // open the row. (Same flag the swipe-end uses — see wasSwipe.)
             swipedRef.current = true;
         }, holdMs);
-    }, [restAt, holdMs]);
+    }, [restAt, holdMs, handleSelector]);
 
     const onPointerMove = useCallback((e) => {
         if (!startRef.current) return;

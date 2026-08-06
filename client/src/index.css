@@ -1398,9 +1398,46 @@ header h1 {
    shoves the header down by its `top` offset onto the first row. Suspend the
    pin during the gesture — stickiness is for long scrolls, pointless mid-swipe.
    Higher specificity than the sticky rule so it wins regardless of the media
-   query above. */
-.is-swiping .card-header--sticky {
+   query above.
+
+   ★ THE HORIZONTAL BLEED GOES WITH IT, and that is the fix for two things that
+   looked unrelated. The negative side margins above deliberately push this
+   header OUTSIDE the box it lives in, so it can reach the card's edges while
+   the body keeps its padding. That is right for a header sitting still, and
+   wrong the moment the card becomes a swipeable object:
+
+     · the armed ring is a box-shadow on the sliding element, and a header
+       overhanging that element — with its own opaque background — paints over
+       the ring exactly along the edges where it overhangs. The outline appears
+       to stop short of the header.
+     · sliding moves header and rows together, but the header is `space-md`
+       wider on each side, so the moving card has a ragged edge that doesn't
+       line up with its own services. (This one predates slide-to-disable — the
+       same mismatch has been visible on slide-left-to-delete all along.)
+
+   Both are the bleed, so both end when the bleed does. Zeroing the side margins
+   AND the matching side padding keeps the header's text where it was — the
+   padding was only ever compensating for the margin — so the header snaps to
+   the service rows' width without its content shifting.
+
+   Armed as well as swiping: the ring appears at the arm, before anything moves,
+   so a rule scoped to the drag alone would fix the ragged edge and leave the
+   broken outline. `.swipe-armed` is on the sliding element and `.is-swiping` on
+   its wrap; both are ancestors of the header, so one selector list serves.
+
+   And once more for the row that RESTS slid open: it is narrowed by the reveal
+   gutter's width, so a bleeding header would hang over the very pause band the
+   slide just exposed. That state outlasts the other two by definition — it is
+   how a disabled card sits — so it is the one where the overhang would actually
+   be looked at. */
+.is-swiping .card-header--sticky,
+.is-slid-open .card-header--sticky,
+.swipe-armed .card-header--sticky {
     position: static;
+    margin-left:  0;
+    margin-right: 0;
+    padding-left:  0;
+    padding-right: 0;
 }
 
 /* ── Card kebab menu panel — fixed to escape overflow:auto scroll containers.

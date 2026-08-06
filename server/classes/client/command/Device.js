@@ -18,7 +18,8 @@ export function deviceHandlers(app) {
         const service_rows = await app.Database.all(
             `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
                     ss.user_override_seconds, ss.override_indicator_cid,
-                    ss.override_indicator_type, ss.level_curve_cid, ss.state_verification
+                    ss.override_indicator_type, ss.level_curve_cid, ss.state_verification,
+                    ss.enabled
              FROM device_service ds
              LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid
              WHERE ds.device_cid = ? ORDER BY ds.sort`,
@@ -180,6 +181,43 @@ export function deviceHandlers(app) {
         // database would leave a "disabled" device still firing watches until
         // the next restart.
         [COMMANDS.DEVICE_TOGGLE]: async (params, _user) => {
+            // Two levels, one command, selected by which cid the caller sends.
+            // endpoint_cid = this service alone; node_cid = the whole device.
+            // They are INDEPENDENT flags (migration 2009): a device toggle never
+            // touches its services, which is what lets the card show both facts
+            // at once and makes re-enabling the device lossless.
+            if (params.endpoint_cid) {
+                const row = await app.Database.get(
+                    `SELECT endpoint_cid FROM device_service WHERE endpoint_cid = ?`,
+                    [params.endpoint_cid]);
+                if (!row) throw new CommandError(ERRORS.NOT_FOUND,
+                    `Service not found: ${params.endpoint_cid}`);
+
+                // A service with no settings row is in service by absence, so the
+                // "flip it" form has to read through that absence as a 1.
+                const current = await app.Database.get(
+                    `SELECT enabled FROM service_settings WHERE endpoint_cid = ?`,
+                    [params.endpoint_cid]);
+                const enabled = params.enabled !== undefined
+                    ? (params.enabled ? 1 : 0)
+                    : ((current?.enabled ?? 1) ? 0 : 1);
+
+                await app.Database.run(
+                    `INSERT INTO service_settings (endpoint_cid, enabled) VALUES (?, ?)
+                     ON CONFLICT(endpoint_cid) DO UPDATE SET enabled = excluded.enabled`,
+                    [params.endpoint_cid, enabled]);
+
+                // The gates read the index, never the table — same reason the
+                // node branch below writes both.
+                app.DeviceService?.setServiceEnabled(params.endpoint_cid, enabled === 1);
+
+                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
+                    endpoint_cid: params.endpoint_cid,
+                    service_enabled: enabled,
+                });
+                return { endpoint_cid: params.endpoint_cid, enabled };
+            }
+
             requireParams(params, ['node_cid']);
 
             const node = await app.Database.get(

@@ -20,10 +20,49 @@ import { PowerIcon, FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.js
 import { EndpointIcon, DeviceBadges, ServiceArtwork } from './_deviceComponents.jsx';
 import { CONTROL_REGISTRY }        from './controls/index.js';
 import ServiceCard                 from './_serviceCard.jsx';
+import SwipeRow                    from './_swipeRow.jsx';
 import OfflineLabel                from './_offlineLabel.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-export default function DeviceSummary({ device, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, dragHandle = null, serviceCid = null }) {
+// ============================================================================
+// Slide gestures — WHICH REGION MEANS WHICH LEVEL
+// ============================================================================
+// Out of service exists at two independent levels (migration 2009), so a card
+// needs two places to express them. The rule is that a slide means THE WHOLE
+// THING THE REGION REPRESENTS:
+//
+//   single-service device   the card IS the device        → device
+//   multi-service header    the device's own identity row → device
+//   multi-service row       one service leaf              → that service
+//   bridged child           a service on a node it does
+//                           NOT own — its "device" is the
+//                           bridge, shared with siblings  → that service
+//   bridge itself           the node                      → device (+ children)
+//   group / kit             a VIEW over other cards'
+//                           services, not a thing that
+//                           can be out of service         → no gesture
+//
+// The bridged-child line is the one that looks like an exception and isn't:
+// same rule, different referent. Sliding it at device level would take the
+// bridge and every sibling down with it.
+//
+// ★ GRAB THE HEADER, MOVE THE WHOLE CARD. On a multi-service card the device
+// gesture is scoped to the header by `handle`, but the SwipeRow wraps the
+// entire container — so dragging the header slides the card, services and all.
+// It has to: what is going out of service is the device, and a header that slid
+// out from over its own service rows would read as the header being the thing
+// disabled.
+//
+// That same `handle` is what arbitrates the nesting, which is why nesting is
+// safe here. The outer gesture only ever arms on a press that landed in the
+// header; each service row's gesture only on presses in its own row. Two
+// SwipeRows sit inside one another but read DISJOINT regions, so no press is
+// ever ambiguous and neither needs to stopPropagation (which useSwipeRow
+// forbids anyway — it would kill the gesture over the empty space a child
+// spans). Remove the handle and they fight: one drag arms both.
+// ============================================================================
+
+export default function DeviceSummary({ device, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, dragHandle = null, serviceCid = null, swipe = null }) {
 
     const { t } = useT();
     const { forDevice } = useSeverity();
@@ -58,6 +97,39 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     const primaryOnOff    = isMemberContainer ? null : (services.find(s => s.onOffAttr)?.onOffAttr ?? null);
     const isOn            = primaryOnOff?.is_active === true;
     const serviceEpCids = services.map(s => s.svc.endpoint_cid);
+
+    // ── Gesture wiring (see the block above the component) ──────────────────
+    // A group/kit is a view, so it gets no gesture at any level — its members
+    // carry their own on their own cards.
+    const gestures     = (swipe && !isMemberContainer) ? swipe : null;
+    // A bridged child's node belongs to the bridge, so its card-level slide is
+    // service-level. The bridge's own card (is_bridge) is the node and keeps it.
+    const isBridgeChild = !!device.bridge_cid && !device.is_bridge;
+
+    // Device level: delete + the node's own out-of-service flag.
+    const deviceSwipe = gestures ? {
+        onDelete:  gestures.onDelete,
+        onDisable: gestures.onToggleDevice && device.enabled !== 0 ? gestures.onToggleDevice : undefined,
+        onEnable:  gestures.onToggleDevice && device.enabled === 0 ? gestures.onToggleDevice : undefined,
+        open:      device.enabled === 0,
+    } : null;
+
+    // Service level: no delete — a service isn't a thing you can remove, only
+    // mute. Built per service because `open` reads that service's own flag.
+    const serviceSwipe = (svc) => (gestures?.onToggleService && svc?.endpoint_cid) ? {
+        onDisable: svc.enabled !== 0 ? () => gestures.onToggleService(svc) : undefined,
+        onEnable:  svc.enabled === 0 ? () => gestures.onToggleService(svc) : undefined,
+        open:      svc.enabled === 0,
+    } : null;
+
+    // The card-level gesture, for the shapes where the card IS one thing. A
+    // bridged child slides at SERVICE level (its node is the bridge's, shared
+    // with every sibling) but still deletes at card level, where "delete" is
+    // already the blocked-with-an-explanation path for exactly this case.
+    const cardSwipe = !gestures ? null
+        : isBridgeChild
+            ? { ...serviceSwipe(services[0]?.svc), onDelete: gestures.onDelete }
+            : deviceSwipe;
 
     // serviceCid → render ONE service of this (multi-service) device as a
     // STANDALONE card: the service shown outside its native device container
@@ -104,7 +176,22 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
         // a multi-service device reads exactly like a kit's member list.
         const servicePad = { padding: 'var(--space-sm) 0' };
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+            // The DEVICE gesture: grabbed by the header, but it is the WHOLE
+            // card that slides — header and every service row together, because
+            // what is going out of service is the device, not its title strip.
+            // `handle` is what keeps this from fighting the per-service gestures
+            // inside it: this one only ever arms on a press that landed in the
+            // header, and those only on presses in their own rows. Disjoint
+            // regions, so nesting them costs nothing.
+            <SwipeRow
+                style={{ display: 'flex', flexDirection: 'column', width: '100%' }}
+                handle="[data-device-handle]"
+                disabled={!deviceSwipe}
+                onDelete={deviceSwipe?.onDelete}
+                onDisable={deviceSwipe?.onDisable}
+                onEnable={deviceSwipe?.onEnable}
+                open={!!deviceSwipe?.open}
+            >
 
                 {/* Container header — the physical device / group identity.
                     Mirrors the settings (CollapseCard) header: dim title text and
@@ -115,7 +202,8 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     later lines run the full width of the header, rather than
                     stopping at the badges. A container header has no artwork of
                     its own, so it is a flow card whose icon column is absent. */}
-                <div className="card-header--sticky card-flow pb-sm"
+                <div data-device-handle=""
+                     className="card-header--sticky card-flow pb-sm"
                      style={{ cursor: onControl ? 'pointer' : 'default' }}
                      onClick={cardActivate(onControl ? e => { e.stopPropagation(); onControl(); } : null)}>
                     <div className="card-flow-text">
@@ -158,13 +246,23 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     online). A multi-service DEVICE is native to its services, so
                     those stay embedded leaves (and carry per-service stars). */}
                 <div className="mt-xs">
-                    {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => (
+                    {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => {
+                      const rowSwipe = serviceSwipe(svc);
+                      return (
                         <div key={svc.endpoint_cid}>
                             {/* Divider sits OUTSIDE the padded wrapper so the per-service
                                 padding falls symmetrically on both sides — the line stays
                                 centered between the two service cards. */}
                             {i > 0 && <div className="drawer-divider" />}
-                            <div style={servicePad}>
+                            {/* The service leaf's own slide — this service only.
+                                Sibling of the header gesture above, never nested
+                                inside it. No onDelete: a service can be muted but
+                                not removed; removal is the device's to offer. */}
+                            <SwipeRow style={servicePad}
+                                disabled={!rowSwipe}
+                                onDisable={rowSwipe?.onDisable}
+                                onEnable={rowSwipe?.onEnable}
+                                open={!!rowSwipe?.open}>
                             <ServiceCard
                                 svc={svc}
                                 primaryAttr={primaryAttr}
@@ -189,12 +287,13 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                     member:       true,
                                 } : null}
                             />
-                            </div>
+                            </SwipeRow>
                         </div>
-                    ))}
+                      );
+                    })}
                 </div>
 
-            </div>
+            </SwipeRow>
         );
     }
 
@@ -205,6 +304,16 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     if (!device.is_bridge && services.length === 1) {
         const { svc, primaryAttr, onOffAttr, levelAttr } = services[0];
         return (
+            // The card IS the device here, so one gesture covers it — except for
+            // a bridged child, whose card is a service on the bridge's node (see
+            // cardSwipe). Same wrapper either way; only the level differs.
+            <SwipeRow
+                disabled={!cardSwipe}
+                onDelete={cardSwipe?.onDelete}
+                onDisable={cardSwipe?.onDisable}
+                onEnable={cardSwipe?.onEnable}
+                open={!!cardSwipe?.open}
+            >
             <ServiceCard
                 svc={svc}
                 primaryAttr={primaryAttr}
@@ -232,6 +341,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     dragHandle,
                 }}
             />
+            </SwipeRow>
         );
     }
 
@@ -244,7 +354,16 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // opens the device (cardActivate lets the power button, favorite and drag
     // handle keep their own clicks).
     return (
-        <div className="card-flow"
+        // A bridge slides at NODE level, taking its children with it — that is
+        // the correct reading, not a side effect: the children are services on
+        // this very node, and the bridge going out of service is exactly what
+        // stops them answering.
+        <SwipeRow className="card-flow"
+             disabled={!deviceSwipe}
+             onDelete={deviceSwipe?.onDelete}
+             onDisable={deviceSwipe?.onDisable}
+             onEnable={deviceSwipe?.onEnable}
+             open={!!deviceSwipe?.open}
              style={(onControl || onProperties) ? { cursor: 'pointer' } : undefined}
              onClick={cardActivate(
                  onControl ? e => { e.stopPropagation(); onControl(); }
@@ -310,6 +429,6 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
 
             </div>
 
-        </div>
+        </SwipeRow>
     );
 }
