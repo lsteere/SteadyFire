@@ -260,11 +260,17 @@ async function _broken(App) {
     // ── Ask the one rule ────────────────────────────────────────────────────
     const out = [];
     const consider = (record, fn, id, label) => {
-        const { situations, response } = recordSituations(record, byNode, routineByCid);
+        const { situations, response, reasonKey } = recordSituations(record, byNode, routineByCid);
         if (situations.length === 0) return;
         out.push({
             function:   fn,
             situation:  _worstSituation(situations),
+            // ★ The situation alone cannot group these rows. Several distinct
+            // faults share `record.not_configured` — a half-built watch and a
+            // schedule waiting on the home location are both "live, does
+            // nothing" — so the REASON is what tells them apart, and it is also
+            // what decides where the row should send the user (REASON_FIX).
+            reason:     reasonKey,
             id,
             owner:      id,
             label,

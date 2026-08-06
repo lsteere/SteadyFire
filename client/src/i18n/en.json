@@ -681,6 +681,7 @@
   "monitor.fn_mode": "Mode",
   "monitor.fn_device": "Device",
   "monitor.fn_curve": "Curve",
+  "monitor.why_no_location": "Home location not set in Server Admin",
   "monitor.lvl_record": "Switched off",
   "monitor.lvl_when": "When",
   "monitor.lvl_time_frame": "Time-Frame",

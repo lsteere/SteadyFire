@@ -65,12 +65,18 @@
 //   onOpenCid       — (cid) => void; the app's navigateToCid. Every inventory row
 //                     links to its record's OWNER page (a switched-off routine
 //                     step opens the routine), so no sub-row needs its own page.
+//                     ★ EXCEPT a broken row carrying `fix`: nothing inside that
+//                     record is wrong, so its editor is the one page that cannot
+//                     repair it. Those go to the named Server Config card
+//                     instead, via NavContext (see openFix below).
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { SITUATIONS, severityOf } from '../../../shared/Severity.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
+import { brokenRowPresentation } from './_inventoryRow.js';
 import { useT }     from '../context/I18nContext.jsx';
+import { useNav }   from '../context/NavContext.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon,
@@ -128,6 +134,12 @@ export default function SubsystemStatusStrip({
     inventory: providedInventory = null, onOpenCid = null,
 }) {
     const { t } = useT();
+    // Where a row goes when its repair is a SERVER SETTING rather than an edit to
+    // the record itself. Taken from NavContext, not a prop: the reason line on
+    // the card reaches the same destination the same way, and routing them
+    // through one handler is what stops the card and the Monitor sending the user
+    // to two different places for one fault.
+    const openFix = useNav()?.onServerConfigSection ?? null;
     // Severity comes from the SHARED resolver, given the importance the server
     // shipped — never stamped server-side — so an offline device reads the same
     // level in this list as on its own card.
@@ -393,6 +405,7 @@ export default function SubsystemStatusStrip({
                                       detail={detail}
                                       severityOfDevice={severityOfDevice}
                                       onOpenCid={onOpenCid}
+                                      onOpenFix={openFix}
                                       t={t}
                                   />}
                         </div>
@@ -431,7 +444,7 @@ const SITUATION_KEY = {
 // record, and what about it. Both halves are named in the PRODUCT's words (never
 // `watch_source`), because whoever reads this list is the person who then has to
 // go and find the thing.
-function InventoryDetail({ detail, severityOfDevice, onOpenCid, t }) {
+function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) {
     const acked = detail.acked ?? 0;
     const sections = [
         {
@@ -460,7 +473,10 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, t }) {
             title: t('monitor.section_broken'),
             rows:  detail.broken.map(row => ({
                 ...row,
-                group: `${t(`monitor.fn_${row.function}`)} · ${t(SITUATION_KEY[row.situation] ?? 'monitor.why_dangling')}`,
+                // Grouping AND destination together — see _inventoryRow.js.
+                // They are one decision: a heading must never promise a fix the
+                // click does not deliver.
+                ...brokenRowPresentation(row, t, SITUATION_KEY),
                 // Resolved through the SHARED resolver from the two facts the
                 // server shipped — the situation and the response the record
                 // inherited from whatever broke it. Deliberately not
@@ -497,6 +513,7 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, t }) {
             note={section.note}
             rows={section.rows}
             onOpenCid={onOpenCid}
+            onOpenFix={onOpenFix}
         />
     ));
 }
@@ -505,7 +522,12 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, t }) {
 // have one. Each row links to the record's OWNER page — sub-rows have no page of
 // their own (a switched-off routine step lives in the routine editor), which is
 // why nothing in the inventory needed a cid of its own.
-function InventorySection({ title, note, rows, onOpenCid }) {
+//
+// ★ ONE EXCEPTION, and it is deliberate: a row carrying `fix` is not broken by
+// anything inside itself, so its owner's editor is the one place that CANNOT
+// repair it. Those go to the setting instead. Opening a schedule editor to fix a
+// missing home location would be a wrong instruction, not just a longer route.
+function InventorySection({ title, note, rows, onOpenCid, onOpenFix }) {
     const groups = new Map();
     for (const row of rows) {
         const key = row.group ?? '';
@@ -550,8 +572,12 @@ function InventorySection({ title, note, rows, onOpenCid }) {
                                 // should look like anyway, and what every Disabled
                                 // row uses.
                                 data-severity={row.severity ? row.severity : undefined}
-                                onClick={onOpenCid ? () => onOpenCid(row.owner) : undefined}
-                                disabled={!onOpenCid}
+                                onClick={
+                                    row.fix && onOpenFix ? () => onOpenFix(row.fix)
+                                  : onOpenCid            ? () => onOpenCid(row.owner)
+                                  : undefined
+                                }
+                                disabled={row.fix ? !onOpenFix : !onOpenCid}
                             >
                                 {row.label || row.owner}
                             </button>
