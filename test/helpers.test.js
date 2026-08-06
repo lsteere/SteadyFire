@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, removeBlockReason } from '../client/src/utils/helpers.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -99,4 +99,38 @@ test('a container keeps its own name, whatever its members are', () => {
         vendor_name: 'YoLink', product_name: 'Hallway Door', services: [] }), 'Upstairs');
     assert.equal(deviceLabel({ is_kit: true, name: 'Garage',
         vendor_name: 'YoLink', product_name: 'Hallway Door', services: [] }), 'Garage');
+});
+
+// ── removeBlockReason ───────────────────────────────────────────────────────
+// The bug: a device the server cannot unpair still opened the remove confirm
+// dialog, which says "…from the fabric? This cannot be undone." The user read
+// three false claims, pressed Remove, and only then got an error. A device that
+// can't be removed must be refused BEFORE the dialog, not after.
+
+test('a device that cannot be unpaired never reaches the confirm dialog', () => {
+    assert.equal(removeBlockReason({ node_cid: 'YoLink.1.5', can_remove: false }),
+        'devices.vendor_paired_msg');
+});
+
+test('a removable device is not blocked', () => {
+    assert.equal(removeBlockReason({ node_cid: 'Matter.1.5', can_remove: true }), null);
+});
+
+test('the two refusals stay distinct — different fixes need different sentences', () => {
+    // A bridged child on a protocol that CAN unpair is still bridge-blocked:
+    // the bridge owns it, so the vendor sentence would send the user nowhere.
+    assert.equal(removeBlockReason({ node_cid: 'Matter.1.5', bridge_cid: 'd-1', can_remove: true }),
+        'devices.bridged_child_msg');
+    // The bridge itself is a real node and removable.
+    assert.equal(removeBlockReason({ node_cid: 'Matter.1.5', bridge_cid: 'd-1', is_bridge: 1, can_remove: true }),
+        null);
+});
+
+test('only an explicit false blocks — groups and kits delete by their own command', () => {
+    // Synthetic container rows carry no node_cid and no protocol, so the server
+    // never stamps can_remove on them. Treating absent as false would have made
+    // every group and kit undeletable.
+    assert.equal(removeBlockReason({ is_group: true, device_cid: 'g-1' }), null);
+    assert.equal(removeBlockReason({ is_kit: true, device_cid: 'k-1' }), null);
+    assert.equal(removeBlockReason(null), null);
 });

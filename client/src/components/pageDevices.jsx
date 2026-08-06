@@ -21,7 +21,7 @@ import SwipeRow from './_swipeRow.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from './_bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
-import { deviceLabel, nodeCidOf, isOffline, STATUS_LABELS } from '../utils/helpers.js';
+import { deviceLabel, nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { useUser }            from '../context/UserContext.js';
@@ -73,13 +73,14 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
         : null;
     // Groups and kits have no node_cid — navigate by their device_cid instead.
     const group_cid = (device.is_group || device.is_kit) ? device.device_cid : null;
-    // Bridged children can't be removed individually (see BRIDGED_CHILD_MSG);
-    // swiping one explains why instead of deleting.
-    const isBridgedChild = !!device.bridge_cid && !device.is_bridge;
+    // Some devices can't be removed from here at all — a bridged child, or a
+    // protocol that doesn't own its own pairing. Swiping one explains why
+    // instead of walking it through a confirm dialog that would then fail.
+    const blocked = removeBlockReason(device);
     return (
         <div className="card" data-severity={level || undefined}>
-            <SwipeRow onDelete={isBridgedChild
-                ? () => showToast?.(t('devices.bridged_child_msg'))
+            <SwipeRow onDelete={blocked
+                ? () => showToast?.(t(blocked, { protocol: device.protocol }))
                 : () => onRemove(device)}>
                 <DeviceSummary
                     device={device}

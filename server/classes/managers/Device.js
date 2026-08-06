@@ -716,6 +716,29 @@ export class Device {
     }
 
     /**
+     * Whether a device on this protocol can be unpaired from here — the adapter's
+     * own answer (ProtocolAdapter.can_remove_node), shipped to the client so the
+     * UI never has to know a protocol name to decide what the swipe does.
+     *
+     * An UNREGISTERED protocol answers true, not false. The two are different
+     * failures with different fixes, and false has exactly one meaning: the
+     * adapter says this protocol cannot unpair. A device whose adapter is simply
+     * absent (e.g. Matter disabled) still goes down the remove path and gets the
+     * handler's "No adapter registered" error, rather than being told its device
+     * is paired in some vendor app.
+     *
+     * Shared by getAll() and the single-device assembler in command/Device.js so
+     * both projections carry the same answer.
+     *
+     * @param {string|null} protocol
+     * @returns {boolean}
+     */
+    canRemove(protocol) {
+        const Adapter = protocol ? this.App[protocol] : null;
+        return Adapter ? Adapter.can_remove_node : true;
+    }
+
+    /**
      * Return every device with its services and all per-service fields the
      * home-screen card needs (no further server calls required from the client).
      *
@@ -806,6 +829,7 @@ export class Device {
                 // silences the offline situation.
                 enabled:            node?.enabled ?? 1,
                 is_bridge,
+                can_remove:         this.canRemove(protocol),
                 importance:         importanceByNode.get(dev.node_cid) ?? 'notify',
                 is_new:               isNewByNode.get(dev.node_cid) ?? false,
                 date_commissioned:    firstSeenByNode.get(dev.node_cid) ?? null,

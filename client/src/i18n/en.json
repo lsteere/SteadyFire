@@ -251,6 +251,7 @@
   "devices.not_connected": "Not connected to a server.",
   "devices.bridge_fallback": "Bridge",
   "devices.bridged_child_msg": "This device is provided by a bridge and can’t be removed on its own.",
+  "devices.vendor_paired_msg": "This device is paired in your {protocol} account. Remove it in the {protocol} app.",
   "devices.removed": "Removed {name}",
   "devices.remove_failed": "Remove failed: {error}",
   "devices.unassigned": "Unassigned",

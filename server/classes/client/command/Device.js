@@ -85,6 +85,7 @@ export function deviceHandlers(app) {
             enabled:              node?.enabled    ?? 1,
             last_seen:            node?.last_seen  ?? null,
             is_bridge:            (node?.is_bridge && dev.bridge_cid == null) ? 1 : 0,
+            can_remove:           app.Device.canRemove(node?.protocol ?? null),
             // One of the two operands of severity (the other is `status`, just
             // above, from which situations are derived). Both go out as FACTS —
             // the server never stamps a level, so a policy edit or a mode change
