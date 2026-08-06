@@ -253,7 +253,12 @@ export function watchHandlers(app) {
             const allModes = app.Mode ? await app.Mode.getAllModes() : [];
             const modeMap  = new Map(allModes.map(m => [m.mode_cid, m.name]));
 
+            // Sun-dependent schedules with nowhere to resolve against. Read once
+            // for the whole list rather than per watch — it is one global fact.
+            const needLocation = (await app.Sun?.watchesNeedingLocation()) ?? new Set();
+
             for (const watch of watches) {
+                watch.needs_home_location = needLocation.has(watch.watch_cid) ? 1 : 0;
                 await attachWatchMods(watch, modeMap);
                 await attachScheduleTimes(watch);
 

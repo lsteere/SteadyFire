@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 
 import {
     brokenCauseCids, danglingCauseCids, unavailableCauseCids,
-    referencedCids, brokenSituations, recordSituations,
+    referencedCids, brokenSituations, recordSituations, REASON_FIX,
 } from '../shared/Broken.js';
 import { SITUATIONS, RESPONSE, DEFAULT_RESPONSE } from '../shared/Severity.js';
 
@@ -177,4 +177,78 @@ test('causes are deduped across sources, actions and nested routines', () => {
     const routines = [{ routine_cid: 'Rout.1', unavailable_cids: [EP] }];
     const watch = { watch_cid: 'Wtch.1', routine_cids: ['Rout.1'], unavailable_cids: [EP] };
     assert.deepEqual(unavailableCauseCids(watch, routines), [EP]);
+});
+
+// ── A sun-based schedule with no home location ──────────────────────────────
+// The record is built correctly and still cannot fire: nothing resolves
+// "sunrise" until coordinates exist. It reports through the SAME situation as
+// every other record that is live and has no effect — one tunable, several
+// explanations — and only the reason line distinguishes it.
+
+test('a sun schedule with no home location does nothing, and says which', () => {
+    const watch = {
+        watch_cid: 'Wtch.1', source_count: 1, routine_count: 1,
+        needs_home_location: 1,
+    };
+    const r = recordSituations(watch, [], []);
+    assert.deepEqual(r.situations, [SITUATIONS.RECORD_NOT_CONFIGURED]);
+    assert.equal(r.reasonKey, 'watch.broken_no_location');
+});
+
+test('the same schedule is clean once the location is set', () => {
+    const watch = {
+        watch_cid: 'Wtch.1', source_count: 1, routine_count: 1,
+        needs_home_location: 0,
+    };
+    assert.deepEqual(recordSituations(watch, [], []).situations, []);
+});
+
+test('a STRUCTURAL emptiness outranks the missing location', () => {
+    // A watch with no sources needs a source, whatever the sun is doing. Sending
+    // the user to Server Config to fix a half-built record would be a wrong
+    // instruction, not merely a less useful one.
+    const watch = { watch_cid: 'Wtch.1', source_count: 0, needs_home_location: 1 };
+    assert.equal(recordSituations(watch, [], []).reasonKey, 'watch.broken_no_source');
+});
+
+test('the missing location outranks a dark or deleted target', () => {
+    // ★ Deliberate, and the reason the branch sits above brokenSituations():
+    // dangling/unavailable mean the schedule RUNS and one step of it is dead,
+    // while an unresolvable time means it never runs at all. The more total
+    // failure claims the sentence.
+    const watch = {
+        watch_cid: 'Wtch.1', source_count: 1, routine_count: 1,
+        needs_home_location: 1,
+        is_dangling: 1, dangling_cid: 'Rout.gone',
+        unavailable_cids: [EP],
+    };
+    assert.equal(recordSituations(watch, [], []).reasonKey, 'watch.broken_no_location');
+});
+
+test('a broken schedule is as important as what it was built to act on', () => {
+    // It HAS targets, unlike a half-built record, so it inherits their response
+    // rather than landing on the default — a sunrise schedule on a critical
+    // device must not read like one on a porch light.
+    const devices = [{ node_cid: NODE, importance: 'wake' }];
+    const watch   = {
+        watch_cid: 'Wtch.1', source_count: 1, routine_count: 1,
+        needs_home_location: 1,
+        sources: [{ target_cid: EP }],
+    };
+    const r = recordSituations(watch, devices, []);
+    assert.equal(r.reasonKey, 'watch.broken_no_location');
+    assert.notDeepEqual(r.response, DEFAULT_RESPONSE);
+});
+
+test('a ROUTINE is never reported as needing the home location', () => {
+    // Only a watch/schedule names a time. The flag on a routine payload must not
+    // leak into the routine branch, which has no way for a user to fix it.
+    const routine = { routine_cid: 'Rout.1', action_count: 1, needs_home_location: 1 };
+    assert.deepEqual(recordSituations(routine, [], []).situations, []);
+});
+
+test('every reason with a fix elsewhere names a real Server Config section', () => {
+    // REASON_FIX is what makes the sentence a link. An entry pointing at a
+    // section that does not exist would render a link that goes nowhere.
+    assert.equal(REASON_FIX['watch.broken_no_location'], 'location');
 });

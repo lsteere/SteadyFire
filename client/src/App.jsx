@@ -1090,7 +1090,16 @@ export default function App() {
     // for a new draft). A fresh _editKey forces the keyed editor to remount.
     const openAlertEdit             = (alert = null) => pushPage({ page: 'alert_edit', alert, _editKey: Date.now() });
     const openNotes                 = () => pushPage({ page: 'notes' });
-    const openServerConfig          = () => pushPage({ page: 'server_config' });
+    // `focus` deep-links a card on the page (see ServerConfigPage's focus prop).
+    // Passed by anything that can name the setting it needs fixed — a broken
+    // schedule's reason line sends the user straight to Home Location rather
+    // than to the top of a long page.
+    // `focus` deep-links a card on the page (see ServerConfigPage's focus prop).
+    // ⚠ Type-checked, not merely truthy: these handlers are also used directly
+    // as onClick, where React hands the callback a synthetic EVENT — which is
+    // very truthy and would ride into pushPage as a focus token.
+    const openServerConfig          = (focus = null) =>
+        pushPage({ page: 'server_config', ...(typeof focus === 'string' ? { focus } : {}) });
     const openUserAdmin             = () => pushPage({ page: 'user_admin' });
     // Open the user editor page. `account` is the user to edit (user_id null for
     // a new invite draft). A fresh _editKey forces the keyed editor to remount.
@@ -1231,6 +1240,15 @@ export default function App() {
         action();
     };
 
+    // Same guard, for a destination that takes an ARGUMENT (a deep-link section).
+    // ⚠ Kept separate rather than making guardedNav forward `...args`: most of
+    // these are wired straight to onClick, so forwarding would pass a React
+    // event to every action that currently expects none.
+    const guardedNavTo = (action, page) => (arg) => {
+        if (navGuardRef.current && !navGuardRef.current(() => action(arg))) return;
+        action(arg);
+    };
+
     const navValue = {
         pushPage,
         theme,
@@ -1247,6 +1265,9 @@ export default function App() {
         onAccount:           guardedNav(openAccount,           'account'),
         onAlerts:            guardedNav(openAlerts,            'alerts'),
         onServerConfig:      guardedNav(openServerConfig,      'server_config'),
+        // Deep-link to one card on that page. Used by a reason line whose repair
+        // is a server setting rather than an edit to the record being read.
+        onServerConfigSection: guardedNavTo(openServerConfig,  'server_config'),
         onUserAdmin:         guardedNav(openUserAdmin,         'user_admin'),
     };
 

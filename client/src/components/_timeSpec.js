@@ -15,6 +15,13 @@
 // ============================================================================
 
 import { formatClock } from '../utils/helpers.js';
+import { normalizeSpec } from '../../../shared/TimeSpec.js';
+
+// The SHAPE rules live in shared/TimeSpec.js — the server resolves specs and the
+// broken-record rule asks about them, so a second definition here would be a
+// second answer. Re-exported so this file stays the one import for anything
+// reasoning about a moment on the client.
+export { normalizeSpec, needsSun } from '../../../shared/TimeSpec.js';
 
 // Day chips, bit order matching the shared DAYS bitmask (Sunday = bit 0).
 // i18n keys (bit order matches DAYS; Sunday = bit 0). Resolve with t() at use.
@@ -32,11 +39,6 @@ export const HOLIDAY_RULES = [
 
 export const holidayRuleLabel = (v, t) =>
     t(HOLIDAY_RULES.find(r => r.value === v)?.labelKey ?? 'timespec.holiday_ignore');
-
-export function normalizeSpec(spec) {
-    if (!spec) return null;
-    return typeof spec === 'string' ? { type: 'fixed', time: spec } : spec;
-}
 
 export function specValid(spec) {
     if (!spec) return false;

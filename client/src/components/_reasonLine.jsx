@@ -40,14 +40,30 @@
 // it no longer computes anything. Weight for level 3 comes from a descendant
 // rule on the owning card (see index.css) for the same reason.
 //
+// Some reasons cannot be repaired where they are read — a schedule that names
+// sunrise is built correctly and is waiting on a server-wide setting. For those,
+// and ONLY those, the sentence becomes a link to the setting that fixes it
+// (shared/Broken.js REASON_FIX says which). Navigation comes from useNav rather
+// than a prop so this stays a leaf: every card that renders a reason would
+// otherwise have to drill a handler it never uses.
+//
 // Props: reasonKey / reasonVars, straight from severity.forRecord().
 
 import { IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
+import { useNav } from '../context/NavContext.js';
+import { REASON_FIX } from '../../../shared/Broken.js';
 
 export default function ReasonLine({ reasonKey, reasonVars = {} }) {
     const { t } = useT();
+    const nav = useNav();
     if (!reasonKey) return null;
+
+    const fixSection = REASON_FIX[reasonKey];
+    const openFix    = fixSection && nav?.onServerConfigSection
+        ? () => nav.onServerConfigSection(fixSection)
+        : null;
+    const sentence   = t(reasonKey, reasonVars);
 
     return (
         <>
@@ -57,7 +73,9 @@ export default function ReasonLine({ reasonKey, reasonVars = {} }) {
                     a float (see _card.jsx) — a row here would be a box and would
                     sit beside them instead. */}
                 <IssueIcon size={ICON_SIZE_SM} className="severity-mark" />
-                {t(reasonKey, reasonVars)}
+                {openFix
+                    ? <button type="button" className="link-inline" onClick={openFix}>{sentence}</button>
+                    : sentence}
             </div>
             {reasonVars.devices && (
                 <div className="font-sm severity-text">

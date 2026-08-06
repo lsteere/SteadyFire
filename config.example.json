@@ -42,6 +42,11 @@
 
     "user_override_default_seconds": 0,
 
+    "location": {
+        "latitude": null,
+        "longitude": null
+    },
+
     "invite": {
         "public_url": "",
         "invite_expiry_days": 7,

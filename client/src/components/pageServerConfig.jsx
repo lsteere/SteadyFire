@@ -1500,10 +1500,23 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 </CollapseCard>
 
                 {/* ── Home Location ────────────────────────────────────────── */}
-                <CollapseCard title={t('serverconfig.home_location')} persistKey="serverconfig.location">
+                <CollapseCard
+                    title={t('serverconfig.home_location')}
+                    persistKey="serverconfig.location"
+                    focus={focusTokenFor('location')}
+                >
 
                     <div className="drawer-item font-md dim">
                         {t('serverconfig.location_hint')}
+                    </div>
+
+                    {/* Said in bold, and said here, because the consequence is
+                        invisible everywhere else: a schedule set to sunrise
+                        saves cleanly, looks entirely normal on its card, and
+                        never fires. The Broken inventory now reports each one,
+                        but this is the screen that can prevent it. */}
+                    <div className="drawer-item font-md fw-semibold">
+                        {t('serverconfig.location_sun_warning')}
                     </div>
 
                     <div className="drawer-item drawer-item--stack">

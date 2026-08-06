@@ -51,6 +51,22 @@
 import { nodeCidOf } from './cid.js';
 import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from './Severity.js';
 
+/**
+ * Reasons whose repair is NOT inside the record, and the Server Config card
+ * that holds it.
+ *
+ * ★ Every other reason line is fixed where it is read: a watch with no source
+ * needs a source added, on the page the user is already looking at. This one is
+ * different — the schedule is built correctly and the missing piece is a
+ * server-wide setting — so the sentence has to be able to take the user
+ * somewhere else. Kept as a map rather than a branch in the view because the
+ * moment a second such reason exists it belongs beside this one, not in another
+ * `if`.
+ */
+export const REASON_FIX = Object.freeze({
+    'watch.broken_no_location': 'location',
+});
+
 // The cids that impair a routine/watch, from BOTH causes, deduped.
 //
 // Transitivity is the same for both: a watch surfaces the causes of any routine
@@ -246,6 +262,18 @@ export function recordSituations(record, devices, routines) {
         if (sourceCount === 0) return _doesNothing('watch.broken_no_source', response);
         const actionCount = record.routine_count ?? (record.routines || []).length;
         if (actionCount === 0) return _doesNothing('watch.broken_no_routine', response);
+
+        // A schedule that fires on sunrise or sunset cannot resolve a time until
+        // the home location is set, so it never fires at all. The server decides
+        // this — see Inventory/Watch — because it is a fact about one global
+        // setting, not about the record, and a per-record copy of "are we
+        // configured" is a copy that goes stale.
+        //
+        // ★ It sits ABOVE dangling/unavailable deliberately: those mean the
+        // record RUNS and one step of it is dead, while this means it does not
+        // run at all. The more total failure claims the reason line.
+        if (record.needs_home_location === 1 || record.needs_home_location === true)
+            return _doesNothing('watch.broken_no_location', response);
     } else if (record.routine_cid) {
         const actionCount = record.action_count ?? (record.actions || []).length;
         if (actionCount === 0) return _doesNothing('cardroutine.broken_no_action', response);

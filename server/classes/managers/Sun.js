@@ -23,6 +23,7 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
+import { needsSun, parseSpec } from '../../../shared/TimeSpec.js';
 
 // Official sunrise/sunset zenith: sun center 50 arcmin below the horizon.
 const _ZENITH = 90.833;
@@ -45,6 +46,59 @@ export class Sun {
     isConfigured() {
         const loc = this.App.config?.location;
         return Number.isFinite(loc?.latitude) && Number.isFinite(loc?.longitude);
+    }
+
+    /**
+     * The watch_cids that name a sun event somewhere and therefore CANNOT fire
+     * until the home location is set.
+     *
+     * ★ Why this lives here rather than in the inventory query: it is the sun's
+     * own question. `isConfigured()` and the rows that depend on it are one
+     * fact, and the moment they are answered in two places one of them starts
+     * lying — which is exactly how a schedule came to sit on a screen looking
+     * perfectly healthy while never firing once.
+     *
+     * ★ Returns an EMPTY set when the location IS configured. Nothing is broken
+     * then, and a caller must never have to remember to check that itself.
+     *
+     * Covers both scheduler substrates, because both resolve through
+     * resolveSpecToDate() and both go dead the same way:
+     *   Do    — watch_source.time_spec on schedule_do rows
+     *   Allow — schedule_allow_segment.start_spec / end_spec, reached through
+     *           the watch_mod row that points a watch at the schedule
+     *
+     * Disabled rows are excluded: a switched-off source cannot fire whatever the
+     * sun does, and reporting it here would file one user decision under two
+     * headings (see Inventory's note on the same rule).
+     *
+     * @returns {Promise<Set<string>>} watch_cids, empty when configured
+     */
+    async watchesNeedingLocation() {
+        if (this.isConfigured()) return new Set();
+
+        const out = new Set();
+
+        const doRows = await this.App.Database.all(
+            `SELECT watch_cid, time_spec FROM watch_source
+              WHERE fire_mode = 'schedule_do' AND enabled = 1`
+        );
+        for (const row of doRows) {
+            if (needsSun(parseSpec(row.time_spec))) out.add(row.watch_cid);
+        }
+
+        const allowRows = await this.App.Database.all(
+            `SELECT m.watch_cid, s.start_spec, s.end_spec
+               FROM watch_mod m
+               JOIN schedule_allow_segment s
+                 ON s.schedule_allow_cid = m.ref_cid
+              WHERE m.modifier = 'schedule_allow' AND m.enabled = 1`
+        );
+        for (const row of allowRows) {
+            if (needsSun(parseSpec(row.start_spec)) || needsSun(parseSpec(row.end_spec)))
+                out.add(row.watch_cid);
+        }
+
+        return out;
     }
 
     /**

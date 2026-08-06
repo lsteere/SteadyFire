@@ -241,7 +241,13 @@ async function _broken(App) {
         runsByOwner.get(row.owner_cid).push(row.action_cid);
     }
 
+    // Which watches name a sun event with no home location to resolve it
+    // against. Empty when the location is set, so the loop below costs nothing
+    // on a configured box.
+    const needLocation = (await App.Sun?.watchesNeedingLocation()) ?? new Set();
+
     for (const watch of watches) {
+        watch.needs_home_location = needLocation.has(watch.watch_cid) ? 1 : 0;
         watch.routine_cids     = runsByOwner.get(watch.watch_cid) ?? [];
         // `target_cids` is what a record's INHERITED response is read from — every
         // device it touches, working or not — so it must be supplied even when
