@@ -418,7 +418,7 @@ export default function ServiceDetailPage({
     const [imageSheetOpen, setImageSheetOpen] = useState(false);
 
     function startEditName() {
-        setNameInput(targetService ? serviceLabel(targetService) : (device ? deviceLabel(device) : ''));
+        setNameInput(displayLabel);
         setEditingName(true);
     }
 
@@ -499,7 +499,11 @@ export default function ServiceDetailPage({
         if (!targetService) return;
         const trimmed = nameInput.trim();
         setEditingName(false);
-        if (trimmed === serviceLabel(targetService)) return;
+        // Compared against the SAME text the field was seeded with, not against
+        // serviceLabel() — otherwise confirming an untouched box would store the
+        // displayed fallback (the vendor's name for the device) as a real
+        // endpoint name, turning a derived placeholder into data.
+        if (trimmed === displayLabel) return;
         // This page is scoped to one service, so a rename renames THAT endpoint
         // (empty clears the override → label reverts to the type). Optimistic
         // patch; the SERVICE_UPDATED broadcast reconciles other views.
@@ -747,6 +751,18 @@ export default function ServiceDetailPage({
         : device.services?.[0]) : null;
     const targetPrimaryAttr = pickPrimaryAttr(targetService?.primary_attrs);
 
+    // What this page calls its subject — the hero, the rename field's seed, and
+    // the rename's no-op guard all read THIS, so the page can never show one
+    // label and pre-fill another. A single-service device labels with
+    // deviceLabel(): scoping to the only service is the same thing as the
+    // device, and its card labels that way, so anything else would show two
+    // names for one unit. Only a service scoped out of a MULTI-service device
+    // labels from the service alone.
+    const displayLabel = !device ? ''
+        : ((device.services?.length ?? 0) <= 1 || !targetService)
+            ? deviceLabel(device)
+            : serviceLabel(targetService);
+
     // Telemetry attributes across all services → "Sensor History" charts.
     // Service page: a tap on a specific service (ep_filter) scopes this page to
     // that one endpoint — siblings fall away and it reads as a single service.
@@ -833,8 +849,6 @@ export default function ServiceDetailPage({
         ? t('detail.type_group')
         : (serviceScoped ? t('detail.type_service') : t('detail.type_device'));
 
-    const heroLabel = targetService ? serviceLabel(targetService) : (device ? deviceLabel(device) : '');
-
     // The page carries the same tint its card does, so opening a device doesn't
     // lose the signal that something is wrong with it.
     const { level: sevLevel } = forDevice(device);
@@ -858,7 +872,7 @@ export default function ServiceDetailPage({
             {device && !loading && <>
 
                 <PageHero
-                    label={heroLabel}
+                    label={displayLabel}
                     editable={!!device && canRun(user, COMMANDS.ENDPOINT_RENAME)}
                     editing={editingName}
                     value={nameInput}

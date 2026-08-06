@@ -812,10 +812,34 @@ export function supportsOnOffActions(system_name) {
 }
 
 /**
+ * The vendor-supplied identity for a device ("Eve Energy"). For protocols with
+ * no separate product field this is where the name the user gave the device in
+ * the vendor's own app arrives — YoLink puts Home.getDeviceList's `name` here.
+ *
+ * A product_name is REQUIRED; vendor alone is not an identity. Every YoLink node
+ * carries vendor_name "YoLink", so joining unguarded labelled a device with no
+ * product name just "YoLink" — worse than the type name it displaced.
+ *
+ * @param {object} device
+ * @returns {?string}
+ */
+function _productIdentity(device) {
+    if (!device?.product_name) return null;
+    return [device.vendor_name, device.product_name].filter(Boolean).join(' ').trim() || null;
+}
+
+/**
  * Base display label for a device — the type/name half only (no location).
  *
  *   • group          → its own name (groups are abstract, so they keep a name).
- *   • single service → that service's label (the card IS the service).
+ *   • single service → that service's label, except that the product identity
+ *                      stands in ahead of the bare type name: the card IS the
+ *                      service there, so an unnamed one should read as the
+ *                      device it is. Both branches therefore run the same
+ *                      chain — name, product identity, generic — which is what
+ *                      they had drifted apart on (a two-service YoLink leak
+ *                      sensor showed its cloud name; a one-service door sensor
+ *                      on the same account showed "Contact Sensor").
  *   • multi-service  → product/vendor identity ("Eve Energy"), else the generic
  *                      "Multi-Service" marker. No primary service is consulted.
  *
@@ -830,11 +854,13 @@ export function deviceLabel(device) {
     if (device.is_group) return device.name || 'Group';
     if (device.is_kit) return device.name || 'Kit';
     const services = (device.services || []).filter(s => s.endpoint_type_name);
-    if (services.length <= 1) return serviceLabel(services[0] ?? device.services?.[0] ?? {});
+    if (services.length <= 1) {
+        const svc = services[0] ?? device.services?.[0] ?? {};
+        return svc.name || _productIdentity(device) || serviceLabel(svc);
+    }
     // Multi-service container: a user-set name overrides the product identity
     // (matches the group/single-service branches); else product, else generic.
-    const product = [device.vendor_name, device.product_name].filter(Boolean).join(' ').trim();
-    return device.name || product || 'Multi-Service';
+    return device.name || _productIdentity(device) || 'Multi-Service';
 }
 
 /**

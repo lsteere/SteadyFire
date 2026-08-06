@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel } from '../client/src/utils/helpers.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -55,4 +55,48 @@ test('a numeric answer passes through untouched', () => {
     // A setpoint is already readable — only strings are identifiers.
     assert.equal(paramValueLabel(73, t), 73);
     assert.equal(paramValueLabel(undefined, t), undefined);
+});
+
+test('service count never decides whether a device shows its vendor name', () => {
+    // The bug: a YoLink leak sensor exposes two endpoints (leak + temperature)
+    // and so took the multi-service branch, which reads product identity; a door
+    // sensor on the SAME account exposes one and took the single-service branch,
+    // which read only the endpoint type. One account, one vendor name, two
+    // answers. The chain is now one chain, so both surface the vendor's name.
+    const vendor = { vendor_name: 'YoLink', product_name: 'Hallway Door' };
+    const leak = deviceLabel({ ...vendor, services: [
+        { endpoint_type_name: 'WaterLeakDetector' }, { endpoint_type_name: 'TemperatureSensor' },
+    ] });
+    const door = deviceLabel({ ...vendor, services: [{ endpoint_type_name: 'ContactSensor' }] });
+    assert.equal(door, leak);
+    assert.match(door, /Hallway Door/);
+});
+
+test('a name the user typed outranks the vendor name, on either branch', () => {
+    const vendor = { vendor_name: 'YoLink', product_name: 'Hallway Door' };
+    // Single service: the name rides on the service, since the card IS the service.
+    assert.equal(deviceLabel({ ...vendor,
+        services: [{ endpoint_type_name: 'ContactSensor', name: 'Back Door' }] }), 'Back Door');
+    // Multi-service: the name rides on the container.
+    assert.equal(deviceLabel({ ...vendor, name: 'Basement',
+        services: [{ endpoint_type_name: 'WaterLeakDetector' }, { endpoint_type_name: 'TemperatureSensor' }] }),
+        'Basement');
+});
+
+test('a vendor with no product name is not an identity', () => {
+    // Every YoLink node carries vendor_name "YoLink". Joining it unguarded
+    // labelled an unnamed device "YoLink" — displacing the type name with less.
+    assert.equal(deviceLabel({ vendor_name: 'YoLink',
+        services: [{ endpoint_type_name: 'ContactSensor' }] }), 'Contact Sensor');
+    assert.equal(deviceLabel({ vendor_name: 'YoLink', services: [
+        { endpoint_type_name: 'WaterLeakDetector' }, { endpoint_type_name: 'TemperatureSensor' },
+    ] }), 'Multi-Service');
+});
+
+test('a container keeps its own name, whatever its members are', () => {
+    // Groups and kits are abstract — no service may ever label them.
+    assert.equal(deviceLabel({ is_group: true, name: 'Upstairs',
+        vendor_name: 'YoLink', product_name: 'Hallway Door', services: [] }), 'Upstairs');
+    assert.equal(deviceLabel({ is_kit: true, name: 'Garage',
+        vendor_name: 'YoLink', product_name: 'Hallway Door', services: [] }), 'Garage');
 });
