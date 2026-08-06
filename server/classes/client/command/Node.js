@@ -454,6 +454,17 @@ export function nodeHandlers(app) {
                     `No adapter registered for protocol: ${node.protocol}`);
             }
 
+            // Refuse BEFORE touching the database. A protocol that doesn't own
+            // pairing can't be unpaired from here, and deleting our records
+            // anyway would not remove the device — the next sync rebuilds it
+            // from the vendor account, so the user would watch a "deleted"
+            // device come back and take its watches and routines with it.
+            if (!adapter.can_remove_node) {
+                throw new CommandError(ERRORS.INVALID_OPERATION,
+                    `${node.protocol} devices are paired in the ${node.protocol} account, ` +
+                    `not here — remove it in the ${node.protocol} app instead.`);
+            }
+
             await adapter.removeNode(node.node_id);
             await app.SyncService.removeNode(adapter, node.node_id);
             app.broadcastEvent(EVENTS.DEVICE_REMOVED, { node_cid: params.node_cid });

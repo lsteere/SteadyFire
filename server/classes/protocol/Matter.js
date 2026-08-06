@@ -1037,6 +1037,13 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
+     * Matter owns its own fabric, so it can genuinely unpair a node.
+     */
+    get can_remove_node() {
+        return true;
+    }
+
+    /**
      * Remove a node from matterjs-server.
      */
     async removeNode(node_id) {

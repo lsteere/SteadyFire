@@ -30,6 +30,10 @@
 //   readEndpointState(node_id, endpoint_id, attr_mappings)
 //   sendClusterCommand(cluster_cid, command_name, value)
 //
+// Pairing interface -- adding and removing a node from the fabric:
+//   commissionDiscovered(protocol_ref, opts)   pair a discovered device
+//   can_remove_node / removeNode(node_id)      unpair, IF this protocol owns pairing
+//
 // Lifecycle interface:
 //   connect() / disconnect() / isConnected() / getFabric()
 //
@@ -192,6 +196,46 @@ export class ProtocolAdapter {
      */
     async commissionDiscovered(protocol_ref, opts) {
         throw new Error(`${this.constructor.name}.commissionDiscovered() not implemented`);
+    }
+
+    /**
+     * Whether this protocol owns pairing, and can therefore unpair a node on
+     * request. Default false — overridden to true by an adapter that implements
+     * removeNode() below.
+     *
+     * ★ This flag exists because "can't unpair" is a real, permanent property of
+     * some protocols, not an integration gap. Matter owns its fabric, so it can
+     * remove a node. A vendor-cloud protocol does not: YoLink's pairing lives in
+     * the user's YoLink account, getNodeList() rebuilds the registry from that
+     * account on every sync, and nothing this server does can change it.
+     *
+     * Callers MUST check this before calling removeNode(), the same way they
+     * already check that an adapter exists at all. Without it the check has to
+     * be `typeof adapter.removeNode === 'function'`, which was exactly the bug:
+     * removeNode() lived only on Matter, so deleting a YoLink device threw
+     * "adapter.removeNode is not a function" out of the command handler and
+     * surfaced to the user as INTERNAL_ERROR — a message that describes our
+     * object graph rather than their device.
+     *
+     * @returns {boolean}
+     */
+    get can_remove_node() {
+        return false;
+    }
+
+    /**
+     * Unpair a node from this protocol's fabric.
+     *
+     * Mandatory-IF-you-declare-it: an adapter whose can_remove_node is true MUST
+     * implement this. It therefore throws by default (a real integration gap for
+     * such an adapter), while an adapter that leaves the flag false is complete
+     * without it and callers never reach here.
+     *
+     * @param {number} node_id
+     * @returns {Promise<*>} protocol-defined removal result
+     */
+    async removeNode(node_id) {
+        throw new Error(`${this.constructor.name}.removeNode() not implemented`);
     }
 
     // ========================================================================
