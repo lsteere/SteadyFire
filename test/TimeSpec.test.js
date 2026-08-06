@@ -16,7 +16,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { normalizeSpec, needsSun, anyNeedsSun, parseSpec } from '../shared/TimeSpec.js';
+import { normalizeSpec, needsSun, anyNeedsSun, parseSpec, curveNeedsSun } from '../shared/TimeSpec.js';
 
 test('only sun events need the sun', () => {
     assert.equal(needsSun({ type: 'sunrise' }), true);
@@ -51,4 +51,32 @@ test('an UNREADABLE spec is not counted as needing the sun', () => {
     assert.equal(anyNeedsSun(['06:00', '{"type":"sunrise"}']), true);
     assert.equal(anyNeedsSun([]), false);
     assert.equal(anyNeedsSun(null), false);
+});
+
+test('ONE sun point among fixed ones is enough to need the location', () => {
+    // ★★ The rule that matters most here. evaluateCurveRows DROPS the point it
+    // cannot resolve and evaluates the rest, so requiring EVERY row to be a sun
+    // row would leave the worst case unreported: a curve that still returns a
+    // value, just the wrong one, with nothing anywhere looking broken.
+    const mixed = [
+        { from: { type: 'fixed', time: '06:00' }, value: 20 },
+        { from: { type: 'sunset' },               value: 80 },
+        { from: { type: 'fixed', time: '23:00' }, value: 5  },
+    ];
+    assert.equal(curveNeedsSun(mixed), true);
+});
+
+test('a curve of only fixed points never needs the location', () => {
+    assert.equal(curveNeedsSun([
+        { from: { type: 'fixed', time: '06:00' } },
+        { from: '23:00' },
+    ]), false);
+    assert.equal(curveNeedsSun([]),   false);
+    assert.equal(curveNeedsSun(null), false);
+});
+
+test('a curve row with no spec at all does not need the location', () => {
+    // A half-built row is its own defect; sending the user to set coordinates
+    // would not fix it.
+    assert.equal(curveNeedsSun([{ value: 50 }, { from: null }]), false);
 });

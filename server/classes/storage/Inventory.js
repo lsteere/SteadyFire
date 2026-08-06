@@ -282,6 +282,28 @@ async function _broken(App) {
         consider(watch, fnForWatch(watch.watch_cid), watch.watch_cid, watch.name);
     }
 
+    // ── Curves ──────────────────────────────────────────────────────────────
+    // A curve has no enable switch and nothing to run, so the only two ways it
+    // can be wrong are empty and unplaceable-on-the-clock. It earns a place here
+    // because a curve with a sunset point silently drops that point and returns
+    // the WRONG level — a failure with no symptom anywhere else.
+    const needCurveLocation = (await App.Sun?.curvesNeedingLocation()) ?? new Set();
+    const curves = await App.Database.all(
+        `SELECT curve_cid, name, rows FROM curve`);
+    for (const curve of curves) {
+        let rowCount = 0;
+        try {
+            const parsed = JSON.parse(curve.rows);
+            rowCount = Array.isArray(parsed) ? parsed.length : 0;
+        } catch { rowCount = 0; }
+
+        consider({
+            curve_cid:           curve.curve_cid,
+            row_count:           rowCount,
+            needs_home_location: needCurveLocation.has(curve.curve_cid) ? 1 : 0,
+        }, FUNCTION.CURVE, curve.curve_cid, curve.name);
+    }
+
     return out;
 }
 

@@ -252,3 +252,52 @@ test('every reason with a fix elsewhere names a real Server Config section', () 
     // section that does not exist would render a link that goes nowhere.
     assert.equal(REASON_FIX['watch.broken_no_location'], 'location');
 });
+
+// ── Curves ─────────────────────────────────────────────────────────────────
+// A curve is neither a watch nor a routine: no sources, nothing to run, no
+// targets. It joined this rule rather than getting one of its own, so these
+// assert that the watch/routine branches do not reach it and vice versa.
+
+test('a curve with a sun point and no home location does nothing', () => {
+    const curve = { curve_cid: 'Curve.1', row_count: 3, needs_home_location: 1 };
+    const r = recordSituations(curve, [], []);
+    assert.deepEqual(r.situations, [SITUATIONS.RECORD_NOT_CONFIGURED]);
+    assert.equal(r.reasonKey, 'cardcurve.broken_no_location');
+});
+
+test('an empty curve outranks its missing location', () => {
+    const curve = { curve_cid: 'Curve.1', row_count: 0, needs_home_location: 1 };
+    assert.equal(recordSituations(curve, [], []).reasonKey, 'cardcurve.broken_no_rows');
+});
+
+test('a curve of fixed points is clean with no location set', () => {
+    // ★ The rule that stops this reporting every curve on an unconfigured box:
+    // only a curve that NAMES a sun event needs coordinates.
+    const curve = { curve_cid: 'Curve.1', row_count: 4, needs_home_location: 0 };
+    assert.deepEqual(recordSituations(curve, [], []).situations, []);
+});
+
+test('a curve reads row_count from its own rows when no count is projected', () => {
+    // The card passes the detail shape; the inventory passes counts. Both must
+    // find an empty curve empty.
+    assert.equal(recordSituations({ curve_cid: 'Curve.1', rows: [] }, [], []).reasonKey,
+        'cardcurve.broken_no_rows');
+    assert.equal(recordSituations(
+        { curve_cid: 'Curve.1', rows: [{ from: {} }], needs_home_location: 1 }, [], []).reasonKey,
+        'cardcurve.broken_no_location');
+});
+
+test('a WATCH never takes a curve reason, and a curve never takes a watch one', () => {
+    // The three families share one function; a record must only ever match its
+    // own branch. A watch carrying row_count 0 is not an empty curve.
+    const watch = { watch_cid: 'Wtch.1', source_count: 1, routine_count: 1, row_count: 0 };
+    assert.deepEqual(recordSituations(watch, [], []).situations, []);
+
+    const curve = { curve_cid: 'Curve.1', row_count: 1, source_count: 0 };
+    assert.deepEqual(recordSituations(curve, [], []).situations, []);
+});
+
+test('both location reasons route to the same Server Config card', () => {
+    assert.equal(REASON_FIX['cardcurve.broken_no_location'], 'location');
+    assert.equal(REASON_FIX['watch.broken_no_location'],     'location');
+});

@@ -4,9 +4,15 @@
 // ============================================================================
 // BROKEN
 // ============================================================================
-// The single definition of "what is wrong with this watch or routine" for the
-// whole product. Browser-safe — no Node.js dependencies — because BOTH sides
-// now ask it and they must never disagree.
+// The single definition of "what is wrong with this watch, routine or curve"
+// for the whole product. Browser-safe — no Node.js dependencies — because BOTH
+// sides now ask it and they must never disagree.
+//
+// Curves joined late and are the odd one out: they have no sources, nothing to
+// run and no targets, so most of this file does not apply to them. They are
+// here anyway because the alternative was a second, nearly-identical rule for
+// the one thing that CAN be wrong with one — and two rules for "does this
+// record work" is exactly the drift this module exists to prevent.
 //
 // This lived in client/src/utils/helpers.js while only cards asked the
 // question. The System Monitor's Broken inventory made it a second caller, on
@@ -64,7 +70,8 @@ import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from './Severity.js';
  * `if`.
  */
 export const REASON_FIX = Object.freeze({
-    'watch.broken_no_location': 'location',
+    'watch.broken_no_location':     'location',
+    'cardcurve.broken_no_location': 'location',
 });
 
 // The cids that impair a routine/watch, from BOTH causes, deduped.
@@ -277,6 +284,15 @@ export function recordSituations(record, devices, routines) {
     } else if (record.routine_cid) {
         const actionCount = record.action_count ?? (record.actions || []).length;
         if (actionCount === 0) return _doesNothing('cardroutine.broken_no_action', response);
+    } else if (record.curve_cid) {
+        // A curve is neither a watch nor a routine: it has no sources, nothing
+        // to run, and no targets of its own — it is a shape that something else
+        // follows. So the only two things that can be wrong with one are that it
+        // is empty, or that a point in it cannot be placed on the clock.
+        const rowCount = record.row_count ?? (record.rows || []).length;
+        if (rowCount === 0) return _doesNothing('cardcurve.broken_no_rows', response);
+        if (record.needs_home_location === 1 || record.needs_home_location === true)
+            return _doesNothing('cardcurve.broken_no_location', response);
     }
 
     const { situations, dangling, unavailable } = brokenSituations(record, devices, routines);

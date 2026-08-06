@@ -121,6 +121,10 @@ export const FUNCTION = Object.freeze({
     ALERT:    'alert',
     MODE:     'mode',
     DEVICE:   'device',
+    // Curves cannot be DISABLED (no `enabled` column, no registry entry) — this
+    // entry exists for the Broken inventory only, which files a curve whose
+    // points cannot be placed on the clock.
+    CURVE:    'curve',
 });
 
 export const LEVEL = Object.freeze({

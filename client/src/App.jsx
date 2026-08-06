@@ -1064,6 +1064,17 @@ export default function App() {
             if (mode) openModeEdit(mode);
             return;
         }
+        if (type_id === ENTITY.CURVE) {
+            // From the Broken inventory: a curve with no points, or one whose
+            // sun-based points cannot be placed until the home location is set.
+            // ⚠ App holds no curve list — the library page fetches its own — so
+            // this routes THROUGH that page rather than opening the editor with
+            // a cid it cannot turn into a curve (initialCurve without rows reads
+            // as a NEW curve). It also leaves the library on the back stack,
+            // which is where Back should land.
+            pushPage({ page: 'curves', open_cid: cid });
+            return;
+        }
         if (type_id === ENTITY.ALERT) {
             // Reached from the System Monitor's disabled inventory: a switched-off
             // alert, and — the case that matters more — a switched-off ACTION on
@@ -1657,6 +1668,7 @@ export default function App() {
                         send={send}
                         onClose={popPage}
                         onOpenCurveEdit={openCurveEdit}
+                        openCid={d.open_cid ?? null}
                     />
                 );
 

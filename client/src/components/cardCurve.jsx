@@ -22,11 +22,21 @@ import EditableCard from './_editableCard.jsx';
 import { CARD_TAG_STYLE } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
+import { useSeverity } from '../context/SeverityContext.jsx';
+import ReasonLine from './_reasonLine.jsx';
 import { specLabel } from './_timeSpec.js';
 
 export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true, tag = null }) {
     const { t } = useT();
     const { settings } = useUser();
+    const severity = useSeverity();
+
+    // A curve has no devices and runs no routines, so the rule needs neither —
+    // it inherits nothing and lands on the default response, the same accepted
+    // cost as any record with nothing to be as important as.
+    const { reasonKey, reasonVars } = curve.curve_cid
+        ? severity.forRecord({ ...curve, row_count: (curve.rows || []).length }, [], [])
+        : { reasonKey: null, reasonVars: {} };
 
     function summarize() {
         const rows = curve.rows || [];
@@ -57,6 +67,12 @@ export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplica
             swipe={swipe}
         >
             {showMenu && <div className="font-sm dim">{summarize()}</div>}
+            {/* A curve whose sun-based points cannot be placed on the clock is
+                the one failure with no other symptom: evaluateCurveRows drops
+                the point and returns a value from the rows that DID resolve, so
+                the light simply sits at the wrong level and nothing looks
+                wrong. The sentence is a link to the setting that fixes it. */}
+            <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
         </EditableCard>
     );
 }

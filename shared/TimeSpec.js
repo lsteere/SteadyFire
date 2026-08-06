@@ -68,6 +68,26 @@ export function anyNeedsSun(specs) {
 }
 
 /**
+ * Whether a curve's rows need the home location.
+ *
+ * ★★ ANY row is enough — NOT all of them, and the difference is the whole
+ * point. evaluateCurveRows() drops a row it cannot resolve and evaluates the
+ * rest, so a four-point curve with one sunset point silently becomes a
+ * three-point curve and returns the WRONG level. A curve that went dark would
+ * at least be noticeable; this one just holds the light at the wrong
+ * brightness with nothing anywhere reporting a fault.
+ *
+ * Pure, and here rather than in Sun.js, because that is the only way this rule
+ * can be tested — the server-side version needs a database, and the rule is the
+ * part worth asserting.
+ *
+ * @param {Array<{from: *}>} rows
+ */
+export function curveNeedsSun(rows) {
+    return anyNeedsSun((rows || []).map(r => r?.from));
+}
+
+/**
  * Parse a stored spec that may be JSON text, an object, or a bare "HH:MM".
  * Returns null for anything unreadable — never throws.
  */

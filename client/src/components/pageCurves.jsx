@@ -9,16 +9,22 @@
 // assigned. Each card opens its own full-screen editor; "+ New" creates one.
 // Mirrors pageSchedules (the time-predicate library) for the value space.
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import Page         from './_page.jsx';
 import CardCurve    from './cardCurve.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
-export default function CurvesPage({ open, active = true, send, onClose, onOpenCurveEdit }) {
+export default function CurvesPage({ open, active = true, send, onClose, onOpenCurveEdit, openCid = null }) {
     const { t } = useT();
     const [curves,      setCurves]      = useState([]);
+    // A deep link from the System Monitor's Broken inventory names a curve this
+    // page has not loaded yet, so the editor can only be opened once the list
+    // arrives. Fired ONCE — the page reloads every time it becomes active
+    // again, and without this latch closing the editor would immediately
+    // reopen it.
+    const openedCidRef = useRef(null);
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
 
@@ -31,6 +37,14 @@ export default function CurvesPage({ open, active = true, send, onClose, onOpenC
     // return from editor). The page stays mounted while covered so the nav
     // slide transition has both panes to animate.
     useEffect(() => { if (active) loadCurves(); }, [active]); // eslint-disable-line
+
+    useEffect(() => {
+        if (!openCid || openedCidRef.current === openCid) return;
+        const curve = curves.find(c => c.curve_cid === openCid);
+        if (!curve) return;                 // not loaded yet, or since deleted
+        openedCidRef.current = openCid;
+        onOpenCurveEdit?.({ curve });
+    }, [openCid, curves]); // eslint-disable-line
 
     async function loadCurves() {
         setListLoading(true);

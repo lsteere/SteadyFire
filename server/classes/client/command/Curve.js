@@ -15,7 +15,19 @@ export function curveHandlers(app) {
     return {
 
         [COMMANDS.CURVE_GET_ALL]: async (_params, _user) => {
-            return { curves: app.Curve ? app.Curve.getAll() : [] };
+            const curves = app.Curve ? app.Curve.getAll() : [];
+            // Which of them name a sun event with no home location to resolve
+            // it against. Decided here rather than on the client because it is
+            // a fact about a server setting, and a client-side copy of "are we
+            // configured" is a copy that goes stale. Empty set when configured,
+            // so this costs nothing on a set-up box.
+            const needLocation = (await app.Sun?.curvesNeedingLocation()) ?? new Set();
+            return {
+                curves: curves.map(c => ({
+                    ...c,
+                    needs_home_location: needLocation.has(c.curve_cid) ? 1 : 0,
+                })),
+            };
         },
 
         [COMMANDS.CURVE_GET]: async (params, _user) => {

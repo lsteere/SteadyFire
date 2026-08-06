@@ -23,7 +23,7 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
-import { needsSun, parseSpec } from '../../../shared/TimeSpec.js';
+import { needsSun, parseSpec, curveNeedsSun } from '../../../shared/TimeSpec.js';
 
 // Official sunrise/sunset zenith: sun center 50 arcmin below the horizon.
 const _ZENITH = 90.833;
@@ -98,6 +98,37 @@ export class Sun {
                 out.add(row.watch_cid);
         }
 
+        return out;
+    }
+
+    /**
+     * The curve_cids holding at least one sun-based point, which therefore
+     * cannot be evaluated as authored until the home location is set.
+     *
+     * ★ ANY point is enough, not all of them. evaluateCurveRows() DROPS a row
+     * it cannot resolve and carries on with the rest, so a four-point curve
+     * with one sunset point quietly becomes a three-point curve and returns the
+     * WRONG value rather than none. That is worse than a dead schedule, not
+     * better: nothing looks broken and the light simply sits at the wrong
+     * level.
+     *
+     * @returns {Promise<Set<string>>} curve_cids, empty when configured
+     */
+    async curvesNeedingLocation() {
+        if (this.isConfigured()) return new Set();
+
+        const rows = await this.App.Database.all(`SELECT curve_cid, rows FROM curve`);
+        const out  = new Set();
+        for (const row of rows) {
+            // The stored shape is a JSON array of { from, value }. A curve whose
+            // rows will not parse is malformed — its own defect, already logged
+            // by Curve._parseRows — and must not be reported as a location
+            // problem the user cannot fix from the Home Location card.
+            let parsed;
+            try { parsed = JSON.parse(row.rows); } catch { continue; }
+            if (!Array.isArray(parsed)) continue;
+            if (curveNeedsSun(parsed)) out.add(row.curve_cid);
+        }
         return out;
     }
 
