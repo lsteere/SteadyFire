@@ -48,6 +48,13 @@
 //     is a single decision that restores all of it.
 //   • a watch broken ONLY by an Ignore device is not broken here, for the same
 //     reason the device itself is not offline here.
+//
+// ⚠ NOT COUNTED TWICE is not the same as NOT SHOWN. A Disabled row now carries
+// the things its one switch silenced as CHILDREN — a bridge's bridged devices, a
+// watch's own sub-rows — and the count is the top-level rows, so it still reads
+// one per decision. Suppressing those children instead was the older reading of
+// this same rule, and it answered "how many" correctly while refusing to answer
+// "why is this dark", which is the question the list is opened for.
 // ============================================================================
 
 import { cidName } from '../../../shared/Utils.js';
@@ -71,25 +78,21 @@ import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
  *   `enabled = 0`     out of service is not offline (counted under Disabled)
  *   importance Ignore the user said this one going dark is not an event
  *
- * `acked` is derived the way the device list derives it (migration 0007): the
- * stored ack matches THIS offline episode, not merely some past one. It is
- * reported ALONGSIDE the count, never subtracted from it — see the header.
+ * ⚠ The acknowledged SUBSET used to be counted here and reported beside the
+ * offline number. It is gone by request, not by oversight: this list is the
+ * inventory, and an inventory says what is true, not what has been noticed. The
+ * per-device ack (migration 0007) is untouched — it still silences the ALARM,
+ * which is the surface that ack was built for.
  */
 async function _offline(App) {
     const nodes = Object.values(App.DeviceService?.getAllNodes?.() ?? {});
     const dark  = nodes.filter(n => n.enabled !== 0 && n.status !== 1);
-    if (dark.length === 0) return { rows: [], acked: 0 };
+    if (dark.length === 0) return [];
 
     const cids  = dark.map(n => n.node_cid);
     const holes = cids.map(() => '?').join(',');
     const rows  = await App.Database.all(
-        `SELECT n.node_cid,
-                n.importance,
-                n.offline_acked_since,
-                (SELECT MAX(e.timestamp) FROM event_log e
-                  WHERE e.event_type = 'node_status'
-                    AND e.new_value  = 'offline'
-                    AND e.target_cid = n.node_cid) AS offline_since
+        `SELECT n.node_cid, n.importance
            FROM node n
           WHERE n.node_cid IN (${holes})`,
         cids
@@ -101,9 +104,6 @@ async function _offline(App) {
     // present, which is what those words promise. Home's Current Issues has
     // tested exactly this since severity was rebuilt.
     const listed = rows.filter(r => levelOfResponse(r.importance) > LEVEL.NOMINAL);
-
-    const acked = listed.filter(r =>
-        r.offline_since != null && r.offline_acked_since === r.offline_since).length;
 
     // Named HERE, through cidName — the app's one cid→readable chokepoint, and
     // the same call the offline ALERT uses to name the very same device.
@@ -124,7 +124,7 @@ async function _offline(App) {
         importance: r.importance ?? null,
     })));
 
-    return { rows: out, acked };
+    return out;
 }
 
 // ============================================================================
@@ -343,7 +343,7 @@ async function _read(App) {
     // No row carries its own section name: the three arrays ARE the sections,
     // and a field repeating the key it is filed under is a second copy of the
     // same fact.
-    return { offline: offline.rows, acked: offline.acked, broken, disabled };
+    return { offline, broken, disabled };
 }
 
 /**
@@ -353,13 +353,13 @@ async function _read(App) {
  * The DETAIL is deliberately not here — it is fetched on expand. A list of every
  * switched-off record has no business on a 12s loop.
  *
- * @returns {Promise<{offline: {count: number, acked: number}, broken: {count: number}, disabled: {count: number}}>}
+ * @returns {Promise<{offline: {count: number}, broken: {count: number}, disabled: {count: number}}>}
  */
 export async function inventoryCounts(App) {
-    const { offline, acked, broken, disabled } = await _read(App);
+    const { offline, broken, disabled } = await _read(App);
 
     return {
-        offline:  { count: offline.length, acked },
+        offline:  { count: offline.length },
         broken:   { count: broken.length },
         disabled: { count: disabled.length },
     };
@@ -377,12 +377,7 @@ export async function inventoryCounts(App) {
  * sub-head them ("Watch · When"); Broken rows carry `function` and `situation`
  * for the same purpose.
  *
- * `acked` rides along even though the summary line already carries it: the
- * expansion shows it beside a row count taken from THIS read, and reading the
- * two numbers off different responses lets a device acknowledged in between
- * make them contradict each other on screen.
- *
- * @returns {Promise<{offline: object[], acked: number, broken: object[], disabled: object[]}>}
+ * @returns {Promise<{offline: object[], broken: object[], disabled: object[]}>}
  */
 export async function inventoryList(App) {
     return await _read(App);

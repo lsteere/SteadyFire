@@ -16,6 +16,9 @@
 // Props:
 //   title           — header label
 //   summary         — optional dim text next to the title while collapsed
+//   summaryBelow    — render that summary on its own line UNDER the title rather
+//                     than beside it, for a summary too substantial to sit in the
+//                     title's margin (the System Monitor's three readings)
 //   expanded        — controlled open state (omit for uncontrolled)
 //   defaultExpanded — initial open state when uncontrolled (default false)
 //   persistKey      — when set (uncontrolled), the open state is saved to and
@@ -81,7 +84,7 @@ export function useCollapsed(persistKey, defaultExpanded = false) {
     return [open, toggle, set];
 }
 
-export default function CollapseCard({ title, summary, expanded, defaultExpanded = false, persistKey, focus = null, onToggle, headerLeft, headerRight, children }) {
+export default function CollapseCard({ title, summary, summaryBelow = false, expanded, defaultExpanded = false, persistKey, focus = null, onToggle, headerLeft, headerRight, children }) {
     const isControlled = expanded !== undefined;
     const [internalOpen, toggleInternal, setInternalOpen] = useCollapsed(persistKey, defaultExpanded);
     const open = isControlled ? expanded : internalOpen;
@@ -99,15 +102,31 @@ export default function CollapseCard({ title, summary, expanded, defaultExpanded
         onToggle?.();
     }
 
+    // The title line. Beside it sits a summary short enough to belong there — a
+    // count pill, a number, a chosen icon's name. `summaryBelow` is for the one
+    // that is not: a summary of its own that would crowd the title off a phone,
+    // or read as a subtitle when it is a reading in its own right.
+    const titleLine = (
+        <>
+            {headerLeft}
+            <CollapseChevron open={open} onToggle={toggle} />
+            <span className="font-lg dim">{title}</span>
+            {!open && !summaryBelow && summary && <span className="font-md dim">{summary}</span>}
+            {open && headerRight}
+        </>
+    );
+
     return (
         <div ref={focusRef} className={focusClass ? `card ${focusClass}` : 'card'}>
-            <div className="card-header--sticky row pointer"
+            {/* A column header when the summary needs its own line, a row when it
+                does not — the same two shapes the telemetry card's header already
+                uses. Either way it is ONE header: the whole thing stays the
+                collapse target, so tapping the summary opens the card like
+                tapping the title does. */}
+            <div className={`card-header--sticky pointer ${summaryBelow ? 'col gap-xs' : 'row'}`}
                  onClick={cardActivate(toggle)}>
-                {headerLeft}
-                <CollapseChevron open={open} onToggle={toggle} />
-                <span className="font-lg dim">{title}</span>
-                {!open && summary && <span className="font-md dim">{summary}</span>}
-                {open && headerRight}
+                {summaryBelow ? <div className="row">{titleLine}</div> : titleLine}
+                {summaryBelow && !open && summary && <span className="font-md dim">{summary}</span>}
             </div>
             {open && children}
         </div>

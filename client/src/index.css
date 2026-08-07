@@ -370,6 +370,11 @@
     --icon-success:         var(--palette-green-bright);
     --icon-bright:          var(--text-bright);
 
+    /* The count pill's disc and ink (.count-badge), named once so a glyph asked
+       to read "like the count pips" can point at the same value. */
+    --count-badge-bg:       var(--palette-silver);
+    --count-badge-ink:      var(--palette-gray-700);
+
 }
 
 /* ============================================================
@@ -566,6 +571,9 @@
 .icon--success { --icon-color: var(--icon-success); }
 .icon--bright  { --icon-color: var(--icon-bright); }
 .icon--inherit { --icon-color: currentColor; }
+/* Reads in the count pills' own colour — for a glyph that states a FACT beside
+   a name rather than a severity, and so must not be mistaken for one. */
+.icon--count-badge { --icon-color: var(--count-badge-bg); }
 
 /* Solid / semantic / disabled buttons keep currentColor so the glyph tracks the
    surface's own colour (readable on the fill, and honouring active / danger /
@@ -1470,53 +1478,25 @@ header h1 {
 .card-grid > .grid-toolbar,
 .card-grid > .grid-section-header,
 .card-grid > .mode-bar,
-.card-grid > .subsystem-icons,
-.card-grid > .monitor-inventory,
 .card-grid > .fav-list { column-span: all; }
 
-/* Subsystem monitor icon row — placed directly on the page (no card), like the
-   mode buttons. */
+/* Subsystem monitor icon row — inside the Subsystem Status card. */
 .subsystem-icons {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-md) var(--space-lg);
 }
 
-/* System Monitor inventory — ONE expandable summary line under the subsystem
-   icons ("Offline 3  Broken 2  Disabled 7") over three sections. Placed directly
-   on the page like the icons above it, so the two read as one monitor rather
-   than as a strip plus a card. */
-.monitor-inventory {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-xs);
-    margin-top: var(--space-md);
-}
-.monitor-inventory-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    width: 100%;
-    padding: var(--space-sm) 0;
-    background: none;
-    border: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-}
-.monitor-inventory-caret {
-    width: 1em;
-    color: var(--text-muted);
-}
-/* The counts are what the eye comes here for, so they are the only emphasised
-   elements in the row. Never coloured by state — a number of switched-off things
-   is not good or bad, it is just true. */
-/* The separator before the acked reading on the Offline section heading
-   ("Offline 3 : Ack'd 1"). */
-.monitor-inventory-sep {
-    margin-left: var(--space-xs);
-}
+/* System Monitor inventory — the three readings ("Offline 3  Broken 2
+   Disabled 7") summarise the Service Status card, and its three sections fill
+   the card body. The summary row, its caret and the block that wrapped them are
+   gone: CollapseCard owns the header, the chevron and the summary-while-closed
+   slot, and a second implementation of "card that opens" is a second thing to
+   keep in step.
+
+   The counts are what the eye comes here for, so they are the only emphasised
+   elements in a section head. Never coloured by state — a number of switched-off
+   things is not good or bad, it is just true. */
 
 /* One of the three sections inside the expansion. */
 .monitor-inventory-section + .monitor-inventory-section {
@@ -1552,11 +1532,15 @@ header h1 {
     gap: var(--space-xs);
     padding-left: var(--space-lg);
 }
+/* The card body's inset. It used to line the sections up under the caret that
+   opened them; inside CollapseCard the chevron is a button of its own width, so
+   this is now simply the body indent — same value, no longer a claim about
+   alignment with anything. */
 .monitor-inventory-detail {
     display: flex;
     flex-direction: column;
     gap: var(--space-xs);
-    padding: 0 0 var(--space-sm) calc(1em + var(--space-sm));
+    padding: 0 0 var(--space-sm) var(--space-md);
 }
 .monitor-inventory-item {
     background: none;
@@ -2517,7 +2501,14 @@ textarea:focus { border-color: var(--accent); }
    order decides, and an override placed early loses silently. */
 
 /* ── Member-count badge on a group-of-services card icon ── */
-/* Inline amber count pill shown after a name (todo cards, location cards). */
+/* Inline count pill shown after a name (todo cards, location cards, and the
+   three readings on the System Monitor's Service Status card).
+
+   ★ Its two colours are TOKENS, not the literals they were, because something
+   else now has to match them: the direct-disable pip in the inventory below
+   (.icon--count-badge). Two rules holding the same literal is two rules that get
+   retinted separately — the pip would quietly stop matching the pills it was
+   asked to match, and nobody would think to look here. */
 .count-badge {
     flex-shrink: 0;
     min-width: 18px;
@@ -2525,8 +2516,8 @@ textarea:focus { border-color: var(--accent); }
     padding: 0 var(--space-xs);
     box-sizing: border-box;
     border-radius: var(--radius-pill);
-    background: var(--palette-silver);
-    color: var(--palette-gray-700);
+    background: var(--count-badge-bg);
+    color: var(--count-badge-ink);
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
     line-height: 1;

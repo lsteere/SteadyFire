@@ -5,14 +5,20 @@
 // _subsystemStatusStrip.jsx
 // ============================================================================
 // The System Monitor, shown on the Server Config page and — per-user, opt-in —
-// on Home. Two halves under one header:
+// on Home. TWO CARDS, from one response:
 //
-//   • the ICON ROW — one icon per connectivity subsystem (Network, Database,
+//   • SUBSYSTEM STATUS — one icon per connectivity subsystem (Network, Database,
 //     Bluetooth, Matter, Thread border router, YoLink), each with a corner
-//     status pip. Display order is the server's: HealthMonitor.SUBSYSTEMS is the
-//     ordered registry and we render what arrives, unsorted.
-//   • the INVENTORY — ONE expandable summary line ("Offline 3  Broken 2
-//     Disabled 7") over three sections, each row linking to the record's page.
+//     status pip, plus a line of words under any pip that is not green. Display
+//     order is the server's: HealthMonitor.SUBSYSTEMS is the ordered registry
+//     and we render what arrives, unsorted.
+//   • SERVICE STATUS — an expandable card summarised by three readings
+//     ("Offline 3  Broken 2  Disabled 7") over three sections, each row linking
+//     to the record's page.
+//
+// They ship together because they arrive in one poll, and they are read apart:
+// one answers "is the plumbing up", the other "is anything wrong with what I
+// own". A single card made the second look like a footnote to the first.
 //
 // The three sections are the three standing conditions nobody is being alarmed
 // about: what is dark, what cannot do what it says, and what was deliberately
@@ -59,30 +65,36 @@
 //                     nominal), so it hands the result down rather than making
 //                     this component poll for the same thing a second time.
 //                     Omitted elsewhere (Server Config), where we self-poll.
-//   inventory       — { offline: {count, acked}, broken: {count},
-//                     disabled: {count} } from the same response, handed down for
-//                     the same reason. Omitted where we self-poll.
+//   inventory       — { offline: {count}, broken: {count}, disabled: {count} }
+//                     from the same response, handed down for the same reason.
+//                     Omitted where we self-poll.
 //   onOpenCid       — (cid) => void; the app's navigateToCid. Every inventory row
 //                     links to its record's OWNER page (a switched-off routine
 //                     step opens the routine), so no sub-row needs its own page.
+//                     Disabled rows may carry CHILDREN — what that one switch
+//                     silenced — rendered one indent below it. The indent is the
+//                     explanation: a bridge's bridged devices are quiet because
+//                     the bridge is, and nothing writes that fact down anywhere.
 //                     ★ EXCEPT a broken row carrying `fix`: nothing inside that
 //                     record is wrong, so its editor is the one page that cannot
 //                     repair it. Those go to the named Server Config card
 //                     instead, via NavContext (see openFix below).
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, Fragment } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { SITUATIONS, severityOf } from '../../../shared/Severity.js';
+import { SITUATIONS, severityOf, levelOfResponse } from '../../../shared/Severity.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
 import { brokenRowPresentation } from './_inventoryRow.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useNav }   from '../context/NavContext.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import {
-    ProtoBadge, ThreadBadge, WifiIcon,
+    ProtoBadge, ThreadBadge, WifiIcon, PauseIcon,
     BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon,
-    ICON_SIZE_LG, ICON_SIZE_XS,
+    ICON_SIZE, ICON_SIZE_SM, ICON_SIZE_XS,
 } from '../utils/Icons.jsx';
+import SectionHeader from './_sectionHeader.jsx';
+import CollapseCard  from './_collapseCard.jsx';
 
 const POLL_MS = 12000;
 
@@ -99,9 +111,10 @@ const STATES = {
     not_configured: { color: 'var(--status-off)',      ink: 'var(--status-ink-mut)',  glyph: '–' },
 };
 
-// Subsystem icons render at the large token — all glyphs now, sized by the
-// size prop off the shared ICON_SIZE_LG constant.
-const ICON_PX = ICON_SIZE_LG;
+// Subsystem icons render at the DEFAULT token — one step down from the large
+// one they used to carry. Off the shared scale, never a number: an icon size
+// invented here is one the rest of the app cannot match.
+const ICON_PX = ICON_SIZE;
 
 // Subsystem identity icon. Every one is a line-art glyph sized to the large
 // token and coloured through currentColor (--icon-color), so the protocol badges
@@ -197,12 +210,8 @@ export default function SubsystemStatusStrip({
                 offline:  res.offline  || [],
                 broken:   res.broken   || [],
                 disabled: res.disabled || [],
-                // Taken from THIS response, not the 12s poll: the Offline heading
-                // shows it beside a row count from this same read, and sourcing
-                // the two numbers separately lets them contradict each other.
-                acked:    res.acked ?? 0,
             });
-        } catch { setDetail({ offline: [], broken: [], disabled: [], acked: 0 }); }
+        } catch { setDetail({ offline: [], broken: [], disabled: [] }); }
     }
 
     // Screen-reader name per subsystem key, and whether it deep-links. Matter/
@@ -241,176 +250,189 @@ export default function SubsystemStatusStrip({
 
     return (
         <>
-            {/* Section header — same treatment as the page's other headers. */}
+            {/* The System Monitor's own name, over both of its cards. It is the
+                word the product uses for the pair — the cards below are its two
+                halves, not two unrelated things that happen to be adjacent — and
+                dropping it left them looking like exactly that. */}
             <div className="grid-section-header font-lg">
-                {t('serverconfig.subsystems_title')}
+                {t('monitor.title')}
             </div>
 
-            {/* Icons placed directly on the page (no card), like the mode buttons. */}
-            <div className="subsystem-icons" aria-label={t('serverconfig.subsystems_title')}>
-                {subsystems === null && (
-                    <span className="dim font-sm">{t('common.loading')}</span>
-                )}
+            {/* ── Subsystem Status ───────────────────────────────────────────
+                The connectivity half, on its own card. It answers a different
+                question from the card below — "is the plumbing up" rather than
+                "is anything wrong with what I own" — and the two were sharing a
+                heading only because they arrive in one response. A card each is
+                what lets either be read without the other. */}
+            <div className="card">
+                <SectionHeader title={t('monitor.subsystem_status')} />
 
-                {subsystems?.map(({ key, state, detail }) => {
-                    const meta = META[key] ?? { name: key };
-                    const name = nameOf(key, detail);
-                    const s    = STATES[state] ?? STATES.not_configured;
-                    const clickable = !!meta.link && typeof onOpenSubsystem === 'function';
-                    const openIt = () => onOpenSubsystem(key);
-                    // Matter carries the BLE gaps now — see CommissionReadiness.
-                    const bleTrouble = key === 'matter' && (detail?.gaps ?? []).some(isBleGap);
-                    return (
-                        <span
-                            key={key}
-                            role={clickable ? 'button' : undefined}
-                            tabIndex={clickable ? 0 : undefined}
-                            onClick={clickable ? openIt : undefined}
-                            onKeyDown={clickable ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openIt(); } }) : undefined}
-                            aria-label={`${name}: ${t(`serverconfig.state_${state}`)}`}
-                            title={`${name} — ${t(`serverconfig.state_${state}`)}`}
-                            style={{
-                                position: 'relative',
-                                display: 'inline-flex',
-                                width: ICON_PX + 4, height: ICON_PX + 4,
-                                alignItems: 'center', justifyContent: 'center',
-                                cursor: clickable ? 'pointer' : 'default',
-                            }}
-                        >
-                            <SubsystemIcon subKey={key} detail={detail} />
+                <div className="subsystem-icons" aria-label={t('monitor.subsystem_status')}>
+                    {subsystems === null && (
+                        <span className="dim font-sm">{t('common.loading')}</span>
+                    )}
 
-                            {/* ★ Matter's use of Bluetooth is a DIFFERENT THING
-                                from the Pi having a working radio, and it used
-                                to be reported as the same thing — so a healthy
-                                controller showed a fault under a heading that
-                                named the wrong owner. The Bluetooth icon now
-                                answers only for the host; this pip answers for
-                                Matter's ability to pair over it.
-
-                                Shown only when there is something to say: a
-                                clean system stays silent, the same rule the gap
-                                rows below follow. Identity is the BLUETOOTH
-                                GLYPH and the corner it sits in, never hue —
-                                the owner is red/green colour impaired, and this
-                                disc would otherwise be one more amber dot. */}
-                            {bleTrouble && (
-                                <span
-                                    className="status-pip status-pip--secondary"
-                                    title={`${name} — Bluetooth: ${t('serverconfig.state_degraded')}`}
-                                    aria-label={`${name} Bluetooth: ${t('serverconfig.state_degraded')}`}
-                                    style={{ '--pip-bg': STATES.degraded.color, '--icon-color': STATES.degraded.ink }}
-                                >
-                                    <BluetoothIcon size={ICON_SIZE_XS} strokeWidth={2.5} />
-                                </span>
-                            )}
-
+                    {subsystems?.map(({ key, state, detail }) => {
+                        const meta = META[key] ?? { name: key };
+                        const name = nameOf(key, detail);
+                        const s    = STATES[state] ?? STATES.not_configured;
+                        const clickable = !!meta.link && typeof onOpenSubsystem === 'function';
+                        const openIt = () => onOpenSubsystem(key);
+                        // Matter carries the BLE gaps now — see CommissionReadiness.
+                        const bleTrouble = key === 'matter' && (detail?.gaps ?? []).some(isBleGap);
+                        return (
                             <span
-                                aria-hidden="true"
-                                className="status-pip"
-                                // Geometry lives in .status-pip (shared with the
-                                // Thread repeater badge); only the per-state
-                                // colours are set here. The ring defaults to the
-                                // page background, so the pip reads as a cutout
-                                // over the icon on any theme.
-                                style={{ '--pip-bg': s.color, color: s.ink }}
+                                key={key}
+                                role={clickable ? 'button' : undefined}
+                                tabIndex={clickable ? 0 : undefined}
+                                onClick={clickable ? openIt : undefined}
+                                onKeyDown={clickable ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openIt(); } }) : undefined}
+                                aria-label={`${name}: ${t(`serverconfig.state_${state}`)}`}
+                                title={`${name} — ${t(`serverconfig.state_${state}`)}`}
+                                style={{
+                                    position: 'relative',
+                                    display: 'inline-flex',
+                                    width: ICON_PX + 4, height: ICON_PX + 4,
+                                    alignItems: 'center', justifyContent: 'center',
+                                    cursor: clickable ? 'pointer' : 'default',
+                                }}
                             >
-                                {s.glyph}
+                                <SubsystemIcon subKey={key} detail={detail} />
+
+                                {/* ★ Matter's use of Bluetooth is a DIFFERENT THING
+                                    from the Pi having a working radio, and it used
+                                    to be reported as the same thing — so a healthy
+                                    controller showed a fault under a heading that
+                                    named the wrong owner. The Bluetooth icon now
+                                    answers only for the host; this pip answers for
+                                    Matter's ability to pair over it.
+
+                                    Shown only when there is something to say: a
+                                    clean system stays silent, the same rule the gap
+                                    rows below follow. Identity is the BLUETOOTH
+                                    GLYPH and the corner it sits in, never hue —
+                                    the owner is red/green colour impaired, and this
+                                    disc would otherwise be one more amber dot. */}
+                                {bleTrouble && (
+                                    <span
+                                        className="status-pip status-pip--secondary"
+                                        title={`${name} — Bluetooth: ${t('serverconfig.state_degraded')}`}
+                                        aria-label={`${name} Bluetooth: ${t('serverconfig.state_degraded')}`}
+                                        style={{ '--pip-bg': STATES.degraded.color, '--icon-color': STATES.degraded.ink }}
+                                    >
+                                        <BluetoothIcon size={ICON_SIZE_XS} strokeWidth={2.5} />
+                                    </span>
+                                )}
+
+                                <span
+                                    aria-hidden="true"
+                                    className="status-pip"
+                                    // Geometry lives in .status-pip (shared with the
+                                    // Thread repeater badge); only the per-state
+                                    // colours are set here. The ring defaults to the
+                                    // page background, so the pip reads as a cutout
+                                    // over the icon on any theme.
+                                    style={{ '--pip-bg': s.color, color: s.ink }}
+                                >
+                                    {s.glyph}
+                                </span>
                             </span>
-                        </span>
-                    );
-                })}
+                        );
+                    })}
+                </div>
+
+                {/* ── Why ────────────────────────────────────────────────────────
+                    A pip that is not green has to say what is wrong, in words, on
+                    the screen. This is the whole point of the change that added it:
+                    Bluetooth and Matter both showed green ticks on a server that
+                    could not commission a single device, and when they finally went
+                    red a bare red dot would only have moved the mystery.
+
+                    ONE line per affected subsystem — the FIRST gap, which is the
+                    most fundamental one because the server sends them in fix order.
+                    The rest live on the subsystem's own page, with the commands that
+                    fix them. A monitor that dumps five simultaneous complaints is
+                    read as one blob and actioned as none.
+
+                    Each line is the same button the inventory rows are, so tapping
+                    the reason goes to the place that fixes it. Nothing renders when
+                    every subsystem is clean, so a healthy system stays silent. */}
+                {gapRows.length > 0 && (
+                    <div className="col gap-xs pt-sm">
+                        {gapRows.map(({ key, gap, name }) => (
+                            <button
+                                key={`${key}-${gap}`}
+                                type="button"
+                                className="monitor-inventory-item text-warning font-sm"
+                                onClick={META[key]?.link && onOpenSubsystem ? () => onOpenSubsystem(key) : undefined}
+                                disabled={!META[key]?.link || !onOpenSubsystem}
+                            >
+                                {`⚠ ${name} — ${t(`monitor.gap_${gap}`)}`}
+                            </button>
+                        ))}
+                    </div>
+                )}
             </div>
 
-            {/* ── Why ────────────────────────────────────────────────────────
-                A pip that is not green has to say what is wrong, in words, on
-                the screen. This is the whole point of the change that added it:
-                Bluetooth and Matter both showed green ticks on a server that
-                could not commission a single device, and when they finally went
-                red a bare red dot would only have moved the mystery.
+            {/* ── Service Status ─────────────────────────────────────────────
+                The three standing conditions nobody is being alarmed about, on
+                their own expandable card. See the file header for why the three
+                share one summary line rather than owning a row each.
 
-                ONE line per affected subsystem — the FIRST gap, which is the
-                most fundamental one because the server sends them in fix order.
-                The rest live on the subsystem's own page, with the commands that
-                fix them. A monitor that dumps five simultaneous complaints is
-                read as one blob and actioned as none.
-
-                Each line is the same button the inventory rows are, so tapping
-                the reason goes to the place that fixes it. Nothing renders when
-                every subsystem is clean, so a healthy system stays silent. */}
-            {gapRows.length > 0 && (
-                <div className="col gap-xs pt-sm">
-                    {gapRows.map(({ key, gap, name }) => (
-                        <button
-                            key={`${key}-${gap}`}
-                            type="button"
-                            className="monitor-inventory-item text-warning font-sm"
-                            onClick={META[key]?.link && onOpenSubsystem ? () => onOpenSubsystem(key) : undefined}
-                            disabled={!META[key]?.link || !onOpenSubsystem}
-                        >
-                            {`⚠ ${name} — ${t(`monitor.gap_${gap}`)}`}
-                        </button>
-                    ))}
-                </div>
-            )}
-
-            {/* ── Inventory ──────────────────────────────────────────────────
-                One summary line over three sections. See the file header for why
-                the three share a line rather than owning a row each.
+                CollapseCard, not a hand-rolled caret: it already owns the header,
+                the chevron, the collapse affordance and the summary-while-closed
+                slot, and a second implementation of "card that opens" is a second
+                thing to keep in step with the rest of the page. CONTROLLED, so
+                the open state stays where the fetch is — expanding is what loads
+                the detail, which is not a thing the card can know.
 
                 Nothing here is ack-filtered. Home's Current Issues is the ALARM
                 and goes quiet when acknowledged; this is the INVENTORY and stays
                 until the thing is actually fixed. Ack-filter it and it becomes a
-                second ack, and the two will drift. The acked SUBSET is reported
-                instead, on the Offline section heading, so a device that is
-                always dark can't train the eye to skip a never-zero count. */}
+                second ack, and the two will drift. */}
             {inventory && (
-                <div className="monitor-inventory">
-                    <button
-                        type="button"
-                        className="monitor-inventory-row"
-                        aria-expanded={expanded}
-                        onClick={toggleInventory}
-                    >
-                        <span className="monitor-inventory-caret" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
-                        {/* ONE line, all three readings — this is the summary, and
-                            a summary that wraps into a list is just the list. They
-                            are separated by the LARGE gap rather than by stacking:
-                            at gap-md the three ran together into a single string of
-                            words and numbers on a wide screen. Each number stays
-                            glued to its own label and is never pushed to a far right
-                            edge — the number belongs next to the thing it counts.
+                <CollapseCard
+                    title={t('monitor.service_status')}
+                    expanded={expanded}
+                    onToggle={toggleInventory}
+                    summaryBelow
+                    /* ONE line, all three readings — this is the summary, and a
+                       summary that wraps into a list is just the list. They are
+                       separated by the LARGE gap rather than by stacking: at
+                       gap-md the three ran together into a single string of words
+                       and numbers on a wide screen. Each number stays glued to its
+                       own label and is never pushed to a far right edge — the
+                       number belongs next to the thing it counts.
 
-                            The pip is the same .count-badge the location cards use
-                            for their device counts — one visual grammar for "how
-                            many are in here" across the app. Never coloured by
-                            state: a count of switched-off things is not good or
-                            bad, it is just true.
+                       The pip is the same .count-badge the location cards use for
+                       their device counts — one visual grammar for "how many are
+                       in here" across the app. Never coloured by state: a count of
+                       switched-off things is not good or bad, it is just true.
 
-                            `wrap` is the narrow-phone escape hatch only. inline-flex
-                            defaults to nowrap, which would push the third reading
-                            off the edge rather than folding it under — and the page
-                            body must never scroll sideways. */}
-                        <span className="grow row-inline gap-lg wrap">
+                       `wrap` is the narrow-phone escape hatch only. inline-flex
+                       defaults to nowrap, which would push the third reading off
+                       the edge rather than folding it under — and the page body
+                       must never scroll sideways. */
+                    summary={
+                        <span className="row-inline gap-lg wrap">
                             <SummaryPart label={t('monitor.section_offline')}  count={inventory.offline?.count} />
                             <SummaryPart label={t('monitor.section_broken')}   count={inventory.broken?.count} />
                             <SummaryPart label={t('monitor.section_disabled')} count={inventory.disabled?.count} />
                         </span>
-                    </button>
-
-                    {expanded && (
-                        <div className="monitor-inventory-detail">
-                            {detail === null
-                                ? <span className="dim font-sm">{t('common.loading')}</span>
-                                : <InventoryDetail
-                                      detail={detail}
-                                      severityOfDevice={severityOfDevice}
-                                      onOpenCid={onOpenCid}
-                                      onOpenFix={openFix}
-                                      t={t}
-                                  />}
-                        </div>
-                    )}
-                </div>
+                    }
+                >
+                    <div className="monitor-inventory-detail">
+                        {detail === null
+                            ? <span className="dim font-sm">{t('common.loading')}</span>
+                            : <InventoryDetail
+                                  detail={detail}
+                                  severityOfDevice={severityOfDevice}
+                                  onOpenCid={onOpenCid}
+                                  onOpenFix={openFix}
+                                  t={t}
+                              />}
+                    </div>
+                </CollapseCard>
             )}
         </>
     );
@@ -445,7 +467,6 @@ const SITUATION_KEY = {
 // `watch_source`), because whoever reads this list is the person who then has to
 // go and find the thing.
 function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) {
-    const acked = detail.acked ?? 0;
     const sections = [
         {
             // Offline rows are all one kind of thing, so they carry no
@@ -455,10 +476,6 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
             // never reach the screen as a name.
             key:   'offline',
             title: t('monitor.section_offline'),
-            // The acked figure is a reading of the same number, not a remark
-            // about it, so it sits beside it on the section heading rather than
-            // crowding a fourth number onto the summary line above.
-            note:  acked > 0 ? { label: t('monitor.offline_ackd'), count: acked } : null,
             rows:  detail.offline.map(row => ({
                 ...row,
                 group: null,
@@ -493,9 +510,34 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
             rows:  detail.disabled.map(row => ({
                 ...row,
                 group: `${t(`monitor.fn_${row.function}`)} · ${t(`monitor.lvl_${row.level}`)}`,
-                // Switched off is a decision, not a fault. It carries no severity
-                // and must not be coloured as one.
-                severity: 0,
+                // ★ Read from the RESPONSE the server shipped, on the same ramp as
+                // the two sections above — a switched-off freezer must not look
+                // like a switched-off porch lamp in a list where every row is the
+                // same kind of true.
+                //
+                // levelOfResponse and not severityOf, and this is the one place
+                // that distinction is deliberate rather than the shortcut the
+                // Broken rows warn against: severityOf answers "how bad is what is
+                // WRONG here", and nothing is wrong here. A switched-off device
+                // reports no situation at all — by design, so that switching one
+                // off to stop it alarming cannot produce the alarm — which makes
+                // severityOf structurally incapable of levelling this list. The
+                // question these rows ask is how much it matters that this is off,
+                // and a response IS that answer.
+                severity: levelOfResponse(row.importance),
+                // What this one switch silenced, indented beneath it — a device's
+                // services, a watch's own When and Run rows. The indent IS the
+                // explanation, so nothing here restates "off because the device
+                // is"; only the exception needs words, and it gets them below.
+                //
+                // Named after itself, never after the cid it links to: a child
+                // with nothing to name falls back to the level word ("When"),
+                // because a raw cid on screen is not a name.
+                children: (row.children ?? []).map(child => ({
+                    ...child,
+                    label:    child.label || t(`monitor.lvl_${child.level}`),
+                    severity: levelOfResponse(child.importance),
+                })),
             })),
         },
     ].filter(section => section.rows.length > 0);
@@ -510,12 +552,49 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
         <InventorySection
             key={section.key}
             title={section.title}
-            note={section.note}
             rows={section.rows}
             onOpenCid={onOpenCid}
             onOpenFix={onOpenFix}
+            t={t}
         />
     ));
+}
+
+// The pause glyph marking a row the user switched off THEMSELVES, as opposed to
+// one that is merely inheriting its parent's switch.
+//
+// ★ It is the ONLY thing that says so. A child carrying this pip will still be
+// off after its parent comes back; a child without one will not — and that
+// sentence was spelled out beside every such row until this glyph replaced it.
+// Do not put the words back alongside it: two statements of one fact is how the
+// pip becomes decoration.
+//
+// Trailing the name, not leading it, so the names stay flush in one column and
+// stay scannable — a leading glyph indents every marked row out of line with its
+// neighbours, which reads as a second level of nesting that isn't there.
+//
+// Only the Disabled section's rows carry `own_switch` at all, so offline and
+// broken rows render nothing here without needing to be told.
+//
+// The same glyph the cards, the swipe gutter and the editor banner already use
+// for this state — a second symbol for one meaning is how a vocabulary rots.
+//
+// It reads in the COUNT PILLS' colour (.icon--count-badge), not the row's severity.
+// The row's colour already says how much this one matters; the pip says
+// something categorically different — that the switch was thrown here — and a
+// glyph painted in the severity ramp reads as a second opinion about the level
+// rather than a fact about the switch.
+function DirectPip({ own_switch, t }) {
+    if (!own_switch) return null;
+    const label = t('monitor.directly_disabled');
+    // Title on a WRAPPING SPAN, never on the <svg>: an SVG element takes a title
+    // CHILD, not a title attribute, so the attribute form is silently no tooltip
+    // at all. Same wrapper WifiIcon uses, for the same reason.
+    return (
+        <span title={label} aria-label={label} className="row-inline shrink-0">
+            <PauseIcon size={ICON_SIZE_SM} className="icon--count-badge" />
+        </span>
+    );
 }
 
 // One section of the expansion, its rows gathered under sub-headings where they
@@ -527,7 +606,7 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
 // anything inside itself, so its owner's editor is the one place that CANNOT
 // repair it. Those go to the setting instead. Opening a schedule editor to fix a
 // missing home location would be a wrong instruction, not just a longer route.
-function InventorySection({ title, note, rows, onOpenCid, onOpenFix }) {
+function InventorySection({ title, rows, onOpenCid, onOpenFix, t }) {
     const groups = new Map();
     for (const row of rows) {
         const key = row.group ?? '';
@@ -543,13 +622,6 @@ function InventorySection({ title, note, rows, onOpenCid, onOpenFix }) {
             <div className="monitor-inventory-head row-inline gap-xs">
                 <span>{title}</span>
                 <span className="count-badge">{rows.length}</span>
-                {note && (
-                    <>
-                        <span className="dim monitor-inventory-sep">:</span>
-                        <span className="dim">{note.label}</span>
-                        <span className="count-badge">{note.count}</span>
-                    </>
-                )}
             </div>
 
             {keys.map(key => (
@@ -561,26 +633,48 @@ function InventorySection({ title, note, rows, onOpenCid, onOpenFix }) {
                         Each row is its own line here, indented under its heading. */}
                     <div className="monitor-inventory-group">
                         {groups.get(key).map((row, i) => (
-                            <button
-                                key={`${row.id}-${i}`}
-                                type="button"
-                                className="monitor-inventory-item"
-                                // Level 0 is "Ignore", whose pip token is literally
-                                // `transparent` — setting it here would paint the
-                                // name invisible. Absent attribute = the ordinary
-                                // link colour, which is what "no level applies"
-                                // should look like anyway, and what every Disabled
-                                // row uses.
-                                data-severity={row.severity ? row.severity : undefined}
-                                onClick={
-                                    row.fix && onOpenFix ? () => onOpenFix(row.fix)
-                                  : onOpenCid            ? () => onOpenCid(row.owner)
-                                  : undefined
-                                }
-                                disabled={row.fix ? !onOpenFix : !onOpenCid}
-                            >
-                                {row.label || row.owner}
-                            </button>
+                            <Fragment key={`${row.id}-${i}`}>
+                                <button
+                                    type="button"
+                                    className="monitor-inventory-item row-inline gap-xs"
+                                    // Level 0 is "Ignore", whose pip token is literally
+                                    // `transparent` — setting it here would paint the
+                                    // name invisible. Absent attribute = the ordinary
+                                    // link colour, which is what "no level applies"
+                                    // should look like anyway.
+                                    data-severity={row.severity ? row.severity : undefined}
+                                    onClick={
+                                        row.fix && onOpenFix ? () => onOpenFix(row.fix)
+                                      : onOpenCid            ? () => onOpenCid(row.owner)
+                                      : undefined
+                                    }
+                                    disabled={row.fix ? !onOpenFix : !onOpenCid}
+                                >
+                                    {row.label || row.owner}
+                                    <DirectPip own_switch={row.own_switch} t={t} />
+                                </button>
+                                {row.children?.length > 0 && (
+                                    // The same group class one level down, so a child
+                                    // indents from its parent exactly as the parent
+                                    // indents from its heading — one rule, and the
+                                    // depth is the only thing that changes.
+                                    <div className="monitor-inventory-group">
+                                        {row.children.map((child, c) => (
+                                            <button
+                                                key={`${child.id}-${c}`}
+                                                type="button"
+                                                className="monitor-inventory-item row-inline gap-xs"
+                                                data-severity={child.severity ? child.severity : undefined}
+                                                onClick={onOpenCid ? () => onOpenCid(child.owner) : undefined}
+                                                disabled={!onOpenCid}
+                                            >
+                                                {child.label}
+                                                <DirectPip own_switch={child.own_switch} t={t} />
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </Fragment>
                         ))}
                     </div>
                 </div>

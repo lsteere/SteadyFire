@@ -1000,11 +1000,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 </CollapseCard>
                 )}
 
-                {/* ── Subsystem Monitor ────────────────────────────────────── */}
-                {/* Live health for every connectivity subsystem, sitting under
-                    System because it reports on this server. Same component the
-                    Home page can show; the icons deep-link to whatever configures
-                    them. Reaching this page already proves admin, so no Gate. */}
+                {/* ── System Monitor ───────────────────────────────────────── */}
+                {/* Two cards from one component — Subsystem Status and Service
+                    Status — sitting under System because they report on this
+                    server. Same component the Home page can show; the icons
+                    deep-link to whatever configures them. Reaching this page
+                    already proves admin, so no Gate. */}
                 <SubsystemStatusStrip
                     open={open && active}
                     send={send}
