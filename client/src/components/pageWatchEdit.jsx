@@ -144,10 +144,11 @@ export default function WatchEditPage({
     // RoutineList "＋ New routine / alert…" flow (from App).
     active, onCreateRoutine, onCreateAlert, newRoutineId, newAlertId,
     onConsumeNewRoutine, onConsumeNewAlert,
-    // Tapping a linked routine row in the Run list opens its editor.
-    onOpenRoutine,
+    // Tapping a Run row opens what it runs in its own editor — a routine or an
+    // alert; the row is handed over whole so the caller routes on its kind.
+    onOpenItem,
     // Mode picker "＋ New mode…" flow (from App). onOpenMode makes a listed mode
-    // row tappable, the same way onOpenRoutine does for a Run row.
+    // row tappable, the same way onOpenItem does for a Run row.
     onCreateMode, onOpenMode, newModeId, onConsumeNewMode,
     // Schedule modifier picker "＋ New schedule…" flow (from App).
     onCreateSchedule, newScheduleId, onConsumeNewSchedule,
@@ -1458,7 +1459,7 @@ export default function WatchEditPage({
                             alerts={alerts}
                             onCreateRoutine={onCreateRoutine}
                             onCreateAlert={onCreateAlert}
-                            onOpenRoutine={onOpenRoutine}
+                            onOpenItem={onOpenItem}
                             newRoutineId={newRoutineId}
                             newAlertId={newAlertId}
                             onConsumeNewRoutine={onConsumeNewRoutine}
@@ -1567,7 +1568,7 @@ export default function WatchEditPage({
                             label={t('watchedit.run_label')}
                             holdable
                             onChange={setEditRoutines}
-                            onOpenRoutine={onOpenRoutine}
+                            onOpenItem={onOpenItem}
                             active={active}
                             onCreateRoutine={onCreateRoutine}
                             onCreateAlert={onCreateAlert}

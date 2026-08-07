@@ -26,6 +26,8 @@
 //   navGuardRef    — ref the page populates while dirty so back-navigation prompts
 //   onCreateRoutine/onCreateAlert/newRoutineId/newAlertId/onConsume* — RoutineList
 //                    "＋ New routine / alert…" flow (from App)
+//   onOpenItem     — tap a linked row to open what it runs in its own editor
+//                    (from App; routes on the row's kind)
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -43,7 +45,7 @@ export default function ModeEditPage({
     open, mode, active, send, routines = [], alerts = [],
     onSaved, onClose, navGuardRef,
     onCreateRoutine, onCreateAlert, newRoutineId, newAlertId,
-    onConsumeNewRoutine, onConsumeNewAlert,
+    onConsumeNewRoutine, onConsumeNewAlert, onOpenItem,
 }) {
     const { t } = useT();
     const editing = mode ?? { mode_cid: null };
@@ -176,9 +178,10 @@ export default function ModeEditPage({
 
     if (!open) return null;
 
-    // Shared "＋ New routine / alert…" wiring spread into both action lists.
-    const newActionProps = {
-        alerts, active,
+    // Everything both action lists share: the picker's "＋ New routine / alert…"
+    // wiring and the tap that opens an already-linked row.
+    const actionListProps = {
+        alerts, active, onOpenItem,
         onCreateRoutine, onCreateAlert, newRoutineId, newAlertId,
         onConsumeNewRoutine, onConsumeNewAlert,
     };
@@ -215,7 +218,7 @@ export default function ModeEditPage({
                         holdable
                         onChange={setSelectActions}
                         send={send}
-                        {...newActionProps}
+                        {...actionListProps}
                     />
                     <RoutineList
                         routines={routines}
@@ -224,7 +227,7 @@ export default function ModeEditPage({
                         holdable
                         onChange={setDeselectActions}
                         send={send}
-                        {...newActionProps}
+                        {...actionListProps}
                     />
 
                 </div>

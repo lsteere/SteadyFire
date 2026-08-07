@@ -33,7 +33,7 @@ import { useState, useMemo } from 'react';
 import { TimeSpecField, DayChips } from './_timeSpec.jsx';
 import { specLabel, specValid, DAY_LABELS, HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.js';
 import RoutineList from './_routineList.jsx';
-import { linkedName } from './_routineLink.js';
+import { linkedName, itemKind } from './_routineLink.js';
 import { newScheduleDoRow, sortScheduleDoRows, maskToDays } from './_scheduleDoRow.js';
 import SwipeRow  from './_swipeRow.jsx';
 import BottomSheet    from './_bottomSheet.jsx';
@@ -49,9 +49,11 @@ export default function ScheduleDoGrid({
     holidayNames = [],
     routines = [], alerts = [],
     onCreateRoutine, onCreateAlert, newRoutineId, newAlertId, onConsumeNewRoutine, onConsumeNewAlert,
-    // Tapping a routine — nested under a time-frame, or in a row's Run list —
-    // opens that routine's editor. Receives the routine_cid.
-    onOpenRoutine,
+    // Tapping a run row — nested under a time-frame, or in a row's Run list —
+    // opens what it points at in its editor. Receives the LINKED ITEM, so an
+    // alert row opens the alert editor exactly as a routine row opens the
+    // routine editor (see RoutineList's onOpenItem).
+    onOpenItem,
     // One-tap quick actions for the Do schedule's target service (see RoutineList).
     quickActions = [], onQuickAction,
     // Forwarded to each row's RoutineList so a parameterized routine can be
@@ -156,13 +158,14 @@ export default function ScheduleDoGrid({
                                 copy, and both at once would list each routine twice. */}
                             {!open && (row.run?.length
                                 ? row.run.map((a, i) => {
-                                    // A routine name opens the ROUTINE editor — it is the thing
-                                    // named, and the time-frame it hangs under is already open
-                                    // in front of the user. Alerts have no editor reachable
-                                    // from here, so they fall back to expanding the row.
-                                    const isAlert = (a.kind ?? 'routine') === 'alert';
-                                    const openIt  = !isAlert && onOpenRoutine
-                                        ? () => onOpenRoutine(a.routine_cid)
+                                    // The name opens what it names — the routine editor for a
+                                    // routine, the alert editor for an alert — since the
+                                    // time-frame it hangs under is already open in front of
+                                    // the user. Without an opener it falls back to expanding
+                                    // the row.
+                                    const isAlert = itemKind(a) === 'alert';
+                                    const openIt  = onOpenItem
+                                        ? () => onOpenItem(a)
                                         : () => setExpandedKey(row._key);
                                     return (
                                         <div key={a._key ?? `${row._key}-run-${i}`}
@@ -261,7 +264,7 @@ export default function ScheduleDoGrid({
                                             active={active}
                                             onCreateRoutine={onCreateRoutine}
                                             onCreateAlert={onCreateAlert}
-                                            onOpenRoutine={onOpenRoutine}
+                                            onOpenItem={onOpenItem}
                                             newRoutineId={newRoutineId}
                                             newAlertId={newAlertId}
                                             onConsumeNewRoutine={onConsumeNewRoutine}

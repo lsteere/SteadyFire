@@ -47,10 +47,13 @@ export default function RoutineList({
     // list wires this today; callers whose save path doesn't persist `enabled`
     // leave it off so the gesture never half-works.
     holdable = false,
-    // Tapping a linked routine row opens that routine in its editor (optional —
+    // Tapping a linked row opens what it points at in its own editor (optional —
     // the row name becomes tappable only when this is supplied). Receives the
-    // routine_cid. Alerts are not affected.
-    onOpenRoutine,
+    // LINKED ITEM, not an id: this list mixes routines and alerts, and a caller
+    // that is handed the item can route on its kind. It used to take a
+    // routine_cid, which made the alert rows in a watch's Run list inert while
+    // the routine rows beside them opened.
+    onOpenItem,
     // Unique drag scope. Defaults to `label`; pass an explicit key when several
     // RoutineLists share one label (e.g. one "Run" per Do-grid row) so their
     // drag data-attributes don't collide.
@@ -266,7 +269,7 @@ export default function RoutineList({
 
             {linked.map((item, index) => {
                 const missing = brokenMissing(item);
-                const canOpen = itemKind(item) === 'routine' && !!onOpenRoutine;
+                const canOpen = !!onOpenItem;
                 return (
                 <div key={item._key ?? index}
                     ref={el => {
@@ -284,7 +287,7 @@ export default function RoutineList({
                         open={holdable && item.enabled === 0}>
                         <div className="item-header">
                             <span className={`font-md row-inline gap-sm${canOpen ? ' pointer' : ''}`}
-                                onClick={canOpen ? () => onOpenRoutine(itemId(item)) : undefined}>
+                                onClick={canOpen ? () => onOpenItem(item) : undefined}>
                                 {item.execution_order}: {itemKind(item) === 'alert' ? <AlertIcon /> : <ActionIcon />}{rowName(item)}
                             </span>
                             <div className="row-actions">

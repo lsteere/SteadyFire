@@ -33,6 +33,8 @@ import ConnectionNotice          from './components/_connectionNotice.jsx';
 import Toast                     from './components/_toast.jsx';
 import QuickCaptureFab           from './components/_quickCaptureFab.jsx';
 import NavViewport              from './components/_navViewport.jsx';
+// What a run-list link IS — needed here to route a tapped row to its editor.
+import { itemKind, itemId }      from './components/_routineLink.js';
 
 // Route pages are lazy-loaded — each becomes its own chunk fetched on first
 // navigation, keeping the initial bundle small. The Suspense boundary lives in
@@ -1117,6 +1119,19 @@ export default function App() {
         }
     };
 
+    // Open what ONE run-list row points at — a routine or an alert — in its own
+    // editor. One opener for the whole row rather than one per kind: a row is
+    // tappable or it is not, and a routine-only opener is exactly how the alert
+    // rows in a watch's Run list ended up inert while the routine rows beside
+    // them opened. Alerts route through navigateToCid, which already owns the
+    // id → record lookup and the guard against a link that no longer resolves.
+    const openRunItem = (item) => {
+        if (itemKind(item) === 'alert') { navigateToCid(itemId(item)); return; }
+        // hideWatches: the watch/mode that runs this routine is open behind the
+        // editor, so the routine's own "Fired by" list is noise.
+        openRoutineEdit(itemId(item), { hideWatches: true });
+    };
+
     const openServiceBehaviors      = (node_cid, service) => pushPage({ page: 'service_behaviors', node_cid, service });
     const openGroupBehaviors        = (group) => pushPage({ page: 'service_behaviors', group });
     const openSettingsManager       = () => pushPage({ page: 'settings' });
@@ -1314,10 +1329,14 @@ export default function App() {
         onSignOut:      handleSignOut,
     };
 
-    // Shared wiring for RoutineList's "＋ New routine / ＋ New alert…" flow,
-    // spread into every page that hosts an action picker (watch + mode editors).
+    // Shared wiring for a RoutineList — the "＋ New routine / ＋ New alert…"
+    // flow, and the tap that opens an already-linked row — spread into every page
+    // that hosts an action picker (watch + mode editors). Both halves live in one
+    // bundle so a page cannot pick up the picker and forget the opener, which is
+    // how the mode editor's On Select / On Deselect rows stayed inert.
     // `active` and `alerts` are passed per-call-site (they vary by page).
     const actionPickerProps = {
+        onOpenItem:          openRunItem,
         onCreateRoutine:     () => openRoutineEdit(null, { hideWatches: true }),
         onCreateAlert:       () => openAlertEdit(),
         newRoutineId:        lastCreatedRoutineId,
@@ -1611,7 +1630,6 @@ export default function App() {
                         active={active}
                         {...actionPickerProps}
                         onCreateRoutine={() => openRoutineEdit(null, { hideWatches: true, presetTarget: d.controlTarget ?? null })}
-                        onOpenRoutine={(routine_cid) => openRoutineEdit(routine_cid, { hideWatches: true })}
                         onCreateMode={() => openModeEdit()}
                         onOpenMode={openModeEdit}
                         newModeId={lastCreatedModeId}
