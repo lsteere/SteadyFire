@@ -16,8 +16,22 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { playPlan, playCount, loopCount, preempts, outputEndpointId } from '../shared/Audio.js';
+import { playPlan, playCount, playLevel, loopCount, preempts, outputEndpointId } from '../shared/Audio.js';
 import { LEVEL } from '../shared/Severity.js';
+
+test('an unstated urgency is SERIOUS — never silent-by-default, never preempting', () => {
+    // Every annunciator reads the same params object, so they have to agree on
+    // what an absent urgency meant. Falling to NOMINAL would make an unlabelled
+    // alert the quietest thing in the house; reaching EMERGENCY would let it cut
+    // off a sound already playing (see preempts).
+    assert.equal(playLevel(undefined), LEVEL.SERIOUS);
+    assert.equal(playLevel(null),      LEVEL.SERIOUS);
+    assert.equal(playLevel('loud'),    LEVEL.SERIOUS);
+    assert.equal(playLevel(LEVEL.NOMINAL), LEVEL.NOMINAL);   // 0 is a choice, not an absence
+    assert.equal(playLevel('3'),       LEVEL.EMERGENCY);     // a picklist sends strings
+    assert.equal(playLevel(99),        LEVEL.EMERGENCY);     // clamped, not wrapped
+    assert.equal(playLevel(-5),        LEVEL.NOMINAL);
+});
 
 test('duration belongs to loopable sounds, and is ignored by the rest', () => {
     assert.deepEqual(

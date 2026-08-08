@@ -66,6 +66,34 @@ export function playCount(repeat) {
 }
 
 /**
+ * Normalize a Play command's Urgency argument to a LEVEL.
+ *
+ * ⚠ EVERY ANNUNCIATOR MUST READ AN URGENCY THE SAME WAY. A group action sends
+ * one params object to every member, so the Pi speaker choosing a file and the
+ * SpeakerHub choosing a tone have to agree on what the number meant — two
+ * private clamps that drift by one rung would sound two different alarms for
+ * one request.
+ *
+ * ★ ABSENT MEANS SERIOUS, not nothing and not emergency. A play request with no
+ * urgency is still a decision to make a noise, so it cannot fall to the bottom
+ * of the ladder and become the quietest thing in the house; and it must not
+ * reach EMERGENCY either, because that rung is what preempts a sound already
+ * playing (see preempts). The rung below is the one that is honest about an
+ * unstated intent.
+ */
+export function playLevel(urgency) {
+    // ⚠ ABSENT IS NOT ZERO, though JavaScript will happily say it is:
+    // Number(null) and Number('') are both 0, which is NOMINAL — the quietest
+    // rung. A routine param stored as JSON null, or an untouched picklist
+    // sending '', would land there and make the softest sound in the house out
+    // of a request whose urgency was never stated. Only a real 0 means Nominal.
+    if (urgency == null || urgency === '') return LEVEL.SERIOUS;
+    const n = Number(urgency);
+    if (!Number.isFinite(n)) return LEVEL.SERIOUS;
+    return Math.max(LEVEL.NOMINAL, Math.min(LEVEL.EMERGENCY, Math.round(n)));
+}
+
+/**
  * How many whole clips fill a duration.
  *
  * ⚠ A LOOP MUST BE BOUNDED BY A COUNT, NOT BY A CLOCK ALONE. Writing clips

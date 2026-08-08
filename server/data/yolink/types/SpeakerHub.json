@@ -1,0 +1,25 @@
+{
+  "endpoints": [
+    {
+      "endpoint_id": 1,
+      "endpoint_type_id": 61009,
+      "features": { "6": ["ANN"] },
+      "attributes": [
+        {
+          "cluster_id": 6,
+          "attribute_id": 0,
+          "source_field": "state",
+          "transform": "bool_token",
+          "transform_arg": { "default": false },
+          "inferred": true
+        }
+      ]
+    }
+  ],
+  "commands": {
+    "6": {
+      "On":   { "method": "playAudio", "param_builder": "speaker_audio" },
+      "Play": { "method": "playAudio", "param_builder": "speaker_audio" }
+    }
+  }
+}

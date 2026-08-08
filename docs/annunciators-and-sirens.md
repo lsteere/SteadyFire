@@ -52,6 +52,12 @@ Read from the live DB, the source, or YoLink's published API — not assumed.
 | `yolink` is already an *alerting* HealthMonitor subsystem | `HealthMonitor.js:87` |
 | `ADAPTER_DISCONNECTED` is broadcast to clients; **nothing on the server subscribes** | grep over `server/` |
 | Private endpoint type ids in use: 61006 GarageDoor, 61007 Valve. 61008 is free | live `endpoint_type_dict` |
+| Matter's **Speaker** device type (0x0022) requires Identify, On/Off, **LevelControl**, Descriptor — no media cluster | live `endpoint_type_cluster_dict`, added 2026-08-08 |
+| **MediaPlayback** (0x0506) is a content transport — StartTime, Duration, SampledPosition, PlaybackSpeed, audio/text tracks — and ships on BasicVideoPlayer beside Channel/MediaInput/KeypadInput. `Pause` is mandatory | same |
+| Matter defines no siren or annunciator device type; SmokeCOAlarm / RefrigeratorAlarm / DishwasherAlarm are alarm **states** a sensor expresses, not outputs | same |
+| Every command lister filters on exactly one thing — `required_feature` against the cluster's live FeatureMap | `Endpoint.js:178`, `Node.js:295`, `Group.js:38`, `Routine.js:241,349`, `DeviceService.js:643` |
+| `cluster_bit_dict` held **Matter rows only**; `active_features` is derived from attribute 65532 | live DB, `SyncService.js:1378` |
+| IPCamera documents `volume [0-5]`, LockV2 `soundLevel [0-3]`; `SpeakerHub.playAudio` volume has **no documented range** | cached API docs |
 
 ---
 
@@ -192,12 +198,51 @@ rest, so an operator editing config.json — a file that never mentions cids —
 would silently re-aim every routine at a different speaker. See
 `outputEndpointId` in `shared/Audio.js` and its golden-value test.
 
-**Phase 4 — SpeakerHub.** The second implementation, and the test of whether the
-cluster is honest rather than a wrapper around `aplay`. Needs one new
-`_PARAM_BUILDERS` entry in `YoLink.js` (Play's params are computed from several
-args). Two things to get right: canonical `Repeat: 1` maps to YoLink `repeat: 0`,
-and the SpeakerHub never reports whether it is sounding, so its OnOff is inferred
-from what we last told it to do.
+**Phase 4 — SpeakerHub. BUILT** (`types/SpeakerHub.json` + migration 2013 +
+`_PARAM_BUILDERS.speaker_audio`). The second implementation, and the test of
+whether the cluster is honest rather than a wrapper around `aplay`. It passed:
+same cluster, same command, same urgency ladder, a different box making the noise.
+
+Four things the plan did not anticipate:
+
+**Matter was asked about the cluster, and agreed.** Its Speaker device type
+(0x0022) is Identify + On/Off + **LevelControl** + Descriptor. MediaPlayback is a
+content transport for video players — a playhead, a speed, track lists, and a
+mandatory `Pause` — and an annunciator has none of that. So cluster 6 stands, and
+the one thing Matter puts elsewhere is **volume**, which is why it is not a Play
+argument here (below).
+
+**A command is keyed by protocol and cluster, not by service type.** Adding Play
+to YoLink's cluster 6 offered it on the Siren, Outlet, Dimmer, valve and garage
+door as well. The gate is `required_feature` — the one filter every lister
+already applies — so migration 2013 splits cluster 6 into `SW` (a switch: On, Off,
+Toggle all mean something) and `ANN` (an annunciator: it can be told to make a
+noise). **`SW` is the default, declared nowhere**: `YoLink.ONOFF_FEATURES_DEFAULT`
+gives it to every cluster-6 endpoint, so the five existing definitions are
+untouched and a forgotten line leaves a valve *with* its Off button rather than
+silently taking it away. The adapter synthesizes the FeatureMap from the
+definition's `features`, exactly as it synthesizes the rest of the tree.
+
+**Not declaring `SW` is how the hub says it cannot be stopped.** YoLink documents
+no stop, so `Off` and `Toggle` simply do not appear on a SpeakerHub — §5.3 stays
+open, and until it closes there is no dead button.
+
+**No Volume argument.** `playAudio` takes one with no documented range, and
+YoLink's other scales run 0-3 and 0-5, so a percent could ask for 50 and get
+maximum. Omitting it uses the hub's own global volume — the documented default,
+and the only reading that cannot surprise a sleeping house. Volume arrives in
+Phase 7 as LevelControl, where Matter puts it, with MinLevel/MaxLevel to state
+the real scale.
+
+Two things the plan did call, and both held: canonical `Repeat: 1` maps to YoLink
+`repeat: 0` (their field counts *repeats*; ours counts *plays*, so the adapter
+subtracts one at its own edge and `test/YoLink.test.js` pins it), and the hub
+never reports whether it is sounding — so its OnOff is inferred from what we last
+told it to do, `true` when the send is acked and `false` after
+plays × `SPEAKER_TONE_MS`. That estimate is deliberately generous and can never
+stick ON. Attributes marked `inferred` in a definition are skipped by
+`_emitState` and `readEndpointState`, so a device report carrying no such field
+cannot cancel a play we are still counting down.
 
 **Phase 5 — UI.** Minimal card: sounding / silent, with Stop while it sounds. No
 routine editor changes. New strings in `en.json` only.
@@ -241,9 +286,27 @@ is a no-op), then `setAttributes`, `setSettings`, `setDeviceAttributes`,
 show only four tones plus TTS. Same probe approach. Not designed around until
 observed.
 
-**5.3 Does the SpeakerHub have a stop?** `setOption mute:true` is the candidate.
-If nothing works, `Stop` is simply not declared for that endpoint type — a button
-that silently does nothing is worse than an absent one.
+**5.3 Does the SpeakerHub have a stop?** Resolved for now the conservative way:
+the hub declares only `ANN`, so `Off` and `Toggle` are not offered on it at all —
+a button that silently does nothing is worse than an absent one. Reopening it is
+one word in `SpeakerHub.json` (`"features": ["ANN", "SW"]`) plus an `Off` entry,
+the moment a probe finds a real stop. The probe set, in order, all silent:
+
+1. `playAudio` with `repeat: 0` and no `tone`/`message` — if a play request
+   replaces the one in progress, this stops it and makes no noise of its own.
+2. Guessed method names (`SpeakerHub.stopAudio`, `.stop`, `.setState`). An
+   unknown method returns an error code and does nothing, so guessing costs
+   nothing — YoLink already carries nine ad-hoc setter names across its types.
+3. `setOption {mute:true}`. ⚠ Not a stop but a **persistent setting** — if it is
+   used, the unmute must not depend on this process still being alive, or a
+   restart mid-alarm leaves the hub permanently silent. That is a worse failure
+   than not stopping, so this candidate ranks last despite being the documented one.
+
+**5.6 What scale is the SpeakerHub's volume?** `playAudio` and `setOption` both
+take an Integer with no stated range. `getState` reports `options.volume`, so the
+first sync after this ships will show a real value from a device the user has set
+by hand — the cheapest constraint available, and silent. Needed before volume
+becomes LevelControl in Phase 7.
 
 **5.4 Is the Siren a valid D2D target?** Device-to-device linking is the only
 thing that fires a YoLink siren during a cloud outage. It is configured in the

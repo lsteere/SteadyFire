@@ -45,6 +45,8 @@ import path                from 'node:path';
 import { fileURLToPath }   from 'node:url';
 import { ProtocolAdapter } from './ProtocolAdapter.js';
 import { EVENTS }          from '../../../shared/Shared.js';
+import { playCount, playLevel } from '../../../shared/Audio.js';
+import { LEVEL }           from '../../../shared/Severity.js';
 import { log }             from '../../../shared/Utils.js';
 import { buildId, parseId } from '../../../shared/cid.js';
 import { Fabric }          from '../domain/Fabric.js';
@@ -77,6 +79,18 @@ function _num(v) {
     return Number.isNaN(n) ? null : n;
 }
 
+// The SpeakerHub's four built-in tones, by the urgency rung each answers. The
+// hub has no other sounds, so this IS its sound library — the counterpart of
+// the Pi's sound_library rows, chosen the same way (by urgency, never by name)
+// so one group action can sound both. LEVEL is the product's own ladder; the
+// tone names are YoLink's, and they line up almost exactly.
+const _SPEAKER_TONES = {
+    [LEVEL.NOMINAL]:   'Tip',
+    [LEVEL.NOTICE]:    'Warn',
+    [LEVEL.SERIOUS]:   'Alert',
+    [LEVEL.EMERGENCY]: 'Emergency',
+};
+
 export class YoLink extends ProtocolAdapter {
     static TOKEN_REFRESH_MARGIN_MS = 60_000;   // refresh this long before expiry
     static REQUEST_TIMEOUT_MS      = 15_000;
@@ -103,6 +117,28 @@ export class YoLink extends ProtocolAdapter {
     // re-sync finishes and clears its offline status — without this, each one
     // would queue another sync (see _restoreIfOffline).
     static RESTORE_DEBOUNCE_MS     = 30_000;
+
+    // ── Annunciators (SpeakerHub) ───────────────────────────────────────────
+    // The cluster that carries "is this making a noise", and the features that
+    // split it into its two honest kinds (migration 2013). SW is the DEFAULT for
+    // every cluster-6 endpoint so the five switch definitions need no line and
+    // none of them can lose its Off button to a forgotten one; an annunciator
+    // overrides it by naming its own features.
+    static ONOFF_CLUSTER_ID        = 6;
+    static ONOFF_ATTRIBUTE_ID      = 0;
+    static FEATURE_MAP_ATTRIBUTE_ID = 65532;
+    static ONOFF_FEATURES_DEFAULT  = ['SW'];
+    static ANNUNCIATOR_FEATURE     = 'ANN';
+    // playAudio's documented ceiling ("Integer(0~10)").
+    static SPEAKER_MAX_REPEAT      = 10;
+    // ⚠ AN ESTIMATE, NOT A MEASUREMENT. A SpeakerHub cannot report whether it is
+    // sounding and has no documented stop, so how long it sounds is inferred
+    // from what we told it to do: plays x this. YoLink documents no tone length,
+    // so this is a deliberate over-estimate — the state reading "sounding" a
+    // moment too long is a small lie, while one that clears early says the house
+    // is quiet while it is still shrieking. Replace it the moment the hub's own
+    // MQTT reports show what it actually does when it plays.
+    static SPEAKER_TONE_MS         = 5_000;
 
     // ── Value transforms ────────────────────────────────────────────────────
     // Device-type synthesis is DECLARATIVE (server/data/yolink/types/<Type>.json,
@@ -151,6 +187,37 @@ export class YoLink extends ProtocolAdapter {
             const pct = Math.max(0, Math.min(100, Math.round((n / 254) * 100)));
             return pct <= 0 ? { state: 'close' } : { state: 'open', brightness: pct };
         },
+
+        // Play/On on a SpeakerHub -> SpeakerHub.playAudio.
+        //
+        // ⚠ YOLINK'S `repeat` COUNTS REPEATS, OURS COUNTS PLAYS. Their doc is
+        // explicit: "0 or null means not repeat", so repeat 0 sounds the tone
+        // ONCE and repeat 2 sounds it three times. The canonical argument is a
+        // number of plays (shared/Audio.js playCount, minimum 1), so the
+        // conversion is plays - 1 and it happens HERE, at the adapter's own
+        // edge, exactly where shared/Audio.js says a device dialect belongs.
+        // Get it backwards and every sound in the house plays one extra time,
+        // quietly, forever.
+        //
+        // On carries no arguments, so it lands here with a null value and comes
+        // out as one Alert tone — Play with everything defaulted, the same
+        // reading the Local adapter gives On.
+        //
+        // No volume: its scale is undocumented, so the params omit it and the
+        // hub uses its own global volume (see migration 2013).
+        speaker_audio: (value) => {
+            const Args_   = (value && typeof value === 'object') ? value : {};
+            const level   = playLevel(Args_.Urgency ?? Args_.urgency);
+            const message = Args_.Message ?? Args_.message;
+            const repeat  = playCount(Args_.Repeat ?? Args_.repeat) - 1;
+
+            const params = {
+                tone:   _SPEAKER_TONES[level] ?? _SPEAKER_TONES[LEVEL.SERIOUS],
+                repeat: Math.max(0, Math.min(YoLink.SPEAKER_MAX_REPEAT, repeat)),
+            };
+            if (message) params.message = String(message);
+            return params;
+        },
     };
 
     constructor(app, config = {}) {
@@ -190,6 +257,10 @@ export class YoLink extends ProtocolAdapter {
         // deviceId -> { target, running, lastSentAt, busy } — per-device brightness
         // send queue (coalesce to latest + throttle, see _enqueueLevel).
         this._levelSenders = new Map();
+        // `${deviceId}.${endpoint_id}` -> Timeout that will report the sound as
+        // finished. A SpeakerHub never tells us it stopped, so the adapter has
+        // to (see _markSounding).
+        this._soundingTimers = new Map();
         // node_id -> last-known RSSI (dBm). YoLink delivers signal ONLY on async
         // MQTT reports (loraInfo) and can't re-read it via getState, so after a
         // reboot the signal would be blank until a device next reports. Persisted
@@ -263,6 +334,10 @@ export class YoLink extends ProtocolAdapter {
         this._disconnecting = 1;
         this._cancelReconnect();
         if (this._refreshTimer) { clearTimeout(this._refreshTimer); this._refreshTimer = null; }
+        // A pending "it stopped" would fire into a torn-down adapter, and the
+        // sound it was counting outlives us anyway.
+        for (const Timer_ of this._soundingTimers.values()) clearTimeout(Timer_);
+        this._soundingTimers.clear();
         if (this._mqtt) {
             await new Promise(resolve => this._mqtt.end(false, {}, resolve));
             this._mqtt = null;
@@ -510,6 +585,7 @@ export class YoLink extends ProtocolAdapter {
                 return {
                     endpoint_id:      Ep_.endpoint_id,
                     endpoint_type_id: Ep_.endpoint_type_id,
+                    features:         this._featureMaps(type, Ep_),
                     attrs: (Ep_.attributes ?? []).map(A_ => {
                         if (!Dict.ATTRIBUTE_DICT?.[this.protocol]?.[A_.cluster_id]?.[A_.attribute_id]) {
                             warn(`${type}.${Ep_.endpoint_id}: unknown attribute ${A_.cluster_id}.${A_.attribute_id}`);
@@ -523,6 +599,7 @@ export class YoLink extends ProtocolAdapter {
                             attribute_id:  A_.attribute_id,
                             transform:     A_.transform,
                             transform_arg: A_.transform_arg ?? null,
+                            inferred:      !!A_.inferred,
                         };
                     }),
                 };
@@ -550,6 +627,64 @@ export class YoLink extends ProtocolAdapter {
 
         this._MODEL = MODEL;
         log(this.app, 'INFO', 'YoLink.catalog', `Loaded device definitions for ${MODEL.size} type(s)`);
+    }
+
+    /**
+     * The FeatureMap value each of an endpoint's clusters should report.
+     *
+     * YoLink devices have no FeatureMap on the wire — they have no clusters at
+     * all — so the adapter synthesizes one from the definition's `features`, the
+     * same way it synthesizes every other part of the tree. That is what lets
+     * required_feature do its job: it is the ONE filter every command lister
+     * applies, so a command that only some services can answer needs nothing new
+     * (see migration 2013).
+     *
+     * ★ A CLUSTER-6 ENDPOINT IS A SWITCH UNLESS IT SAYS OTHERWISE. The default
+     * keeps the five existing definitions untouched and makes the failure mode
+     * safe: forgetting a line leaves a valve with its Off button, rather than
+     * silently taking it away.
+     *
+     * Bit positions come from cluster_bit_dict, never from a number in the
+     * definition — one place says which bit ANN is.
+     *
+     * @returns {Map<number, number>} cluster_id -> FeatureMap bitmask
+     */
+    _featureMaps(type, Ep_) {
+        const Declared_ = Ep_.features ?? {};
+        const Maps_     = new Map();
+        const clusters  = new Set([
+            ...Object.keys(Declared_).map(Number),
+            YoLink.ONOFF_CLUSTER_ID,
+        ]);
+
+        for (const cluster_id of clusters) {
+            const codes = Declared_[cluster_id] ?? Declared_[String(cluster_id)]
+                ?? (cluster_id === YoLink.ONOFF_CLUSTER_ID ? YoLink.ONOFF_FEATURES_DEFAULT : null);
+            if (!codes) continue;
+
+            const Bits_ = this.app.Dictionaries?.CLUSTER_BIT_DICT?.[`${this.protocol}_${cluster_id}`] ?? [];
+            let mask = 0;
+            for (const code of codes) {
+                const Bit_ = Bits_.find(b => b.code === code);
+                if (!Bit_) {
+                    log(this.app, 'WARN', 'YoLink.catalog',
+                        `${type}.${Ep_.endpoint_id}: unknown feature '${code}' on cluster ${cluster_id}`);
+                    continue;
+                }
+                mask |= (1 << Bit_.bit_position);
+            }
+            Maps_.set(cluster_id, mask);
+        }
+        return Maps_;
+    }
+
+    /** Does this device type's endpoint answer Play — i.e. is it an annunciator? */
+    _isAnnunciator(type, endpoint_id) {
+        const ep = this._MODEL.get(type)?.endpoints.find(e => e.endpoint_id === endpoint_id);
+        const Bits_ = this.app.Dictionaries?.CLUSTER_BIT_DICT?.[`${this.protocol}_${YoLink.ONOFF_CLUSTER_ID}`] ?? [];
+        const Bit_  = Bits_.find(b => b.code === YoLink.ANNUNCIATOR_FEATURE);
+        if (!ep || !Bit_) return false;
+        return ((ep.features?.get(YoLink.ONOFF_CLUSTER_ID) ?? 0) & (1 << Bit_.bit_position)) !== 0;
     }
 
     /**
@@ -587,14 +722,31 @@ export class YoLink extends ProtocolAdapter {
     _extract(type, endpoint_id, blob) {
         const ep = this._MODEL.get(type)?.endpoints.find(e => e.endpoint_id === endpoint_id);
         if (!ep) return [];
-        return ep.attrs.map(a => {
+
+        const Tuples_ = ep.attrs.map(a => {
             const fn  = YoLink._TRANSFORMS[a.transform];
             const raw = this._resolveField(blob, a.source_field);
             return {
                 cluster_id: a.cluster_id, attribute_id: a.attribute_id,
                 value: fn ? fn(raw, a.transform_arg, blob) : null,
+                inferred: a.inferred,
             };
         });
+
+        // The synthesized FeatureMap rides along as an ordinary attribute,
+        // because that is where SyncService reads it from (65532 -> bit rows ->
+        // Cluster.active_features). Marked inferred: it comes from the
+        // definition, so no device report can ever contradict it.
+        for (const [cluster_id, mask] of ep.features ?? []) {
+            if (!Tuples_.some(t => t.cluster_id === cluster_id)) continue;   // cluster not on this endpoint
+            Tuples_.push({
+                cluster_id,
+                attribute_id: YoLink.FEATURE_MAP_ATTRIBUTE_ID,
+                value:        mask,
+                inferred:     true,
+            });
+        }
+        return Tuples_;
     }
 
     /**
@@ -615,6 +767,12 @@ export class YoLink extends ProtocolAdapter {
         for (const ep of model.endpoints) {
             for (const attr of this._extract(Device.type, ep.endpoint_id, data)) {
                 if (attr.value == null) continue;   // unknown value — nothing to report
+                // An inferred attribute is ours to know, not the device's to
+                // report. A SpeakerHub sends no "sounding" field, so extracting
+                // one from its report would yield the declared default (false)
+                // and silently cancel a play we are still counting down — the
+                // card would say the house is quiet mid-alarm.
+                if (attr.inferred) continue;
                 const key = `${deviceId}.${ep.endpoint_id}.${attr.cluster_id}.${attr.attribute_id}`;
                 // Suppress unchanged attributes — YoLink resends full state on
                 // every report, so only true deltas become events (matches Matter).
@@ -779,7 +937,10 @@ export class YoLink extends ProtocolAdapter {
         // "cluster/attr" so we can answer each requested mapping.
         const values = new Map();
         for (const a of this._backfillRssi(node_id, this._extract(Device.type, endpoint_id, raw))) {
-            if (a.value != null) values.set(`${a.cluster_id}/${a.attribute_id}`, a.value);
+            // Inferred attributes are omitted rather than answered: a re-read
+            // asks the DEVICE what is true, and on this one the answer would be
+            // the declared default dressed up as a fresh reading.
+            if (a.value != null && !a.inferred) values.set(`${a.cluster_id}/${a.attribute_id}`, a.value);
         }
 
         const state = {};
@@ -791,7 +952,7 @@ export class YoLink extends ProtocolAdapter {
     }
 
     async sendClusterCommand(cluster_cid, command_name, value = null) {
-        const { node_id, cluster_id } = parseId(cluster_cid);   // node_id is the deviceId string
+        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);   // node_id is the deviceId string
         const Device = this._DEVICES.get(node_id);
         if (!Device) throw new Error(`YoLink: unknown device ${node_id}`);
 
@@ -813,7 +974,61 @@ export class YoLink extends ProtocolAdapter {
             this._enqueueLevel(Device, command);
             return {};
         }
-        return this._sendCommand(Device, command);
+
+        const result = await this._sendCommand(Device, command);
+
+        // An annunciator's OnOff is inferred from what we just told it to do —
+        // started here, ended by a timer, because the device reports neither.
+        // Only after the send resolves: a command that failed made no noise, and
+        // a service that claims to be sounding when nothing is would be the one
+        // lie this whole design exists to avoid.
+        if (cluster_id === YoLink.ONOFF_CLUSTER_ID
+            && (command_name === 'On' || command_name === 'Play')
+            && this._isAnnunciator(Device.type, endpoint_id)) {
+            this._markSounding(Device.deviceId, endpoint_id, value);
+        }
+        return result;
+    }
+
+    /**
+     * Report an annunciator as sounding, and schedule the report that it stopped.
+     *
+     * ⚠ THE END IS AN ESTIMATE — the device cannot be asked and cannot be told
+     * to stop (YoLink documents no stop for a SpeakerHub). The window is the
+     * plays we asked for times SPEAKER_TONE_MS, deliberately generous, and a new
+     * play REPLACES the pending timer rather than stacking with it — otherwise
+     * an earlier, shorter sound would report the later one as finished.
+     *
+     * The one property that must hold: this can never stick ON. Every path that
+     * sets it also arms the timer that clears it.
+     */
+    _markSounding(deviceId, endpoint_id, value) {
+        const key   = `${deviceId}.${endpoint_id}`;
+        const Args_ = (value && typeof value === 'object') ? value : {};
+        const plays = playCount(Args_.Repeat ?? Args_.repeat);
+
+        clearTimeout(this._soundingTimers.get(key));
+        this._emitSounding(deviceId, endpoint_id, true);
+
+        const Timer_ = setTimeout(() => {
+            this._soundingTimers.delete(key);
+            this._emitSounding(deviceId, endpoint_id, false);
+        }, plays * YoLink.SPEAKER_TONE_MS);
+        Timer_.unref?.();                       // never hold the process open for a chime
+        this._soundingTimers.set(key, Timer_);
+    }
+
+    /** Report whether an annunciator is making a noise. */
+    _emitSounding(deviceId, endpoint_id, sounding) {
+        const key = `${deviceId}.${endpoint_id}.${YoLink.ONOFF_CLUSTER_ID}.${YoLink.ONOFF_ATTRIBUTE_ID}`;
+        if (this._LAST_VALUES.get(key) === sounding) return;
+        this._LAST_VALUES.set(key, sounding);
+
+        this.dispatchEvent({
+            event:     'attribute_updated',
+            event_cid: buildId(this.Fabric.fabric_cid, deviceId, endpoint_id,
+                               YoLink.ONOFF_CLUSTER_ID, YoLink.ONOFF_ATTRIBUTE_ID, sounding),
+        });
     }
 
     /** Send one command with bounded retry on transient failures (busy / cannot

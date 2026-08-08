@@ -38,8 +38,7 @@
 import { ProtocolAdapter } from './ProtocolAdapter.js';
 import { log }             from '../../../shared/Utils.js';
 import { buildId, parseId } from '../../../shared/cid.js';
-import { LEVEL }           from '../../../shared/Severity.js';
-import { outputEndpointId } from '../../../shared/Audio.js';
+import { outputEndpointId, playLevel } from '../../../shared/Audio.js';
 import { Fabric }          from '../domain/Fabric.js';
 
 export class Local extends ProtocolAdapter {
@@ -279,7 +278,7 @@ export class Local extends ProtocolAdapter {
      * — here, the loudest active library sound at or below the asked-for level.
      */
     async _buildJob(Output_, Args_) {
-        const level  = this._level(Args_.Urgency ?? Args_.urgency);
+        const level  = playLevel(Args_.Urgency ?? Args_.urgency);
         const Sound_ = this._soundForLevel(level);
         const volume = Args_.Volume ?? Args_.volume ?? this.app.config?.default_volume ?? 80;
 
@@ -300,13 +299,6 @@ export class Local extends ProtocolAdapter {
             // through so a later change can speak it without re-deriving intent.
             message:          (Args_.Message ?? Args_.message) || null,
         };
-    }
-
-    /** Coerce an urgency argument to a LEVEL, defaulting to the middle of the ladder. */
-    _level(urgency) {
-        const n = Number(urgency);
-        if (!Number.isFinite(n)) return LEVEL.SERIOUS;
-        return Math.max(LEVEL.NOMINAL, Math.min(LEVEL.EMERGENCY, Math.round(n)));
     }
 
     /**
