@@ -700,6 +700,13 @@ export class Device {
             endpoint_type_name:     ep.endpoint_type_name,
             endpoint_type_category: ep.endpoint_type_category,
             name:                   s.name ?? null,
+            // The protocol's own name for this service, when it has one — read
+            // live from the adapter, stored nowhere. `name` above is the user's
+            // and stays NULL until they type one; this is a name they already
+            // gave the same hardware elsewhere (the Pi's audio device card), and
+            // the display shows it in parentheses so two identical services are
+            // told apart by something meaningful instead of an ordinal.
+            provided_name:          this.App[ep.protocol]?.getServiceName?.(ep.endpoint_cid) ?? null,
             icon_name:              dict_type_name,  // canonical type key for CONTROL_REGISTRY/icon lookup
             primary_attrs:          this.buildPrimaryAttrs(ep, allClusters, attrDict),
             has_watch_attrs,

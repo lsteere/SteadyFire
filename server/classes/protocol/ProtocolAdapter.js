@@ -473,6 +473,31 @@ export class ProtocolAdapter {
     }
 
     /**
+     * The name this PROTOCOL has for a service, when the protocol is where the
+     * name actually comes from. Default: none.
+     *
+     * ⚠ THIS IS NOT THE SERVICE'S NAME. `device_service.name` is user data and
+     * stays NULL until a human types one — the server never auto-names a
+     * service, because identity is type + location and a synthesized name would
+     * be indistinguishable from a chosen one forever after. This is the other
+     * thing: a name the user already gave the same hardware SOMEWHERE ELSE, and
+     * which the display can borrow to tell two otherwise identical services
+     * apart. It is read fresh on every payload, never stored, so editing it at
+     * its source is the only way it changes and nothing can go stale.
+     *
+     * The Local adapter is the reason it exists: two speakers on one machine are
+     * both an Annunciator with no location, so the only thing distinguishing
+     * "Annunciator 1" from "Annunciator 2" was an ordinal derived from a hash —
+     * arbitrary, and the user has already named both on the audio device card.
+     *
+     * @param {string} endpoint_cid
+     * @returns {string|null} display-only name, or null when the protocol has none
+     */
+    getServiceName(endpoint_cid) {
+        return null;
+    }
+
+    /**
      * Return { min_attr_id, max_attr_id } for writable attributes whose valid
      * range is defined by live sibling attributes rather than the static dict.
      * Returns null if no live limits apply for this cluster/attribute.

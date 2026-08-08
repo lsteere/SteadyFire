@@ -615,13 +615,25 @@ export function serviceTimestampLabel(primaryAttr, firstSeen, settings, t) {
  * The service's own name is an optional override; otherwise the endpoint type,
  * formatted for humans ("OnOffLight" → "On Off Light").
  *
+ * ★ A PROTOCOL-PROVIDED NAME RIDES IN PARENTHESES after the type, never instead
+ * of it: "Annunciator (Kitchen Speaker)". It is a name the user already gave the
+ * same hardware somewhere else (the Pi's audio device card), so it distinguishes
+ * two otherwise identical services by something they chose — where resolveLabel
+ * would otherwise fall through to an ordinal derived from a cid hash. Two
+ * speakers on one machine share a type and have no location, which is exactly
+ * the case that produced "Annunciator 1" and "Annunciator 2".
+ *
+ * The user's own name still wins outright: once they name the service, that IS
+ * the service, and appending the borrowed name would only argue with them.
+ *
  * @param {object} svc - service object (from DEVICE_GET_ALL services array)
  * @returns {string}
  */
 export function serviceLabel(svc) {
-    return svc?.name
-        || (svc?.endpoint_type_name && formatPascalCase(svc.endpoint_type_name))
-        || 'Service';
+    if (svc?.name) return svc.name;
+
+    const type = (svc?.endpoint_type_name && formatPascalCase(svc.endpoint_type_name)) || 'Service';
+    return svc?.provided_name ? `${type} (${svc.provided_name})` : type;
 }
 
 /**

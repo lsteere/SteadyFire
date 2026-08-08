@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, removeBlockReason } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, removeBlockReason } from '../client/src/utils/helpers.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -91,6 +91,37 @@ test('a vendor with no product name is not an identity', () => {
     assert.equal(deviceLabel({ vendor_name: 'YoLink', services: [
         { endpoint_type_name: 'WaterLeakDetector' }, { endpoint_type_name: 'TemperatureSensor' },
     ] }), 'Multi-Service');
+});
+
+test('a protocol-provided name distinguishes twins, in parentheses', () => {
+    // Two speakers on one machine are both an Annunciator with no location, so
+    // resolveLabel had nothing to separate them but an ordinal derived from a
+    // cid hash — "Annunciator 1" / "Annunciator 2", where 1 and 2 mean nothing
+    // to whoever plugged them in. The user already named both on the audio
+    // device card, so the label borrows that.
+    assert.equal(
+        serviceLabel({ endpoint_type_name: 'Annunciator', provided_name: 'Kitchen Speaker' }),
+        'Annunciator (Kitchen Speaker)',
+    );
+    // Distinct base labels are what keeps the ordinal away — the two must not
+    // collapse back to one string.
+    assert.notEqual(
+        serviceLabel({ endpoint_type_name: 'Annunciator', provided_name: 'USB' }),
+        serviceLabel({ endpoint_type_name: 'Annunciator', provided_name: 'HDMI' }),
+    );
+    // The type alone is still the label when no protocol offers a name — every
+    // service that is not an audio output takes this path.
+    assert.equal(serviceLabel({ endpoint_type_name: 'ContactSensor' }), 'Contact Sensor');
+    assert.equal(serviceLabel({ endpoint_type_name: 'Annunciator', provided_name: null }), 'Annunciator');
+});
+
+test('a name the user typed replaces the borrowed one rather than joining it', () => {
+    // Once they name the service, that IS the service. Appending the config name
+    // would argue with the name they just chose, in their own UI.
+    assert.equal(
+        serviceLabel({ endpoint_type_name: 'Annunciator', provided_name: 'USB', name: 'Loud One' }),
+        'Loud One',
+    );
 });
 
 test('a container keeps its own name, whatever its members are', () => {

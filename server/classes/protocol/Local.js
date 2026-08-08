@@ -200,6 +200,21 @@ export class Local extends ProtocolAdapter {
     // RUNTIME INTERFACE
     // ========================================================================
 
+    /**
+     * The name the user typed for this speaker on the audio device card.
+     *
+     * Two outputs on one machine are both an Annunciator in the same (absent)
+     * location, so without this they differ only by an ordinal the label
+     * resolver derives from their cids — "Annunciator 1" and "Annunciator 2",
+     * where 1 and 2 come from a hash and mean nothing to the person who plugged
+     * the speakers in. They already named both in config; this is that name,
+     * read live, never copied into device_service.name (which is theirs to set).
+     */
+    getServiceName(endpoint_cid) {
+        const { node_id, endpoint_id } = parseId(endpoint_cid);
+        return this._output(node_id, endpoint_id)?.name ?? null;
+    }
+
     async readEndpointState(node_id, endpoint_id, Attribute_Mappings) {
         const Output_ = this._output(node_id, endpoint_id);
         if (!Output_) return {};
