@@ -93,6 +93,39 @@ export function loopCount(duration_ms, clip_ms) {
 }
 
 /**
+ * The endpoint_id an audio output gets on the Host node.
+ *
+ * ⚠ THIS FUNCTION IS FROZEN. Its output is baked into every endpoint_cid the
+ * Host adapter produces, and those cids are stored — a watch source, a routine
+ * action, a group member, a service setting. Changing the arithmetic silently
+ * re-points all of them at a speaker that may not be the one the user chose,
+ * with nothing to detect it: every cid still parses, still resolves, and now
+ * means something else. The golden values in Audio.test.js exist to make an
+ * edit here fail loudly.
+ *
+ * ★ WHY A HASH RATHER THAN THE POSITION IN THE CONFIG. endpoint_id has to be a
+ * number (parseId parses it), and config.audio_devices is an ordered list a
+ * human edits. Numbering by position means deleting the first entry renumbers
+ * the second, so every routine aimed at "the USB speaker" would start sounding
+ * the HDMI monitor — an operator edit, in a file with no mention of cids,
+ * re-aiming a siren. Deriving from the output's own id makes reordering,
+ * inserting and deleting other entries all harmless.
+ *
+ * FNV-1a over the id, into 1000-9999. A collision would put two outputs on one
+ * endpoint; at a handful of devices in 9000 slots that is vanishingly unlikely,
+ * and the adapter checks for it at load rather than trusting the odds.
+ */
+export function outputEndpointId(output_id) {
+    const s = String(output_id ?? '');
+    let h = 0x811c9dc5;                       // FNV offset basis
+    for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h  = Math.imul(h, 0x01000193) >>> 0;  // FNV prime, kept unsigned 32-bit
+    }
+    return 1000 + (h % 9000);
+}
+
+/**
  * May an arriving sound cut off the one already playing on this output?
  *
  * ⚠ ONLY AN EMERGENCY PREEMPTS, AND NEVER ANOTHER EMERGENCY. Two emergencies

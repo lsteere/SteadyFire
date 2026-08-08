@@ -88,7 +88,13 @@ export class AudioPlayer {
         }
 
         Output_.queue.push(Queued_);
-        if (!Output_.Playing_) this._drain(key).catch(err =>
+        // ⚠ START A DRAIN ON `draining`, NOT ON `Playing_`. stop() clears
+        // Playing_ the moment it is asked to, so that isSounding() is honest
+        // immediately — but the loop that owns the aplay process is still
+        // unwinding at that point. Starting a second loop off an empty Playing_
+        // would put two of them on one queue and two aplay processes on one
+        // sound device, which is the exact collision this queue exists to stop.
+        if (!Output_.draining) this._drain(key).catch(err =>
             log(this.App, 'ERROR', 'AudioPlayer', `Queue drain failed: ${err.message}`));
 
         return Queued_.done;
@@ -106,10 +112,19 @@ export class AudioPlayer {
         const Output_ = this._Outputs.get(this._outputKey(alsa_device));
         if (!Output_) return false;
 
-        const was_sounding = !!Output_.Playing_;
+        const Playing_     = Output_.Playing_;
+        const was_sounding = !!Playing_;
         for (const Queued_ of Output_.queue) Queued_.cancelled = true;
         Output_.queue.length = 0;
-        if (Output_.Playing_) this._cancel(Output_.Playing_);
+        if (Playing_) {
+            this._cancel(Playing_);
+            // Cleared HERE rather than left to the drain loop's finally, which
+            // runs only after the killed process has finished dying. A caller
+            // that just silenced a siren and then asks whether it is sounding
+            // has to be told no — Toggle resolves through exactly that question,
+            // and would otherwise answer a stale yes and stop nothing.
+            Output_.Playing_ = null;
+        }
         return was_sounding;
     }
 
@@ -125,7 +140,7 @@ export class AudioPlayer {
     _output(key) {
         let Output_ = this._Outputs.get(key);
         if (!Output_) {
-            Output_ = { Playing_: null, queue: [] };
+            Output_ = { Playing_: null, queue: [], draining: false };
             this._Outputs.set(key, Output_);
         }
         return Output_;
@@ -141,22 +156,30 @@ export class AudioPlayer {
     /** Run an output's queue to empty, one job at a time. */
     async _drain(key) {
         const Output_ = this._output(key);
-        while (Output_.queue.length) {
-            const Queued_ = Output_.queue.shift();
-            if (Queued_.cancelled) { Queued_.resolve(); continue; }
+        Output_.draining = true;
+        try {
+            while (Output_.queue.length) {
+                const Queued_ = Output_.queue.shift();
+                if (Queued_.cancelled) { Queued_.resolve(); continue; }
 
-            Output_.Playing_ = Queued_;
-            try {
-                await this._run(Queued_);
-                Queued_.resolve();
-            } catch (err) {
-                // A stop looks like a failed process to everything downstream;
-                // only a genuine fault should reach the caller.
-                if (Queued_.cancelled) Queued_.resolve();
-                else                   Queued_.reject(err);
-            } finally {
-                Output_.Playing_ = null;
+                Output_.Playing_ = Queued_;
+                try {
+                    await this._run(Queued_);
+                    Queued_.resolve();
+                } catch (err) {
+                    // A stop looks like a failed process to everything downstream;
+                    // only a genuine fault should reach the caller.
+                    if (Queued_.cancelled) Queued_.resolve();
+                    else                   Queued_.reject(err);
+                } finally {
+                    // Only if it is still OURS — stop() may already have cleared
+                    // it, and a later job must not be erased by an earlier one
+                    // finishing its death throes.
+                    if (Output_.Playing_ === Queued_) Output_.Playing_ = null;
+                }
             }
+        } finally {
+            Output_.draining = false;
         }
     }
 

@@ -64,10 +64,18 @@ what makes a siren and a speaker interchangeable: a mixed Group can only work if
 every member answers the same command, and `_executeCommandOnGroup` sends one
 command with one params object to all of them.
 
-Annunciators — the devices that can choose *what* noise — additionally carry a
-private **Annunciator** cluster with `Play` and `Stop`. They expose **both**
-clusters. Without cluster 6 they cannot group with the siren; without the
-Annunciator cluster they cannot express a message or an urgency.
+**Revised while building (migration 2012).** The plan gave annunciators a
+*second*, private Annunciator cluster for `Play`/`Stop` alongside cluster 6.
+Building it showed that second cluster would have to carry an invented attribute
+purely to exist — a cluster with no attributes is never indexed, so it could
+never receive a command — and that attribute would duplicate the only state an
+annunciator has. So **On/Off carries all of it**: `Play` is a command on cluster
+6, and **Off is Stop**. The dictionaries are keyed by protocol, so adding a
+command to cluster 6 for `Local` says nothing about Matter's On/Off and cannot
+leak into it.
+
+`On` is `Play` with everything defaulted — one behaviour with two spellings,
+rather than two that have to be kept in agreement.
 
 ### 2.2 The sound argument is an URGENCY, not a file
 
@@ -166,12 +174,23 @@ testable; `server/` is outside the test scope.
 `is_loopable`; seed the two built-ins as rows; the `chime`/`alarm` shorthand
 resolves through the library instead of beside it.
 
-**Phase 3 — Host adapter + annunciator service.** `classes/protocol/Host.js`:
+**Phase 3 — Local adapter + annunciator service.** `classes/protocol/Local.js`:
 fabric = this host, one node = the Pi, one endpoint per configured audio device,
 and **no endpoints when there is no audio device** (no phantom siren on a headless
-box). Always online; `pingNode` asks whether the ALSA device exists. Migration
-seeds cluster 6, the private Annunciator cluster, `Play`/`Stop`, the arg rows and
-the urgency enum values.
+box). Always online — the "device" is the process, so `pingNode` is true by
+construction. Migration 2012 seeds cluster 6, `Play`, the arg rows and the
+urgency enum values.
+
+**Named `Local`, not `Host`.** `App.Host` is already the privileged-command file
+(reboot/shutdown), and adapter routing resolves `this.app[Endpoint.protocol]` —
+so the protocol string *is* the App property name, and `Host` was not available
+to take. Cids read `Local.host.server.<output>`.
+
+**Endpoint ids are a frozen hash of the output's config id**, not its position in
+`audio_devices`. Numbering by position means deleting one entry renumbers the
+rest, so an operator editing config.json — a file that never mentions cids —
+would silently re-aim every routine at a different speaker. See
+`outputEndpointId` in `shared/Audio.js` and its golden-value test.
 
 **Phase 4 — SpeakerHub.** The second implementation, and the test of whether the
 cluster is honest rather than a wrapper around `aplay`. Needs one new

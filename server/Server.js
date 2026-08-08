@@ -49,6 +49,7 @@ import { fileURLToPath } from 'url';
 import { log, setDebug }     from '../shared/Utils.js';
 import { Matter }            from './classes/protocol/Matter.js';
 import { YoLink }            from './classes/protocol/YoLink.js';
+import { Local }             from './classes/protocol/Local.js';
 import { DeviceService }     from './classes/domain/DeviceService.js';
 import { SyncService }       from './classes/domain/SyncService.js';
 import { Event }             from './classes/routine/Event.js';
@@ -248,6 +249,7 @@ class AutoServer {
         // Protocol adapter classes
         this.Matter          = null;   // Protocol adapter: Matter
         this.YoLink          = null;   // Protocol adapter: YoLink (cloud REST + MQTT)
+        this.Local           = null;   // Protocol adapter: this machine's own outputs
         // Future: this.Zigbee = null;
         // Future: this.Zwave  = null;
 
@@ -461,6 +463,21 @@ class AutoServer {
                     this.log('WARN', 'Server', `YoLink adapter not yet connected (will keep retrying): ${error.message}`);
                 }
             }
+
+            // Initialize the Local adapter — this machine's own audio outputs as
+            // annunciator services. No config gate and no connect failure to
+            // handle: there is nothing to reach, so it always comes up. What it
+            // exposes depends entirely on config.audio_devices, and a box with
+            // none configured yields no node at all rather than a device whose
+            // services cannot make a sound.
+            //
+            // Started AFTER Matter and YoLink so an annunciator can be grouped
+            // with a siren that is already in the index, and after Notification
+            // (initialized above) because the audio player it commands lives there.
+            this.Local = new Local(this, {
+                onConnected: () => this.SyncService.syncAdapter(this.Local),
+            });
+            await this.Local.connectWithRetry();
 
             // Restore persisted user-override toggle holds now that the device
             // index is populated (the on/off cluster of each held service must be
@@ -719,6 +736,7 @@ class AutoServer {
         if (this.Client)   await this.Client.stop();
         if (this.Matter)   await this.Matter.disconnect();
         if (this.YoLink)   await this.YoLink.disconnect();
+        if (this.Local)    await this.Local.disconnect();
 
         // Flush any pending transition-coalescing bursts so an in-flight ramp's
         // settled value is written rather than lost with the process.

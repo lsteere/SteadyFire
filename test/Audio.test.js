@@ -16,7 +16,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { playPlan, playCount, loopCount, preempts } from '../shared/Audio.js';
+import { playPlan, playCount, loopCount, preempts, outputEndpointId } from '../shared/Audio.js';
 import { LEVEL } from '../shared/Severity.js';
 
 test('duration belongs to loopable sounds, and is ignored by the rest', () => {
@@ -94,6 +94,36 @@ test('a clip of no length yields one play, not an infinite loop', () => {
     for (const bad of [0, -1, null, undefined, NaN, 'x']) {
         assert.equal(loopCount(bad, 200), 1, `duration_ms=${String(bad)} should play once`);
     }
+});
+
+test('an output id maps to a FROZEN endpoint_id — golden values', () => {
+    // ⚠ These are stored inside every Host endpoint_cid, which is in turn stored
+    // by watches, routine actions, groups and service settings. If this test
+    // fails, the change under it silently re-points all of them at a different
+    // speaker — every cid still parses and still resolves, it just means
+    // something else now. Do not update these numbers to match new output.
+    assert.equal(outputEndpointId('hw:2,0'), 7232);
+    assert.equal(outputEndpointId('hw:0,0'), 2910);
+    assert.equal(outputEndpointId('hw:1,0'), 1857);
+    assert.equal(outputEndpointId('default'), 1894);
+    assert.equal(outputEndpointId('usb-speaker'), 4813);
+    assert.equal(outputEndpointId(''), 8261);
+});
+
+test('an endpoint_id is always a positive integer a cid can carry', () => {
+    // parseId does parseInt on this position, so anything non-numeric would
+    // resolve to NaN and detach the endpoint from its own cid.
+    for (const out of ['hw:2,0', '', 'x'.repeat(500), 'δεν-ascii', null, undefined, 42]) {
+        const id = outputEndpointId(out);
+        assert.ok(Number.isInteger(id), `${String(out)} produced a non-integer`);
+        assert.ok(id >= 1000 && id <= 9999, `${String(out)} produced ${id}, outside the range`);
+        assert.equal(String(parseInt(String(id), 10)), String(id), 'must survive a cid round-trip');
+    }
+});
+
+test('different outputs get different endpoints, same output the same one', () => {
+    assert.notEqual(outputEndpointId('hw:2,0'), outputEndpointId('hw:0,0'));
+    assert.equal(outputEndpointId('hw:2,0'), outputEndpointId('hw:2,0'));
 });
 
 test('only an emergency preempts, and never another emergency', () => {
