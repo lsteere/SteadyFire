@@ -247,6 +247,42 @@ cannot cancel a play we are still counting down.
 **Phase 5 — UI.** Minimal card: sounding / silent, with Stop while it sounds. No
 routine editor changes. New strings in `en.json` only.
 
+**Started early, because the hub going live exposed three defects rather than
+missing features.** All three are the same shape: a control was derived from
+what an attribute IS, and never asked what could be DONE to it.
+
+1. **A power switch was offered to something that cannot be switched off.**
+   `pickToggleAttr` selected on facets alone (user-interactive, boolean,
+   mapped), so the SpeakerHub — a real OnOff attribute with no stop — got a
+   switch that turned it on and then threw `unsupported command Off` on the
+   press meant to turn it off. It now also requires the attribute's
+   `state_commands` to reach more than one distinct state. ⚠ An ABSENT
+   `state_commands` KEEPS the switch: the list is derived only for a service's
+   primary cluster, so reading absence as one-directional would strip the power
+   button off every type with no `primary_cluster_id` seeded.
+2. **Two buttons that did the same thing.** The state control offers the STATES
+   a service can be put in, so two commands reaching one state are one button —
+   and an annunciator has exactly that, since On and Play both sound it. The
+   more SPECIFIC command wins: feature-gated over generic, ties to the higher
+   command id. The hub's button reads "Play"; a light's still reads On/Off.
+3. **A mapped attribute with no map.** Migration 2012 declared the Local
+   annunciator's OnOff as `value_category = 'mapped'` and seeded no
+   `cluster_adapter_dict` rows, so every sync logged `MISSING_DATA` twice and
+   `_resolveMapped` fell through to the raw value — displaying the word "true",
+   and returning `hot_value` and `is_active` as NULL. **`is_active` is the
+   logical on/off the entire client switches on**, so a speaker could sound the
+   house and still draw itself silent. Migration 2014 seeds the two rows YoLink
+   already had. ★ Declaring an attribute mapped is a promise that its rows
+   exist; nothing checks it, and the failure is silent everywhere but the log.
+
+Also landed: a service's label can borrow a name the protocol already has
+(`ProtocolAdapter.getServiceName`, shipped as `provided_name`, rendered as
+`Type (Provided)`). Two speakers on one host are both an Annunciator with no
+location, so they were separated only by an ordinal off a cid hash —
+"Annunciator 1" and "Annunciator 2". They now read "Annunciator (Pi USB Audio)"
+and "Annunciator (Monitor hdmi audio)". It is read live and stored NOWHERE:
+`device_service.name` is user data and stays NULL until a human types one.
+
 **Phase 6 — Alerts delegate audio.** `alert_action` gains an annunciator target.
 Conservative migration: existing audio actions map to the default annunciator, and
 if none resolves the direct path stays as a fallback so nobody goes silent. The
@@ -301,6 +337,15 @@ the moment a probe finds a real stop. The probe set, in order, all silent:
    used, the unmute must not depend on this process still being alive, or a
    restart mid-alarm leaves the hub permanently silent. That is a worse failure
    than not stopping, so this candidate ranks last despite being the documented one.
+
+**5.7 Should an annunciator's states be named for sound?** "Sounding" / "Silent"
+says more than On / Off, and the mechanism is an endpoint-type override row in
+`cluster_adapter_dict` (61009), exactly as the valve reads Open/Closed. Not done
+with migration 2014 on purpose: an override resolves to a different
+`internal_value` than the generic row `resolveCommandExpectedValue` reads, and
+that gap is what a write confirmation compares. The valve already lives with
+that shape and works, so the answer is probably yes — but it wants the
+confirmation path traced first, and then doing for both protocols at once.
 
 **5.6 What scale is the SpeakerHub's volume?** `playAudio` and `setOption` both
 take an Integer with no stated range. `getState` reports `options.volume`, so the
