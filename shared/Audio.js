@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// AUDIO RULES
+// ============================================================================
+// The two decisions a player has to make before it opens a sound device:
+// HOW MANY times to play, and whether an arriving sound may interrupt the one
+// already sounding.
+//
+// Both live here rather than in the player because they are pure, they are
+// stated as rules elsewhere (docs/annunciators-and-sirens.md), and shared/ is
+// what the test suite can load. The player owns processes and buffers; this
+// file owns the arithmetic.
+//
+// Used by the server's AudioPlayer today. A protocol adapter that delegates to
+// a device with its own repeat semantics (YoLink's SpeakerHub counts a repeat
+// of 0 as "play once") converts at its own edge — this is the canonical form
+// those adapters convert FROM, and it must not learn any device's dialect.
+// ============================================================================
+
+import { LEVEL } from './Severity.js';
+
+/**
+ * How long a play request should sound.
+ *
+ * ⚠ DURATION BELONGS TO LOOPABLE SOUNDS ONLY. Looping is a property of the
+ * SOUND, not of the request: a siren is authored to loop seamlessly (continuous
+ * phase, faded edges) and can honestly run for ten minutes; a two-strike chime
+ * cannot, and asking it to would just replay the strike with a seam every time.
+ * So a duration on a non-loopable sound is IGNORED rather than rejected — the
+ * editor does not offer the field for such a sound, and a stale value arriving
+ * from an older routine must not fail the play.
+ *
+ * A loopable sound with no duration plays a COUNT like anything else, which is
+ * what keeps an existing alert that plays alarm.wav sounding exactly once.
+ *
+ * @param   {object}  Request_
+ * @param   {boolean} Request_.is_loopable  the sound loops seamlessly
+ * @param   {number}  [Request_.repeat]     plays; absent/invalid means 1
+ * @param   {number}  [Request_.duration_ms] loopable sounds only
+ * @returns {{ mode: 'count'|'until', count: number, duration_ms: number|null }}
+ */
+export function playPlan({ is_loopable = false, repeat = null, duration_ms = null } = {}) {
+    const ms = Number(duration_ms);
+    if (is_loopable && Number.isFinite(ms) && ms > 0) {
+        return { mode: 'until', count: 0, duration_ms: Math.round(ms) };
+    }
+    return { mode: 'count', count: playCount(repeat), duration_ms: null };
+}
+
+/**
+ * Normalize a repeat count to a number of plays.
+ *
+ * ⚠ ZERO MEANS ONCE, and so does absent, negative and unparseable. Nothing in
+ * this system asks to play a sound zero times — a request to make a noise is
+ * already the decision to make it — so a 0 is always either an untouched form
+ * field or a device dialect that leaked inward (YoLink documents `repeat: 0` as
+ * "not repeat", meaning play once). Clamping up is the reading that cannot
+ * silently swallow an alarm.
+ */
+export function playCount(repeat) {
+    const n = Number(repeat);
+    if (!Number.isFinite(n) || n < 1) return 1;
+    return Math.floor(n);
+}
+
+/**
+ * How many whole clips fill a duration.
+ *
+ * ⚠ A LOOP MUST BE BOUNDED BY A COUNT, NOT BY A CLOCK ALONE. Writing clips
+ * "until the deadline passes" paces itself only on the sound device pushing
+ * back, so an output that swallows data faster than real time — a null sink, a
+ * heavily buffered mixer — spins the loop and writes hundreds of megabytes of
+ * PCM for a one-second request. Deriving the count from the clip's own length
+ * makes the plan the same on every device; a wall-clock check then survives only
+ * as an early exit for a device that runs SLOW.
+ *
+ * Rounds UP, so a duration that is not a whole number of clips finishes its last
+ * cycle rather than cutting it. A seamless loop cut mid-cycle is heard as a
+ * fault, and overshooting by part of one clip is not.
+ *
+ * A clip of no length would divide to Infinity and hang the loop forever, so it
+ * yields a single play — a malformed WAV must fail as one quiet sound, never as
+ * a spin.
+ */
+export function loopCount(duration_ms, clip_ms) {
+    const ms   = Number(duration_ms);
+    const clip = Number(clip_ms);
+    if (!Number.isFinite(ms) || ms <= 0)     return 1;
+    if (!Number.isFinite(clip) || clip <= 0) return 1;
+    return Math.max(1, Math.ceil(ms / clip));
+}
+
+/**
+ * May an arriving sound cut off the one already playing on this output?
+ *
+ * ⚠ ONLY AN EMERGENCY PREEMPTS, AND NEVER ANOTHER EMERGENCY. Two emergencies
+ * are both worth hearing, so the second queues behind the first instead of
+ * truncating it — a siren cut off mid-cycle by a second siren is heard as a
+ * fault, not as two warnings. Everything below emergency waits its turn.
+ *
+ * A user-initiated Stop is not routed through here. Stop always wins; that is
+ * the one thing a person must be able to count on while something is shrieking.
+ */
+export function preempts(incoming_level, current_level) {
+    return Number(incoming_level) >= LEVEL.EMERGENCY
+        && Number(current_level)  <  LEVEL.EMERGENCY;
+}

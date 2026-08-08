@@ -27,10 +27,8 @@
 //   - Watch evaluation or routine sequencing
 // ============================================================================
 
-import { spawn }             from 'child_process';
-import { Transform }         from 'stream';
-import fs                    from 'fs';
 import nodemailer            from 'nodemailer';
+import { AudioPlayer }       from './AudioPlayer.js';
 import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS }            from '../../../shared/Shared.js';
@@ -82,8 +80,11 @@ export class Notification {
         // health monitor via emailHealthy(). See _initEmailTransporter.
         this._emailHealthy = null;
 
-        // Path to the optional Piper TTS binary (installed by the operator, not the installer).
-        this._PIPER_BIN = this.App.config?.piper_bin || '/usr/local/bin/piper';
+        // The host's sound devices. This class decides WHICH sound an alert
+        // wants and who should hear it; the player knows how to make a given
+        // sound come out of a given output, and owns the queue that keeps two
+        // callers off one speaker. See AudioPlayer.js.
+        this.Audio = new AudioPlayer(this.App);
 
         // Repeat-suppression: dedup key → last-fired ms. See fire().
         this._recentAlerts = new Map();
@@ -471,7 +472,7 @@ export class Notification {
             if (sound_type === 'tts') {
                 const message = (text || '').trim() || 'Rapidfyer test notification';
                 log(this.App, 'INFO', 'Notification', `Audio test: TTS "${message}"`);
-                await this._playTts(message, volume, alsa_device, piper_model, start_silence_ms);
+                await this.Audio.playTts(message, volume, alsa_device, piper_model, start_silence_ms);
                 return {};
             }
 
@@ -479,7 +480,7 @@ export class Notification {
                 const sounds_dir = this.App.config?.sounds_dir || './sounds';
                 const file_path  = `${sounds_dir}/${sound_type}.wav`;
                 log(this.App, 'INFO', 'Notification', `Audio test: playing ${sound_type} (${file_path})`);
-                await this._playFile(file_path, volume, alsa_device);
+                await this.Audio.playFile(file_path, volume, alsa_device);
                 return {};
             }
 
@@ -488,7 +489,7 @@ export class Notification {
                 const sound = this.SOUNDS.get(sound_id);
                 if (!sound) throw new Error(`Sound not found in library: ${sound_id}`);
                 log(this.App, 'INFO', 'Notification', `Audio test: playing sound library "${sound.name}" (${sound.file_path})`);
-                await this._playFile(sound.file_path, volume, alsa_device);
+                await this.Audio.playFile(sound.file_path, volume, alsa_device);
                 return {};
             }
 
@@ -917,198 +918,6 @@ export class Notification {
     }
 
     /**
-     * Synthesize text via Piper, apply JS gain, and pipe raw PCM to aplay.
-     */
-    async _playTts(text, volume, alsa_device = null, piper_model = null, start_silence_ms = 0) {
-        const model_path = piper_model || this.App.config?.piper_model;
-
-        // Preflight the optional Piper toolchain so a missing install surfaces as a
-        // clear, actionable message instead of a raw "spawn ... ENOENT" further down.
-        // TTS is not installed by default — the binary and a voice model are set up
-        // by the operator (see config.example.json "piper_model").
-        if (!fs.existsSync(this._PIPER_BIN)) {
-            throw new Error(`Text-to-speech is not available: Piper is not installed at ${this._PIPER_BIN}. See the README for how to set up TTS voices.`);
-        }
-        if (!model_path) {
-            throw new Error('Text-to-speech is not available: no Piper voice model is configured. Set "piper_model" in the server config.');
-        }
-        if (!fs.existsSync(model_path)) {
-            throw new Error(`Text-to-speech is not available: Piper voice model not found at ${model_path}.`);
-        }
-
-        // Read sample rate from the model's sidecar JSON — different models vary (16000 or 22050 Hz).
-        // Mismatched rate causes wrong playback pitch.
-        let sample_rate = 22050;
-        try {
-            const meta = JSON.parse(fs.readFileSync(`${model_path}.json`, 'utf8'));
-            sample_rate = meta?.audio?.sample_rate ?? 22050;
-        } catch { /* fall back to 22050 */ }
-
-        const self = this;
-        return new Promise((resolve, reject) => {
-            const piper = spawn(this._PIPER_BIN, [
-                '--model', model_path,
-                '--output_raw',
-            ]);
-
-            // Stream chunks from piper are not sample-aligned: an odd-length
-            // chunk would shift every later sample by one byte (loud static).
-            // Carry the odd byte into the next chunk so gain always sees whole
-            // 16-bit samples.
-            let carry = null;
-            const gainTransform = new Transform({
-                transform(chunk, _enc, cb) {
-                    if (carry) {
-                        chunk = Buffer.concat([carry, chunk]);
-                        carry = null;
-                    }
-                    if (chunk.length % 2 !== 0) {
-                        carry = Buffer.from(chunk.subarray(chunk.length - 1));
-                        chunk = chunk.subarray(0, chunk.length - 1);
-                    }
-                    cb(null, self._applyGain(chunk, volume));
-                },
-                flush(cb) {
-                    cb(null, carry ?? undefined);   // trailing odd byte (malformed stream) — pass through
-                },
-            });
-
-            const aplay = spawn('aplay', [
-                '-q', '-f', 'S16_LE', '-r', String(sample_rate), '-c', '1',
-                ...(alsa_device ? ['-D', this._resolveDevice(alsa_device)] : []),
-            ]);
-
-            // Some audio hardware (notably HDMI) needs a moment to initialize
-            // its signal path before it can play audio. Without this pad the
-            // first syllable of TTS gets clipped. Write silent PCM frames first
-            // so the hardware is ready by the time speech arrives.
-            // Configure per-device via start_silence_ms in config.json.
-            if (start_silence_ms > 0) {
-                const silence_samples = Math.ceil(sample_rate * start_silence_ms / 1000);
-                const silence = Buffer.alloc(silence_samples * 2, 0); // S16_LE = 2 bytes/sample
-                aplay.stdin.write(silence);
-            }
-
-            piper.stdout.pipe(gainTransform).pipe(aplay.stdin);
-
-            piper.stdin.write(text);
-            piper.stdin.end();
-
-            let piper_error = '';
-            let aplay_error = '';
-
-            piper.stderr.on('data', chunk => { piper_error += chunk.toString(); });
-            aplay.stderr.on('data', chunk => { aplay_error += chunk.toString(); });
-
-            piper.on('error', reject);
-            aplay.on('error', reject);
-            aplay.stdin.on('error', () => {}); // suppress EPIPE if piper exits early
-
-            aplay.on('close', code => {
-                if (code !== 0) {
-                    reject(new Error(`aplay exited ${code}: ${aplay_error.trim()}`));
-                } else {
-                    resolve();
-                }
-            });
-
-            piper.on('close', code => {
-                if (code !== 0) {
-                    log(this.App, 'WARN', 'Notification',
-                        `piper exited ${code}: ${piper_error.trim()}`);
-                }
-            });
-        });
-    }
-
-    /**
-     * Play a WAV file via aplay, reading format from the header and applying JS gain.
-     * Walks the RIFF chunk list rather than assuming a canonical 44-byte header —
-     * editor-exported WAVs often carry LIST/fact chunks before the data chunk.
-     */
-    async _playFile(file_path, volume, alsa_device = null) {
-        const wav = await fs.promises.readFile(file_path);
-        if (wav.length < 12
-            || wav.toString('ascii', 0, 4) !== 'RIFF'
-            || wav.toString('ascii', 8, 12) !== 'WAVE') {
-            throw new Error(`Not a WAV file: ${file_path}`);
-        }
-
-        let channels = null, sampleRate = null, bitDepth = null;
-        let pcm = null;
-        let offset = 12;
-        while (offset + 8 <= wav.length) {
-            const id   = wav.toString('ascii', offset, offset + 4);
-            const size = wav.readUInt32LE(offset + 4);
-            if (id === 'fmt ' && offset + 24 <= wav.length) {
-                channels   = wav.readUInt16LE(offset + 10);
-                sampleRate = wav.readUInt32LE(offset + 12);
-                bitDepth   = wav.readUInt16LE(offset + 22);
-            } else if (id === 'data') {
-                pcm = wav.subarray(offset + 8, Math.min(offset + 8 + size, wav.length));
-            }
-            offset += 8 + size + (size % 2);   // RIFF chunks are word-aligned
-        }
-        if (!channels || !sampleRate || !bitDepth || !pcm) {
-            throw new Error(`WAV missing fmt/data chunk: ${file_path}`);
-        }
-
-        // Gain is 16-bit math — other depths play at native volume.
-        if (bitDepth === 16) pcm = this._applyGain(pcm, volume);
-
-        // WAV 8-bit is unsigned; 16/24/32 are signed little-endian.
-        const fmt  = bitDepth === 8 ? 'U8' : `S${bitDepth}_LE`;
-        const args = [
-            '-q', '-f', fmt, '-r', String(sampleRate), '-c', String(channels),
-            ...(alsa_device ? ['-D', this._resolveDevice(alsa_device)] : []),
-        ];
-
-        return new Promise((resolve, reject) => {
-            const aplay = spawn('aplay', args);
-
-            let aplay_error = '';
-            aplay.stderr.on('data', chunk => { aplay_error += chunk.toString(); });
-            aplay.on('error', reject);
-            aplay.stdin.on('error', () => {}); // suppress EPIPE
-
-            aplay.on('close', code => {
-                if (code !== 0) {
-                    reject(new Error(`aplay exited ${code}: ${aplay_error.trim()}`));
-                } else {
-                    resolve();
-                }
-            });
-
-            aplay.stdin.write(pcm);
-            aplay.stdin.end();
-        });
-    }
-
-    /**
-     * Scale 16-bit PCM by volume (0–100). Returns the gained buffer — callers
-     * must use the return value: pooled stream buffers can sit at an odd
-     * byteOffset, where an in-place Int16Array view would throw, so those are
-     * copied to an aligned buffer first.
-     */
-    _applyGain(buffer, volume) {
-        const gain = Math.max(0, Math.min(100, volume ?? 80)) / 100;
-        if (gain === 1.0) return buffer;
-        const buf     = buffer.byteOffset % 2 === 0 ? buffer : Buffer.from(buffer);
-        const samples = new Int16Array(buf.buffer, buf.byteOffset, Math.floor(buf.byteLength / 2));
-        for (let i = 0; i < samples.length; i++) {
-            samples[i] = Math.round(Math.max(-32768, Math.min(32767, samples[i] * gain)));
-        }
-        return buf;
-    }
-
-    // Upgrade hw:N,M → plughw:N,M so ALSA's plug layer handles format/rate
-    // conversion. Required for HDMI and other strict hardware interfaces.
-    _resolveDevice(alsa_device) {
-        if (!alsa_device) return null;
-        return alsa_device.startsWith('hw:') ? `plughw:${alsa_device.slice(3)}` : alsa_device;
-    }
-
-    /**
      * Route audio to the correct device based on device_type.
      * Merges the device's ALSA/piper settings into the payload before dispatching.
      */
@@ -1141,14 +950,14 @@ export class Notification {
         if (sound_type === 'tts') {
             const text = await this._renderText(tts_template || '', context);
             if (!text) throw new Error('TTS text is empty after template resolution');
-            await this._playTts(text, volume, alsa_device ?? null, piper_model ?? null, start_silence_ms ?? 0);
+            await this.Audio.playTts(text, volume, alsa_device ?? null, piper_model ?? null, start_silence_ms ?? 0);
             return;
         }
 
         if (sound_type === 'file') {
             const sound = this.SOUNDS.get(sound_id);
             if (!sound) throw new Error(`Sound not found in library: ${sound_id}`);
-            await this._playFile(sound.file_path, volume, alsa_device ?? null);
+            await this.Audio.playFile(sound.file_path, volume, alsa_device ?? null);
             return;
         }
 
@@ -1156,7 +965,7 @@ export class Notification {
         if (sound_type === 'alarm' || sound_type === 'chime') {
             const sounds_dir = this.App.config?.sounds_dir || './sounds';
             const file_path  = `${sounds_dir}/${sound_type}.wav`;
-            await this._playFile(file_path, volume, alsa_device ?? null);
+            await this.Audio.playFile(file_path, volume, alsa_device ?? null);
             return;
         }
 
