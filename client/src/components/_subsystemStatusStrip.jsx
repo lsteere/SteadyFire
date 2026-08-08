@@ -98,6 +98,10 @@ import CollapseCard  from './_collapseCard.jsx';
 
 const POLL_MS = 12000;
 
+// Disableable.LEVEL.RECORD, on the wire. Not imported: that registry is server
+// code, and the level is already a plain string in the payload the client reads.
+const LEVEL_RECORD = 'record';
+
 // Fixed, theme-independent palette + redundant glyph per state, from the shared
 // --status-* tokens in index.css (same hues as the Thread badge). Colors are the
 // owner's locked scheme: Sage green=Up, Red=Down, Amber=Degraded, Dark gray=Not
@@ -509,7 +513,15 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
             title: t('monitor.section_disabled'),
             rows:  detail.disabled.map(row => ({
                 ...row,
-                group: `${t(`monitor.fn_${row.function}`)} · ${t(`monitor.lvl_${row.level}`)}`,
+                // The function, and the level ONLY where it says something the
+                // heading above does not. A record-level row IS the thing that
+                // was switched off, so "Watch · Switched off" under a heading
+                // that already reads "Disabled" states it twice; the sub-row
+                // levels ("Watch · When") are the ones that carry information,
+                // because a When row can sit here while its watch runs on.
+                group: row.level === LEVEL_RECORD
+                    ? t(`monitor.fn_${row.function}`)
+                    : `${t(`monitor.fn_${row.function}`)} · ${t(`monitor.lvl_${row.level}`)}`,
                 // ★ Read from the RESPONSE the server shipped, on the same ramp as
                 // the two sections above — a switched-off freezer must not look
                 // like a switched-off porch lamp in a list where every row is the
