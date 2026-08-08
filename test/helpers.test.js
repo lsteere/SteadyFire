@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, removeBlockReason } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, pickToggleAttr, removeBlockReason } from '../client/src/utils/helpers.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -122,6 +122,40 @@ test('a name the user typed replaces the borrowed one rather than joining it', (
         serviceLabel({ endpoint_type_name: 'Annunciator', provided_name: 'USB', name: 'Loud One' }),
         'Loud One',
     );
+});
+
+// ── pickToggleAttr ──────────────────────────────────────────────────────────
+// The bug: a power switch is rendered from an attribute's FACETS, which say
+// what the attribute is, not what can be done to it. A YoLink SpeakerHub has a
+// real OnOff attribute and no stop — YoLink documents none — so it got a switch
+// that turned it on and then threw "unsupported command Off" on the press meant
+// to turn it off. Every filter that would have caught it (required_feature) was
+// applied by the command listers and by nothing on the card.
+
+const TOGGLE_FACETS = { user_interactive: 1, type: 'boolean', value_category: 'mapped' };
+
+test('a switch is only offered when it can go both ways', () => {
+    const light = { ...TOGGLE_FACETS, state_commands: [
+        { command_name: 'Off', state_value: 'False' }, { command_name: 'On', state_value: 'True' },
+    ] };
+    assert.equal(pickToggleAttr([light]), light);
+
+    // The SpeakerHub: two commands, one destination. Both sound it; neither
+    // silences it, so there is no second position for a switch to be in.
+    const hub = { ...TOGGLE_FACETS, state_commands: [
+        { command_name: 'On', state_value: 'True' }, { command_name: 'Play', state_value: 'True' },
+    ] };
+    assert.equal(pickToggleAttr([hub]), null);
+});
+
+test('an undeclared command list keeps its switch — absence is not a one-way street', () => {
+    // ★ POLARITY. state_commands is derived only for a service's PRIMARY
+    // cluster, so a type with no primary_cluster_id seeded carries none at all.
+    // Reading that absence as "one-directional" would strip the power button off
+    // every such service — a far bigger failure than the one being fixed.
+    const unseeded = { ...TOGGLE_FACETS };
+    assert.equal(pickToggleAttr([unseeded]), unseeded);
+    assert.equal(pickToggleAttr([{ ...TOGGLE_FACETS, state_commands: null }])?.type, 'boolean');
 });
 
 test('a container keeps its own name, whatever its members are', () => {

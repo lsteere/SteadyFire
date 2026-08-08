@@ -681,17 +681,43 @@ export function pickIdentityAttr(primary_attrs) {
 }
 
 /**
+ * Can this attribute's commands put it in more than one state?
+ *
+ * ⚠ AN UNKNOWN ANSWER IS YES. state_commands is derived only for a service's
+ * PRIMARY cluster, so a type with no primary_cluster_id seeded carries none at
+ * all — and reading that absence as "one-directional" would silently strip the
+ * power button off every such service. Only a list that is PRESENT and lands
+ * everywhere on the same value is a real one-way street.
+ */
+function canReachTwoStates(attr) {
+    if (!attr?.state_commands) return true;                       // not derived — unchanged behaviour
+    return new Set(attr.state_commands.map(c => c.state_value)).size > 1;
+}
+
+/**
  * Pick the on/off-style toggle control attribute: user-interactive with a
  * mapped boolean value (OnOff today — but by facet, so a future protocol's
  * equivalent needs only its catalog flags). Replaces system_name === 'OnOff'
  * matching on the device card and service page.
+ *
+ * ⚠ A TOGGLE MUST BE ABLE TO GO BOTH WAYS. The facets say what the attribute
+ * IS, not what can be done to it, and those are different questions for an
+ * annunciator: a YoLink SpeakerHub has a perfectly good OnOff attribute and no
+ * stop — YoLink documents none — so its commands all land on True. Rendering a
+ * power switch from the facets alone gave it one that turned it on and then
+ * threw "unsupported command Off" on the press that should have turned it off.
+ *
+ * The command catalog already knows this and is already feature-filtered; it
+ * just was not being asked. A service that fails the test falls through to
+ * pickStateCommandAttr, which offers the commands it actually has.
  *
  * @param {object[]} primary_attrs
  * @returns {object|null}
  */
 export function pickToggleAttr(primary_attrs) {
     return (primary_attrs || []).find(a =>
-        a.user_interactive && a.type === 'boolean' && a.value_category === 'mapped')
+        a.user_interactive && a.type === 'boolean' && a.value_category === 'mapped'
+        && canReachTwoStates(a))
         ?? null;
 }
 
