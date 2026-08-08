@@ -634,7 +634,19 @@ export class DeviceService {
         const { protocol, cluster_id } = parseId(cluster_cid);
         const cmdDict = this.app.Dictionaries.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {};
 
-        const byAttribute = {};
+        // ⚠ ONE BUTTON PER STATE, NOT PER COMMAND. This offers the STATES a user
+        // can put the service in, so two commands that land on the same one are
+        // two spellings of a single button. An annunciator has exactly that: On
+        // and Play both sound it, and rendering both gave the SpeakerHub two
+        // buttons that did the identical thing.
+        //
+        // The more SPECIFIC command wins — the one a service has only because
+        // its type declares it (a required_feature), over the generic cluster
+        // command every member of the cluster carries. That is what makes the
+        // annunciator's button read "Play", which is what it does, rather than
+        // "On", which is what a light does. Ties fall to the higher command id:
+        // the private extension over the standard command it specializes.
+        const Winner_ = new Map();          // `${attribute_id}|${state}` -> cmd + resolved
         for (const cmd of Object.values(cmdDict)) {
             if (cmd.direction !== 'client' || cmd.is_provisional) continue;
             if (cmd.result_type !== 'static') continue;
@@ -645,12 +657,25 @@ export class DeviceService {
             const resolved = this.resolveCommandExpectedValue(cluster_cid, cmd.name);
             if (!resolved || resolved.expected_value == null) continue;
 
-            (byAttribute[resolved.attribute_id] ??= []).push({
-                command_name: cmd.name,
-                state_value:  resolved.expected_value,
-            });
+            const key  = `${resolved.attribute_id}|${resolved.expected_value}`;
+            const Held_ = Winner_.get(key);
+            if (!Held_ || this._isMoreSpecificCommand(cmd, Held_.cmd)) {
+                Winner_.set(key, { cmd, attribute_id: resolved.attribute_id, state_value: resolved.expected_value });
+            }
+        }
+
+        const byAttribute = {};
+        for (const { cmd, attribute_id, state_value } of Winner_.values()) {
+            (byAttribute[attribute_id] ??= []).push({ command_name: cmd.name, state_value });
         }
         return byAttribute;
+    }
+
+    /** Which of two commands reaching the SAME state should be the button. */
+    _isMoreSpecificCommand(Cmd_, Other_) {
+        const gated = !!Cmd_.required_feature, other_gated = !!Other_.required_feature;
+        if (gated !== other_gated) return gated;
+        return Cmd_.command_id > Other_.command_id;
     }
 
     /**

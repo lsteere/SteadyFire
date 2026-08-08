@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// DeviceService.test.js
+// ============================================================================
+// See RoutineParam.test.js for the convention.
+//
+// ★ getStateCommandsByAttribute offers the STATES a user can put a service in,
+// derived from the command catalog so nothing in the client knows what a lock
+// or a speaker is. Two rules hold it together, and both were learned from a
+// SpeakerHub: a command the service cannot perform must never become a button
+// (required_feature), and two commands that reach the SAME state are one
+// button, not two — On and Play both sound an annunciator, and rendering both
+// gave the hub a pair of identical buttons.
+// ============================================================================
+
+import test   from 'node:test';
+import assert from 'node:assert/strict';
+
+import { DeviceService } from '../server/classes/domain/DeviceService.js';
+
+// The catalog rows the rule reads, keyed the way Dictionaries loads them.
+// Mirrors YoLink cluster 6 after migration 2013: Off/Toggle are switch-only,
+// Play belongs to annunciators, On is shared by both.
+const CLUSTER_COMMAND_DICT = {
+    YoLink: {
+        6: {
+            0:  { command_id: 0,  name: 'Off',    direction: 'client', result_type: 'static',   result_value: 'False', result_attribute_id: 0, required_feature: 'SW' },
+            1:  { command_id: 1,  name: 'On',     direction: 'client', result_type: 'static',   result_value: 'True',  result_attribute_id: 0, required_feature: null },
+            2:  { command_id: 2,  name: 'Toggle', direction: 'client', result_type: 'inverted', result_value: null,    result_attribute_id: 0, required_feature: 'SW' },
+            64: { command_id: 64, name: 'Play',   direction: 'client', result_type: 'static',   result_value: 'True',  result_attribute_id: 0, required_feature: 'ANN' },
+        },
+    },
+};
+
+function service(active_features) {
+    const Svc_ = new DeviceService({ Dictionaries: { CLUSTER_COMMAND_DICT, CLUSTER_ADAPTER_DICT: {} } });
+    return Svc_.getStateCommandsByAttribute('YoLink.fab.node.1.6', active_features)[0] ?? [];
+}
+
+test('a switch offers both directions', () => {
+    const names = service(['SW']).map(c => c.command_name).sort();
+    assert.deepEqual(names, ['Off', 'On']);
+    // Toggle is 'inverted' — it names no fixed destination, so it is not a state.
+    assert.equal(names.includes('Toggle'), false);
+});
+
+test('an annunciator offers Play alone — one button per state, the specific one', () => {
+    // The hub has no stop, so True is the only state it can reach. On and Play
+    // both land there; the button says what the service does, not what a light
+    // would do. Two buttons doing the identical thing is the bug this pins.
+    assert.deepEqual(service(['ANN']), [{ command_name: 'Play', state_value: 'True' }]);
+});
+
+test('the type-specific command wins even when it sorts first', () => {
+    // Guards the RULE rather than the iteration order: with real ids (On=1,
+    // Play=64) a plain last-one-wins would give the same answer by accident, so
+    // this puts the gated command FIRST and checks it still takes the button.
+    const dict = { Fake: { 6: {
+        1:  { command_id: 1,  name: 'Sound',   direction: 'client', result_type: 'static', result_value: 'True', result_attribute_id: 0, required_feature: 'ANN' },
+        64: { command_id: 64, name: 'Generic', direction: 'client', result_type: 'static', result_value: 'True', result_attribute_id: 0, required_feature: null },
+    } } };
+    const Svc_ = new DeviceService({ Dictionaries: { CLUSTER_COMMAND_DICT: dict, CLUSTER_ADAPTER_DICT: {} } });
+    assert.deepEqual(
+        Svc_.getStateCommandsByAttribute('Fake.fab.node.1.6', ['ANN'])[0],
+        [{ command_name: 'Sound', state_value: 'True' }],
+    );
+});
+
+test('a command the service cannot perform is never a button', () => {
+    // The whole reason the feature split exists: Off on a SpeakerHub throws
+    // "unsupported command Off" at the adapter, so it must not be offered.
+    assert.equal(service(['ANN']).some(c => c.command_name === 'Off'), false);
+    assert.equal(service(['SW']).some(c  => c.command_name === 'Play'), false);
+});
