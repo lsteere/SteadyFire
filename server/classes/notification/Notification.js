@@ -27,6 +27,7 @@
 //   - Watch evaluation or routine sequencing
 // ============================================================================
 
+import path                  from 'path';
 import nodemailer            from 'nodemailer';
 import { AudioPlayer }       from './AudioPlayer.js';
 import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
@@ -476,24 +477,11 @@ export class Notification {
                 return {};
             }
 
-            if (sound_type === 'chime' || sound_type === 'alarm') {
-                const sounds_dir = this.App.config?.sounds_dir || './sounds';
-                const file_path  = `${sounds_dir}/${sound_type}.wav`;
-                log(this.App, 'INFO', 'Notification', `Audio test: playing ${sound_type} (${file_path})`);
-                await this.Audio.playFile(file_path, volume, alsa_device);
-                return {};
-            }
-
-            if (sound_type === 'file') {
-                if (!sound_id) throw new Error('audio test with sound_type "file" requires sound_id');
-                const sound = this.SOUNDS.get(sound_id);
-                if (!sound) throw new Error(`Sound not found in library: ${sound_id}`);
-                log(this.App, 'INFO', 'Notification', `Audio test: playing sound library "${sound.name}" (${sound.file_path})`);
-                await this.Audio.playFile(sound.file_path, volume, alsa_device);
-                return {};
-            }
-
-            throw new Error(`Unknown sound_type for audio test: "${sound_type}"`);
+            const Sound_    = this._lookupSound(sound_type, sound_id);
+            const file_path = this._soundPath(Sound_);
+            log(this.App, 'INFO', 'Notification', `Audio test: playing "${Sound_.name}" (${file_path})`);
+            await this.Audio.playFile(file_path, volume, alsa_device);
+            return {};
         }
 
         throw new Error(`Test not implemented for channel type: ${channel_type}`);
@@ -954,22 +942,43 @@ export class Notification {
             return;
         }
 
-        if (sound_type === 'file') {
-            const sound = this.SOUNDS.get(sound_id);
-            if (!sound) throw new Error(`Sound not found in library: ${sound_id}`);
-            await this.Audio.playFile(sound.file_path, volume, alsa_device ?? null);
-            return;
-        }
+        const Sound_ = this._lookupSound(sound_type, sound_id);
+        await this.Audio.playFile(this._soundPath(Sound_), volume, alsa_device ?? null);
+    }
 
-        // alarm and chime — resolve to hardcoded filenames in sounds dir
-        if (sound_type === 'alarm' || sound_type === 'chime') {
-            const sounds_dir = this.App.config?.sounds_dir || './sounds';
-            const file_path  = `${sounds_dir}/${sound_type}.wav`;
-            await this.Audio.playFile(file_path, volume, alsa_device ?? null);
-            return;
-        }
+    /**
+     * Resolve an action's sound to its sound_library row.
+     *
+     * ★ THE SHORTHAND IS A ROW ID. 'chime' and 'alarm' are the sound_id of the
+     * rows migration 2011 seeds, so a shorthand and an explicit library pick are
+     * the SAME lookup — there is no second way to name a sound, and no path is
+     * built here or anywhere else. 'file' names a row by id the same way; it
+     * exists only because alert_action stores the two separately today.
+     *
+     * Throws rather than falling back to silence: an alert that cannot find its
+     * sound has to say so, or a house goes quiet with nothing in the log.
+     */
+    _lookupSound(sound_type, sound_id) {
+        const id = sound_type === 'file' ? sound_id : sound_type;
+        if (!id) throw new Error('sound_type "file" requires a sound_id');
+        const Sound_ = this.SOUNDS.get(id);
+        if (!Sound_) throw new Error(`Sound not found in library: ${id}`);
+        return Sound_;
+    }
 
-        throw new Error(`Unknown sound_type: "${sound_type}"`);
+    /**
+     * Absolute path of a library sound.
+     *
+     * A relative file_path is resolved against sounds_dir — that is what lets
+     * the shipped sounds be seeded as portable rows ('alarm.wav') rather than a
+     * path that would be wrong on every machine but the one it was written on.
+     * An absolute path is left alone, so a user can add a sound from anywhere.
+     */
+    _soundPath(Sound_) {
+        const file_path = Sound_.file_path;
+        return path.isAbsolute(file_path)
+            ? file_path
+            : path.join(this.App.config?.sounds_dir || './sounds', file_path);
     }
 
     /**
