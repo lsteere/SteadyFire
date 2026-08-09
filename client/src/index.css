@@ -1473,11 +1473,27 @@ header h1 {
     padding: var(--space-md);
     column-gap: var(--space-md);
 }
-/* Full-width children span all columns. */
+/* Full-width children span all columns.
+
+   ⚠ .editor-content is here for a REASON, not for looks. Every editor page
+   (routine, watch, mode, alert, user, curve, schedule …) renders its whole form
+   as the single child of a .card-grid, so above 560px that form becomes the
+   only content of a 2–4 column masonry. One tall block in a balanced multicol
+   gets FRAGMENTED across the columns, and the container's height collapses to
+   one column's worth — which is how opening an inline drawer inside an editor
+   (the routine editor's "add action" on a routine that already has several)
+   produced a black page with only the header showing, at desktop widths only.
+   Narrowing to one column made it "work" because a single column can't
+   fragment anything.
+
+   Spanning takes the form out of column flow entirely, so no editor can be
+   split down the middle again. This is the whole-class fix: it is the wrapper
+   every editor shares, so it is fixed once here rather than per page. ── */
 .card-grid > .empty-state,
 .card-grid > .grid-toolbar,
 .card-grid > .grid-section-header,
 .card-grid > .mode-bar,
+.card-grid > .editor-content,
 .card-grid > .fav-list { column-span: all; }
 
 /* Subsystem monitor icon row — inside the Subsystem Status card. */
