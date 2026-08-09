@@ -542,12 +542,25 @@ export class DeviceService {
      * @returns {{ attribute_id: number, expected_value: string } | null}
      */
     resolveCommandExpectedValue(cluster_cid, command_name, params = {}) {
-        const { protocol, cluster_id } = parseId(cluster_cid);
+        const { protocol, cluster_id, endpoint_cid } = parseId(cluster_cid);
         const cmdDict = this.app.Dictionaries.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {};
 
         // Dict is keyed by command_id — find by name
         const cmd = Object.values(cmdDict).find(c => c.name === command_name);
         if (!cmd || cmd.result_attribute_id == null || cmd.result_type == null) return null;
+
+        // ⚠ THE EXPECTED VALUE MUST BE THE ONE THE ENDPOINT TYPE WILL REPORT.
+        // A type override renames the states of an attribute it shares with
+        // everything else on the cluster — a GarageDoor's cluster-6 boolean
+        // resolves to Open/Closed, not On/Off. This lookup used the generic rows
+        // only, so a commanded garage door stored 'Open' and waited for 'On':
+        // the already-in-state check never fired, an opt-in state verification
+        // could only time out, and the state buttons could never show which
+        // state the service was in. Same merge the resolver uses, so the two
+        // sides of that comparison are read from one place.
+        const endpoint_type_id = this.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
+        const adapterEntries   = Object.values(this.app.Dictionaries.adapterValues(
+            protocol, cluster_id, cmd.result_attribute_id, endpoint_type_id));
 
         let expected_value;
         switch (cmd.result_type) {
@@ -555,9 +568,6 @@ export class DeviceService {
                 // result_value stores the expected internal_value. Resolve it through
                 // the adapter dict so that stale DB values (e.g. 'True'/'False' from
                 // before a migration that renamed them to 'On'/'Off') still match.
-                const adapterEntries = Object.values(
-                    this.app.Dictionaries.CLUSTER_ADAPTER_DICT?.[protocol]?.[cluster_id]?.[cmd.result_attribute_id] ?? {}
-                );
                 const byInternal = adapterEntries.find(e => e.internal_value === cmd.result_value);
                 const byInbound  = adapterEntries.find(e =>
                     e.inbound_value.toLowerCase() === cmd.result_value.toLowerCase()
@@ -567,10 +577,7 @@ export class DeviceService {
             }
 
             case 'inverted': {
-                const current        = String(this.CLUSTERS[cluster_cid]?.getAttribute(cmd.result_attribute_id) ?? '');
-                const adapterEntries = Object.values(
-                    this.app.Dictionaries.CLUSTER_ADAPTER_DICT?.[protocol]?.[cluster_id]?.[cmd.result_attribute_id] ?? {}
-                );
+                const current  = String(this.CLUSTERS[cluster_cid]?.getAttribute(cmd.result_attribute_id) ?? '');
                 const opposite = adapterEntries.find(e => e.internal_value !== current);
                 if (!opposite) return null;
                 expected_value = opposite.internal_value;

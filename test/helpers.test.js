@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, pickToggleAttr, removeBlockReason } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, pickToggleAttr, pickStateCommandAttr, removeBlockReason } from '../client/src/utils/helpers.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -156,6 +156,36 @@ test('an undeclared command list keeps its switch — absence is not a one-way s
     const unseeded = { ...TOGGLE_FACETS };
     assert.equal(pickToggleAttr([unseeded]), unseeded);
     assert.equal(pickToggleAttr([{ ...TOGGLE_FACETS, state_commands: null }])?.type, 'boolean');
+});
+
+// ── pickStateCommandAttr ────────────────────────────────────────────────────
+// The bug: the two picks are a pair, and the SpeakerHub fell between them. The
+// switch was correctly withheld (nothing can silence it), and the state control
+// asked for MORE THAN ONE state — a rule inherited from the lock that
+// introduced it. Once the server started collapsing On and Play into one
+// button, "one state" became the hub's normal answer and it was left with no
+// control at all.
+
+test('a service with one reachable state still gets its button', () => {
+    const hub = { ...TOGGLE_FACETS, is_primary: 1,
+        state_commands: [{ command_name: 'Play', state_value: 'True' }] };
+    assert.equal(pickToggleAttr([hub]), null);          // no stop — no switch
+    assert.equal(pickStateCommandAttr([hub]), hub);     // but Play is still offered
+});
+
+test('an empty command list is the only thing that means no control', () => {
+    const inert = { ...TOGGLE_FACETS, is_primary: 1, state_commands: [] };
+    assert.equal(pickStateCommandAttr([inert]), null);
+});
+
+test('a service that can be switched keeps the switch and not both controls', () => {
+    // pickStateCommandAttr yields to the toggle on purpose — an OnOff cluster
+    // declares static state commands too, so without this a light would grow a
+    // second, redundant control beside its power button.
+    const light = { ...TOGGLE_FACETS, is_primary: 1, state_commands: [
+        { command_name: 'Off', state_value: 'False' }, { command_name: 'On', state_value: 'True' },
+    ] };
+    assert.equal(pickStateCommandAttr([light]), null);
 });
 
 test('a container keeps its own name, whatever its members are', () => {

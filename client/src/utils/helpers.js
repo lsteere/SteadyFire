@@ -737,13 +737,20 @@ export function pickToggleAttr(primary_attrs) {
  * change the device reports on its own; whether a state can be commanded is a
  * different question, answered by the command catalog.
  *
+ * ⚠ ONE STATE IS ENOUGH. This asked for more than one, from the lock that
+ * introduced it — a lock has two. Then the server started collapsing commands
+ * that reach the SAME state into one button, and the SpeakerHub, whose On and
+ * Play both just sound it, went from two buttons to one to none at all. A
+ * service with a single reachable state still has something a person can do to
+ * it; it is the EMPTY list, not the short one, that means there is no control.
+ *
  * @param {object[]} primary_attrs
  * @returns {object|null}
  */
 export function pickStateCommandAttr(primary_attrs) {
     if (pickToggleAttr(primary_attrs)) return null;
     return (primary_attrs || []).find(a =>
-        a.is_primary && a.state_commands?.length > 1)
+        a.is_primary && a.state_commands?.length > 0)
         ?? null;
 }
 

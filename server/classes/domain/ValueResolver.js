@@ -162,25 +162,13 @@ export class ValueResolver {
         // Falls back to the generic (endpoint_type_id=0) row for all other cases.
         const inbound_value = raw_value?.toString() ?? String(raw_value);
 
-        // CLUSTER_ADAPTER_OVERRIDE_DICT and CLUSTER_ADAPTER_DICT are both
-        // in-memory indexes built from the cluster_adapter_dict table at startup.
-        // Override dict holds rows where endpoint_type_id != 0 (device-type-specific);
-        // the generic dict holds rows where endpoint_type_id = 0.
-        const Cad =
-            (endpoint_type_id
-                ? this.app.Dictionaries
-                    .CLUSTER_ADAPTER_OVERRIDE_DICT?.[Attribute_.protocol]
-                                                  ?.[endpoint_type_id]
-                                                  ?.[Attribute_.cluster_id]
-                                                  ?.[Attribute_.attribute_id]
-                                                  ?.[inbound_value]
-                : null)
-            ?? this.app.Dictionaries
-                .CLUSTER_ADAPTER_DICT?.[Attribute_.protocol]
-                                      ?.[Attribute_.cluster_id]
-                                      ?.[Attribute_.attribute_id]
-                                      ?.[inbound_value]
-            ?? null;
+        // Dictionaries.adapterValues lays the endpoint type's override rows over
+        // the generic ones — the single place that fallback is expressed, shared
+        // with DeviceService.resolveCommandExpectedValue so a commanded state and
+        // the state a report resolves to cannot disagree.
+        const Cad = this.app.Dictionaries.adapterValues(
+            Attribute_.protocol, Attribute_.cluster_id, Attribute_.attribute_id, endpoint_type_id,
+        )[inbound_value] ?? null;
 
         if (!Cad) {
             log(this.app, 'MISSING_DATA', 'ValueResolver._resolveMapped',
@@ -259,29 +247,17 @@ export class ValueResolver {
     _resolveBitmap(Attribute_, raw_value, endpoint_type_id = 0) {
         const int_value = parseInt(raw_value, 10);
 
-        // Helper: look up one inbound_value key, checking the override dict first.
-        const _lookupRow = (inbound_value) => {
-            return (endpoint_type_id
-                ? this.app.Dictionaries
-                    .CLUSTER_ADAPTER_OVERRIDE_DICT?.[Attribute_.protocol]
-                                                  ?.[endpoint_type_id]
-                                                  ?.[Attribute_.cluster_id]
-                                                  ?.[Attribute_.attribute_id]
-                                                  ?.[inbound_value]
-                : null)
-                ?? this.app.Dictionaries
-                    .CLUSTER_ADAPTER_DICT?.[Attribute_.protocol]
-                                          ?.[Attribute_.cluster_id]
-                                          ?.[Attribute_.attribute_id]
-                                          ?.[inbound_value]
-                ?? null;
-        };
+        // Every mask this attribute can carry on this endpoint type — the type's
+        // override rows laid over the generic ones, per mask key.
+        const Rows_ = this.app.Dictionaries.adapterValues(
+            Attribute_.protocol, Attribute_.cluster_id, Attribute_.attribute_id, endpoint_type_id,
+        );
 
         // ── Zero value — look up the explicit zero row ─────────────────────
         // The importer always generates inbound_value='0' for every bitmap
         // attribute so this lookup is always expected to succeed.
         if (int_value === 0 || isNaN(int_value)) {
-            const Zero_ = _lookupRow('0');
+            const Zero_ = Rows_['0'] ?? null;
 
             if (!Zero_) {
                 log(this.app, 'MISSING_DATA', 'ValueResolver._resolveBitmap',
@@ -295,18 +271,9 @@ export class ValueResolver {
         }
 
         // ── Non-zero — scan all bit field rows and find active bits ────────
-        // Collect all non-zero mask keys from the generic dict (override dict
-        // uses the same mask keys, so the generic dict is the authoritative key
-        // source; per-bit lookup below applies the override for each active key).
-        const generic_rows = Object.values(
-            this.app.Dictionaries.CLUSTER_ADAPTER_DICT
-                ?.[Attribute_.protocol]
-                ?.[Attribute_.cluster_id]
-                ?.[Attribute_.attribute_id]
-            ?? {}
-        ).filter(row => row.inbound_value !== '0');
+        const mask_rows = Object.values(Rows_).filter(row => row.inbound_value !== '0');
 
-        if (!generic_rows || generic_rows.length === 0) {
+        if (mask_rows.length === 0) {
             log(this.app, 'MISSING_DATA', 'ValueResolver._resolveBitmap',
                 `CLUSTER_ADAPTER_DICT: protocol=${Attribute_.protocol} ` +
                 `cluster_id=${Attribute_.cluster_id} attribute_id=${Attribute_.attribute_id}`
@@ -314,13 +281,12 @@ export class ValueResolver {
             return { new_value: int_value, display_name: String(raw_value) };
         }
 
-        // For each active bit, resolve via override dict first, then generic dict.
-        const active = generic_rows
-            .filter(row => {
-                const mask = parseInt(row.inbound_value, 10);
-                return !isNaN(mask) && (int_value & mask) !== 0;
-            })
-            .map(row => _lookupRow(row.inbound_value) ?? row);
+        // The rows are already the type's own, so an active bit needs no second
+        // lookup — the override, where there is one, is what is being scanned.
+        const active = mask_rows.filter(row => {
+            const mask = parseInt(row.inbound_value, 10);
+            return !isNaN(mask) && (int_value & mask) !== 0;
+        });
 
         const display_name = active.length > 0
             ? active.map(row => row.internal_value).join(', ')

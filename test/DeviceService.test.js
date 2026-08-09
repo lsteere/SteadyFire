@@ -19,6 +19,7 @@ import test   from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DeviceService } from '../server/classes/domain/DeviceService.js';
+import { Dictionaries } from '../server/classes/storage/Dictionaries.js';
 
 // The catalog rows the rule reads, keyed the way Dictionaries loads them.
 // Mirrors YoLink cluster 6 after migration 2013: Off/Toggle are switch-only,
@@ -34,8 +35,20 @@ const CLUSTER_COMMAND_DICT = {
     },
 };
 
+// A Dictionaries carrying the given rows, using the REAL override-merge rule —
+// the point of these tests is that the command layer and the value resolver read
+// the adapter rows through one function, so a stub of it would test nothing.
+function dictionaries(CLUSTER_COMMAND_DICT, generic = {}, override = {}) {
+    return Object.assign(Object.create(Dictionaries.prototype), {
+        CLUSTER_COMMAND_DICT,
+        CLUSTER_ADAPTER_DICT:          generic,
+        CLUSTER_ADAPTER_OVERRIDE_DICT: override,
+        _adapter_value_cache:          new Map(),
+    });
+}
+
 function service(active_features) {
-    const Svc_ = new DeviceService({ Dictionaries: { CLUSTER_COMMAND_DICT, CLUSTER_ADAPTER_DICT: {} } });
+    const Svc_ = new DeviceService({ Dictionaries: dictionaries(CLUSTER_COMMAND_DICT) });
     return Svc_.getStateCommandsByAttribute('YoLink.fab.node.1.6', active_features)[0] ?? [];
 }
 
@@ -61,7 +74,7 @@ test('the type-specific command wins even when it sorts first', () => {
         1:  { command_id: 1,  name: 'Sound',   direction: 'client', result_type: 'static', result_value: 'True', result_attribute_id: 0, required_feature: 'ANN' },
         64: { command_id: 64, name: 'Generic', direction: 'client', result_type: 'static', result_value: 'True', result_attribute_id: 0, required_feature: null },
     } } };
-    const Svc_ = new DeviceService({ Dictionaries: { CLUSTER_COMMAND_DICT: dict, CLUSTER_ADAPTER_DICT: {} } });
+    const Svc_ = new DeviceService({ Dictionaries: dictionaries(dict) });
     assert.deepEqual(
         Svc_.getStateCommandsByAttribute('Fake.fab.node.1.6', ['ANN'])[0],
         [{ command_name: 'Sound', state_value: 'True' }],
@@ -73,4 +86,58 @@ test('a command the service cannot perform is never a button', () => {
     // "unsupported command Off" at the adapter, so it must not be offered.
     assert.equal(service(['ANN']).some(c => c.command_name === 'Off'), false);
     assert.equal(service(['SW']).some(c  => c.command_name === 'Play'), false);
+});
+
+// ============================================================================
+// resolveCommandExpectedValue — the state a command LANDS ON
+// ============================================================================
+// ★ The expected value and the reported value are two halves of one comparison:
+// a write confirmation, the already-in-state short-circuit and the selected
+// state button all hold them up against each other. ValueResolver read the
+// endpoint type's override rows and this read only the generic ones, so for any
+// type that renames its states they could never match — a garage door commanded
+// On stored 'Open' and waited forever for 'On'.
+
+// Cluster 6's boolean, generic and as a GarageDoor renames it.
+const GENERIC_ONOFF = { YoLink: { 6: { 0: {
+    'false': { inbound_value: 'false', internal_value: 'Off', hot_value: 0 },
+    'true':  { inbound_value: 'true',  internal_value: 'On',  hot_value: 1 },
+} } } };
+
+const GARAGE_ONOFF = { YoLink: { 61006: { 6: { 0: {
+    'false': { inbound_value: 'false', internal_value: 'Closed', hot_value: 0 },
+    'true':  { inbound_value: 'true',  internal_value: 'Open',   hot_value: 1 },
+} } } } };
+
+function garageService(endpoint_type_id) {
+    const Svc_ = new DeviceService({
+        Dictionaries: dictionaries(CLUSTER_COMMAND_DICT, GENERIC_ONOFF, GARAGE_ONOFF),
+    });
+    Svc_.indexEndpoint({ endpoint_cid: 'YoLink.fab.node.1', endpoint_type_id });
+    return Svc_;
+}
+
+test('a command on a type that renames its states expects the renamed one', () => {
+    assert.deepEqual(
+        garageService(61006).resolveCommandExpectedValue('YoLink.fab.node.1.6', 'On'),
+        { attribute_id: 0, expected_value: 'Open' },
+    );
+});
+
+test('a type with no override of its own still expects the generic state', () => {
+    // The merge is per VALUE, not per attribute — an outlet on the same cluster
+    // must be untouched by the garage door's rows.
+    assert.deepEqual(
+        garageService(61003).resolveCommandExpectedValue('YoLink.fab.node.1.6', 'On'),
+        { attribute_id: 0, expected_value: 'On' },
+    );
+});
+
+test('the state button is labelled by the command and selected by the renamed state', () => {
+    // What the client compares against the attribute's live value. 'On' here
+    // would leave a garage door with neither button showing as current.
+    assert.deepEqual(
+        garageService(61006).getStateCommandsByAttribute('YoLink.fab.node.1.6', ['SW'])[0],
+        [{ command_name: 'Off', state_value: 'Closed' }, { command_name: 'On', state_value: 'Open' }],
+    );
 });

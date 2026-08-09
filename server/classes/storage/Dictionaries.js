@@ -326,8 +326,8 @@ export class Dictionaries {
     // Override rows go into CLUSTER_ADAPTER_OVERRIDE_DICT:
     //   [protocol][endpoint_type_id][cluster_id][attribute_id][inbound_value] → row
     //
-    // ValueResolver tries the override dict first (when endpoint_type_id is
-    // known) and falls back to CLUSTER_ADAPTER_DICT for all other cases.
+    // Nothing reads those two maps directly — adapterValues() below merges them
+    // for a given endpoint type, so every caller resolves a value the same way.
     // ========================================================================
     async loadClusterAdapterDict() {
         try {
@@ -355,6 +355,7 @@ export class Dictionaries {
 
             this.CLUSTER_ADAPTER_DICT          = generic_map;
             this.CLUSTER_ADAPTER_OVERRIDE_DICT = override_map;
+            this._adapter_value_cache          = new Map();
 
             const generic_count  = Rows.filter(r => !r.endpoint_type_id).length;
             const override_count = Rows.length - generic_count;
@@ -365,7 +366,47 @@ export class Dictionaries {
             log(this.app, 'ERROR', 'Dictionaries', `Failed to load cluster_adapter_dict`, error);
             this.CLUSTER_ADAPTER_DICT          = {};
             this.CLUSTER_ADAPTER_OVERRIDE_DICT = {};
+            this._adapter_value_cache          = new Map();
         }
+    }
+
+    /**
+     * Every value an attribute can hold ON THIS ENDPOINT TYPE, keyed by
+     * inbound_value — the type's override rows laid over the generic ones.
+     *
+     * ⚠ THE ONE PLACE THE OVERRIDE FALLBACK IS SPELLED OUT. A type override is
+     * per VALUE, not per attribute: GarageDoor overrides both of cluster 6's
+     * booleans, but a type that overrode only one would still need the generic
+     * row for the other. Two callers read this — the resolver turning a device
+     * report into a state, and the command layer working out which state a
+     * command lands on — and they MUST agree, because a write confirmation
+     * compares one against the other. They disagreed: the resolver was
+     * override-aware and the command layer was not, so a garage door commanded
+     * On stored 'Open' and waited for 'On'.
+     *
+     * Dictionaries are static between startups, so the merged map is built once
+     * per (type, attribute) and cached; the cache is dropped whenever the rows
+     * are reloaded.
+     *
+     * @param {string} protocol
+     * @param {number} cluster_id
+     * @param {number} attribute_id
+     * @param {number} endpoint_type_id  0 (or unknown) = generic rows only
+     * @returns {Object<string, object>} inbound_value → cluster_adapter_dict row
+     */
+    adapterValues(protocol, cluster_id, attribute_id, endpoint_type_id = 0) {
+        const key = `${protocol}|${cluster_id}|${attribute_id}|${endpoint_type_id ?? 0}`;
+        const Cached_ = this._adapter_value_cache?.get(key);
+        if (Cached_) return Cached_;
+
+        const generic  = this.CLUSTER_ADAPTER_DICT?.[protocol]?.[cluster_id]?.[attribute_id] ?? {};
+        const override = endpoint_type_id
+            ? this.CLUSTER_ADAPTER_OVERRIDE_DICT?.[protocol]?.[endpoint_type_id]?.[cluster_id]?.[attribute_id] ?? {}
+            : {};
+
+        const Merged_ = { ...generic, ...override };
+        this._adapter_value_cache?.set(key, Merged_);
+        return Merged_;
     }
 
     // ========================================================================

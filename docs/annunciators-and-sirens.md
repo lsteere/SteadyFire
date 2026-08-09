@@ -247,9 +247,10 @@ cannot cancel a play we are still counting down.
 **Phase 5 — UI.** Minimal card: sounding / silent, with Stop while it sounds. No
 routine editor changes. New strings in `en.json` only.
 
-**Started early, because the hub going live exposed three defects rather than
-missing features.** All three are the same shape: a control was derived from
-what an attribute IS, and never asked what could be DONE to it.
+**Started early, because the hub going live exposed four defects rather than
+missing features.** The first three are the same shape: a control was derived
+from what an attribute IS — its facets, its count of states — and never asked
+what could be DONE to it.
 
 1. **A power switch was offered to something that cannot be switched off.**
    `pickToggleAttr` selected on facets alone (user-interactive, boolean,
@@ -265,7 +266,13 @@ what an attribute IS, and never asked what could be DONE to it.
    and an annunciator has exactly that, since On and Play both sound it. The
    more SPECIFIC command wins: feature-gated over generic, ties to the higher
    command id. The hub's button reads "Play"; a light's still reads On/Off.
-3. **A mapped attribute with no map.** Migration 2012 declared the Local
+3. **A one-state service lost its only button.** Collapsing On and Play into one
+   button (defect 2) left the SpeakerHub with exactly one state — and
+   `pickStateCommandAttr` asked for *more than one*, a rule inherited from the
+   lock that introduced it. The switch was correctly withheld and the state
+   control now declined too, so the hub had no control at all. It is the EMPTY
+   list, not the short one, that means there is nothing a person can do.
+4. **A mapped attribute with no map.** Migration 2012 declared the Local
    annunciator's OnOff as `value_category = 'mapped'` and seeded no
    `cluster_adapter_dict` rows, so every sync logged `MISSING_DATA` twice and
    `_resolveMapped` fell through to the raw value — displaying the word "true",
@@ -340,12 +347,23 @@ the moment a probe finds a real stop. The probe set, in order, all silent:
 
 **5.7 Should an annunciator's states be named for sound?** "Sounding" / "Silent"
 says more than On / Off, and the mechanism is an endpoint-type override row in
-`cluster_adapter_dict` (61009), exactly as the valve reads Open/Closed. Not done
-with migration 2014 on purpose: an override resolves to a different
-`internal_value` than the generic row `resolveCommandExpectedValue` reads, and
-that gap is what a write confirmation compares. The valve already lives with
-that shape and works, so the answer is probably yes — but it wants the
-confirmation path traced first, and then doing for both protocols at once.
+`cluster_adapter_dict` (61009), exactly as the valve reads Open/Closed.
+
+**The confirmation path was traced, and the gap was real** — not a hazard waiting
+for this migration but a live defect on the garage door and the valve.
+`resolveCommandExpectedValue` read the generic rows only, so a commanded garage
+door stored `Open` and expected `On`: the already-in-state short-circuit could
+never fire, an opt-in state verification could only time out, and the state
+buttons could never show which state the service was in. The valve looked fine
+because it renders a power switch, which reads `is_active` and never touches the
+expected value.
+
+Fixed at the root rather than worked around: `Dictionaries.adapterValues()` is
+now the one place the override-over-generic fallback is written, and both halves
+of that comparison — the resolver turning a report into a state, the command
+layer working out where a command lands — read it. The blocker on naming the
+states is gone; the naming itself is still unmade, and still wants doing for both
+protocols at once.
 
 **5.6 What scale is the SpeakerHub's volume?** `playAudio` and `setOption` both
 take an Integer with no stated range. `getState` reports `options.volume`, so the
