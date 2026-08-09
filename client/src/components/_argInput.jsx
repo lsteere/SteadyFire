@@ -36,6 +36,7 @@
 import { useState }   from 'react';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import BottomSheet    from './_bottomSheet.jsx';
+import AskMark        from './_askMark.jsx';
 import { useT }       from '../context/I18nContext.jsx';
 import { useUser }    from '../context/UserContext.js';
 import { tempUnitLabel, toDisplayTemp, commandLabel } from '../utils/helpers.js';
@@ -86,11 +87,11 @@ function isPicklist(arg) {
  *
  * Marking is a routine-EDITOR idea, so it lives beside the value input rather
  * than inside it: every other surface that renders an argument is filling one
- * in, and must never offer to leave it blank. Ticking the box replaces the
+ * in, and must never offer to leave it blank. Pressing the "?" replaces the
  * value with the mark; the routine's name grows a "?" (derived on the server),
  * and every watch, time-frame or mode that runs it is asked for the value.
  *
- * Only ONE argument in a routine may be marked, so the box is disabled once
+ * Only ONE argument in a routine may be marked, so the "?" is disabled once
  * another one carries it — `askedElsewhere` says so.
  */
 export function AskableArg({ arg, value, onChange, askedElsewhere = false }) {
@@ -100,7 +101,11 @@ export function AskableArg({ arg, value, onChange, askedElsewhere = false }) {
     const asking = isMark(value);
 
     return (
-        <>
+        <AskMark
+            asking={asking}
+            disabled={!asking && askedElsewhere}
+            onToggle={next => onChange(next ? PARAM_MARK : undefined)}
+        >
             {asking
                 ? (
                     <div className="field">
@@ -109,16 +114,7 @@ export function AskableArg({ arg, value, onChange, askedElsewhere = false }) {
                     </div>
                 )
                 : <ArgInput arg={arg} value={value} onChange={onChange} />}
-            <label className="checkbox-row">
-                <input
-                    type="checkbox"
-                    checked={asking}
-                    disabled={!asking && askedElsewhere}
-                    onChange={e => onChange(e.target.checked ? PARAM_MARK : undefined)}
-                />
-                {t('routineedit.ask_each_time')}
-            </label>
-        </>
+        </AskMark>
     );
 }
 

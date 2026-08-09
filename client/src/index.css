@@ -2607,7 +2607,41 @@ textarea:focus { border-color: var(--accent); }
     cursor: pointer;
 }
 
-/* ── Checkbox sitting beside a value input — "Use default", "Ask each time".
+/* ── The "?" toggle in front of a value input (_askMark) — leave this value for
+   whoever RUNS the routine. It IS the mark it sets: the same '?' the routine's
+   name and the action summary carry, so it needs no caption. Its row is the
+   plain .row / .grow utilities; only the glyph button is its own thing.
+
+   On/off reads as filled-accent vs hairline-outline — a fill difference, never
+   a hue one. ── */
+.ask-mark {
+    flex: 0 0 auto;
+    width: var(--icon-size);
+    height: var(--icon-size);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-round);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-bold);
+    line-height: 1;
+    cursor: pointer;
+    transition: background var(--t), color var(--t), border-color var(--t);
+}
+.ask-mark:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.ask-mark--on,
+.ask-mark--on:hover:not(:disabled) {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--text-on-accent);
+}
+.ask-mark:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ── Checkbox sitting beside a value input — "Use default".
    Reused by _argInput (every value input in the app) + pageRoutineEdit. Lifted
    out of pageRoutineEdit.module.css when the arg inputs became shared: a
    component used by the watch, schedule and mode editors cannot reach into one

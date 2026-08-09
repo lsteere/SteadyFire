@@ -36,6 +36,7 @@ import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import { AskableArg, isHiddenArg } from './_argInput.jsx';
+import AskMark from './_askMark.jsx';
 import RoutineValueField from './_routineValue.jsx';
 import { PARAM_MARK, isMark, marksCommand, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
@@ -1005,86 +1006,79 @@ export default function RoutineEditPage({
 
                 {actionsLoading && <span className="status-loading">{t('routineedit.loading_actions')}</span>}
 
-                {(pickerEpCid || pickerGroupCid) && !actionsLoading && actionsList.length > 0 && (
-                    <div className="field">
-                        <label className="dim">{t('routineedit.action_singular')}</label>
-                        <button className="sheet-trigger" onClick={() => setActionSheetOpen(true)}>
-                            {draft.ask_command
-                                // Asking, so no one command is the answer — the
-                                // stand-in behind this would read as a promise to
-                                // send it.
-                                ? <span className="dim">{t('routineedit.ask_pending')}</span>
-                                : draft.target_cid && draft.command
-                                ? <span>{(() => {
-                                    const ambiguous = actionsList.filter(a => a.action_name === draft.command).length > 1;
-                                    return ambiguous
-                                        ? `${commandLabel(draft.command, t)} (${formatPascalCase(actionsList.find(a => a.cluster_cid === draft.target_cid && a.action_name === draft.command)?.cluster_name) ?? ''})`
-                                        : commandLabel(draft.command, t);
-                                })()}</span>
-                                : <span className="sheet-trigger-placeholder">{t('routineedit.select_action')}</span>}
-                            <span className="sheet-trigger-arrow">▾</span>
-                        </button>
-                    </div>
-                )}
-
-                {/* The "?" in place of the COMMAND — the On/Off and Lock/Unlock
-                    case. A lock has no value to write, only commands and the
-                    states they reach, so what varies between callers is WHICH
-                    command is sent. Offered only where there is a genuine choice
-                    to be asked about: two or more commands on this cluster that
-                    reach a named state. Group targets are excluded — the server
+                {/* The action picklist, with the "?" in place of the COMMAND in
+                    front of it — the On/Off and Lock/Unlock case. A lock has no
+                    value to write, only commands and the states they reach, so
+                    what varies between callers is WHICH command is sent. The
+                    mark is offered only where there is a genuine choice to be
+                    asked about: two or more commands on this cluster that reach
+                    a named state. Group targets are excluded — the server
                     resolves the option list from a live cluster, and a group is
-                    not one. */}
-                {askCommandOffered && (
-                    <label className="checkbox-row">
-                        <input
-                            type="checkbox"
-                            checked={!!draft.ask_command}
-                            onChange={e => updateDraft('ask_command', e.target.checked)}
-                        />
-                        {t('routineedit.ask_each_time')}
-                    </label>
+                    not one — so without the mark the picklist stands alone. */}
+                {(pickerEpCid || pickerGroupCid) && !actionsLoading && actionsList.length > 0 && (
+                    <AskMark
+                        offered={askCommandOffered}
+                        asking={!!draft.ask_command}
+                        onToggle={next => updateDraft('ask_command', next)}
+                    >
+                        <div className="field">
+                            <label className="dim">{t('routineedit.action_singular')}</label>
+                            <button className="sheet-trigger" onClick={() => setActionSheetOpen(true)}>
+                                {draft.ask_command
+                                    // Asking, so no one command is the answer — the
+                                    // stand-in behind this would read as a promise to
+                                    // send it.
+                                    ? <span className="dim">{t('routineedit.ask_pending')}</span>
+                                    : draft.target_cid && draft.command
+                                    ? <span>{(() => {
+                                        const ambiguous = actionsList.filter(a => a.action_name === draft.command).length > 1;
+                                        return ambiguous
+                                            ? `${commandLabel(draft.command, t)} (${formatPascalCase(actionsList.find(a => a.cluster_cid === draft.target_cid && a.action_name === draft.command)?.cluster_name) ?? ''})`
+                                            : commandLabel(draft.command, t);
+                                    })()}</span>
+                                    : <span className="sheet-trigger-placeholder">{t('routineedit.select_action')}</span>}
+                                <span className="sheet-trigger-arrow">▾</span>
+                            </button>
+                        </div>
+                    </AskMark>
                 )}
 
-                {draft.kind === 'attribute' && draft.attribute_id !== '' && isMark(draft.attr_value) && (
-                    <div className="field">
-                        <label className="dim">{t('common.value')}</label>
-                        <p className="font-sm dim">{t('routineedit.ask_when_used')}</p>
-                    </div>
-                )}
-
-                {draft.kind === 'attribute' && draft.attribute_id !== '' && !isMark(draft.attr_value) && draft.attr_value_category === 'discrete' && (
-                    <div className="field">
-                        <label className="dim">{t('common.value')}</label>
-                        <button className="sheet-trigger" onClick={() => setAttrValueSheetOpen(true)}>
-                            {draft.attr_value !== ''
-                                ? <span>{draft.attr_value_options.find(o => String(o.internal_value) === String(draft.attr_value))?.display_name ?? draft.attr_value}</span>
-                                : <span className="sheet-trigger-placeholder">{t('common.select_value')}</span>}
-                            <span className="sheet-trigger-arrow">▾</span>
-                        </button>
-                    </div>
-                )}
-
-                {draft.kind === 'attribute' && draft.attribute_id !== '' && !isMark(draft.attr_value) && draft.attr_value_category === 'numeric' && (
-                    <div className="field">
-                        <label className="dim">{t('common.value')}</label>
-                        <input type="number" step="1" value={draft.attr_value}
-                            onChange={e => updateDraft('attr_value', e.target.value)} />
-                    </div>
-                )}
-
-                {/* The "?" for a written attribute — the thermostat setpoint case
-                    this whole feature exists for. Same box the command args get,
-                    on the value the attribute path owns. */}
+                {/* The written attribute's value, behind the same "?" the command
+                    args get — the thermostat setpoint case this whole feature
+                    exists for. The mark governs whichever of the three value
+                    inputs the attribute calls for, so it wraps all of them. */}
                 {draft.kind === 'attribute' && draft.attribute_id !== '' && (
-                    <label className="checkbox-row">
-                        <input
-                            type="checkbox"
-                            checked={isMark(draft.attr_value)}
-                            onChange={e => updateDraft('attr_value', e.target.checked ? PARAM_MARK : '')}
-                        />
-                        {t('routineedit.ask_each_time')}
-                    </label>
+                    <AskMark
+                        asking={isMark(draft.attr_value)}
+                        onToggle={next => updateDraft('attr_value', next ? PARAM_MARK : '')}
+                    >
+                        {isMark(draft.attr_value) && (
+                            <div className="field">
+                                <label className="dim">{t('common.value')}</label>
+                                <p className="font-sm dim">{t('routineedit.ask_when_used')}</p>
+                            </div>
+                        )}
+
+                        {!isMark(draft.attr_value) && draft.attr_value_category === 'discrete' && (
+                            <div className="field">
+                                <label className="dim">{t('common.value')}</label>
+                                <button className="sheet-trigger" onClick={() => setAttrValueSheetOpen(true)}>
+                                    {draft.attr_value !== ''
+                                        ? <span>{draft.attr_value_options.find(o => String(o.internal_value) === String(draft.attr_value))?.display_name ?? draft.attr_value}</span>
+                                        : <span className="sheet-trigger-placeholder">{t('common.select_value')}</span>}
+                                    <span className="sheet-trigger-arrow">▾</span>
+                                </button>
+                            </div>
+                        )}
+
+                        {!isMark(draft.attr_value) && draft.attr_value_category === 'numeric' && (
+                            <div className="field">
+                                <label className="dim">{t('common.value')}</label>
+                                <input type="number" step="1" value={draft.attr_value}
+                                    onChange={e => updateDraft('attr_value', e.target.value)} />
+                            </div>
+                        )}
+                    </AskMark>
                 )}
 
                 {draft.kind === 'command' && draft.command && renderArgInputs()}

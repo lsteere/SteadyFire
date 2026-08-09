@@ -25,4 +25,6 @@
 
 /* Bitmap multi-select checkboxes → global .bitmap-option(s) */
 
-/* Value-side checkboxes ("Use default", "Ask each time") → global .checkbox-row */
+/* Value-side checkbox ("Use default") → global .checkbox-row
+   "Ask each time" is no longer a checkbox — it is the "?" in front of the input
+   (_askMark.jsx → global .ask-mark). */
