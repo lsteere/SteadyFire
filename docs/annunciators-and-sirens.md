@@ -345,11 +345,22 @@ the moment a probe finds a real stop. The probe set, in order, all silent:
    restart mid-alarm leaves the hub permanently silent. That is a worse failure
    than not stopping, so this candidate ranks last despite being the documented one.
 
-**5.7 Should an annunciator's states be named for sound?** "Sounding" / "Silent"
-says more than On / Off, and the mechanism is an endpoint-type override row in
-`cluster_adapter_dict` (61009), exactly as the valve reads Open/Closed.
+**5.7 Should an annunciator's states be named for sound? RESOLVED — yes**
+(migration 2015). "Sounding" / "Silent" says more than On / Off, and the
+mechanism is an endpoint-type override row in `cluster_adapter_dict`, exactly as
+the valve reads Open/Closed.
 
-**The confirmation path was traced, and the gap was real** — not a hazard waiting
+**All three noisemakers at once**, including the Siren. §2.4 says the Siren is
+not an annunciator, but that is a statement about its *commands*; its state is
+the same state, and members of a mixed Group that disagreed about the word for
+sounding would be worse off than sharing the generic one.
+
+**The word is display; `is_active` is not.** It is derived from `inbound_value`,
+never from `internal_value`, so renaming a state cannot change what the state
+means — which is what keeps a sounding speaker's own card lit. That is defect 4's
+failure shape, and `test/ValueResolver.test.js` now pins it.
+
+**The confirmation path was traced first, and the gap was real** — not a hazard waiting
 for this migration but a live defect on the garage door and the valve.
 `resolveCommandExpectedValue` read the generic rows only, so a commanded garage
 door stored `Open` and expected `On`: the already-in-state short-circuit could
@@ -361,9 +372,7 @@ expected value.
 Fixed at the root rather than worked around: `Dictionaries.adapterValues()` is
 now the one place the override-over-generic fallback is written, and both halves
 of that comparison — the resolver turning a report into a state, the command
-layer working out where a command lands — read it. The blocker on naming the
-states is gone; the naming itself is still unmade, and still wants doing for both
-protocols at once.
+layer working out where a command lands — read it.
 
 **5.6 What scale is the SpeakerHub's volume?** `playAudio` and `setOption` both
 take an Integer with no stated range. `getState` reports `options.volume`, so the
