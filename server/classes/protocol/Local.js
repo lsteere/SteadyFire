@@ -38,7 +38,7 @@
 import { ProtocolAdapter } from './ProtocolAdapter.js';
 import { log }             from '../../../shared/Utils.js';
 import { buildId, parseId } from '../../../shared/cid.js';
-import { outputEndpointId, playLevel } from '../../../shared/Audio.js';
+import { outputEndpointId, playParts } from '../../../shared/Audio.js';
 import { Fabric }          from '../domain/Fabric.js';
 
 export class Local extends ProtocolAdapter {
@@ -272,11 +272,15 @@ export class Local extends ProtocolAdapter {
 
         // On is Play with everything defaulted — one behaviour, two spellings,
         // rather than two that have to be kept in agreement.
-        const Args_  = (command_name === 'Play' && value && typeof value === 'object') ? value : {};
-        const Job_   = await this._buildJob(Output_, Args_);
+        const Args_ = (command_name === 'Play' && value && typeof value === 'object') ? value : {};
+        const Jobs_ = this._buildJobs(Output_, Args_);
 
+        // Queued in order on one output, so the words follow the sound rather
+        // than talking over it. A Stop discards both; an emergency arriving
+        // between them cancels the pending speech along with the sound, which is
+        // right — the message belonged to the alert being preempted.
         this._emitSounding(endpoint_id, true);
-        this.app.Notification.Audio.play(Job_)
+        Promise.all(Jobs_.map(Job_ => this.app.Notification.Audio.play(Job_)))
             .catch(err => log(this.app, 'WARN', 'Local.play',
                 `Playback failed on "${Output_.name}": ${err.message}`))
             .finally(() => this._emitSounding(endpoint_id, false));
@@ -285,35 +289,56 @@ export class Local extends ProtocolAdapter {
     }
 
     /**
-     * Turn Play's arguments into a job for the player.
+     * Turn Play's arguments into the jobs the player should queue — the alert
+     * sound, the spoken message, or both in that order. See playParts for why a
+     * message alone does NOT bring a sound with it.
      *
      * The sound is chosen by URGENCY, never named directly: a group action
      * sends one params object to every member, and members do not share a sound
      * list. Each annunciator answers the same urgency from what it actually has
      * — here, the loudest active library sound at or below the asked-for level.
+     *
+     * ⚠ REPEAT COUNTS THE SOUND; THE MESSAGE IS SPOKEN ONCE. The SpeakerHub
+     * repeats tone-and-message together because one `playAudio` carries both and
+     * YoLink counts the pair — a difference imposed by their API, not a decision
+     * taken twice. Matching it here would mean re-spawning aplay per round and
+     * putting an audible seam into every looped siren, which is the artefact the
+     * one-process-per-plan rule exists to avoid.
      */
-    async _buildJob(Output_, Args_) {
-        const level  = playLevel(Args_.Urgency ?? Args_.urgency);
-        const Sound_ = this._soundForLevel(level);
-        const volume = Args_.Volume ?? Args_.volume ?? this.app.config?.default_volume ?? 80;
+    _buildJobs(Output_, Args_) {
+        const message = Args_.Message ?? Args_.message;
+        const Parts_  = playParts({ urgency: Args_.Urgency ?? Args_.urgency, message });
+        const volume  = Args_.Volume ?? Args_.volume ?? this.app.config?.default_volume ?? 80;
 
-        return {
-            kind:             'file',
-            file_path:        this.app.Notification._soundPath(Sound_),
-            is_loopable:      !!Sound_.is_loopable,
-            repeat:           Args_.Repeat ?? Args_.repeat ?? null,
-            duration_ms:      (Args_.Duration ?? Args_.duration) != null
-                                  ? Number(Args_.Duration ?? Args_.duration) * 1000
-                                  : null,
+        const Base_ = {
             volume,
-            level,
+            level:            Parts_.level,
             alsa_device:      Output_.alsa_device,
             piper_model:      Output_.piper_model,
             start_silence_ms: Output_.start_silence_ms,
-            // Spoken after the alert sound, when a voice is configured. Carried
-            // through so a later change can speak it without re-deriving intent.
-            message:          (Args_.Message ?? Args_.message) || null,
         };
+
+        const Jobs_ = [];
+
+        if (Parts_.sound) {
+            const Sound_ = this._soundForLevel(Parts_.level);
+            Jobs_.push({
+                ...Base_,
+                kind:        'file',
+                file_path:   this.app.Notification._soundPath(Sound_),
+                is_loopable: !!Sound_.is_loopable,
+                repeat:      Args_.Repeat ?? Args_.repeat ?? null,
+                duration_ms: (Args_.Duration ?? Args_.duration) != null
+                                 ? Number(Args_.Duration ?? Args_.duration) * 1000
+                                 : null,
+            });
+        }
+
+        if (Parts_.speech) {
+            Jobs_.push({ ...Base_, kind: 'tts', text: String(message), repeat: 1 });
+        }
+
+        return Jobs_;
     }
 
     /**

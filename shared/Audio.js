@@ -94,6 +94,41 @@ export function playLevel(urgency) {
 }
 
 /**
+ * What a Play request actually produces on an output: an alert sound, spoken
+ * words, or both — the sound first, then the words.
+ *
+ * ★ AN URGENCY AND A MESSAGE ARE INDEPENDENT, and the case that forces this is
+ * a message with NO urgency: every alert the system ships today is spoken text
+ * with no sound at all ("Network restored", "Border router unreachable"). If a
+ * message implied a sound, delegating those alerts to an annunciator would put a
+ * siren in front of each one — turning routine status speech into something that
+ * wakes a house. So a message alone SPEAKS, and nothing else.
+ *
+ * The other direction is the older rule and unchanged: a request with neither
+ * still makes a noise. `On` is Play with everything defaulted, and defaulting to
+ * silence would make the power button do nothing.
+ *
+ * ⚠ THE LEVEL IS THE REQUEST'S, whether it sounds or speaks. Arbitration reads
+ * it (see preempts), so a spoken emergency must be able to cut off a lesser
+ * sound exactly as a siren would — the words are the alert in that case, not a
+ * decoration on it.
+ *
+ * @param   {object} Request_
+ * @param   {*}      [Request_.urgency]  Play's Urgency argument, absent or ''
+ * @param   {*}      [Request_.message]  Play's Message argument, absent or ''
+ * @returns {{ sound: boolean, speech: boolean, level: number }}
+ */
+export function playParts({ urgency = null, message = null } = {}) {
+    const has_message = message != null && String(message).trim() !== '';
+    const has_urgency = urgency != null && urgency !== '';
+    return {
+        sound:  has_urgency || !has_message,
+        speech: has_message,
+        level:  playLevel(urgency),
+    };
+}
+
+/**
  * How many whole clips fill a duration.
  *
  * ⚠ A LOOP MUST BE BOUNDED BY A COUNT, NOT BY A CLOCK ALONE. Writing clips

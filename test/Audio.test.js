@@ -16,7 +16,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { playPlan, playCount, playLevel, loopCount, preempts, outputEndpointId } from '../shared/Audio.js';
+import { playPlan, playCount, playLevel, playParts, loopCount, preempts, outputEndpointId } from '../shared/Audio.js';
 import { LEVEL } from '../shared/Severity.js';
 
 test('an unstated urgency is SERIOUS — never silent-by-default, never preempting', () => {
@@ -150,4 +150,46 @@ test('only an emergency preempts, and never another emergency', () => {
     assert.equal(preempts(LEVEL.SERIOUS, LEVEL.NOMINAL), false);
     assert.equal(preempts(LEVEL.NOTICE,  LEVEL.NOMINAL), false);
     assert.equal(preempts(LEVEL.NOMINAL, LEVEL.NOMINAL), false);
+});
+
+// ── playParts ───────────────────────────────────────────────────────────────
+// ★ Every alert this system ships is SPOKEN TEXT with no sound: "Network
+// restored", "Border router unreachable", "Intruder Warning!". Delegating them
+// to an annunciator whose Play always sounded first would put a siren in front
+// of each one — routine status speech turned into something that wakes a house.
+// That is the whole reason urgency and message are independent.
+
+test('a message with no urgency SPEAKS, and does not sound', () => {
+    const Parts_ = playParts({ message: 'Network restored' });
+    assert.equal(Parts_.speech, true);
+    assert.equal(Parts_.sound,  false);
+});
+
+test('a request with neither still makes a noise', () => {
+    // On is Play with everything defaulted; defaulting to silence would make
+    // the power button do nothing at all.
+    assert.deepEqual(playParts(), { sound: true, speech: false, level: LEVEL.SERIOUS });
+    assert.equal(playParts({ message: '   ' }).sound, true);   // blank is not a message
+    assert.equal(playParts({ message: '   ' }).speech, false);
+});
+
+test('an urgency alongside a message sounds first and then speaks', () => {
+    const Parts_ = playParts({ urgency: LEVEL.EMERGENCY, message: 'Intruder in the garage' });
+    assert.equal(Parts_.sound,  true);
+    assert.equal(Parts_.speech, true);
+    assert.equal(Parts_.level,  LEVEL.EMERGENCY);
+});
+
+test('spoken words carry the request\'s level, so speech can preempt too', () => {
+    // The words ARE the alert when there is no sound, so arbitration has to see
+    // the same urgency it would have seen on a siren.
+    const spoken = playParts({ urgency: LEVEL.EMERGENCY, message: 'Smoke detected' });
+    assert.equal(preempts(spoken.level, LEVEL.NOTICE), true);
+});
+
+test('an urgency of Nominal is a choice, and still sounds', () => {
+    // playLevel already guards 0-vs-absent; this pins that playParts asks the
+    // question with the RAW argument rather than the normalized level, which
+    // would read Nominal as "no urgency given".
+    assert.equal(playParts({ urgency: LEVEL.NOMINAL, message: 'Laundry done' }).sound, true);
 });
