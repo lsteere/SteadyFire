@@ -780,6 +780,38 @@ export function commandLabel(command_name, t) {
 }
 
 /**
+ * Does this argument apply, given what the other arguments currently say?
+ *
+ * A command's argument list is STATIC — `cluster_command_arg_dict` says what the
+ * command can take — but some arguments only mean something for certain values
+ * of another one. An annunciator's Play declares both Duration and Repeat, and
+ * Duration is meaningless unless the sound the chosen Urgency resolves to loops.
+ * The adapter states that rule (ProtocolAdapter.getArgApplies) and ships it on
+ * the descriptor as `applies_when`; this evaluates it. Nothing here knows what
+ * Duration or looping are, which is the point — the rule travels with the data.
+ *
+ * ⚠ UNSET IS A VALUE, not an absence. Play with no Urgency still sounds, at
+ * SERIOUS, so "does Duration apply when Urgency is blank" has a real answer that
+ * only the adapter can give. Blank normalizes to `null` and is tested for
+ * membership like any other value — never treated as "condition not yet met".
+ *
+ * ⚠ BOTH CALLERS MUST AGREE. The routine editor uses this to decide what to
+ * SHOW, and its save path uses it again to decide what to STORE — an argument
+ * the user never saw must not be written from a value they set before changing
+ * the urgency. One predicate, asked twice.
+ *
+ * @param {object} arg    — descriptor, possibly carrying `applies_when`
+ * @param {object} values — current values by argument name
+ * @returns {boolean}
+ */
+export function argApplies(arg, values = {}) {
+    const Rule_ = arg?.applies_when;
+    if (!Rule_?.arg || !Array.isArray(Rule_.values)) return true;
+    const current = values[Rule_.arg];
+    return Rule_.values.includes(current === undefined ? null : current);
+}
+
+/**
  * A caller's answer to a routine's "?", as a person should read it.
  *
  * The answer is stored as the thing the DEVICE needs: a number for a setpoint, a

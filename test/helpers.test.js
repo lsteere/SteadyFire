@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, pickToggleAttr, pickStateCommandAttr, removeBlockReason } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies } from '../client/src/utils/helpers.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -228,4 +228,42 @@ test('only an explicit false blocks — groups and kits delete by their own comm
     assert.equal(removeBlockReason({ is_group: true, device_cid: 'g-1' }), null);
     assert.equal(removeBlockReason({ is_kit: true, device_cid: 'k-1' }), null);
     assert.equal(removeBlockReason(null), null);
+});
+
+// ── argApplies ───────────────────────────────────────────────────────────────
+// A command's argument list is static; whether an argument MEANS anything can
+// depend on another argument. An annunciator's Play declares Duration, which is
+// meaningless unless the chosen Urgency resolves to a sound that loops — the
+// editor showed it unconditionally.
+
+test('an argument with no condition always applies', () => {
+    assert.equal(argApplies({ name: 'Repeat' }, {}), true);
+    assert.equal(argApplies({ name: 'Repeat', applies_when: null }, { Urgency: 0 }), true);
+});
+
+test('a conditional argument applies only for the listed values', () => {
+    const duration = { name: 'Duration', applies_when: { arg: 'Urgency', values: [3] } };
+    assert.equal(argApplies(duration, { Urgency: 3 }), true);
+    assert.equal(argApplies(duration, { Urgency: 0 }), false);
+    // The rung below Emergency is the one that regressed: a chime cannot loop,
+    // so a duration on it does nothing.
+    assert.equal(argApplies(duration, { Urgency: 2 }), false);
+});
+
+test('UNSET is a value the rule decides, not a condition left unmet', () => {
+    // Play with no Urgency still sounds — at SERIOUS — so "does Duration apply
+    // while Urgency is blank" is the adapter's answer, not a default of ours.
+    const not_when_blank = { applies_when: { arg: 'Urgency', values: [3] } };
+    const also_when_blank = { applies_when: { arg: 'Urgency', values: [3, null] } };
+    assert.equal(argApplies(not_when_blank, {}), false);
+    assert.equal(argApplies(also_when_blank, {}), true);
+    assert.equal(argApplies(also_when_blank, { Urgency: undefined }), true);
+});
+
+test('a malformed rule never hides an argument', () => {
+    // Hiding a field the user needs is worse than showing one they do not: a
+    // half-shipped rule must fail toward the form still being fillable.
+    assert.equal(argApplies({ applies_when: {} }, {}), true);
+    assert.equal(argApplies({ applies_when: { arg: 'Urgency' } }, {}), true);
+    assert.equal(argApplies(null, {}), true);
 });

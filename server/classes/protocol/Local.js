@@ -38,7 +38,8 @@
 import { ProtocolAdapter } from './ProtocolAdapter.js';
 import { log }             from '../../../shared/Utils.js';
 import { buildId, parseId } from '../../../shared/cid.js';
-import { outputEndpointId, playParts } from '../../../shared/Audio.js';
+import { outputEndpointId, playParts, playLevel } from '../../../shared/Audio.js';
+import { LEVEL }           from '../../../shared/Severity.js';
 import { Fabric }          from '../domain/Fabric.js';
 
 export class Local extends ProtocolAdapter {
@@ -354,6 +355,42 @@ export class Local extends ProtocolAdapter {
         }
 
         return Jobs_;
+    }
+
+    /**
+     * Duration applies to LOOPABLE SOUNDS ONLY, so the editor offers it only for
+     * the urgencies whose sound loops.
+     *
+     * ⚠ LOOPING IS A PROPERTY OF THE SOUND, NOT OF THE REQUEST — a siren is
+     * authored to loop seamlessly and can honestly run for ten minutes; a
+     * two-strike chime cannot, and asking it to would replay the strike with a
+     * seam every time. `playPlan` already ignores a duration on a non-loopable
+     * sound (a stale value from an older routine must not fail the play); this is
+     * the other half that was specified alongside it and never built — the editor
+     * not offering a field that cannot do anything.
+     *
+     * ★ Computed from the LIVE library, never a hardcoded rung. Today only
+     * Emergency reaches a loopable sound, but that is a fact about two rows in
+     * `sound_library`, not about the ladder: add a loopable sound at Notice and
+     * Notice starts offering Duration, with nothing here to update.
+     *
+     * `null` in the list would mean "also applies when Urgency is blank"; blank
+     * is SERIOUS (`playLevel`), so it is included only if THAT rung loops — the
+     * default is a real answer, not an absence.
+     */
+    getArgApplies(cluster_id, arg_name) {
+        if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID || arg_name !== 'Duration') return null;
+
+        const loops = (level) => {
+            try { return !!this._soundForLevel(level).is_loopable; }
+            catch { return false; }   // empty library — nothing loops
+        };
+
+        const values = Object.values(LEVEL).filter(loops);
+        // Blank Urgency is not "no sound", it is SERIOUS.
+        if (loops(playLevel(null))) values.push(null);
+
+        return { arg: 'Urgency', values };
     }
 
     /**

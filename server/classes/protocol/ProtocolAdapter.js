@@ -512,6 +512,35 @@ export class ProtocolAdapter {
     }
 
     /**
+     * When one of a command's arguments only applies for certain values of
+     * ANOTHER argument. Default: no such rule — every declared argument applies.
+     *
+     * ⚠ THE ARGUMENT LIST IS STATIC; THE ANSWER IS NOT. `cluster_command_arg_dict`
+     * says what a command CAN take, which is the right thing for a dictionary to
+     * say and the wrong thing for an editor to show: Play declares both Duration
+     * and Repeat, and which of them means anything depends on the sound the
+     * chosen Urgency resolves to. The schema is fetched once, before any value is
+     * picked, so the server cannot simply omit the row — it states the RULE and
+     * the editor evaluates it as the user types.
+     *
+     * Returning the rule rather than hiding the argument is also what keeps this
+     * out of the client: a page must never learn that Duration is about looping,
+     * only that some arguments carry a condition. See `argApplies` (client
+     * helpers) for the evaluator — its `null` sentinel is what "the other
+     * argument was left blank" tests against, since blank still means SOMETHING
+     * (Play with no Urgency sounds at SERIOUS).
+     *
+     * @param {number} cluster_id
+     * @param {string} arg_name
+     * @returns {{ arg: string, values: Array<*> } | null} `values` lists the
+     *          other argument's values for which this one applies; include
+     *          `null` when it also applies while that argument is unset.
+     */
+    getArgApplies(cluster_id, arg_name) {
+        return null;
+    }
+
+    /**
      * Verify that a node is reachable by performing a lightweight attribute read.
      * Returns true if the node responds, false if the read fails or times out.
      *

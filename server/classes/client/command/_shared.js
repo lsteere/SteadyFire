@@ -369,6 +369,11 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
             // Protocol-specific display hint (units/scale), supplied by the
             // adapter so Matter field semantics don't leak into the UI.
             hint:        app[protocol]?.getArgHint?.(cluster_id, row.name) ?? null,
+            // Conditional arguments — an argument the command declares but which
+            // only means anything for certain values of another one. The adapter
+            // states the rule; the editor evaluates it (argApplies) as the user
+            // fills the form in. See ProtocolAdapter.getArgApplies.
+            applies_when: app[protocol]?.getArgApplies?.(cluster_id, row.name) ?? null,
         };
         if (input_type === 'integer' || input_type === 'percent' || input_type === 'percent100ths') {
             arg.min = row.min_value != null ? parseInt(row.min_value, 10) : null;

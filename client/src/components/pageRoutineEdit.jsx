@@ -25,7 +25,7 @@ import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } f
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
-import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey } from '../utils/helpers.js';
+import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
@@ -901,6 +901,11 @@ export default function RoutineEditPage({
                     if (argSchema?.args?.length > 0) {
                         const paramsObj = {};
                         for (const arg of argSchema.args) {
+                            // Same predicate the editor renders by: an argument
+                            // the user was never shown (Duration on a sound that
+                            // does not loop) must not be stored from a value left
+                            // behind by an earlier urgency.
+                            if (!argApplies(arg, argValues)) continue;
                             const val = argValues[arg.name];
                             if (val !== undefined) paramsObj[arg.name] = val;
                         }
@@ -954,7 +959,11 @@ export default function RoutineEditPage({
         // ONE question. Once one does, the rest offer no box.
         const askedName = argSchema.args.find(a => isMark(argValues[a.name]))?.name ?? null;
 
-        return argSchema.args.map(arg => (
+        // An argument whose condition isn't met is not offered — an annunciator's
+        // Duration does nothing unless the urgency picks a sound that loops. The
+        // save path asks the same question, so a value set and then stranded by a
+        // changed urgency is never written.
+        return argSchema.args.filter(arg => argApplies(arg, argValues)).map(arg => (
             <AskableArg
                 key={arg.argument_id}
                 arg={arg}
@@ -1206,7 +1215,10 @@ export default function RoutineEditPage({
                 if (canSave && argSchemaLoading) canSave = false;
                 if (canSave && argSchema?.args?.length > 0) {
                     for (const arg of argSchema.args) {
-                        if (!arg.is_optional) {
+                        // A mandatory argument that does not currently apply is
+                        // not rendered, so demanding it would make the form
+                        // unsaveable with nothing on screen to fix.
+                        if (!arg.is_optional && argApplies(arg, argValues)) {
                             const val = argValues[arg.name];
                             if (val === undefined) { canSave = false; break; }
                             if (!arg.is_nullable && val === null) { canSave = false; break; }
