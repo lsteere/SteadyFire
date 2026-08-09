@@ -248,54 +248,73 @@ export class Dictionaries {
             // cluster-specific rows in attribute_dict.
             // ================================================================
             if (table_name === 'attribute_dict') {
-                // Universal attribute fan-out is Matter-specific.
-                // Other protocols do not use the cluster_id=0 sentinel convention.
-                const protocol = 'Matter';
+                // ⚠ EVERY PROTOCOL, NOT JUST MATTER. This read `const protocol =
+                // 'Matter'` with a comment asserting that other protocols do not
+                // use the cluster_id=0 sentinel. That stopped being true when the
+                // YoLink adapter began synthesizing a FeatureMap (migration 2013)
+                // so its cluster 6 could gate a switch's commands apart from an
+                // annunciator's: attribute 65532 arrived on six endpoints and
+                // matched no dictionary row, logging MISSING_DATA on every sync.
+                //
+                // The gating kept working only by accident — a resolver miss
+                // falls back to storing the raw value, which is what
+                // getFeatureMap reads. Matter's FeatureMap is 'ignore' and takes
+                // that same path DELIBERATELY; YoLink's took it by luck, and the
+                // noise buried the one signal that says a mapping is missing.
+                //
+                // A hardcoded protocol name in a protocol-neutral loader is also
+                // the thing this codebase is built not to have.
+                //
+                // A protocol with no sentinel bucket simply has none — Local's
+                // one cluster has no global attributes — so that is skipped in
+                // silence rather than warned about. A Matter import that lost its
+                // universal rows shows up as a missing fan-out line here, plus the
+                // MISSING_DATA flood that found this bug in the first place.
+                for (const protocol of Object.keys(map)) {
 
-                // Sentinel bucket — rows stored under cluster_id=0
-                const universalAttrs = map[protocol]?.[0];
+                    // Sentinel bucket — rows stored under cluster_id=0
+                    const universalAttrs = map[protocol]?.[0];
 
-                if (!universalAttrs || Object.keys(universalAttrs).length === 0) {
-                    log(this.app, 'WARN', 'Dictionaries',
-                        `No universal attributes found for protocol="${protocol}" ` +
-                        `(expected rows with cluster_id=0 in attribute_dict)`);
-                } else {
-                    // Fan out to every cluster in cluster_dict, not just those
-                    // that already have rows in attribute_dict. This ensures
-                    // clusters with only universal attributes are covered.
-                    for (const cluster_key of Object.keys(this.CLUSTER_DICT?.[protocol] ?? {})) {
-                        if (!map[protocol][cluster_key]) map[protocol][cluster_key] = {};
-                        const cluster_id = parseInt(cluster_key);
+                    if (!universalAttrs || Object.keys(universalAttrs).length === 0) {
+                        // No global attributes for this protocol — nothing to fan out.
+                    } else {
+                        // Fan out to every cluster in cluster_dict, not just those
+                        // that already have rows in attribute_dict. This ensures
+                        // clusters with only universal attributes are covered.
+                        for (const cluster_key of Object.keys(this.CLUSTER_DICT?.[protocol] ?? {})) {
+                            if (!map[protocol][cluster_key]) map[protocol][cluster_key] = {};
+                            const cluster_id = parseInt(cluster_key);
 
-                        for (const [attr_id, Sentinel_Row] of Object.entries(universalAttrs)) {
+                            for (const [attr_id, Sentinel_Row] of Object.entries(universalAttrs)) {
 
-                            // Never overwrite a cluster-specific row. If the
-                            // database contains an explicit row for this
-                            // cluster+attribute combination, that row takes
-                            // precedence over the universal sentinel.
-                            if (map[protocol][cluster_key][attr_id] !== undefined) continue;
+                                // Never overwrite a cluster-specific row. If the
+                                // database contains an explicit row for this
+                                // cluster+attribute combination, that row takes
+                                // precedence over the universal sentinel.
+                                if (map[protocol][cluster_key][attr_id] !== undefined) continue;
 
-                            // Clone the sentinel row and stamp it with the
-                            // real cluster_id so consumers see consistent data.
-                            map[protocol][cluster_key][attr_id] = {
-                                ...Sentinel_Row,
-                                cluster_id
-                            };
+                                // Clone the sentinel row and stamp it with the
+                                // real cluster_id so consumers see consistent data.
+                                map[protocol][cluster_key][attr_id] = {
+                                    ...Sentinel_Row,
+                                    cluster_id
+                                };
+                            }
                         }
+
+                        // Remove the sentinel bucket from the final map.
+                        // cluster_id=0 is a storage convention, not a real cluster,
+                        // and leaving it in the map could confuse downstream code
+                        // that iterates over all clusters.
+                        delete map[protocol][0];
+
+                        const clusterCount = Object.keys(this.CLUSTER_DICT?.[protocol] ?? {}).length;
+                        const fanOutCount  = Object.keys(universalAttrs).length * clusterCount;
+                        log(this.app, 'INFO', 'Dictionaries',
+                            `Fanned out ${Object.keys(universalAttrs).length} universal attributes ` +
+                            `across ${clusterCount} clusters ` +
+                            `for protocol="${protocol}" (${fanOutCount} virtual rows added)`);
                     }
-
-                    // Remove the sentinel bucket from the final map.
-                    // cluster_id=0 is a storage convention, not a real cluster,
-                    // and leaving it in the map could confuse downstream code
-                    // that iterates over all clusters.
-                    delete map[protocol][0];
-
-                    const clusterCount = Object.keys(this.CLUSTER_DICT?.[protocol] ?? {}).length;
-                    const fanOutCount  = Object.keys(universalAttrs).length * clusterCount;
-                    log(this.app, 'INFO', 'Dictionaries',
-                        `Fanned out ${Object.keys(universalAttrs).length} universal attributes ` +
-                        `across ${clusterCount} clusters ` +
-                        `for protocol="${protocol}" (${fanOutCount} virtual rows added)`);
                 }
             }
             // ================================================================

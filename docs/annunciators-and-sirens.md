@@ -58,6 +58,10 @@ Read from the live DB, the source, or YoLink's published API — not assumed.
 | Every command lister filters on exactly one thing — `required_feature` against the cluster's live FeatureMap | `Endpoint.js:178`, `Node.js:295`, `Group.js:38`, `Routine.js:241,349`, `DeviceService.js:643` |
 | `cluster_bit_dict` held **Matter rows only**; `active_features` is derived from attribute 65532 | live DB, `SyncService.js:1378` |
 | IPCamera documents `volume [0-5]`, LockV2 `soundLevel [0-3]`; `SpeakerHub.playAudio` volume has **no documented range** | cached API docs |
+| The SpeakerHub **has been sounded on real hardware** — Alert, Warn and Emergency tones all played, 2026-08-09 03:07–03:09 | live `system_log`, `YoLink.sendClusterCommand` |
+| The hub answers `020104 Device is busy, try again later` when asked to play again too soon after a play | same, 03:07:08 |
+| YoLink emitted attribute **65532 with no `attribute_dict` row** — six `MISSING_DATA` lines per boot since migration 2013; feature gating worked anyway on the raw-value fallback | live `system_log`, `SyncService.js:1378` |
+| The universal cluster-0 attribute fan-out was **hardcoded to Matter** | `Dictionaries.js`, before migration 2017 |
 
 ---
 
@@ -420,6 +424,17 @@ Fixed at the root rather than worked around: `Dictionaries.adapterValues()` is
 now the one place the override-over-generic fallback is written, and both halves
 of that comparison — the resolver turning a report into a state, the command
 layer working out where a command lands — read it.
+
+**5.8 What does "Device is busy" mean, and how long does it last?** The hub
+answered `020104 Device is busy, try again later` to a play sent shortly after
+another (2026-08-09 03:07:08), then accepted every play from 03:07:46 on. So the
+hub has *some* notion of being occupied — which is interesting for §5.3, because
+a device that knows it is busy may well know how to stop. It is not yet known
+whether the window is the length of the tone, a fixed cooldown, or a general
+YoLink rate limit; the timestamps in `system_log` are the cheapest place to find
+out, since the plays are already recorded. Worth knowing before an alert and a
+routine can both aim at the hub: our own queue paces one output, and this is a
+second pacing rule underneath it that we do not model.
 
 **5.6 What scale is the SpeakerHub's volume?** `playAudio` and `setOption` both
 take an Integer with no stated range. `getState` reports `options.volume`, so the
