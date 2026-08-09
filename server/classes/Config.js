@@ -481,7 +481,24 @@ export class Config {
             reloaded.push('maintenance');
         }
 
-        // piper_model, sounds_dir, audio_devices, session,
+        // ⚠ AN AUDIO OUTPUT IS A SERVICE NOW, not just a row read at call time.
+        // This list used to name audio_devices among the keys needing no reinit,
+        // and that was true while Notification was the only reader. The Local
+        // adapter turned each output into an ANNUNCIATOR endpoint, so adding or
+        // removing one changes which services this host has — and only a sync
+        // notices. Without this, deleting a speaker left its card and its cid in
+        // place until someone restarted the server, and a newly scanned one had
+        // no service until the same restart.
+        //
+        // A full sync of Local is cheap by construction: one node, one endpoint
+        // per configured output, nothing on a wire. Device.js then deletes the
+        // device_service rows whose endpoints disappeared.
+        if (Object.prototype.hasOwnProperty.call(patch, 'audio_devices') && this.App.Local) {
+            await this.App.SyncService?.syncAdapter(this.App.Local);
+            reloaded.push('audio_devices');
+        }
+
+        // piper_model, sounds_dir, session,
         // notification_defaults.repeat_suppress_seconds,
         // event_log.coalesce_window_ms — read at call time, no reinit needed.
 

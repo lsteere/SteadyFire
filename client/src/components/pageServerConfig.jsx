@@ -24,6 +24,7 @@ import ModalConfirm            from './_modalConfirm.jsx';
 import Gate                    from './_gate.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import HelpButton, { HelpBody } from './_helpBody.jsx';
+import { DeleteIcon }          from '../utils/Icons.jsx';
 import SubsystemStatusStrip    from './_subsystemStatusStrip.jsx';
 import { appliedAdapter, isAdapterDirty, isAdapterActive } from './_bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
@@ -894,6 +895,21 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         finally { setScanning(false); }
     }
 
+    // One definition of removing a speaker, called by both the row's Remove
+    // button and its swipe.
+    //
+    // Clearing the default when it was this device is the part that matters: a
+    // default_audio_device pointing at an output that no longer exists resolves
+    // to no annunciator and no config device, so an alert action that names no
+    // device of its own has nowhere to sound. (Null is the safe direction —
+    // _sendAudio then falls back to every configured device rather than none.)
+    // Staged like every other edit on this card; nothing leaves until Save.
+    function removeAudioDevice(idx) {
+        const gone = audioDevices[idx];
+        setAudioDevices(prev => prev.filter((_, i) => i !== idx));
+        if (gone && gone.id === defaultDeviceId) setDefaultDeviceId(null);
+    }
+
     function addScannedDevice(alsa_device) {
         const found = scanResults.find(d => d.alsa_device === alsa_device);
         if (!found) return;
@@ -1409,10 +1425,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         const is_default = defaultDeviceId === device.id;
                         return (
                             <SwipeRow key={device.id ?? idx} className="drawer-item" style={{ gap: 'var(--space-sm)', alignItems: 'center' }}
-                                onDelete={() => {
-                                    setAudioDevices(prev => prev.filter((_, i) => i !== idx));
-                                    if (defaultDeviceId === device.id) setDefaultDeviceId(null);
-                                }}>
+                                onDelete={() => removeAudioDevice(idx)}>
                                 {/* Default radio */}
                                 <button
                                     title={is_default ? t('serverconfig.default_device') : t('serverconfig.set_default')}
@@ -1436,7 +1449,20 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                     />
                                     <span className="font-sm dim">{device.alsa_device}</span>
                                 </span>
-                                {/* Test (remove is now swipe-left) */}
+                                {/* ⚠ THIS ROW CANNOT BE SWIPED, so Remove is a BUTTON.
+                                    A swipe only arms on a press that does NOT land on a
+                                    control (isControlTarget), and this row is a radio, a
+                                    text input spanning the width, and a Test button —
+                                    every pixel of it is a control, so the gesture had
+                                    nowhere to start and the only way to delete a speaker
+                                    was unreachable. The name here has to stay a real
+                                    <input> (it is edited in place), so the usual fix of
+                                    keeping the wide element plain content is not open to
+                                    this row. Same resolution the location rows reached
+                                    from the other direction: when a row cannot carry the
+                                    gesture, the action becomes a button.
+                                    onDelete stays on the SwipeRow — it costs nothing and
+                                    still works from the thin strip below the input. */}
                                 <span style={{ display: 'flex', gap: 'var(--space-sm)', flexShrink: 0 }}>
                                     <button
                                         className="btn font-md py-xs px-md"
@@ -1444,6 +1470,14 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                         disabled={!!audioTestingId}
                                     >
                                         {audioTestingId === device.alsa_device ? '…' : t('serverconfig.test')}
+                                    </button>
+                                    <button
+                                        className="btn btn-icon"
+                                        title={t('serverconfig.remove_device')}
+                                        aria-label={t('serverconfig.remove_device')}
+                                        onClick={() => removeAudioDevice(idx)}
+                                    >
+                                        <DeleteIcon />
                                     </button>
                                 </span>
                             </SwipeRow>

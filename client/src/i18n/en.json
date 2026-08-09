@@ -1018,6 +1018,7 @@
   "serverconfig.default_device": "Default device",
   "serverconfig.set_default": "Set as default",
   "serverconfig.test": "Test",
+  "serverconfig.remove_device": "Remove this speaker",
   "serverconfig.scanning": "Scanning…",
   "serverconfig.scan": "Scan for Devices",
   "serverconfig.default_volume": "Default Volume",
