@@ -290,11 +290,58 @@ location, so they were separated only by an ordinal off a cid hash —
 and "Annunciator (Monitor hdmi audio)". It is read live and stored NOWHERE:
 `device_service.name` is user data and stays NULL until a human types one.
 
-**Phase 6 — Alerts delegate audio.** `alert_action` gains an annunciator target.
-Conservative migration: existing audio actions map to the default annunciator, and
-if none resolves the direct path stays as a fallback so nobody goes silent. The
-acceptance test is the intruder routine — it should end up as four steps and one
-alert instead of three throwaway alerts.
+**Phase 6 — Alerts delegate audio. BUILT** (`_annunciatorFor` /
+`_sendViaAnnunciator` + `ORIGIN.ALERT` + migration 2016). An alert's audio now
+goes through the annunciator service instead of opening the sound device behind
+its back, so the speaker's own OnOff says it is sounding, a Stop reaches it, and
+the play takes its turn in the output's queue.
+
+**No migration of alert rows at all.** The plan said existing audio actions would
+be mapped to the default annunciator; they are **derived** instead. An audio
+action already names its output (`audio_device_id`, else
+`config.default_audio_device`) and the Local adapter derives each speaker's
+endpoint from that same id — so the annunciator is a calculation, not a column to
+fill in and get wrong. The fallback stayed exactly as planned: no Local adapter,
+a raw ALSA override, no resolvable output, or an output not yet synced into a
+service, and the direct path runs unchanged. **Every one of those must stay
+audible** — this is the phase that can quietly silence a house.
+
+Three things the plan did not anticipate, all found by building it:
+
+**The Pi speaker could not speak.** Both protocols declare a `Message` argument
+on Play; the SpeakerHub passes it to `playAudio.message` and Local built it into
+the job as `message`, which nothing read. Every audio action in the live database
+is `sound_type: 'tts'` with no sound, so delegating would have silenced all eight
+— the exact risk in the table below. Fixed first, as its own commit.
+
+**An urgency and a message are independent** (`playParts`). A message alone
+speaks; if a message implied a sound, those eight alerts would each get a siren
+in front of them. Consequently urgency is sent only when the action names a
+sound, and the cost is stated rather than hidden: **a spoken alert arbitrates at
+the default rung**, so an emergency that only speaks will not preempt a lesser
+sound. Giving an alert a real urgency is the §6 cleanup, not a guess made here.
+
+**A Play at a speaker that was already sounding was DROPPED.**
+`processClusterCommand` skips a command when the service already reads the value
+that command produces — right for a switch, silently wrong for an act. Play
+declares result `static` → On because that is honestly what it leaves behind, so
+the short-circuit answered "already_in_state" and never called the adapter: the
+per-output queue §2.7 promises could not be reached. Migration 2016 adds
+`cluster_command_dict.is_repeatable`, stated per command rather than derived — "a
+static command that takes arguments cannot be judged by its state alone" is right
+for Play and wrong for a LockDoor that takes a PIN.
+
+**`ORIGIN.ALERT`, deliberately not an autonomous origin.** The user override
+exists so routine control does not fight a user over a service's ongoing state.
+An alert is not control of a device; it is the system telling someone what they
+asked to be told, and it reaches them through one. Suppressing it would mean
+whoever once silenced a speaker never hears the smoke alarm.
+
+Still open in this phase: an explicit annunciator target on `alert_action`, which
+is what would let an alert sound a **SpeakerHub** or a whole Group rather than
+only a local output. The acceptance test also remains — the intruder routine is
+still five steps with three alert actions (two of them the same alert twice), and
+collapsing it is the user's edit to make, not a rewrite of their data.
 
 **Phase 7 — Device settings.** `SpeakerHub.setOption` (volume / mute /
 enableBeep) is the first *documented* customer for an adapter-owned settings
@@ -308,7 +355,7 @@ setter.
 | Risk | Phase |
 |---|---|
 | A node with no protocol behind it — SyncService, HealthMonitor and the disable inventory all assume real, pingable devices | 3 |
-| The audio migration leaves someone silently silent | 6 |
+| ~~The audio migration leaves someone silently silent~~ — it nearly did, twice: a speaker that could not speak, and a Play dropped as redundant. There is no migration of alert rows at all now, and the direct path remains the fallback | 6 |
 | Mixed-member groups: one command, one params object, three device kinds | 3, 4 |
 | Inferred state drifts — the SpeakerHub cannot report that it is sounding | 4 |
 | A headless install showing a phantom annunciator that does nothing | 3 |

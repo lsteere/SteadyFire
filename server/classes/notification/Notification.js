@@ -32,7 +32,7 @@ import nodemailer            from 'nodemailer';
 import { AudioPlayer }       from './AudioPlayer.js';
 import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
-import { EVENTS }            from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN }    from '../../../shared/Shared.js';
 import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY } from '../../../shared/Severity.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
 
@@ -628,7 +628,99 @@ export class Notification {
     // AUDIO
     // ========================================================================
 
+    /**
+     * The annunciator SERVICE that should carry this alert's audio, or null to
+     * fall back to playing the hardware directly.
+     *
+     * ★ DERIVED, NOT MIGRATED. An audio action already names the output it wants
+     * (`audio_device_id`, else the configured default), and the Local adapter
+     * derives each speaker's endpoint from that same id — so the annunciator for
+     * an existing action is a calculation, not a column to fill in and get
+     * wrong. Nothing was written to the database to make old alerts delegate.
+     *
+     * Returns null — and the direct path runs unchanged — whenever the answer is
+     * not a single, indexed service: no Local adapter, a raw ALSA override, an
+     * output with no default and no explicit choice, or an output that exists in
+     * config.json but has not been synced into a service yet. ⚠ EVERY ONE OF
+     * THOSE MUST STAY AUDIBLE. This phase is the one that can make a house go
+     * quiet without saying so, and a fallback that sounds is always better than
+     * a delegation that is tidier.
+     */
+    _annunciatorFor(action) {
+        if (action.alsa_override) return null;
+
+        const output_id = action.audio_device_id ?? this.App.config?.default_audio_device ?? null;
+        if (!output_id) return null;
+
+        // The ADAPTER owns the mapping from a configured output to its service.
+        // Building the cid here would put a protocol's cid shape into the
+        // notification layer, and the next adapter that grew an annunciator
+        // would need a second copy of it.
+        const cluster_cid = this.App.Local?.annunciatorClusterCid(output_id) ?? null;
+        return cluster_cid && this.App.DeviceService?.CLUSTERS?.[cluster_cid] ? cluster_cid : null;
+    }
+
+    /**
+     * Play an alert through an annunciator instead of opening the sound device
+     * behind its back.
+     *
+     * What this buys, none of which the direct path had: the speaker's own OnOff
+     * says it is sounding, a Stop reaches it, and the play takes its turn in the
+     * output's queue. That last one was a real collision — the alert path called
+     * `playFile` unqueued, so an alert arriving while a routine's siren looped
+     * put a SECOND aplay process on one device, which is the exact thing the
+     * queue exists to prevent.
+     *
+     * ⚠ URGENCY IS SENT ONLY WHEN THE ACTION NAMES A SOUND. Every audio action
+     * shipped today is `sound_type: 'tts'` with no sound, and an urgency implies
+     * a sound (see playParts) — so passing the alert's own severity here would
+     * put a siren in front of "Network restored". The consequence, stated rather
+     * than hidden: a spoken alert arbitrates at the default rung, so an
+     * emergency that only speaks will not preempt a lesser sound. Fixing that
+     * means giving an alert a real urgency, which is the `priority` /
+     * `is_emergency` / LEVEL cleanup in §6 of the design record, not a guess
+     * made here.
+     */
+    async _sendViaAnnunciator(cluster_cid, action, alert, context) {
+        let message = null;
+        try {
+            const Params_ = {};
+
+            if (action.sound_type === 'tts') {
+                message = await this._renderText(alert.message_template || '', context);
+                if (!message) throw new Error('TTS text is empty after template resolution');
+                Params_.Message = message;
+            } else {
+                // _lookupSound is the one resolver for both the 'chime'/'alarm'
+                // shorthand and an explicit library pick. The sound's own LEVEL
+                // is the urgency — the annunciator then answers it from what IT
+                // has, which is what lets a group of mixed speakers share one
+                // request. On a single Pi that resolves back to the same file.
+                Params_.Urgency = this._lookupSound(action.sound_type, action.sound_id).level;
+            }
+            if (action.volume != null) Params_.Volume = action.volume;
+
+            await this.App.DeviceService.processClusterCommand(
+                cluster_cid, 'Play', Params_, 'alert',
+                { origin: ORIGIN.ALERT, event_id: context?.event_id ?? null },
+            );
+            // Success is the command being accepted, exactly as it is for every
+            // other command — Play deliberately does not await the sound, so a
+            // ten-minute siren cannot hold an alert open for ten minutes. A
+            // playback failure after the ack surfaces in the log, and properly
+            // in the audio-health work (see docs/alert-delivery-*.md).
+            await this._logOutcome(alert, 'audio', 'sent', { message: message || '' });
+        } catch (error) {
+            log(this.App, 'ERROR', 'Notification',
+                `Audio for alert "${alert.name}" failed on ${cluster_cid}: ${error.message}`);
+            await this._logOutcome(alert, 'audio', 'failed', { error_msg: error.message });
+        }
+    }
+
     async _sendAudio(action, alert, context) {
+        const cluster_cid = this._annunciatorFor(action);
+        if (cluster_cid) return this._sendViaAnnunciator(cluster_cid, action, alert, context);
+
         const audio_payload = {
             sound_type:    action.sound_type,
             sound_id:      action.sound_id,

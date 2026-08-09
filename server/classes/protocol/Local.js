@@ -215,6 +215,21 @@ export class Local extends ProtocolAdapter {
         return this._output(node_id, endpoint_id)?.name ?? null;
     }
 
+    /**
+     * The on/off cluster of the annunciator that sounds a configured output, or
+     * null when this host has no such output.
+     *
+     * The alert path asks this rather than composing the cid itself: an output
+     * id is what an alert action already stores, and how that becomes a service
+     * is this adapter's arithmetic (see outputEndpointId), not something the
+     * notification layer should hold a second copy of.
+     */
+    annunciatorClusterCid(output_id) {
+        const endpoint_id = outputEndpointId(output_id);
+        if (!this.Fabric || !this._OUTPUTS.has(endpoint_id)) return null;
+        return buildId(this.Fabric.fabric_cid, Local.NODE_ID, endpoint_id, Local.ONOFF_CLUSTER_ID);
+    }
+
     async readEndpointState(node_id, endpoint_id, Attribute_Mappings) {
         const Output_ = this._output(node_id, endpoint_id);
         if (!Output_) return {};

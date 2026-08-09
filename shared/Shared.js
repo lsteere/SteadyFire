@@ -403,6 +403,7 @@ export const ORIGIN = Object.freeze({
     CURVE:        'curve',         // one-shot curve lookup on activation
     CURVE_FOLLOW: 'curve-follow',  // standing curve re-assertion (CurveFollower)
     INDICATOR:    'indicator',     // an override hold driving its indicator
+    ALERT:        'alert',         // an alert delivering itself over a device
 });
 
 // Spellings that were once written and have since been migrated out of the

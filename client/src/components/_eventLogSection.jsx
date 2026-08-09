@@ -22,7 +22,7 @@ import { parseId } from '../../../shared/cid.js';
 import { formatAttributeValue, serviceLabel, locationPathFull } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from './pageServiceDetail.module.css';
 
 function formatEventTime(timestamp, settings) {
@@ -69,6 +69,7 @@ const ORIGIN_META = {
     [ORIGIN.SCHEDULE_DO]:  { Icon: ScheduleIcon,   labelKey: 'detail.origin_schedule_do' },
     [ORIGIN.MODE]:         { Icon: ModeIcon,       labelKey: 'detail.origin_mode' },
     [ORIGIN.DEVICE]:       { Icon: null,           labelKey: 'detail.origin_device' },
+    [ORIGIN.ALERT]:        { Icon: AlertIcon,      labelKey: 'detail.origin_alert' },
 };
 
 // An origin with no entry above. Carries the raw value in its tooltip so the

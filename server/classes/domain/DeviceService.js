@@ -678,6 +678,31 @@ export class DeviceService {
         return byAttribute;
     }
 
+    /**
+     * Does invoking this command again DO something again, even when the service
+     * already reads the state it produces?
+     *
+     * ⚠ "ALREADY IN THAT STATE" IS ONLY A REASON TO SKIP A COMMAND THAT SETS A
+     * STATE. Turning on a light that is on is genuinely nothing; playing a sound
+     * on a speaker that is already sounding is a SECOND SOUND, and the queue that
+     * would have held it is never reached. Play declares result 'static' → On
+     * because that is honestly what it leaves behind, and the short-circuit read
+     * that as "nothing to do" — so an alert arriving during a siren was silently
+     * dropped, which is the opposite of what §2.7's "everything else queues"
+     * promises.
+     *
+     * ★ A FACT PER COMMAND, NOT A HEURISTIC. It is tempting to derive this ("a
+     * static command that takes arguments cannot be judged by its state alone"),
+     * and that would even be right for Play — but LockDoor with a PIN would then
+     * be re-sent to a locked door for no reason. The catalog is where a command
+     * says what it is, so the catalog is where this is stated.
+     */
+    isRepeatableCommand(cluster_cid, command_name) {
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        const cmdDict = this.app.Dictionaries.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {};
+        return !!Object.values(cmdDict).find(c => c.name === command_name)?.is_repeatable;
+    }
+
     /** Which of two commands reaching the SAME state should be the button. */
     _isMoreSpecificCommand(Cmd_, Other_) {
         const gated = !!Cmd_.required_feature, other_gated = !!Other_.required_feature;
@@ -791,7 +816,16 @@ export class DeviceService {
      *  standing curve re-assertion (App.CurveFollower) — an autonomous actor, so it
      *  yields to a held service. (The one-shot activation swap uses 'curve', which
      *  is NOT suppressed: it only ever completes a manual/routine on the user just
-     *  asked for.) */
+     *  asked for.)
+     *
+     *  ⚠ 'alert' IS DELIBERATELY ABSENT, and it is the one omission worth stating.
+     *  The override exists so routine control does not fight a user over a
+     *  service's ongoing STATE — a light they turned off staying off. An alert is
+     *  not control of a device; it is the system telling a person something they
+     *  asked to be told, and it reaches them THROUGH a device. Suppressing it
+     *  would mean someone who once silenced a speaker never hears the smoke
+     *  alarm. Alerts already carry their own policy — severity, quiet hours,
+     *  channels — and that is where "should this be heard now" is decided. */
     static _AUTONOMOUS_ORIGINS = [ORIGIN.WATCH, ORIGIN.SCHEDULE_DO, ORIGIN.ROUTINE, ORIGIN.MODE, ORIGIN.CURVE_FOLLOW];
 
     /** user_override_seconds sentinel selecting the indefinite toggle latch. */
@@ -1680,7 +1714,7 @@ export class DeviceService {
         const params   = value && typeof value === 'object' ? value : {};
         const expected = this.resolveCommandExpectedValue(cluster_cid, command_name, params);
 
-        if (expected) {
+        if (expected && !this.isRepeatableCommand(cluster_cid, command_name)) {
             const current = this.CLUSTERS[cluster_cid]?.getAttribute(expected.attribute_id);
             if (String(current) === expected.expected_value) {
                 return { status: 'already_in_state', message: `Already at desired value: ${expected.expected_value}` };

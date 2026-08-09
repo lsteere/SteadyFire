@@ -19,6 +19,7 @@ import test   from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DeviceService } from '../server/classes/domain/DeviceService.js';
+import { ORIGIN } from '../shared/Shared.js';
 import { Dictionaries } from '../server/classes/storage/Dictionaries.js';
 
 // The catalog rows the rule reads, keyed the way Dictionaries loads them.
@@ -30,7 +31,7 @@ const CLUSTER_COMMAND_DICT = {
             0:  { command_id: 0,  name: 'Off',    direction: 'client', result_type: 'static',   result_value: 'False', result_attribute_id: 0, required_feature: 'SW' },
             1:  { command_id: 1,  name: 'On',     direction: 'client', result_type: 'static',   result_value: 'True',  result_attribute_id: 0, required_feature: null },
             2:  { command_id: 2,  name: 'Toggle', direction: 'client', result_type: 'inverted', result_value: null,    result_attribute_id: 0, required_feature: 'SW' },
-            64: { command_id: 64, name: 'Play',   direction: 'client', result_type: 'static',   result_value: 'True',  result_attribute_id: 0, required_feature: 'ANN' },
+            64: { command_id: 64, name: 'Play',   direction: 'client', result_type: 'static',   result_value: 'True',  result_attribute_id: 0, required_feature: 'ANN', is_repeatable: 1 },
         },
     },
 };
@@ -140,4 +141,86 @@ test('the state button is labelled by the command and selected by the renamed st
         garageService(61006).getStateCommandsByAttribute('YoLink.fab.node.1.6', ['SW'])[0],
         [{ command_name: 'Off', state_value: 'Closed' }, { command_name: 'On', state_value: 'Open' }],
     );
+});
+
+// ============================================================================
+// processClusterCommand — "already in that state" is not always a reason to skip
+// ============================================================================
+// ★ Turning on a light that is on is nothing. Playing a sound on a speaker that
+// is ALREADY SOUNDING is a second sound — and the per-output queue that should
+// hold it is never reached, because the short-circuit returns before the
+// adapter is called. An alert arriving during a siren was dropped outright.
+
+function annunciator({ sounding, commandDict = CLUSTER_COMMAND_DICT }) {
+    const sent = [];
+    const cluster_cid = 'YoLink.fab.node.1.6';
+
+    const app = {
+        Dictionaries: dictionaries(commandDict, GENERIC_ONOFF),
+        YoLink: {
+            resolveCommand: (cid, name, value) => ({ cluster_cid: cid, command_name: name, value }),
+            sendClusterCommand: async (cid, name, value) => { sent.push({ name, value }); },
+        },
+        Event:    { stampEffects() {}, clearStampEffects() {} },
+        EventLog: { record() {} },
+    };
+
+    const Svc_ = new DeviceService(app);
+    Svc_.indexNode({ node_cid: 'YoLink.fab.node', isAvailable: () => true });
+    Svc_.indexEndpoint({ endpoint_cid: 'YoLink.fab.node.1', endpoint_type_id: 61009 });
+    Svc_.CLUSTERS[cluster_cid] = { cluster_cid, getAttribute: () => (sounding ? 'On' : 'Off') };
+
+    return { Svc_, sent, cluster_cid };
+}
+
+test('a Play reaches a speaker that is ALREADY sounding, so the queue can hold it', async () => {
+    const { Svc_, sent, cluster_cid } = annunciator({ sounding: true });
+    const result = await Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'alert', { origin: ORIGIN.ALERT });
+
+    assert.notEqual(result.status, 'already_in_state');
+    assert.deepEqual(sent.map(s => s.name), ['Play']);
+});
+
+test('a switch already in the state it was asked for is still skipped', () => {
+    // ★ POLARITY. The short-circuit is right for everything that only SETS a
+    // state, and turning it off wholesale would send a command to every light
+    // that is already on. Only a command the catalog marks repeatable escapes.
+    const { Svc_, sent, cluster_cid } = annunciator({ sounding: true });
+    return Svc_.processClusterCommand(cluster_cid, 'On', {}, 'alert', { origin: ORIGIN.ALERT }).then(result => {
+        assert.equal(result.status, 'already_in_state');
+        assert.deepEqual(sent, []);
+    });
+});
+
+test('repeatability is read from the catalog, never from the command name', () => {
+    const { Svc_, cluster_cid } = annunciator({ sounding: false });
+    assert.equal(Svc_.isRepeatableCommand(cluster_cid, 'Play'), true);
+    assert.equal(Svc_.isRepeatableCommand(cluster_cid, 'On'),   false);
+    // A catalog that never heard of the flag leaves every command as it was.
+    const bare = { YoLink: { 6: { 64: { command_id: 64, name: 'Play', direction: 'client',
+        result_type: 'static', result_value: 'True', result_attribute_id: 0 } } } };
+    const Plain_ = new DeviceService({ Dictionaries: dictionaries(bare, GENERIC_ONOFF) });
+    assert.equal(Plain_.isRepeatableCommand(cluster_cid, 'Play'), false);
+});
+
+test('a user override silences a routine, and never an alert', () => {
+    // ★ The override exists so routine control does not fight a user over a
+    // service's ongoing STATE. An alert is not control of a device — it is the
+    // system telling someone what they asked to be told, reaching them THROUGH
+    // one. Suppressing it means whoever once silenced a speaker never hears the
+    // smoke alarm. Alerts carry their own policy (severity, quiet hours); that
+    // is where "should this be heard now" is answered.
+    const { Svc_, sent, cluster_cid } = annunciator({ sounding: false });
+    Svc_.OVERRIDE_HELD[cluster_cid] = { held_state: 'off', held_since: Date.now() };
+
+    return Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'routine', { origin: ORIGIN.ROUTINE })
+        .then(held => {
+            assert.equal(held.status, 'suppressed_override');
+            assert.deepEqual(sent, []);
+            return Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'alert', { origin: ORIGIN.ALERT });
+        })
+        .then(heard => {
+            assert.notEqual(heard.status, 'suppressed_override');
+            assert.deepEqual(sent.map(s => s.name), ['Play']);
+        });
 });
