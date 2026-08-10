@@ -822,7 +822,84 @@ export default function RoutineEditPage({
 
     // ── Picker event handlers ─────────────────────────────────────────────────
 
+    /**
+     * The choice already made, said in terms that outlive the service it was made
+     * on: a cluster plus a command (or attribute) id means the same thing on every
+     * service of the same type. The cluster id is read off the actions list rather
+     * than the draft, because a group's target_cid names the group, not a cluster.
+     */
+    function carriedSelection(draft, actions) {
+        if (!draft?.kind || !draft.target_cid) return null;
+        const onPickedCluster = a => draft.target_cid.startsWith('Group.') || a.cluster_cid === draft.target_cid;
+        const entry = actions.find(a => a.kind === draft.kind && onPickedCluster(a) && (
+            draft.kind === 'command'
+                ? String(a.command_id)   === String(draft.command_id)
+                : String(a.attribute_id) === String(draft.attribute_id)));
+        if (!entry) return null;
+        return {
+            kind:         draft.kind,
+            cluster_id:   parseId(entry.cluster_cid).cluster_id,
+            command_id:   draft.command_id,
+            attribute_id: draft.attribute_id,
+            ask_command:  !!draft.ask_command,
+            attr_value:   draft.attr_value,
+            args:         argValues,
+        };
+    }
+
+    /**
+     * Re-apply a carried selection to a newly picked target. Pointing an action at
+     * a different service is not a decision to compose the action again: where the
+     * new target offers the same cluster and the same command or attribute, the
+     * command, the value and the arguments all still stand. Returns false when the
+     * new target offers no equivalent — only then does the form start over.
+     */
+    function applyCarriedSelection(carry, actions, group_cid) {
+        if (!carry) return false;
+        const match = actions.find(a =>
+            a.kind === carry.kind &&
+            parseId(a.cluster_cid).cluster_id === carry.cluster_id && (
+                carry.kind === 'command'
+                    ? String(a.command_id)   === String(carry.command_id)
+                    : String(a.attribute_id) === String(carry.attribute_id)));
+        if (!match) return false;
+
+        const options = match.kind === 'attribute' ? (match.value_options ?? []) : [];
+        // A value comes along only if the new attribute still accepts it — a
+        // discrete value the new service never offers would be a broken row.
+        const keepValue = match.kind === 'attribute' && carry.attr_value !== '' && (
+            isMark(carry.attr_value) ||
+            match.value_category !== 'discrete' ||
+            options.some(o => String(o.internal_value) === String(carry.attr_value)));
+        // The mark survives only where it would still be offered: two state
+        // commands make the choice, and a group is never asked (askCommandOffered).
+        const keepAsk = carry.ask_command && !group_cid && actions.filter(a =>
+            a.kind === 'command' && a.cluster_cid === match.cluster_cid && a.state_value != null).length > 1;
+
+        setActionForm(prev => prev ? { ...prev, dirty: true, draft: { ...prev.draft,
+            target_cid:          group_cid || match.cluster_cid,
+            command:             match.action_name,
+            ask_command:         keepAsk,
+            kind:                match.kind,
+            command_id:          match.kind === 'command'   ? match.command_id           : '',
+            attribute_id:        match.kind === 'attribute' ? String(match.attribute_id) : '',
+            attr_value_category: match.kind === 'attribute' ? match.value_category       : '',
+            attr_value_options:  options,
+            attr_value:          keepValue ? carry.attr_value : '',
+        } } : prev);
+
+        if (match.kind === 'command') {
+            loadArgSchema(match.cluster_cid, match.command_id,
+                Object.keys(carry.args ?? {}).length > 0 ? carry.args : null);
+        }
+        return true;
+    }
+
     async function onPickerNodeChange(value) {
+        // Read before the reset below, off the list the draft was composed
+        // against — the new target gets it back if it can honour it.
+        const carry = carriedSelection(actionForm?.draft, actionsList);
+
         setActionForm(prev => ({ ...prev, dirty: true, draft: { ...prev.draft, target_cid: '', command: '', command_id: '' } }));
         setActionsList([]); setArgSchema(null); setArgValues({});
 
@@ -836,7 +913,8 @@ export default function RoutineEditPage({
             setPickerGroupCid(value);
             setPickerNodeCid(''); setPickerEpCid('');
             const actions = await loadGroupActions(value);
-            if (actions.length === 1) onActionChange(actions[0]);
+            if (applyCarriedSelection(carry, actions, value)) return;
+            if (actions.length === 1) onActionChange(actions[0], value);
             return;
         }
 
@@ -847,13 +925,16 @@ export default function RoutineEditPage({
         setPickerNodeCid(node_cid);
         setPickerEpCid(value);
         const actions = await loadEndpointActions(value);
-        if (actions.length === 1) onActionChange(actions[0]);
+        if (applyCarriedSelection(carry, actions, '')) return;
+        if (actions.length === 1) onActionChange(actions[0], '');
     }
 
-    function onActionChange(action) {
+    // group_cid is passed in by the picker, which knows the group it just
+    // selected; the state behind pickerGroupCid is a render behind that.
+    function onActionChange(action, group_cid = pickerGroupCid) {
         // For group targets, keep the group cid as target_cid rather than the
         // individual cluster cid from the actions list (which came from a member).
-        const effectiveTargetCid = pickerGroupCid || action.cluster_cid;
+        const effectiveTargetCid = group_cid || action.cluster_cid;
         setActionForm(prev => {
             if (!prev) return prev;
             return {
@@ -901,6 +982,12 @@ export default function RoutineEditPage({
         };
 
         switch (draft.action_type) {
+            // One picker composes both: an existing row opens as 'write_attribute'
+            // and a new one as 'command', and the kind below is what actually
+            // forks them. Reaching this switch under either name must save the
+            // same row — otherwise editing a stored write_attribute drops its
+            // target on the way out.
+            case 'write_attribute':
             case 'command':
                 if (draft.kind === 'attribute') {
                     action.action_type = 'write_attribute';
