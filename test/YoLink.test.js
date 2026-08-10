@@ -28,11 +28,13 @@ import { LEVEL }  from '../shared/Severity.js';
 
 const speakerAudio = YoLink._PARAM_BUILDERS.speaker_audio;
 
-test('one play is repeat 0 — the dialect, converted at the edge', () => {
-    assert.equal(speakerAudio({ Repeat: 1 }).repeat, 0);
-    assert.equal(speakerAudio({ Repeat: 3 }).repeat, 2);
-    // Absent, zero and nonsense all mean one play (shared/Audio.js playCount),
-    // which is still repeat 0 here — never a silent extra sounding.
+test('the hub is sent the repeats it was asked for, not one more', () => {
+    // Since migration 2018 the canonical Repeat counts repeats, exactly as
+    // YoLink's playAudio does, so this number must survive the trip unchanged.
+    assert.equal(speakerAudio({ Repeat: 1 }).repeat, 1);
+    assert.equal(speakerAudio({ Repeat: 3 }).repeat, 3);
+    // Absent, zero and nonsense all mean one sounding (shared/Audio.js
+    // playCount), which is repeat 0 here — never a silent extra sounding.
     assert.equal(speakerAudio({}).repeat,             0);
     assert.equal(speakerAudio({ Repeat: 0 }).repeat,  0);
     assert.equal(speakerAudio({ Repeat: '' }).repeat, 0);

@@ -165,7 +165,7 @@ function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2,
                     </div>
                 ))}
             </div>
-            <span className="font-sm dim">{label}</span>
+            {label && <span className="font-sm dim">{label}</span>}
         </div>
     );
 }
@@ -185,14 +185,18 @@ function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2,
  * The duration picker keeps its vertical wheels; it lives in a modal that
  * scrolls nowhere.
  *
+ * It carries NO caption of its own. The duration picker's wheels need one each
+ * because three of them stand side by side and only the words tell hours from
+ * seconds; this one is a single wheel under a field title that already names it
+ * and its unit, so a "%" beneath it would just say "%" twice.
+ *
  * @param {number}   value
  * @param {number}   min
  * @param {number}   max
- * @param {string}   [unit]     shown under the wheel ("°C", "%")
  * @param {string}   [ariaLabel]
  * @param {Function} onChange   fn(value)
  */
-export function ValueWheel({ value, min, max, unit = '', ariaLabel, onChange }) {
+export function ValueWheel({ value, min, max, ariaLabel, onChange }) {
     return (
         <div className={`${styles.picker} ${styles.horizontal}`}>
             <div className={styles.band} aria-hidden="true" />
@@ -200,7 +204,6 @@ export function ValueWheel({ value, min, max, unit = '', ariaLabel, onChange }) 
                 value={value}
                 min={min}
                 max={max}
-                label={unit}
                 ariaLabel={ariaLabel}
                 format={String}
                 axis="x"

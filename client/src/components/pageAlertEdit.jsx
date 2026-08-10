@@ -52,7 +52,11 @@ function actionSummary(action, users, audioDevices, t) {
         return t('alertedit.summary_email_user', { user: u?.display_name || u?.email || t('alertedit.user_fallback') });
     }
     if (action.action_type === 'audio') {
-        const type   = action.sound_type || 'chime';
+        // A file action names its sound, so say which one — "Audio (file)" told
+        // the user nothing they could not already see from the action type.
+        const type   = action.sound_type === 'file'
+            ? (action.sound_id || t('alertedit.sound_file'))
+            : (action.sound_type || 'file');
         const device = action.audio_device_id
             ? (audioDevices?.find(d => d.alsa_device === action.audio_device_id)?.user_name
                ?? audioDevices?.find(d => d.alsa_device === action.audio_device_id)?.name
@@ -90,11 +94,14 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
         { value: 'role',     label: TARGET_LABELS.role },
         { value: 'specific', label: TARGET_LABELS.specific },
     ];
+    // 'chime' and 'alarm' are gone: they named sound_library rows whose ids were
+    // the same two words, so they were a second spelling of a sound the file
+    // picker already offers. Migration 2020 rewrote the stored rows to the
+    // filenames they stood for; leaving the options here would let the editor
+    // write a value the server can no longer resolve.
     const SOUND_TYPE_OPTIONS = [
-        { value: 'chime', label: t('alertedit.sound_chime') },
-        { value: 'alarm', label: t('alertedit.sound_alarm') },
-        { value: 'tts',   label: t('alertedit.sound_tts') },
         { value: 'file',  label: t('alertedit.sound_file') },
+        { value: 'tts',   label: t('alertedit.sound_tts') },
     ];
     const ACTION_TYPE_OPTIONS = [
         { value: 'app_notification', label: t('alertedit.type_app') },
@@ -246,7 +253,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     // ── Action sub-form helpers ─────────────────────────────────────────────────
 
     function openAddActionForm() {
-        setActionForm({ mode: 'add', draft: { action_type: null, target_users: 'all', target_role: null, user_id: null, audio_device_id: null, sound_type: 'chime', subject_template: '', sound_id: null, volume: 80 } });
+        setActionForm({ mode: 'add', draft: { action_type: null, target_users: 'all', target_role: null, user_id: null, audio_device_id: null, sound_type: 'file', subject_template: '', sound_id: null, volume: 80 } });
     }
 
     function openEditActionForm(index) {
@@ -354,7 +361,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                         <div className="field">
                             <label className="dim">{t('alertedit.sound_type')}</label>
                             <button className="sheet-trigger" onClick={() => setSoundTypeSheetOpen(true)}>
-                                <span style={{ textTransform: 'capitalize' }}>{draft.sound_type || 'chime'}</span>
+                                <span style={{ textTransform: 'capitalize' }}>{draft.sound_type || 'file'}</span>
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
                         </div>
@@ -619,7 +626,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                 open={soundTypeSheetOpen}
                 title={t('alertedit.sound_type')}
                 options={SOUND_TYPE_OPTIONS}
-                value={actionForm?.draft?.sound_type ?? 'chime'}
+                value={actionForm?.draft?.sound_type ?? 'file'}
                 onSelect={v => { updateDraft('sound_type', v); setSoundTypeSheetOpen(false); }}
                 onClose={() => setSoundTypeSheetOpen(false)}
                 showCancel

@@ -48,7 +48,13 @@ export function notificationHandlers(app) {
             return await app.Notification.test(params.channel_type, params.user_id ?? null, force, options);
         },
 
+        // ★ RESCAN BEFORE ANSWERING. Adding a sound is now copying a .wav into
+        // sounds_dir — there is no import step to hang a reload off — so the
+        // moment somebody opens a sound picker is exactly the moment a
+        // newly-dropped file has to appear. One readdir on a user action, and
+        // deliberately NOT in the play path, which keeps using the cached map.
         [COMMANDS.NOTIFICATION_SOUND_LIST]: async (_params, _user) => {
+            await app.Notification._loadSounds();
             const sounds = [...app.Notification.SOUNDS.values()];
             return { sounds };
         },

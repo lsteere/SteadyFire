@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// annunciatorSequencing.test.js
+// ============================================================================
+// See RoutineParam.test.js for the convention.
+//
+// ★ A ROUTINE STEP THAT MAKES A NOISE IS NOT DONE UNTIL THE NOISE IS. Sending a
+// Play only STARTS a sound — deliberately, so an alert or a card tap is not held
+// open for the length of a siren — and the routine engine's next step therefore
+// ran while the speaker was still talking. The live "Intruder Detected" routine
+// is what this looks like from the floor: step 2 speaks "INTRUDER — leave
+// immediately", step 3 switches the hardware siren on, and the siren came in
+// three words into the sentence. Nothing throws, nothing logs; the only symptom
+// is what the room sounds like.
+//
+// The seam is ProtocolAdapter.whenSilent: an adapter that can sound answers when
+// its sound has ended, and everything else answers at once. Two properties hold
+// it up, and the second one is the dangerous one:
+//
+//   1. It waits for the sound (or a routine gains nothing).
+//   2. IT CAN NEVER HANG. A routine awaits it in-line, so a promise left
+//      unresolved parks that routine forever — and the running-routine guard
+//      then refuses to start it again. Every way a sound can end (finishing,
+//      being stopped, being preempted, being replaced by a later play, the
+//      adapter shutting down) has to release the waiter.
+//
+// Local is driven here with a stub player, because the real one owns aplay. The
+// stub keeps the one contract this depends on: play() resolves when the job
+// finishes OR when it is stopped — stopping is not a failure.
+// ============================================================================
+
+import test   from 'node:test';
+import assert from 'node:assert/strict';
+
+import { Local }  from '../server/classes/protocol/Local.js';
+import { YoLink } from '../server/classes/protocol/YoLink.js';
+
+// A player whose plays finish only when the test says so, so "did it wait?" is
+// answerable without a clock.
+function stubPlayer() {
+    const Plays_ = [];
+    return {
+        Plays_,
+        play() {
+            const Play_ = {};
+            Play_.done = new Promise(resolve => { Play_.finish = resolve; });
+            Plays_.push(Play_);
+            return Play_.done;
+        },
+        stop() {
+            // Stop discards everything queued, and each discarded play RESOLVES:
+            // silencing the house must release whatever was waiting on it.
+            const was = Plays_.some(p => !p.settled);
+            for (const Play_ of Plays_) { Play_.settled = true; Play_.finish(); }
+            return was;
+        },
+        isSounding() { return Plays_.some(p => !p.settled); },
+    };
+}
+
+function localAdapter(Audio, Events_ = []) {
+    const app = {
+        config: { audio_devices: [{ id: 'speaker', alsa_device: 'hw:0', user_name: 'Kitchen' }] },
+        Notification: {
+            Audio,
+            SOUNDS: new Map([[1, { sound_id: 1, level: 3, is_loopable: 1, file_name: 'siren.wav', is_active: 1 }]]),
+            _soundPath: () => '/sounds/siren.wav',
+        },
+    };
+    const Adapter = new Local(app, {});
+    Adapter.dispatchEvent = (Event_) => Events_.push(Event_.event_cid);
+    return Adapter;
+}
+
+// The cluster cid of the one configured output, however the id hashes.
+function outputClusterCid(Adapter) {
+    const endpoint_id = [...Adapter._OUTPUTS.keys()][0];
+    return `${Adapter.Fabric.fabric_cid}.${Local.NODE_ID}.${endpoint_id}.${Local.ONOFF_CLUSTER_ID}`;
+}
+
+// Has this promise settled? Races it against a turn of the event loop, which is
+// enough: everything under test resolves synchronously once released.
+async function settled(promise) {
+    const pending = Symbol('pending');
+    const winner = await Promise.race([
+        promise.then(() => 'settled'),
+        new Promise(resolve => setImmediate(() => resolve(pending))),
+    ]);
+    return winner === 'settled';
+}
+
+test('a routine step waits for the speaker to stop talking', async () => {
+    const Audio   = stubPlayer();
+    const Adapter = localAdapter(Audio);
+    await Adapter.connect();
+    const cluster_cid = outputClusterCid(Adapter);
+
+    await Adapter.sendClusterCommand(cluster_cid, 'Play', { Urgency: 3, Message: 'Intruder' });
+
+    const waiting = Adapter.whenSilent(cluster_cid);
+    assert.equal(await settled(waiting), false,
+        'whenSilent resolved while the speaker was still playing — the next step talks over it');
+
+    for (const Play_ of Audio.Plays_) { Play_.settled = true; Play_.finish(); }
+    assert.equal(await settled(waiting), true, 'whenSilent never resolved after playback finished');
+});
+
+test('silencing a sounding speaker releases the step waiting on it', async () => {
+    const Audio   = stubPlayer();
+    const Adapter = localAdapter(Audio);
+    await Adapter.connect();
+    const cluster_cid = outputClusterCid(Adapter);
+
+    await Adapter.sendClusterCommand(cluster_cid, 'Play', { Urgency: 3 });
+    const waiting = Adapter.whenSilent(cluster_cid);
+
+    // Off is the one command that must always win. A routine parked on a siren
+    // that someone just silenced has to wake up, or the silence buys nothing.
+    await Adapter.sendClusterCommand(cluster_cid, 'Off');
+    assert.equal(await settled(waiting), true, 'Off silenced the speaker but left the routine waiting');
+});
+
+test('a service that cannot make a sound never delays a step', async () => {
+    const Audio   = stubPlayer();
+    const Adapter = localAdapter(Audio);
+    await Adapter.connect();
+
+    // Nothing has played, and an endpoint this adapter does not own is not an
+    // annunciator at all. Both answer at once — which is why the routine engine
+    // can ask about EVERY command target without knowing what it is.
+    assert.equal(await settled(Adapter.whenSilent(outputClusterCid(Adapter))), true);
+    assert.equal(await settled(Adapter.whenSilent(`${Adapter.Fabric.fabric_cid}.${Local.NODE_ID}.9999.6`)), true);
+});
+
+test('the play that finishes first neither frees the output nor silences it', async () => {
+    const Audio   = stubPlayer();
+    const Events_ = [];
+    const Adapter = localAdapter(Audio, Events_);
+    await Adapter.connect();
+    const cluster_cid = outputClusterCid(Adapter);
+
+    // Two plays queue on one output — an alert already sounding when a routine
+    // reaches its own Play, which is the ordinary case and not a rare one. The
+    // FIRST finishing says nothing about the speaker: the second is still to
+    // come.
+    await Adapter.sendClusterCommand(cluster_cid, 'Play', { Urgency: 3 });
+    const First_ = Audio.Plays_[0];
+    await Adapter.sendClusterCommand(cluster_cid, 'Play', { Urgency: 3, Message: 'and then this' });
+
+    First_.settled = true; First_.finish();
+    await new Promise(resolve => setImmediate(resolve));   // let its cleanup run
+
+    // Asked AFTER the first play has finished — the case the ownership guard
+    // exists for. Asking before it would prove nothing: the promise would
+    // already be in hand.
+    const waiting = Adapter.whenSilent(cluster_cid);
+    assert.equal(await settled(waiting), false, 'the first play released a step waiting on the second');
+    assert.ok(!Events_.some(cid => cid.endsWith('.false')),
+        'the output reported itself Silent while it was still playing');
+
+    for (const Play_ of Audio.Plays_) { Play_.settled = true; Play_.finish(); }
+    assert.equal(await settled(waiting), true);
+    assert.ok(Events_.some(cid => cid.endsWith('.false')),
+        'the output never reported itself Silent once everything had finished');
+});
+
+// ── The cloud siren ─────────────────────────────────────────────────────────
+// A SpeakerHub never reports that it stopped, so the wait is the same generous
+// estimate the service card is already showing. What matters here is only that
+// every path settles it.
+
+function yolinkAdapter() {
+    const Adapter = new YoLink({ config: {} }, {});
+    Adapter.Fabric = { fabric_cid: 'YoLink.fab' };
+    Adapter.dispatchEvent = () => {};
+    return Adapter;
+}
+
+test('a replaced sound releases the step that was waiting on it', async () => {
+    const Adapter = yolinkAdapter();
+
+    Adapter._markSounding('dev1', 1, { Repeat: 9 });
+    const waiting = Adapter.whenSilent('YoLink.fab.dev1.1.6');
+
+    // A second play cancels the first one's timer. Without settling it, the
+    // promise it handed out could never resolve and the routine would park on
+    // it for good.
+    Adapter._markSounding('dev1', 1, { Repeat: 1 });
+    assert.equal(await settled(waiting), true, 'the superseded sound left a routine waiting forever');
+
+    await Adapter.disconnect();
+});
+
+test('shutting the adapter down releases anything waiting on a sound', async () => {
+    const Adapter = yolinkAdapter();
+
+    Adapter._markSounding('dev1', 1, { Repeat: 9 });
+    const waiting = Adapter.whenSilent('YoLink.fab.dev1.1.6');
+
+    await Adapter.disconnect();
+    assert.equal(await settled(waiting), true, 'disconnect cancelled the timer and stranded the waiter');
+});
+
+test('a hub that was never asked to sound answers at once', async () => {
+    const Adapter = yolinkAdapter();
+    assert.equal(await settled(Adapter.whenSilent('YoLink.fab.dev1.1.6')), true);
+});

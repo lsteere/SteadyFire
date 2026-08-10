@@ -342,6 +342,13 @@ const _ARG_PRIMITIVE_MAP = {
 };
 
 export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
+    // Live options can go stale between requests — a sound is added by copying a
+    // .wav into a directory, with no save anywhere to hang a reload off. Both
+    // schema callers come through here and both are a person opening an editor,
+    // so this is the one place that has to ask. getArgOptions stays synchronous
+    // (the adapter reads its own map); refreshing that map is the async half.
+    await app[protocol]?.refreshArgOptions?.();
+
     const args = [];
     for (const row of arg_rows) {
         if (_ARG_SUPPRESSED_NAMES.has(row.name)) continue;
@@ -360,15 +367,28 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
         }
         if (input_type === 'suppressed' || input_type === 'complex') continue;
 
+        // An argument whose choices are LIVE — a directory listing, not a
+        // dictionary vocabulary. The adapter answers with the options
+        // themselves, so the declared type only says how the VALUE travels
+        // (a sound is a char_string) and the control becomes a picklist
+        // regardless. See ProtocolAdapter.getArgOptions.
+        const Live_options_ = app[protocol]?.getArgOptions?.(cluster_id, row.name) ?? null;
+        if (Live_options_) input_type = 'option';
+
         const arg = {
             argument_id: row.argument_id,
             name:        row.name,
             input_type,
             is_optional: !!row.is_optional,
             is_nullable: !!row.is_nullable,
-            // Protocol-specific display hint (units/scale), supplied by the
-            // adapter so Matter field semantics don't leak into the UI.
-            hint:        app[protocol]?.getArgHint?.(cluster_id, row.name) ?? null,
+            // The sentence shown under the input. Two sources, one field, so
+            // every surface that renders an argument explains it the same way:
+            // the adapter speaks first (protocol semantics that must not leak
+            // into the UI — LevelControl's 0–254 scale), and the dictionary's
+            // own `notes` answer for everything else. Those notes were written
+            // when each argument was seeded and then shown to nobody; a field
+            // whose meaning is already written down should not need guessing at.
+            hint:        app[protocol]?.getArgHint?.(cluster_id, row.name) ?? row.notes ?? null,
             // Conditional arguments — an argument the command declares but which
             // only means anything for certain values of another one. The adapter
             // states the rule; the editor evaluates it (argApplies) as the user
@@ -378,6 +398,26 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
         if (input_type === 'integer' || input_type === 'percent' || input_type === 'percent100ths') {
             arg.min = row.min_value != null ? parseInt(row.min_value, 10) : null;
             arg.max = row.max_value != null ? parseInt(row.max_value, 10) : null;
+            // Where the control OPENS, never what gets sent — absent still
+            // means absent. Whatever a control is parked on reads as an answer
+            // already given, so it has to be the answer that leaving it alone
+            // would actually produce.
+            //
+            // The adapter wins over the column because its answer can be LIVE:
+            // an untouched Volume resolves to the configured default volume,
+            // which no dictionary row can keep true. Falling through to the
+            // minimum is what "nobody said" means.
+            const live  = app[protocol]?.getArgDefault?.(cluster_id, row.name);
+            arg.default = live != null ? Math.round(live)
+                        : row.default_value != null ? parseInt(row.default_value, 10)
+                        : null;
+        }
+        if (Live_options_) {
+            arg.options = Live_options_;
+            // Same promise as the numeric default above — what the control is
+            // parked on has to be what leaving it alone would actually play.
+            const live = app[protocol]?.getArgDefault?.(cluster_id, row.name);
+            arg.default = live ?? row.default_value ?? null;
         }
         if (input_type === 'enum' || input_type === 'bitmap') {
             const value_rows = await app.Database.all(

@@ -80,10 +80,17 @@ function _num(v) {
 }
 
 // The SpeakerHub's four built-in tones, by the urgency rung each answers. The
-// hub has no other sounds, so this IS its sound library — the counterpart of
-// the Pi's sound_library rows, chosen the same way (by urgency, never by name)
-// so one group action can sound both. LEVEL is the product's own ladder; the
-// tone names are YoLink's, and they line up almost exactly.
+// hub has no other sounds and no filesystem, so this IS its sound library and an
+// urgency really is the only thing it can be told — which is why its Play keeps
+// the Urgency enum while a Pi annunciator, which owns a directory, names the
+// file it wants instead.
+//
+// ★ A GROUP HOLDING BOTH STILL WORKS, with no rule written anywhere to make it:
+// one params object carrying a Sound has no Urgency in it, so playLevel hands
+// the hub SERIOUS and it sounds Alert while the Pi plays the named file.
+//
+// LEVEL is the product's own ladder; the tone names are YoLink's, and they line
+// up almost exactly.
 const _SPEAKER_TONES = {
     [LEVEL.NOMINAL]:   'Tip',
     [LEVEL.NOTICE]:    'Warn',
@@ -190,14 +197,14 @@ export class YoLink extends ProtocolAdapter {
 
         // Play/On on a SpeakerHub -> SpeakerHub.playAudio.
         //
-        // ⚠ YOLINK'S `repeat` COUNTS REPEATS, OURS COUNTS PLAYS. Their doc is
-        // explicit: "0 or null means not repeat", so repeat 0 sounds the tone
-        // ONCE and repeat 2 sounds it three times. The canonical argument is a
-        // number of plays (shared/Audio.js playCount, minimum 1), so the
-        // conversion is plays - 1 and it happens HERE, at the adapter's own
-        // edge, exactly where shared/Audio.js says a device dialect belongs.
-        // Get it backwards and every sound in the house plays one extra time,
-        // quietly, forever.
+        // ⚠ THE ROUND TRIP THROUGH playCount IS NOT REDUNDANT. Their doc is
+        // explicit — "0 or null means not repeat", so repeat 0 sounds the tone
+        // ONCE and repeat 2 sounds it three times — and since migration 2018
+        // the canonical Repeat counts repeats too, so the number that comes out
+        // equals the number that went in. What playCount is doing here is
+        // NORMALIZING: absent, negative, '3' and nonsense all become a real
+        // repeat count in the one place that decides what those mean, rather
+        // than in a private clamp that drifts from the Pi's by one round.
         //
         // On carries no arguments, so it lands here with a null value and comes
         // out as one Alert tone — Play with everything defaulted, the same
@@ -209,7 +216,7 @@ export class YoLink extends ProtocolAdapter {
             const Args_   = (value && typeof value === 'object') ? value : {};
             const level   = playLevel(Args_.Urgency ?? Args_.urgency);
             const message = Args_.Message ?? Args_.message;
-            const repeat  = playCount(Args_.Repeat ?? Args_.repeat) - 1;
+            const repeat  = playCount(Args_.Repeat ?? Args_.repeat) - 1;   // plays -> repeats
 
             const params = {
                 tone:   _SPEAKER_TONES[level] ?? _SPEAKER_TONES[LEVEL.SERIOUS],
@@ -257,9 +264,11 @@ export class YoLink extends ProtocolAdapter {
         // deviceId -> { target, running, lastSentAt, busy } — per-device brightness
         // send queue (coalesce to latest + throttle, see _enqueueLevel).
         this._levelSenders = new Map();
-        // `${deviceId}.${endpoint_id}` -> Timeout that will report the sound as
-        // finished. A SpeakerHub never tells us it stopped, so the adapter has
-        // to (see _markSounding).
+        // `${deviceId}.${endpoint_id}` -> { Timer_, settle, Done_ }. The timeout
+        // that will report the sound as finished — a SpeakerHub never tells us
+        // it stopped, so the adapter has to (see _markSounding) — and the
+        // promise a waiting routine step holds, which `settle` resolves down
+        // every path that ends the sound or gives the speaker to a later one.
         this._soundingTimers = new Map();
         // node_id -> last-known RSSI (dBm). YoLink delivers signal ONLY on async
         // MQTT reports (loraInfo) and can't re-read it via getState, so after a
@@ -335,8 +344,13 @@ export class YoLink extends ProtocolAdapter {
         this._cancelReconnect();
         if (this._refreshTimer) { clearTimeout(this._refreshTimer); this._refreshTimer = null; }
         // A pending "it stopped" would fire into a torn-down adapter, and the
-        // sound it was counting outlives us anyway.
-        for (const Timer_ of this._soundingTimers.values()) clearTimeout(Timer_);
+        // sound it was counting outlives us anyway. Anything WAITING on one is
+        // released rather than dropped — a routine step parked on a promise
+        // whose timer we just cancelled would never wake up again.
+        for (const Pending_ of this._soundingTimers.values()) {
+            clearTimeout(Pending_.Timer_);
+            Pending_.settle();
+        }
         this._soundingTimers.clear();
         if (this._mqtt) {
             await new Promise(resolve => this._mqtt.end(false, {}, resolve));
@@ -1007,15 +1021,42 @@ export class YoLink extends ProtocolAdapter {
         const Args_ = (value && typeof value === 'object') ? value : {};
         const plays = playCount(Args_.Repeat ?? Args_.repeat);
 
-        clearTimeout(this._soundingTimers.get(key));
+        // The play being replaced releases anything waiting on it: its timer is
+        // about to be cancelled, and a routine parked on a promise that can no
+        // longer be resolved would wait forever. Handing that waiter the LATER
+        // sound's window instead would be the more precise answer and the wrong
+        // one — the estimate it would be waiting on is not the sound it asked
+        // for, and this whole window is generous guesswork already.
+        const Prev_ = this._soundingTimers.get(key);
+        if (Prev_) { clearTimeout(Prev_.Timer_); Prev_.settle(); }
+
         this._emitSounding(deviceId, endpoint_id, true);
 
+        let settle;
+        const Done_  = new Promise(resolve => { settle = resolve; });
         const Timer_ = setTimeout(() => {
             this._soundingTimers.delete(key);
             this._emitSounding(deviceId, endpoint_id, false);
+            settle();
         }, plays * YoLink.SPEAKER_TONE_MS);
         Timer_.unref?.();                       // never hold the process open for a chime
-        this._soundingTimers.set(key, Timer_);
+        this._soundingTimers.set(key, { Timer_, settle, Done_ });
+    }
+
+    /**
+     * Resolves when this annunciator's sound is over — by the same estimate
+     * `_markSounding` reports it by, because there is no better one to be had:
+     * the hub is told to play and never says another word about it.
+     *
+     * ⚠ AN ESTIMATE IS WHAT A ROUTINE GETS HERE, and it is deliberately the
+     * SAME estimate the service card shows. A second, cleverer guess would put
+     * the routine's next step and the speaker's own status on different clocks —
+     * two answers to "is it still sounding", differing by seconds, at the moment
+     * someone is standing in front of a shrieking hub.
+     */
+    async whenSilent(cluster_cid) {
+        const { node_id, endpoint_id } = parseId(cluster_cid);
+        await this._soundingTimers.get(`${node_id}.${endpoint_id}`)?.Done_;
     }
 
     /** Report whether an annunciator is making a noise. */

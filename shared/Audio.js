@@ -37,7 +37,7 @@ import { LEVEL } from './Severity.js';
  *
  * @param   {object}  Request_
  * @param   {boolean} Request_.is_loopable  the sound loops seamlessly
- * @param   {number}  [Request_.repeat]     plays; absent/invalid means 1
+ * @param   {number}  [Request_.repeat]     EXTRA plays; absent/invalid means 0
  * @param   {number}  [Request_.duration_ms] loopable sounds only
  * @returns {{ mode: 'count'|'until', count: number, duration_ms: number|null }}
  */
@@ -50,29 +50,103 @@ export function playPlan({ is_loopable = false, repeat = null, duration_ms = nul
 }
 
 /**
- * Normalize a repeat count to a number of plays.
+ * Turn a Repeat argument into a number of plays.
+ *
+ * ⚠ REPEAT COUNTS REPEATS, NOT PLAYS — so a Repeat of 0 sounds it once, 1
+ * sounds it twice, and the word means what it says. It counted PLAYS until
+ * migration 2018, which made 0 and 1 the same request and left no way to spell
+ * "just once" that read like once. The honest reading is also the one YoLink
+ * already documents for its SpeakerHub ("0 or null means not repeat"), so the
+ * canonical form and that adapter's dialect are now the same number and the
+ * conversion at its edge is gone.
  *
  * ⚠ ZERO MEANS ONCE, and so does absent, negative and unparseable. Nothing in
  * this system asks to play a sound zero times — a request to make a noise is
- * already the decision to make it — so a 0 is always either an untouched form
- * field or a device dialect that leaked inward (YoLink documents `repeat: 0` as
- * "not repeat", meaning play once). Clamping up is the reading that cannot
+ * already the decision to make it — so clamping up is the reading that cannot
  * silently swallow an alarm.
  */
 export function playCount(repeat) {
     const n = Number(repeat);
-    if (!Number.isFinite(n) || n < 1) return 1;
-    return Math.floor(n);
+    if (!Number.isFinite(n) || n < 0) return 1;
+    return Math.floor(n) + 1;
+}
+
+/**
+ * The extension the player can actually open.
+ *
+ * ⚠ WAV ONLY, AND THAT IS NOT AN OVERSIGHT. AudioPlayer parses RIFF/WAVE itself
+ * to learn the sample rate and clip length (see loopCount), so a .mp3 dropped in
+ * the sounds directory is not a sound this system can play. Offering it in the
+ * picker would be a lie the user only discovers when the alarm stays silent.
+ */
+const _SOUND_EXTENSION = '.wav';
+
+/** The `_loop` marker, kept in one place because three functions read it. */
+const _LOOP_SUFFIX = '_loop';
+
+/**
+ * Is this directory entry a sound the system can offer?
+ *
+ * Dotfiles are excluded so an editor's `.chime.wav.swp` and a synced
+ * `._chime.wav` never reach the picker.
+ */
+export function isSoundFile(file_name) {
+    const s = String(file_name ?? '');
+    return !s.startsWith('.') && s.toLowerCase().endsWith(_SOUND_EXTENSION);
+}
+
+/**
+ * Does this sound loop seamlessly? The FILENAME says so.
+ *
+ * ⚠ THE FILENAME IS THE METADATA, which is the whole reason there is no longer a
+ * table here. Looping is a property of the sound — a siren authored with
+ * continuous phase and faded edges can honestly run for ten minutes, a
+ * two-strike chime would just replay its strike with a seam every cycle — and a
+ * property of the sound travels with the file when it is copied, backed up or
+ * dropped in by hand. A column could not.
+ *
+ * ★ THE COST, STATED PLAINLY: renaming `siren_loop.wav` to `siren.wav` both
+ * breaks every stored reference to it AND silently stops the looping. That is
+ * the price of the convention and it was accepted deliberately. Nothing else in
+ * the system may invent a second filename rule; this is the only one.
+ */
+export function soundLoops(file_name) {
+    return _soundStem(file_name).endsWith(_LOOP_SUFFIX);
+}
+
+/**
+ * What a person should see in the picker: no extension, no `_loop`, no
+ * underscores.
+ *
+ * The marker is machinery, not vocabulary — a user who named a file
+ * `front_door_loop.wav` meant "front door", and showing them "front door loop"
+ * would make them think the loop was part of the name and rename it away.
+ */
+export function soundLabel(file_name) {
+    const stem = _soundStem(file_name);
+    const bare = stem.endsWith(_LOOP_SUFFIX) ? stem.slice(0, -_LOOP_SUFFIX.length) : stem;
+    const words = bare.replace(/[_-]+/g, ' ').trim();
+    if (!words) return String(file_name ?? '');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Filename minus its extension, lowercased — the form both readers above want. */
+function _soundStem(file_name) {
+    const s = String(file_name ?? '').toLowerCase();
+    return s.endsWith(_SOUND_EXTENSION) ? s.slice(0, -_SOUND_EXTENSION.length) : s;
 }
 
 /**
  * Normalize a Play command's Urgency argument to a LEVEL.
  *
  * ⚠ EVERY ANNUNCIATOR MUST READ AN URGENCY THE SAME WAY. A group action sends
- * one params object to every member, so the Pi speaker choosing a file and the
- * SpeakerHub choosing a tone have to agree on what the number meant — two
- * private clamps that drift by one rung would sound two different alarms for
- * one request.
+ * one params object to every member, so two private clamps that drift by one
+ * rung would sound two different alarms for one request.
+ *
+ * Its readers are now the SpeakerHub — which has four fixed tones and no
+ * filesystem, so an urgency really is the only thing it can be told — and
+ * arbitration, which needs a number whether or not anyone typed one. A Pi
+ * annunciator names a file instead and does not come through here.
  *
  * ★ ABSENT MEANS SERIOUS, not nothing and not emergency. A play request with no
  * urgency is still a decision to make a noise, so it cannot fall to the bottom
@@ -97,34 +171,40 @@ export function playLevel(urgency) {
  * What a Play request actually produces on an output: an alert sound, spoken
  * words, or both — the sound first, then the words.
  *
- * ★ AN URGENCY AND A MESSAGE ARE INDEPENDENT, and the case that forces this is
- * a message with NO urgency: every alert the system ships today is spoken text
- * with no sound at all ("Network restored", "Border router unreachable"). If a
+ * ★ A SOUND AND A MESSAGE ARE INDEPENDENT, and the case that forces this is a
+ * message with NO sound: every alert the system ships today is spoken text with
+ * no sound at all ("Network restored", "Border router unreachable"). If a
  * message implied a sound, delegating those alerts to an annunciator would put a
  * siren in front of each one — turning routine status speech into something that
  * wakes a house. So a message alone SPEAKS, and nothing else.
  *
  * The other direction is the older rule and unchanged: a request with neither
  * still makes a noise. `On` is Play with everything defaulted, and defaulting to
- * silence would make the power button do nothing.
+ * silence would make the power button do nothing. WHICH sound that is belongs to
+ * the output (it owns the directory); this only answers whether there is one.
  *
- * ⚠ THE LEVEL IS THE REQUEST'S, whether it sounds or speaks. Arbitration reads
- * it (see preempts), so a spoken emergency must be able to cut off a lesser
- * sound exactly as a siren would — the words are the alert in that case, not a
- * decoration on it.
+ * ⚠ THE LEVEL IS NOT A THING THE USER TYPES ANY MORE. Naming a file said nothing
+ * about how urgent the occasion was — the same klaxon is a smoke alarm at 3am
+ * and a doorbell test at noon — so urgency stopped being a Play argument and
+ * everything a routine sounds now arbitrates at the default rung. `level` stays
+ * a parameter because arbitration still reads it (see preempts) and the alert
+ * path is where a real one will come from: an alert already knows its own
+ * priority. Until that lands, nothing preempts, and that is a deliberate,
+ * recorded loss rather than an oversight.
  *
  * @param   {object} Request_
- * @param   {*}      [Request_.urgency]  Play's Urgency argument, absent or ''
+ * @param   {*}      [Request_.sound]    Play's Sound argument, absent or ''
  * @param   {*}      [Request_.message]  Play's Message argument, absent or ''
+ * @param   {*}      [Request_.level]    caller's urgency; absent means SERIOUS
  * @returns {{ sound: boolean, speech: boolean, level: number }}
  */
-export function playParts({ urgency = null, message = null } = {}) {
+export function playParts({ sound = null, message = null, level = null } = {}) {
     const has_message = message != null && String(message).trim() !== '';
-    const has_urgency = urgency != null && urgency !== '';
+    const has_sound   = sound   != null && String(sound).trim()   !== '';
     return {
-        sound:  has_urgency || !has_message,
+        sound:  has_sound || !has_message,
         speech: has_message,
-        level:  playLevel(urgency),
+        level:  playLevel(level),
     };
 }
 

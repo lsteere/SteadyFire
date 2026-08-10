@@ -37,6 +37,7 @@ import DisabledBanner  from './_disabledBanner.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import { AskableArg, isHiddenArg } from './_argInput.jsx';
 import AskMark from './_askMark.jsx';
+import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';
 import RoutineValueField from './_routineValue.jsx';
 import { PARAM_MARK, isMark, marksCommand, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
@@ -229,7 +230,11 @@ export default function RoutineEditPage({
                 if (!commandableEpCids.has(s.endpoint_cid)) continue;
                 // Picklist rows show the full location path (not the minimal suffix).
                 const { label, location } = labelService(s, d, { fullPath: true });
-                out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location, image_key: serviceImageKey(s) });
+                // endpoint_type_name rides along so the action picklist can ask
+                // for this TYPE's word for a command — an annunciator says
+                // Start/Stop where a lamp says On/Off (commandLabel).
+                out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location,
+                           image_key: serviceImageKey(s), endpoint_type_name: s.endpoint_type_name ?? null });
             }
         }
         for (const g of (groups || [])) {
@@ -294,6 +299,24 @@ export default function RoutineEditPage({
     const [argSchema,        setArgSchema]        = useState(null);
     const [argSchemaLoading, setArgSchemaLoading] = useState(false);
     const [argValues,        setArgValues]        = useState({});
+
+    // The endpoint type of whatever the action picker points at, which is what
+    // lets a command be named in this SERVICE's words — an annunciator says
+    // Start/Stop where a lamp says On/Off. A group has no one type (its members
+    // need not agree on one), so a group target gets the generic word.
+    const pickedTypeName = routineSources.find(x => x.endpoint_cid === pickerEpCid)?.endpoint_type_name ?? null;
+
+    // One word for one action, wherever it is printed — the closed picker and
+    // the open sheet must not disagree, and they did: the sheet spaced the raw
+    // identifier while the picker went through the i18n rule, so a lock offered
+    // "Lock Door" and then read back "Lock". Commands go through the rule (which
+    // is where a type's override lives); an attribute is not a command and keeps
+    // its spaced name.
+    function actionLabel(action) {
+        return action.kind === 'command'
+            ? commandLabel(action.action_name, t, pickedTypeName)
+            : formatPascalCase(action.action_name);
+    }
 
     // ── Drag reorder ─────────────────────────────────────────────────────────
     const { onPointerDown: onActionDragDown, onPointerMove: onActionDragMove, onPointerUp: onActionDragUp, onPointerCancel: onActionDragCancel, getRowStyle: getActionRowStyle } = useDragReorder(
@@ -1026,29 +1049,28 @@ export default function RoutineEditPage({
                     not one — so without the mark the picklist stands alone. */}
                 {(pickerEpCid || pickerGroupCid) && !actionsLoading && actionsList.length > 0 && (
                     <AskMark
+                        label={t('routineedit.action_singular')}
                         offered={askCommandOffered}
                         asking={!!draft.ask_command}
                         onToggle={next => updateDraft('ask_command', next)}
                     >
-                        <div className="field">
-                            <label className="dim">{t('routineedit.action_singular')}</label>
-                            <button className="sheet-trigger" onClick={() => setActionSheetOpen(true)}>
-                                {draft.ask_command
-                                    // Asking, so no one command is the answer — the
-                                    // stand-in behind this would read as a promise to
-                                    // send it.
-                                    ? <span className="dim">{t('routineedit.ask_pending')}</span>
-                                    : draft.target_cid && draft.command
-                                    ? <span>{(() => {
-                                        const ambiguous = actionsList.filter(a => a.action_name === draft.command).length > 1;
-                                        return ambiguous
-                                            ? `${commandLabel(draft.command, t)} (${formatPascalCase(actionsList.find(a => a.cluster_cid === draft.target_cid && a.action_name === draft.command)?.cluster_name) ?? ''})`
-                                            : commandLabel(draft.command, t);
-                                    })()}</span>
-                                    : <span className="sheet-trigger-placeholder">{t('routineedit.select_action')}</span>}
-                                <span className="sheet-trigger-arrow">▾</span>
-                            </button>
-                        </div>
+                        <button className="sheet-trigger" onClick={() => setActionSheetOpen(true)}>
+                            {draft.ask_command
+                                // Asking, so no one command is the answer — the
+                                // stand-in behind this would read as a promise to
+                                // send it.
+                                ? <span className="dim">{t('routineedit.ask_pending')}</span>
+                                : draft.target_cid && draft.command
+                                ? <span>{(() => {
+                                    const ambiguous = actionsList.filter(a => a.action_name === draft.command).length > 1;
+                                    const shown = commandLabel(draft.command, t, pickedTypeName);
+                                    return ambiguous
+                                        ? `${shown} (${formatPascalCase(actionsList.find(a => a.cluster_cid === draft.target_cid && a.action_name === draft.command)?.cluster_name) ?? ''})`
+                                        : shown;
+                                })()}</span>
+                                : <span className="sheet-trigger-placeholder">{t('routineedit.select_action')}</span>}
+                            <span className="sheet-trigger-arrow">▾</span>
+                        </button>
                     </AskMark>
                 )}
 
@@ -1058,34 +1080,26 @@ export default function RoutineEditPage({
                     inputs the attribute calls for, so it wraps all of them. */}
                 {draft.kind === 'attribute' && draft.attribute_id !== '' && (
                     <AskMark
+                        label={t('common.value')}
                         asking={isMark(draft.attr_value)}
                         onToggle={next => updateDraft('attr_value', next ? PARAM_MARK : '')}
                     >
                         {isMark(draft.attr_value) && (
-                            <div className="field">
-                                <label className="dim">{t('common.value')}</label>
-                                <p className="font-sm dim">{t('routineedit.ask_when_used')}</p>
-                            </div>
+                            <p className="font-sm dim">{t('routineedit.ask_when_used')}</p>
                         )}
 
                         {!isMark(draft.attr_value) && draft.attr_value_category === 'discrete' && (
-                            <div className="field">
-                                <label className="dim">{t('common.value')}</label>
-                                <button className="sheet-trigger" onClick={() => setAttrValueSheetOpen(true)}>
-                                    {draft.attr_value !== ''
-                                        ? <span>{draft.attr_value_options.find(o => String(o.internal_value) === String(draft.attr_value))?.display_name ?? draft.attr_value}</span>
-                                        : <span className="sheet-trigger-placeholder">{t('common.select_value')}</span>}
-                                    <span className="sheet-trigger-arrow">▾</span>
-                                </button>
-                            </div>
+                            <button className="sheet-trigger" onClick={() => setAttrValueSheetOpen(true)}>
+                                {draft.attr_value !== ''
+                                    ? <span>{draft.attr_value_options.find(o => String(o.internal_value) === String(draft.attr_value))?.display_name ?? draft.attr_value}</span>
+                                    : <span className="sheet-trigger-placeholder">{t('common.select_value')}</span>}
+                                <span className="sheet-trigger-arrow">▾</span>
+                            </button>
                         )}
 
                         {!isMark(draft.attr_value) && draft.attr_value_category === 'numeric' && (
-                            <div className="field">
-                                <label className="dim">{t('common.value')}</label>
-                                <input type="number" step="1" value={draft.attr_value}
-                                    onChange={e => updateDraft('attr_value', e.target.value)} />
-                            </div>
+                            <input type="number" step="1" value={draft.attr_value}
+                                onChange={e => updateDraft('attr_value', e.target.value)} />
                         )}
                     </AskMark>
                 )}
@@ -1233,7 +1247,24 @@ export default function RoutineEditPage({
 
         return (
             <div className="editor-form">
-                <h4 className="mb-sm">{isNewAction ? t('routineedit.add_action') : t('routineedit.edit_action')}</h4>
+                {/* The form shows only the controls the chosen type needs, so
+                    what is on screen never adds up to the whole vocabulary —
+                    the ⓘ is where the rest of it is written down. */}
+                <div className="row mb-sm">
+                    <h4>{isNewAction ? t('routineedit.add_action') : t('routineedit.edit_action')}</h4>
+                    <span className="ml-auto">
+                        <HelpButton title={t('help.action.title')}>
+                            <HelpBody lead={t('help.action.lead')}>
+                                <HelpItem term={t('routineedit.action_type')}      desc={t('help.action.type')} />
+                                <HelpItem term={t('common.device_or_group')}       desc={t('help.action.target')} />
+                                <HelpItem term={t('routineedit.action_singular')}  desc={t('help.action.action')} />
+                                <HelpItem term={t('help.action.settings_term')}    desc={t('help.action.settings')} />
+                                <HelpItem term={PARAM_MARK}                        desc={t('help.action.ask')} />
+                                <HelpItem term={t('routineedit.if_fails')}         desc={t('help.action.on_error')} />
+                            </HelpBody>
+                        </HelpButton>
+                    </span>
+                </div>
 
                 <div className="field">
                     <label className="dim">{t('routineedit.action_type')}</label>
@@ -1511,11 +1542,12 @@ export default function RoutineEditPage({
                         ? `cmd|${action.cluster_cid}|${action.command_id}`
                         : `attr|${action.cluster_cid}|${action.attribute_id}`;
                     const ambiguous = actionsList.filter(a => a.action_name === action.action_name).length > 1;
+                    const shown = actionLabel(action);
                     return {
                         value: key,
                         label: ambiguous
-                            ? `${formatPascalCase(action.action_name)} (${formatPascalCase(action.cluster_name) ?? ''})`
-                            : formatPascalCase(action.action_name),
+                            ? `${shown} (${formatPascalCase(action.cluster_name) ?? ''})`
+                            : shown,
                     };
                 })}
                 value={(() => {

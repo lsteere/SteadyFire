@@ -119,3 +119,43 @@ test('a protocol that declares no global attributes is not made to have them', (
     assert.equal(rows.n, 0);
     assert.equal(declared(db, 'Local').has(`${ONOFF_CLUSTER}.${FEATURE_MAP}`), false);
 });
+
+// ── one verb per noisemaker ──────────────────────────────────────────────────
+
+test('a Local annunciator offers exactly ONE command that makes a noise', () => {
+    // ⚠ `On` AND `Play` ARE THE SAME ACT on an annunciator — Local.sendClusterCommand
+    // handles them in one branch, where On is "Play with everything defaulted".
+    // Offering both put two spellings of one command in the routine editor, and
+    // the tell was that letting Start choose a sound would have made it identical
+    // to Play. Migration 2021 suppressed On; this stops the next command added to
+    // cluster 6 from quietly reintroducing the pair.
+    //
+    // It asks what a PERSON IS OFFERED, not what the adapter accepts: the On row
+    // deliberately still exists, because DeviceService._isServiceOn resolves it
+    // by name to learn what "on" means for a cluster without hardcoding an
+    // attribute id.
+    const db = schema();
+    const offered = db.prepare(
+        `SELECT name FROM cluster_command_dict
+          WHERE protocol = 'Local' AND cluster_id = ?
+            AND (suppress_routine IS NULL OR suppress_routine = 0)
+          ORDER BY name`).all(ONOFF_CLUSTER).map(r => r.name);
+
+    assert.deepEqual(offered, ['Off', 'Play', 'Toggle'],
+        `a Pi annunciator should offer Play / Off / Toggle and nothing else, got: ${offered.join(', ')}`);
+});
+
+test('the On command still RESOLVES even though nobody is offered it', () => {
+    // The other half of the rule above. Suppressing is not deleting: _isServiceOn
+    // reads On's result_value against the live attribute, so a deleted row would
+    // make a Local annunciator read as permanently not-sounding — silently, since
+    // the lookup just returns nothing.
+    const db = schema();
+    const On_ = db.prepare(
+        `SELECT result_attribute_id, result_type, result_value FROM cluster_command_dict
+          WHERE protocol = 'Local' AND cluster_id = ? AND name = 'On'`).get(ONOFF_CLUSTER);
+
+    assert.ok(On_, 'the On row must survive — generic code resolves it by name');
+    assert.equal(On_.result_type,  'static');
+    assert.equal(On_.result_value, 'True');
+});

@@ -470,6 +470,15 @@ export class Routine {
             log(this.app, 'INFO', 'Routine',
                 `Command "${action.command}" skipped — already in state on ${action.target_cid}`);
         }
+
+        // ⚠ A STEP THAT MAKES A NOISE IS NOT DONE UNTIL THE NOISE IS. Sending
+        // only starts a sound, so without this the next step ran while the
+        // speaker was still talking — "INTRUDER, LEAVE IMMEDIATELY" with the
+        // hardware siren switched on over the top of it, three words in.
+        // Nothing silent waits: whenSilent answers at once for every device
+        // that cannot sound, which is why this is not gated on the command
+        // name. See DeviceService.whenSilent.
+        await this.app.DeviceService.whenSilent(action.target_cid);
     }
 
 
@@ -501,12 +510,18 @@ export class Routine {
             return;
         }
 
+        // Each member is sent to in parallel and then waited out, so a group of
+        // annunciators sounds together and the step ends with the LAST of them —
+        // the same rule as a single target, applied to every member. Sending
+        // them one after another instead would stagger a siren across the house.
         const results = await Promise.allSettled(
-            group.members.map(cluster_cid =>
-                this.app.DeviceService.processClusterCommand(
+            group.members.map(async cluster_cid => {
+                const result = await this.app.DeviceService.processClusterCommand(
                     cluster_cid, action.command, value, 'routine', context
-                )
-            )
+                );
+                await this.app.DeviceService.whenSilent(cluster_cid);
+                return result;
+            })
         );
 
         this._settleGroupResults(results, group, `Command "${action.command}"`);

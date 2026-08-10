@@ -16,7 +16,8 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { playPlan, playCount, playLevel, playParts, loopCount, preempts, outputEndpointId } from '../shared/Audio.js';
+import { playPlan, playCount, playLevel, playParts, loopCount, preempts, outputEndpointId,
+         isSoundFile, soundLoops, soundLabel } from '../shared/Audio.js';
 import { LEVEL } from '../shared/Severity.js';
 
 test('an unstated urgency is SERIOUS — never silent-by-default, never preempting', () => {
@@ -63,10 +64,11 @@ test('a duration that is not a positive number is not a duration', () => {
     }
 });
 
-test('zero plays means once — clamping up is the only safe direction', () => {
-    // ⚠ A 0 is always an untouched field or a leaked device dialect (YoLink
-    // documents repeat:0 as "play once"). Reading it literally would swallow
-    // an alarm silently, which is the one outcome this system must not have.
+test('no repeats means once — clamping up is the only safe direction', () => {
+    // ⚠ A 0 is a real answer ("sound it once, do not repeat"), and absent,
+    // negative and unparseable all have to land on the same play. Reading any
+    // of them as zero plays would swallow an alarm silently, which is the one
+    // outcome this system must not have.
     assert.equal(playCount(0), 1);
     assert.equal(playCount(-5), 1);
     assert.equal(playCount(null), 1);
@@ -75,11 +77,15 @@ test('zero plays means once — clamping up is the only safe direction', () => {
     assert.equal(playCount(NaN), 1);
 });
 
-test('a real repeat count survives, whole', () => {
-    assert.equal(playCount(1), 1);
-    assert.equal(playCount(3), 3);
-    assert.equal(playCount('4'), 4);
-    assert.equal(playCount(2.9), 2);   // floor — never round a play into existence
+test('REPEAT COUNTS REPEATS — one repeat is two soundings', () => {
+    // ⚠ THE DIRECTION IS THE WHOLE POINT (migration 2018). It counted PLAYS
+    // once, which made 0 and 1 the same request and left no way to spell "just
+    // once" that read like once. Off by one here is an alarm that sounds an
+    // extra round, or one round short, everywhere.
+    assert.equal(playCount(1), 2);
+    assert.equal(playCount(3), 4);
+    assert.equal(playCount('4'), 5);
+    assert.equal(playCount(2.9), 3);   // floor the repeats — never round one into existence
 });
 
 test('a duration becomes a clip COUNT, so the device cannot pace the loop', () => {
@@ -140,6 +146,60 @@ test('different outputs get different endpoints, same output the same one', () =
     assert.equal(outputEndpointId('hw:2,0'), outputEndpointId('hw:2,0'));
 });
 
+// ── the filename IS the metadata ────────────────────────────────────────────
+// ⚠ These three functions are what replaced the sound_library table, so the
+// filename is now an API: it decides what appears in the picker, what a routine
+// stores, and whether a sound may be asked to run for ten minutes. A change here
+// silently re-reads every file on disk as something else.
+
+test('a sound is a .wav, and never a stray file in the directory', () => {
+    // The player parses RIFF/WAVE itself, so anything else is a sound this
+    // system cannot play and must not offer. Dotfiles keep an editor's swapfile
+    // and a synced `._chime.wav` out of the picker.
+    assert.equal(isSoundFile('chime.wav'), true);
+    assert.equal(isSoundFile('CHIME.WAV'), true);      // case is the filesystem's business
+    assert.equal(isSoundFile('README.md'), false);
+    assert.equal(isSoundFile('synth.mjs'), false);
+    assert.equal(isSoundFile('doorbell.mp3'), false);  // playable by ear, not by aplay
+    assert.equal(isSoundFile('.chime.wav'), false);
+    assert.equal(isSoundFile('._chime.wav'), false);
+    assert.equal(isSoundFile('wav'), false);
+    assert.equal(isSoundFile(''), false);
+    assert.equal(isSoundFile(null), false);
+});
+
+test('the _loop marker is what makes a sound loopable', () => {
+    // The whole of the is_loopable column now lives in the filename. Getting
+    // this backwards means a ten-minute siren request that seams once a second,
+    // or a Duration field offered for a sound that cannot honour it.
+    assert.equal(soundLoops('siren_loop.wav'), true);
+    assert.equal(soundLoops('siren_LOOP.wav'), true);
+    assert.equal(soundLoops('alarm.wav'), false);
+    assert.equal(soundLoops('chime.wav'), false);
+    // ⚠ ONLY A SUFFIX COUNTS, and these are the cases that prove it rather than
+    // merely agreeing with it: each one CONTAINS `_loop` without ending in it,
+    // so a substring test passes them and this test goes red. The versioned copy
+    // is the realistic one — somebody keeps siren_loop.wav and saves an edit
+    // beside it — and it deliberately does NOT loop, because the marker has to
+    // be somewhere a person can see they removed it.
+    assert.equal(soundLoops('siren_loop_v2.wav'), false);
+    assert.equal(soundLoops('alarm_loop_old.wav'), false);
+    assert.equal(soundLoops('loop_test.wav'), false);
+    assert.equal(soundLoops('looping.wav'), false);
+});
+
+test('the picker shows a name, not machinery', () => {
+    // A user who named a file front_door_loop.wav meant "front door"; showing
+    // them the marker invites them to rename it away, which would ALSO stop the
+    // looping and break every routine that stored the old name.
+    assert.equal(soundLabel('chime.wav'), 'Chime');
+    assert.equal(soundLabel('siren_loop.wav'), 'Siren');
+    assert.equal(soundLabel('front_door_loop.wav'), 'Front door');
+    assert.equal(soundLabel('smoke-alarm.wav'), 'Smoke alarm');
+    // A file called nothing but the marker still has to show SOMETHING.
+    assert.equal(soundLabel('_loop.wav'), '_loop.wav');
+});
+
 test('only an emergency preempts, and never another emergency', () => {
     assert.equal(preempts(LEVEL.EMERGENCY, LEVEL.NOTICE),  true);
     assert.equal(preempts(LEVEL.EMERGENCY, LEVEL.SERIOUS), true);
@@ -157,9 +217,9 @@ test('only an emergency preempts, and never another emergency', () => {
 // restored", "Border router unreachable", "Intruder Warning!". Delegating them
 // to an annunciator whose Play always sounded first would put a siren in front
 // of each one — routine status speech turned into something that wakes a house.
-// That is the whole reason urgency and message are independent.
+// That is the whole reason the sound and the message are independent.
 
-test('a message with no urgency SPEAKS, and does not sound', () => {
+test('a message with no sound SPEAKS, and does not sound', () => {
     const Parts_ = playParts({ message: 'Network restored' });
     assert.equal(Parts_.speech, true);
     assert.equal(Parts_.sound,  false);
@@ -173,23 +233,26 @@ test('a request with neither still makes a noise', () => {
     assert.equal(playParts({ message: '   ' }).speech, false);
 });
 
-test('an urgency alongside a message sounds first and then speaks', () => {
-    const Parts_ = playParts({ urgency: LEVEL.EMERGENCY, message: 'Intruder in the garage' });
+test('a sound alongside a message sounds first and then speaks', () => {
+    const Parts_ = playParts({ sound: 'klaxon.wav', message: 'Intruder in the garage' });
     assert.equal(Parts_.sound,  true);
     assert.equal(Parts_.speech, true);
-    assert.equal(Parts_.level,  LEVEL.EMERGENCY);
 });
 
 test('spoken words carry the request\'s level, so speech can preempt too', () => {
     // The words ARE the alert when there is no sound, so arbitration has to see
-    // the same urgency it would have seen on a siren.
-    const spoken = playParts({ urgency: LEVEL.EMERGENCY, message: 'Smoke detected' });
+    // the same urgency it would have seen on a siren. Nothing sets a level from
+    // the editor any more, but the parameter is the seam the alert path will
+    // supply one through — pinned so it cannot be quietly dropped as unused.
+    const spoken = playParts({ level: LEVEL.EMERGENCY, message: 'Smoke detected' });
     assert.equal(preempts(spoken.level, LEVEL.NOTICE), true);
 });
 
-test('an urgency of Nominal is a choice, and still sounds', () => {
-    // playLevel already guards 0-vs-absent; this pins that playParts asks the
-    // question with the RAW argument rather than the normalized level, which
-    // would read Nominal as "no urgency given".
-    assert.equal(playParts({ urgency: LEVEL.NOMINAL, message: 'Laundry done' }).sound, true);
+test('naming a sound is what makes one play, not how urgent it is', () => {
+    // The rule that replaced "an urgency implies a sound". A file is just a
+    // noise: the same klaxon is a smoke alarm at 3am and a doorbell test at
+    // noon, so the name decides whether to sound and the level never does.
+    assert.equal(playParts({ sound: 'chime.wav', message: 'Laundry done' }).sound, true);
+    assert.equal(playParts({ level: LEVEL.EMERGENCY, message: 'Laundry done' }).sound, false);
+    assert.equal(playParts({ sound: '   ',        message: 'Laundry done' }).sound, false);
 });

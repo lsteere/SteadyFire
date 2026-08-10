@@ -1648,6 +1648,25 @@ export class DeviceService {
         };
     }
 
+    /**
+     * Wait for a service to stop making a noise, if it is making one.
+     *
+     * The routine engine's half of a sounding step: `processClusterCommand`
+     * resolves when the sound has STARTED, which is what an alert, a card tap
+     * and a group fan-out all want, and this resolves when it has ENDED, which
+     * is what a list of steps in order needs. Anything that does not sound —
+     * every light, lock and valve in the house — answers immediately, so the
+     * caller never has to ask whether this target is an annunciator.
+     *
+     * Dispatched exactly like a command: the protocol answers for its own
+     * devices (see ProtocolAdapter.whenSilent), and nothing above this line
+     * knows how either of them measures the end of a sound.
+     */
+    async whenSilent(cluster_cid) {
+        const { protocol } = parseId(cluster_cid);
+        await this.app[protocol]?.whenSilent?.(cluster_cid);
+    }
+
     async processClusterCommand(cluster_cid, command_name, value = null, source, context = null) {
         const { protocol, node_cid } = parseId(cluster_cid);
         const Adapter = this.app[protocol];

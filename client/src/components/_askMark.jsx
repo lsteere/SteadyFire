@@ -13,47 +13,73 @@
 // routine is asked to fill it. One glyph, one meaning, everywhere — so the
 // control that sets it is that glyph too, and needs no sentence beside it.
 //
-// It always sits IN FRONT of the input it governs, which is why the row and the
-// mark ship as one component: three surfaces offer a "?" (a command argument, a
-// written attribute's value, and WHICH command to send) and the mark has to
-// read as a property of that one field rather than a line the eye associates
-// back. Assembling the pair by hand at each site is how they drift.
+// It always sits IN FRONT of the input it governs, which is why the whole field
+// — title, row, and the lines under it — ships as one component: three surfaces
+// offer a "?" (a command argument, a written attribute's value, and WHICH
+// command to send) and the mark has to read as a property of that one field
+// rather than a line the eye associates back. Assembling the pair by hand at
+// each site is how they drift, and how the mark keeps losing its alignment.
 // ============================================================================
 
 import { useT }      from '../context/I18nContext.jsx';
 import { PARAM_MARK } from '../../../shared/RoutineParam.js';
 
 /**
+ * It owns the WHOLE field, not just the mark, because the mark governs the
+ * value alone and has to be centred against the box that value is entered in.
+ * Everything else the field carries is laid out around that row: the title on
+ * its own full-width line above, and anything the field says about the value —
+ * a hint sentence, a "use default" switch — on its own lines below.
+ *
+ * ⚠ ONLY THE CONTROL MAY SHARE THE MARK'S ROW. The row centres the mark against
+ * its content, so a second line beside it (a title left inside the input, a
+ * hint under it, a checkbox over it) silently slides the "?" off the input and
+ * makes it read as a question about the block. This has come back every time a
+ * field grew a new line, which is why the pieces are named slots here rather
+ * than left to whatever the caller happens to hand over as children.
+ *
+ * @param label    — the field's title, rendered above the row
+ * @param under    — the field's other lines, rendered below the row
  * @param asking   — is this value currently left to the caller?
  * @param disabled — the mark is spoken for elsewhere (only ONE per routine)
  * @param offered  — false where this value can't be asked for at all; the input
  *                   renders bare rather than beside a mark it can never use
  * @param onToggle — fn(nextAsking)
- * @param children — the input the mark governs
+ * @param children — the CONTROL the mark governs, and nothing else
  */
-export default function AskMark({ asking, disabled = false, offered = true, onToggle, children }) {
+export default function AskMark({ label, under, asking, disabled = false, offered = true, onToggle, children }) {
     const { t } = useT();
-    if (!offered) return <>{children}</>;
+
+    const title = label ? <label className="dim">{label}</label> : null;
+
+    // Not askable: the field is still a titled field, it just has no mark in
+    // front of it. The title has to be printed here either way — the input no
+    // longer carries one.
+    if (!offered) return <div className="field mb-xs">{title}{children}{under}</div>;
 
     // The sentence the checkbox used to carry stays as the accessible name: a
     // bare "?" button is meaningless to a screen reader, and the tooltip is
     // where a first-time user finds out what the glyph promises.
-    const label = t('routineedit.ask_each_time');
+    const hint = t('routineedit.ask_each_time');
 
     return (
-        <div className="row mb-xs">
-            <button
-                type="button"
-                className={`ask-mark${asking ? ' ask-mark--on' : ''}`}
-                aria-pressed={asking}
-                aria-label={label}
-                title={label}
-                disabled={disabled}
-                onClick={() => onToggle(!asking)}
-            >
-                {PARAM_MARK}
-            </button>
-            <div className="grow">{children}</div>
+        <div className="field mb-xs">
+            {title}
+            <div className="row">
+                <button
+                    type="button"
+                    className={`ask-mark${asking ? ' ask-mark--on' : ''}`}
+                    aria-pressed={asking}
+                    aria-label={hint}
+                    title={hint}
+                    disabled={disabled}
+                    onClick={() => onToggle(!asking)}
+                >
+                    {PARAM_MARK}
+                </button>
+                <div className="grow">{children}</div>
+            </div>
+            {under}
         </div>
     );
 }

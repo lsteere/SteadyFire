@@ -473,6 +473,31 @@ export class ProtocolAdapter {
     }
 
     /**
+     * Resolves once whatever was last commanded here has STOPPED SOUNDING.
+     * Default: nothing on this protocol makes a noise, so there is nothing to
+     * wait for and this resolves at once.
+     *
+     * ★ WHY THE WAIT IS A SEPARATE QUESTION FROM THE SEND. `sendClusterCommand`
+     * deliberately returns as soon as the sound has STARTED — an alert, a card
+     * tap and a group fan-out all want the command acknowledged, not the siren
+     * outlived. But a ROUTINE is a list of steps in order, and a step that
+     * speaks "Intruder — leave immediately" is not finished while it is still
+     * being said: the next step turns the hardware siren on, and it talked over
+     * the message. So the routine engine asks this, and nobody else does.
+     *
+     * ⚠ IT MUST NEVER HANG. A routine awaits this in-line, so an implementation
+     * that can leave a promise unresolved stalls the routine — and the running
+     * guard then refuses to re-run it. Every path that arms one of these
+     * (finishing, being stopped, being preempted, being replaced by a later
+     * sound) has to settle it.
+     *
+     * @param {string} cluster_cid
+     * @returns {Promise<void>}
+     */
+    async whenSilent(cluster_cid) {
+    }
+
+    /**
      * The name this PROTOCOL has for a service, when the protocol is where the
      * name actually comes from. Default: none.
      *
@@ -537,6 +562,70 @@ export class ProtocolAdapter {
      *          `null` when it also applies while that argument is unset.
      */
     getArgApplies(cluster_id, arg_name) {
+        return null;
+    }
+
+    /**
+     * The picklist for an argument whose choices are LIVE rather than dictionary
+     * rows. Default: none — the argument's declared type decides its control.
+     *
+     * ⚠ A DICTIONARY CANNOT ENUMERATE A DIRECTORY. `cluster_type_value_dict` is
+     * the right home for a fixed vocabulary (the SpeakerHub's four tones are
+     * four rows and always will be), and the wrong home for a list the user
+     * changes by dropping a file on disk: seeding it would make an import step
+     * out of copying a .wav in, and the table would be wrong the moment they
+     * did it any other way.
+     *
+     * Returning the OPTIONS rather than a source name is what keeps the client
+     * out of it — an argument with options renders as a picklist and the page
+     * never learns that these particular ones were a directory listing a moment
+     * ago. The same hook is what "pick a Curve", "pick a Mode" and "pick a
+     * Routine" will use.
+     *
+     * ★ IT ALSO DEFINES WHAT MAY BE SENT. `_buildArgList` hands these to the
+     * editor and the adapter validates against the same list when the command
+     * arrives, so an argument whose values come from the filesystem cannot be
+     * used to name a file that is not in it.
+     *
+     * @param {number} cluster_id
+     * @param {string} arg_name
+     * @returns {Array<{value: *, label: string}> | null}
+     */
+    getArgOptions(cluster_id, arg_name) {
+        return null;
+    }
+
+    /**
+     * Bring whatever `getArgOptions` reads up to date. Default: nothing to do.
+     *
+     * Called once per arg-schema request, which is a person opening an editor —
+     * not on the command path, where a stale list is better than a syscall
+     * between an alert and the noise it needs to make.
+     */
+    async refreshArgOptions() {}
+
+    /**
+     * Where an argument's control should OPEN when the user has chosen nothing.
+     *
+     * ⚠ THIS IS A PROMISE ABOUT LEAVING IT ALONE. Whatever a control is parked
+     * on reads as an answer already given, so the value shown has to be the
+     * value that would actually be used — otherwise the editor says 50% and the
+     * speaker sounds at 80%. Answer only where that is true, and never invent a
+     * pleasant-looking number to fill the gap.
+     *
+     * `cluster_command_arg_dict.default_value` is the static form of the same
+     * idea and covers most arguments (a Repeat resting on 0). This exists for
+     * the ones whose resting value is LIVE — read from config, or from the
+     * device — which a dictionary row cannot keep true. It therefore WINS over
+     * the column when both answer.
+     *
+     * @param {number} cluster_id
+     * @param {string} arg_name
+     * @returns {number|string|null} null = no opinion; the column, then the
+     *          minimum. A string for an argument whose options are live (see
+     *          getArgOptions) — the value must be one of those options.
+     */
+    getArgDefault(cluster_id, arg_name) {
         return null;
     }
 

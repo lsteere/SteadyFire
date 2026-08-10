@@ -768,12 +768,31 @@ export function pickStateCommandAttr(primary_attrs) {
  * parameter needed it; two copies would have drifted the first time a command
  * earned a better word.
  *
+ * ★ THE SERVICE TYPE MAY OVERRIDE THE WORD, and it is the same override shape
+ * the STATE words already use: cluster_adapter_dict lets an Annunciator call
+ * cluster 6's boolean Sounding/Silent instead of On/Off, and this lets the
+ * commands that reach those states read Start/Stop instead of On/Off. Without
+ * it a speaker's state says "Sounding" while its own buttons say "On" — the
+ * same service disagreeing with itself. `command.<Type>.<Name>` wins, plain
+ * `command.<Name>` is the fallback, so a type that has nothing to say about a
+ * command gets today's word and nothing has to be listed twice.
+ *
+ * ⚠ A TYPE RENAMES A COMMAND, IT NEVER REDEFINES ONE. Off still stops, whatever
+ * the word on it — the wire name is what travels, and this touches only the
+ * label. (Same rule as the state overrides: see cluster_adapter_dict.)
+ *
  * @param {string}   command_name
  * @param {Function} t - the i18n lookup, which returns the key when unmapped
+ * @param {string}   [type_name] - the service's endpoint type ('Annunciator')
  * @returns {string}
  */
-export function commandLabel(command_name, t) {
+export function commandLabel(command_name, t, type_name) {
     if (!command_name) return '';
+    if (type_name) {
+        const typed = `command.${type_name}.${command_name}`;
+        const label = t(typed);
+        if (label !== typed) return label;
+    }
     const key   = `command.${command_name}`;
     const label = t(key);
     return label === key ? formatPascalCase(command_name) : label;
@@ -785,20 +804,21 @@ export function commandLabel(command_name, t) {
  * A command's argument list is STATIC — `cluster_command_arg_dict` says what the
  * command can take — but some arguments only mean something for certain values
  * of another one. An annunciator's Play declares both Duration and Repeat, and
- * Duration is meaningless unless the sound the chosen Urgency resolves to loops.
- * The adapter states that rule (ProtocolAdapter.getArgApplies) and ships it on
- * the descriptor as `applies_when`; this evaluates it. Nothing here knows what
+ * Duration is meaningless unless the chosen Sound is one that loops. The adapter
+ * states that rule (ProtocolAdapter.getArgApplies) and ships it on the
+ * descriptor as `applies_when`; this evaluates it. Nothing here knows what
  * Duration or looping are, which is the point — the rule travels with the data.
  *
- * ⚠ UNSET IS A VALUE, not an absence. Play with no Urgency still sounds, at
- * SERIOUS, so "does Duration apply when Urgency is blank" has a real answer that
- * only the adapter can give. Blank normalizes to `null` and is tested for
- * membership like any other value — never treated as "condition not yet met".
+ * ⚠ UNSET IS A VALUE, not an absence. Play with no Sound still sounds — it plays
+ * the server's default — so "does Duration apply when Sound is blank" has a real
+ * answer that only the adapter can give. Blank normalizes to `null` and is
+ * tested for membership like any other value, never treated as "condition not
+ * yet met".
  *
  * ⚠ BOTH CALLERS MUST AGREE. The routine editor uses this to decide what to
  * SHOW, and its save path uses it again to decide what to STORE — an argument
  * the user never saw must not be written from a value they set before changing
- * the urgency. One predicate, asked twice.
+ * the sound. One predicate, asked twice.
  *
  * @param {object} arg    — descriptor, possibly carrying `applies_when`
  * @param {object} values — current values by argument name

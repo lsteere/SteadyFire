@@ -498,7 +498,19 @@ export class Config {
             reloaded.push('audio_devices');
         }
 
-        // piper_model, sounds_dir, session,
+        // ★ sounds_dir NOW DECIDES WHAT THE SOUND LIST CONTAINS. It used to be
+        // read at call time and needed no reinit; since the directory replaced
+        // the sound_library table, the list is SCANNED into Notification.SOUNDS
+        // and pointing the key somewhere else leaves every sound in the picker
+        // naming a file that is no longer there. Same shape as the audio_devices
+        // case above: a config key that used to be a value read on demand became
+        // one that defines a set.
+        if (Object.prototype.hasOwnProperty.call(patch, 'sounds_dir') && this.App.Notification) {
+            await this.App.Notification._loadSounds();
+            reloaded.push('sounds_dir');
+        }
+
+        // piper_model, session,
         // notification_defaults.repeat_suppress_seconds,
         // event_log.coalesce_window_ms — read at call time, no reinit needed.
 

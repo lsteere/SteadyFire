@@ -2610,7 +2610,11 @@ textarea:focus { border-color: var(--accent); }
 /* ── The "?" toggle in front of a value input (_askMark) — leave this value for
    whoever RUNS the routine. It IS the mark it sets: the same '?' the routine's
    name and the action summary carry, so it needs no caption. Its row is the
-   plain .row / .grow utilities; only the glyph button is its own thing.
+   plain .field / .row / .grow utilities — the title on its own full-width line,
+   the mark and the input on the next one, the field's hint and "use default"
+   below — and only the glyph button is its own thing. The mark centres against
+   the INPUT ALONE; every other line of the field is hoisted out of that row,
+   because anything else sharing it slides the "?" off the box it governs.
 
    On/off reads as filled-accent vs hairline-outline — a fill difference, never
    a hue one. ── */

@@ -38,8 +38,7 @@
 import { ProtocolAdapter } from './ProtocolAdapter.js';
 import { log }             from '../../../shared/Utils.js';
 import { buildId, parseId } from '../../../shared/cid.js';
-import { outputEndpointId, playParts, playLevel } from '../../../shared/Audio.js';
-import { LEVEL }           from '../../../shared/Severity.js';
+import { outputEndpointId, playParts } from '../../../shared/Audio.js';
 import { Fabric }          from '../domain/Fabric.js';
 
 export class Local extends ProtocolAdapter {
@@ -66,6 +65,13 @@ export class Local extends ProtocolAdapter {
         //                  start_silence_ms }. Rebuilt on every connect from
         //                  config.audio_devices — the config is the truth.
         this._OUTPUTS = new Map();
+
+        // endpoint_id -> promise for the play that owns this output, settled
+        // when it has finished sounding (or been stopped). What whenSilent
+        // hands to a routine so its next step follows the sound. Only the
+        // LATEST play is kept: they queue in the player, so the last one queued
+        // is the one that finishes last.
+        this._SOUNDING = new Map();
     }
 
     // ========================================================================
@@ -263,13 +269,26 @@ export class Local extends ProtocolAdapter {
     }
 
     /**
-     * Off stops. On and Play sound.
+     * Off stops. Play sounds. On is an ALIAS for Play, kept but not offered.
      *
-     * ⚠ PLAY DOES NOT AWAIT THE SOUND. A ten-minute siren would otherwise hold
-     * the routine engine's action open for ten minutes, and every later action
-     * in that routine — including the one that turns something else on — would
-     * wait behind it. The command's job is to START the sound; the OnOff
-     * attribute reports when it stops.
+     * ★ A NOISEMAKER HAS ONE VERB. On and Play were always the same act here —
+     * this method has handled them in one branch since the beginning — so the
+     * routine editor was showing two spellings of one command, and the proof was
+     * that making Start choose a sound would have made it identical to Play.
+     * Migration 2021 suppressed On from every list a person picks from. The row
+     * and this branch both stay, because `DeviceService._isServiceOn` resolves
+     * the On command BY NAME to learn what "on" means for a cluster, and because
+     * a routine authored before that migration may still say it.
+     *
+     * ⚠ PLAY DOES NOT AWAIT THE SOUND. The command's job is to START it: an
+     * alert must be delivered, not held open for the length of a siren, and a
+     * card tap must answer the finger that made it. The OnOff attribute reports
+     * when it stops.
+     *
+     * ★ A ROUTINE STEP IS THE ONE CALLER THAT DOES WAIT, and it waits by asking
+     * `whenSilent` rather than by this method blocking — see there. The two are
+     * separate on purpose: "the sound started" and "the sound ended" are
+     * different facts, and only one caller in the system wants the second one.
      */
     async sendClusterCommand(cluster_cid, command_name, value = null) {
         const { node_id, endpoint_id } = parseId(cluster_cid);
@@ -296,12 +315,39 @@ export class Local extends ProtocolAdapter {
         // between them cancels the pending speech along with the sound, which is
         // right — the message belonged to the alert being preempted.
         this._emitSounding(endpoint_id, true);
-        Promise.all(Jobs_.map(Job_ => this.app.Notification.Audio.play(Job_)))
+        const Sounding_ = Promise.all(Jobs_.map(Job_ => this.app.Notification.Audio.play(Job_)))
             .catch(err => log(this.app, 'WARN', 'Local.play',
                 `Playback failed on "${Output_.name}": ${err.message}`))
-            .finally(() => this._emitSounding(endpoint_id, false));
+            .finally(() => {
+                // ⚠ ONLY THE LATEST PLAY MAY DECLARE THE OUTPUT SILENT. A
+                // second Play queues BEHIND this one in the player, so this
+                // one finishing says nothing about the speaker: reporting
+                // Silent here would show a speaker at rest while it is still
+                // talking, and would release a routine waiting on the later
+                // sound. The play that finishes last is the one that answers.
+                if (this._SOUNDING.get(endpoint_id) !== Sounding_) return;
+                this._SOUNDING.delete(endpoint_id);
+                this._emitSounding(endpoint_id, false);
+            });
+        this._SOUNDING.set(endpoint_id, Sounding_);
 
         return {};
+    }
+
+    /**
+     * Resolves when this output has finished sounding — see
+     * ProtocolAdapter.whenSilent for why only a routine step asks.
+     *
+     * ⚠ CANNOT HANG. `AudioPlayer.play` resolves when a job finishes OR when it
+     * is stopped or preempted, and an output with no play in flight is already
+     * silent — so every arm of this settles, including an Off arriving mid-siren
+     * (which is the whole point: silencing a shrieking house must also release
+     * whatever was waiting for it).
+     */
+    async whenSilent(cluster_cid) {
+        const { node_id, endpoint_id } = parseId(cluster_cid);
+        if (!this._output(node_id, endpoint_id)) return;
+        await this._SOUNDING.get(Number(endpoint_id));
     }
 
     /**
@@ -309,10 +355,11 @@ export class Local extends ProtocolAdapter {
      * sound, the spoken message, or both in that order. See playParts for why a
      * message alone does NOT bring a sound with it.
      *
-     * The sound is chosen by URGENCY, never named directly: a group action
-     * sends one params object to every member, and members do not share a sound
-     * list. Each annunciator answers the same urgency from what it actually has
-     * — here, the loudest active library sound at or below the asked-for level.
+     * ★ THE SOUND IS NAMED. This adapter owns a filesystem, so it offers the
+     * files in it — the reason the argument stopped being an urgency rung that
+     * something then had to turn back into a file. An output WITHOUT a
+     * filesystem keeps the rung (see getArgOptions), which is what lets a group
+     * hold both.
      *
      * ⚠ REPEAT COUNTS THE SOUND; THE MESSAGE IS SPOKEN ONCE. The SpeakerHub
      * repeats tone-and-message together because one `playAudio` carries both and
@@ -323,8 +370,9 @@ export class Local extends ProtocolAdapter {
      */
     _buildJobs(Output_, Args_) {
         const message = Args_.Message ?? Args_.message;
-        const Parts_  = playParts({ urgency: Args_.Urgency ?? Args_.urgency, message });
-        const volume  = Args_.Volume ?? Args_.volume ?? this.app.config?.default_volume ?? 80;
+        const sound   = Args_.Sound   ?? Args_.sound;
+        const Parts_  = playParts({ sound, message });
+        const volume  = Args_.Volume  ?? Args_.volume ?? this._defaultVolume();
 
         const Base_ = {
             volume,
@@ -337,7 +385,7 @@ export class Local extends ProtocolAdapter {
         const Jobs_ = [];
 
         if (Parts_.sound) {
-            const Sound_ = this._soundForLevel(Parts_.level);
+            const Sound_ = this._resolveSound(sound);
             Jobs_.push({
                 ...Base_,
                 kind:        'file',
@@ -358,6 +406,38 @@ export class Local extends ProtocolAdapter {
     }
 
     /**
+     * The volume a play sounds at when the request names none — the server's
+     * configured default, and 80 only if there is no configuration at all.
+     *
+     * ★ ONE EXPRESSION, TWO READERS, WHICH IS THE ENTIRE POINT. `_buildJobs`
+     * uses it to decide the actual gain and `getArgDefault` uses it to decide
+     * what the editor's Volume wheel is parked on, so the number on screen is
+     * BY CONSTRUCTION the number the speaker will use. Written out twice, they
+     * would agree until the day someone edited the config default.
+     */
+    _defaultVolume() {
+        return this.app.config?.default_volume ?? 80;
+    }
+
+    /**
+     * Volume opens on whatever an untouched Volume would actually produce.
+     *
+     * The alternative — a fixed row in cluster_command_arg_dict — cannot be
+     * honest here: leaving Volume alone sends nothing, and nothing resolves to
+     * the CONFIGURED default, which the user edits in Server Config. A wheel
+     * parked on a constant would drift from the speaker the moment they did.
+     *
+     * Repeat is the opposite case and is left to the dictionary: its resting
+     * value really is a fixed 0.
+     */
+    getArgDefault(cluster_id, arg_name) {
+        if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID) return null;
+        if (arg_name === 'Volume') return this._defaultVolume();
+        if (arg_name === 'Sound')  return this._defaultSound();
+        return null;
+    }
+
+    /**
      * Duration applies to LOOPABLE SOUNDS ONLY, so the editor offers it only for
      * the urgencies whose sound loops.
      *
@@ -369,46 +449,107 @@ export class Local extends ProtocolAdapter {
      * the other half that was specified alongside it and never built — the editor
      * not offering a field that cannot do anything.
      *
-     * ★ Computed from the LIVE library, never a hardcoded rung. Today only
-     * Emergency reaches a loopable sound, but that is a fact about two rows in
-     * `sound_library`, not about the ladder: add a loopable sound at Notice and
-     * Notice starts offering Duration, with nothing here to update.
+     * ★ Computed from the LIVE directory, and now from the sound the user
+     * actually picked rather than from whichever sound a rung happened to
+     * resolve to. Drop a `siren_loop.wav` in and Duration starts being offered
+     * for it, with nothing here to update; that is also the whole of how
+     * Duration comes back (see migration 2019).
      *
-     * `null` in the list would mean "also applies when Urgency is blank"; blank
-     * is SERIOUS (`playLevel`), so it is included only if THAT rung loops — the
-     * default is a real answer, not an absence.
+     * `null` in the list means "also applies when Sound is blank" — blank is the
+     * configured default, a real answer rather than an absence, so it is
+     * included exactly when THAT sound loops.
      */
     getArgApplies(cluster_id, arg_name) {
         if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID || arg_name !== 'Duration') return null;
 
-        const loops = (level) => {
-            try { return !!this._soundForLevel(level).is_loopable; }
-            catch { return false; }   // empty library — nothing loops
-        };
+        const Sounds_ = [...this.app.Notification.SOUNDS.values()];
+        const values  = Sounds_.filter(s => s.is_loopable).map(s => s.sound_id);
 
-        const values = Object.values(LEVEL).filter(loops);
-        // Blank Urgency is not "no sound", it is SERIOUS.
-        if (loops(playLevel(null))) values.push(null);
+        const Default_ = this.app.Notification.SOUNDS.get(this._defaultSound());
+        if (Default_?.is_loopable) values.push(null);
 
-        return { arg: 'Urgency', values };
+        return { arg: 'Sound', values };
     }
 
     /**
-     * The sound this output uses for a level: the highest-level active sound
-     * that does not exceed it, falling back to the quietest thing available.
+     * The sound a Play should make: the one it named, or this server's default.
      *
-     * ⚠ NEVER RESOLVES TO NOTHING. An urgency with no matching sound must still
-     * make a noise — a siren that stays silent because a library row was
-     * deactivated is the one failure this whole design exists to avoid.
+     * ⚠ NEVER RESOLVES TO NOTHING, and that rule outlived the level ladder it
+     * was written for. A Play that names no sound is `On` — the power button,
+     * and an alert path that only speaks never gets here — so it must still make
+     * a noise. A Play that names a sound the directory no longer has is the
+     * dangerous case: a file renamed months after a routine stored it. Falling
+     * back is what keeps the alarm audible; the log line is what makes the
+     * rename findable.
+     *
+     * ★ A NAME THAT IS NOT IN THE MAP NEVER BECOMES A PATH. `_lookupSound`
+     * resolves against the scan, so the fallback below is also the boundary that
+     * stops a crafted Sound argument from naming a file outside the directory.
      */
-    _soundForLevel(level) {
-        const Sounds_ = [...this.app.Notification.SOUNDS.values()]
-            .filter(s => s.is_active !== 0)
-            .sort((a, b) => (a.level ?? 0) - (b.level ?? 0));
-        if (!Sounds_.length) throw new Error('Local: the sound library is empty');
+    _resolveSound(name) {
+        const Sounds_ = this.app.Notification.SOUNDS;
 
-        const At_ = Sounds_.filter(s => (s.level ?? 0) <= level);
-        return At_.length ? At_[At_.length - 1] : Sounds_[0];
+        if (name) {
+            const Named_ = Sounds_.get(String(name));
+            if (Named_) return Named_;
+            log(this.app, 'WARN', 'Local.play',
+                `Sound "${name}" is not in the sounds directory — falling back to the default`);
+        }
+
+        const Default_ = Sounds_.get(this._defaultSound());
+        if (Default_) return Default_;
+
+        // The configured default is missing too. Anything audible beats silence.
+        const First_ = Sounds_.values().next().value;
+        if (!First_) throw new Error('Local: the sounds directory is empty');
+        return First_;
+    }
+
+    /**
+     * The sound an untouched Play uses — `default_sound` in config, and the
+     * shipped chime only if there is no configuration at all.
+     *
+     * Same shape as `_defaultVolume` and for the same reason: `_resolveSound`
+     * plays it and `getArgDefault` parks the picker on it, so what the editor
+     * shows is BY CONSTRUCTION what the speaker will sound.
+     *
+     * ★ chime.wav BECAUSE THAT IS WHAT `On` ALREADY PLAYED, not because it is
+     * the nicer noise. The old ladder resolved an unstated urgency to SERIOUS
+     * and then to the loudest sound at or below it, which with alarm.wav sitting
+     * at EMERGENCY meant the chime. Picking the klaxon here would have been a
+     * silent behaviour change on every existing On — a power button that started
+     * shrieking — smuggled in under a refactor.
+     */
+    _defaultSound() {
+        return this.app.config?.default_sound ?? 'chime.wav';
+    }
+
+    /**
+     * Play's Sound argument is a picklist of what is actually in the directory.
+     *
+     * ⚠ THIS IS A Local-ONLY ANSWER. A SpeakerHub has four tones burned into it
+     * and no filesystem, so it keeps its Urgency enum and is untouched by any of
+     * this; the YoLink siren takes no argument at all. Offering a filename to
+     * either would be offering something they cannot play.
+     *
+     * A group that mixes them still works, and works without a rule written
+     * anywhere: the hub reads no Urgency out of a params object carrying a
+     * Sound, so `playLevel` gives it SERIOUS and it sounds its default tone
+     * while the Pi plays the named file.
+     */
+    getArgOptions(cluster_id, arg_name) {
+        if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID || arg_name !== 'Sound') return null;
+        return [...this.app.Notification.SOUNDS.values()]
+            .map(Sound_ => ({ value: Sound_.sound_id, label: Sound_.name }));
+    }
+
+    /**
+     * Re-read the sounds directory so a file copied in a moment ago is in the
+     * picker without a restart. There is no import step to reload on — copying
+     * the file IS adding the sound — so the editor opening is the event.
+     */
+    async refreshArgOptions() {
+        await this.app.Notification?._loadSounds();
     }
 
     /** Report a change in whether this output is making a noise. */

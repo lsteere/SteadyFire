@@ -31,6 +31,9 @@
 //   value    — current value (typed: number, boolean, string, or null)
 //   onChange — fn(value); undefined means "no value"
 //   label    — override the label text (defaults to the arg's name)
+//
+// The label is the field's ONE title: it carries the unit, and no control
+// repeats it beneath itself.
 // ============================================================================
 
 import { useState }   from 'react';
@@ -71,6 +74,43 @@ export function isHiddenArg(arg) {
     return arg?.name === 'TransitionTime';
 }
 
+/**
+ * The lines UNDER a value input — what the field SAYS about the value rather
+ * than what enters it: the explicit "use default" (a written null) and the
+ * descriptor's own sentence.
+ *
+ * ⚠ Split out because the "?" mark takes the control ALONE into its row. The
+ * mark centres itself against whatever sits beside it, so a hint sentence or a
+ * checkbox in there drags it off the input it governs — which is exactly what
+ * happened the moment every annunciator argument gained a hint. Rendered by
+ * whoever owns the field: ArgInput itself, or AskMark when a mark is in front.
+ *
+ * @param asking — the value is left to the caller, so there is no default to
+ *                 use here; the sentence still explains what the argument is
+ */
+function ArgUnder({ arg, value, onChange, asking = false }) {
+    const { t } = useT();
+    if (!arg) return null;
+
+    const nulled = value === null;
+
+    return (
+        <>
+            {!asking && arg.is_nullable && isNumberArg(arg) && (
+                <label className="checkbox-row">
+                    <input
+                        type="checkbox"
+                        checked={nulled}
+                        onChange={e => onChange(e.target.checked ? null : undefined)}
+                    />
+                    {t('routineedit.use_default')}
+                </label>
+            )}
+            {arg.hint && <span className="font-sm dim">{arg.hint}</span>}
+        </>
+    );
+}
+
 /** Does this descriptor render as a picklist? */
 function isPicklist(arg) {
     // 'enum' carries integer values (a cluster command's argument), 'option'
@@ -80,6 +120,51 @@ function isPicklist(arg) {
     // three round-trip through the option object and none is ever coerced.
     return (arg.input_type === 'enum' || arg.input_type === 'option' || arg.input_type === 'command')
         && arg.options?.length > 0;
+}
+
+// Everything the number path renders — the wheel or the typed box. Named
+// because the "use default" switch belongs to it alone: null on a number is
+// "let the device decide", and a number is the one control that cannot say so
+// itself the way a picklist's blank row can.
+function isNumberArg(arg) {
+    return !isPicklist(arg) && !['boolean', 'bitmap', 'text'].includes(arg.input_type);
+}
+
+// The unit a value is SHOWN in — '%' for either percent flavour, the user's own
+// temperature scale for a setpoint, otherwise whatever the descriptor names.
+// It belongs to the label and appears there once: a wheel that repeats it under
+// itself is saying "%" twice about the same number.
+function argUnit(arg, settings) {
+    if (arg.input_type === 'percent100ths' || arg.input_type === 'percent') return '%';
+    if (arg.type === 'temperature') return tempUnitLabel(settings);
+    return arg.unit ?? '';
+}
+
+/**
+ * The title over an argument's input, unit and all.
+ *
+ * Exported because the "?" mark splits the pair apart: the label sits above the
+ * whole row and the input beside the mark, so the two are rendered by different
+ * components and only one of them holds the descriptor.
+ *
+ * ⚠ THE MARKED CASE IS THE MANDATORY ONE, not the optional one. It used to be
+ * the other way round, and it read as a warning about the wrong fields: every
+ * argument an annunciator's Play takes is optional, so four of five carried
+ * "(optional)" while saying nothing the user could act on. The one fact worth a
+ * word is which field is holding Save down — `is_optional` is exactly what the
+ * editor's canSave loop tests, so this marks that same field and nothing else.
+ *
+ * @param override — caller-supplied text in place of the argument's own name
+ */
+export function argLabel(arg, t, settings, override) {
+    if (!arg) return '';
+    // The descriptor's `name` is the protocol's identifier ('OccupiedCoolingSetpoint',
+    // 'LockState') — the thing to look it up BY, never the thing to show. Spaced
+    // once here so every control built from a descriptor reads the same way.
+    const shown = formatPascalCase(arg.name);
+    const base  = override ?? (arg.is_optional ? shown : `${shown} ${t('common.required')}`);
+    const unit  = argUnit(arg, settings);
+    return unit ? `${base} (${unit})` : base;
 }
 
 /**
@@ -95,203 +180,236 @@ function isPicklist(arg) {
  * another one carries it — `askedElsewhere` says so.
  */
 export function AskableArg({ arg, value, onChange, askedElsewhere = false }) {
-    const { t } = useT();
+    const { t }        = useT();
+    const { settings } = useUser();
     if (!arg || isHiddenArg(arg)) return null;
 
     const asking = isMark(value);
 
+    // The title is handed UP to the mark and the notes DOWN past it, leaving the
+    // control alone beside the "?": the mark governs the value, so it centres
+    // against the box the value is entered in and never against a stack that
+    // also holds a title, a hint or a checkbox.
     return (
         <AskMark
+            label={argLabel(arg, t, settings)}
+            under={<ArgUnder arg={arg} value={value} onChange={onChange} asking={asking} />}
             asking={asking}
             disabled={!asking && askedElsewhere}
             onToggle={next => onChange(next ? PARAM_MARK : undefined)}
         >
             {asking
-                ? (
-                    <div className="field">
-                        <label className="dim">{formatPascalCase(arg.name)}</label>
-                        <p className="font-sm dim">{t('routineedit.ask_when_used')}</p>
-                    </div>
-                )
-                : <ArgInput arg={arg} value={value} onChange={onChange} />}
+                ? <p className="font-sm dim">{t('routineedit.ask_when_used')}</p>
+                : <ArgInput arg={arg} value={value} onChange={onChange} bare />}
         </AskMark>
     );
 }
 
-export default function ArgInput({ arg, value, onChange, label }) {
+/**
+ * @param label — override the label text (defaults to the arg's name)
+ * @param bare  — the CONTROL only: its title and its notes are rendered by
+ *                whoever wraps it (the "?" mark), which puts the control by
+ *                itself in the mark's row and the rest of the field around it
+ */
+export default function ArgInput({ arg, value, onChange, label, bare = false }) {
     const { t } = useT();
     const { settings } = useUser();
     const [sheetOpen, setSheetOpen] = useState(false);
 
     if (!arg || isHiddenArg(arg)) return null;
 
-    // The descriptor's `name` is the protocol's identifier ('OccupiedCoolingSetpoint',
-    // 'LockState') — the thing to look it up BY, never the thing to show. Spaced
-    // once here so every control built from a descriptor reads the same way.
-    const shown = formatPascalCase(arg.name);
-    const text  = label ?? (arg.is_optional ? `${shown} ${t('common.optional')}` : shown);
+    const text = argLabel(arg, t, settings, label);
 
-    // ── Boolean ─────────────────────────────────────────────────────────────
-    if (arg.input_type === 'boolean') {
-        const options = [
-            ...(arg.is_optional ? [{ value: '', label: t('routineedit.no_value') }] : []),
-            { value: 'true',  label: t('routineedit.on_true')  },
-            { value: 'false', label: t('routineedit.off_false') },
-        ];
-        const current = value === undefined ? '' : String(value);
+    // The control alone — the label is put on by the single wrapper below, so
+    // every input type gets the same title treatment instead of six copies of
+    // the same line drifting apart.
+    function renderControl() {
+
+        // ── Boolean ─────────────────────────────────────────────────────────────
+        if (arg.input_type === 'boolean') {
+            const options = [
+                ...(arg.is_optional ? [{ value: '', label: t('routineedit.no_value') }] : []),
+                { value: 'true',  label: t('routineedit.on_true')  },
+                { value: 'false', label: t('routineedit.off_false') },
+            ];
+            const current = value === undefined ? '' : String(value);
+            return (
+                <>
+                    <button className="sheet-trigger" onClick={() => setSheetOpen(true)}>
+                        {options.find(o => o.value === current)
+                            ? <span>{options.find(o => o.value === current).label}</span>
+                            : <span className="sheet-trigger-placeholder">{t('routineedit.select')}</span>}
+                        <span className="sheet-trigger-arrow">▾</span>
+                    </button>
+                    <BottomSheet
+                        open={sheetOpen}
+                        title={formatPascalCase(arg.name)}
+                        options={options}
+                        value={current}
+                        onSelect={v => { onChange(v === '' ? undefined : v === 'true'); setSheetOpen(false); }}
+                        onClose={() => setSheetOpen(false)}
+                    />
+                </>
+            );
+        }
+
+        // ── Picklist ────────────────────────────────────────────────────────────
+        if (isPicklist(arg)) {
+            const current  = value === undefined || value === null ? '' : String(value);
+            const selected = arg.options.find(o => String(o.value) === current);
+            // A command option arrives as a bare name because the word for it is
+            // i18n and the server has none; every other kind arrives labelled.
+            const optionLabel = (o) =>
+                arg.input_type === 'command' ? commandLabel(o.value, t) : o.label;
+            // What an untouched picklist would actually produce, shown in the
+            // placeholder — the same promise the wheel makes below, and for the
+            // same reason. A Play whose Sound is left alone sounds the server's
+            // default, so "Select…" would say nothing happens when something
+            // does. ⚠ PARKING IS NOT CHOOSING: this is styled as a placeholder
+            // and the value stays unset, so the adapter's own default governs.
+            const Parked_ = arg.default != null && !selected
+                ? arg.options.find(o => String(o.value) === String(arg.default))
+                : null;
+            return (
+                <>
+                    <button className="sheet-trigger" onClick={() => setSheetOpen(true)}>
+                        {selected
+                            ? <span>{optionLabel(selected)}</span>
+                            : <span className="sheet-trigger-placeholder">
+                                  {Parked_ ? optionLabel(Parked_) : t('routineedit.select')}
+                              </span>}
+                        <span className="sheet-trigger-arrow">▾</span>
+                    </button>
+                    <BottomSheet
+                        open={sheetOpen}
+                        title={formatPascalCase(arg.name)}
+                        options={arg.options.map(o => ({ value: String(o.value), label: optionLabel(o) }))}
+                        value={current}
+                        onSelect={v => {
+                            // The option's own value, not the sheet's string — this
+                            // is what keeps an integer enum an integer and a mapped
+                            // attribute value a string.
+                            const picked = arg.options.find(o => String(o.value) === v);
+                            onChange(picked ? picked.value : undefined);
+                            setSheetOpen(false);
+                        }}
+                        onClose={() => setSheetOpen(false)}
+                    />
+                </>
+            );
+        }
+
+        // ── Bitmap ──────────────────────────────────────────────────────────────
+        if (arg.input_type === 'bitmap') {
+            const bits = typeof value === 'number' ? value : 0;
+            return (
+                    <div className="bitmap-options">
+                        {(arg.options ?? []).map(opt => (
+                            <label key={opt.value} className="bitmap-option">
+                                <input
+                                    type="checkbox"
+                                    checked={!!(bits & opt.value)}
+                                    onChange={e => onChange(e.target.checked ? (bits | opt.value) : (bits & ~opt.value))}
+                                />
+                                {opt.label}
+                            </label>
+                        ))}
+                    </div>
+            );
+        }
+
+        // ── Text ────────────────────────────────────────────────────────────────
+        if (arg.input_type === 'text') {
+            return (
+                    <input
+                        type="text"
+                        value={value ?? ''}
+                        onChange={e => onChange(e.target.value || undefined)}
+                    />
+            );
+        }
+
+        // ── Number (integer, percent, percent100ths) ────────────────────────────
+        // percent100ths is stored at 100× its displayed value; the scaling lives
+        // here so every host shows and stores it identically.
+        //
+        // A temperature's BOUNDS arrive in Celsius (the device reports its limits
+        // through the same resolver everything else reads) while the VALUE is
+        // already in the user's unit — the domain routines have always stored and
+        // the write path already understands. So the bounds convert and the value
+        // does not, and the label follows the user rather than the dictionary.
+        const isTemp  = arg.type === 'temperature';
+        const isP100  = arg.input_type === 'percent100ths';
+        const isP     = arg.input_type === 'percent';
+        const dispMin = isP100 || isP ? 0   : (isTemp ? toDisplayTemp(arg.min, settings) : arg.min);
+        const dispMax = isP100 || isP ? 100 : (isTemp ? toDisplayTemp(arg.max, settings) : arg.max);
+        const dispVal = isP100 && value != null ? (value / 100) : value;
+        const nulled  = arg.is_nullable && value === null;
+        // percent100ths keeps the box: its two decimals are the point of it.
+        const wheel   = isP100 ? null : wheelBounds(dispMin, dispMax);
+
+        // Where the wheel opens with nothing chosen yet. The descriptor answers
+        // (`default_value` in cluster_command_arg_dict) because only the argument
+        // knows: a Volume opens mid-scale, a Repeat opens on 0. Falling back to
+        // the low end is what the dictionary means by saying nothing.
+        //
+        // ⚠ PARKING IS NOT CHOOSING. The value stays unset until the wheel is
+        // actually moved, so an untouched argument is still absent from the
+        // params object and the adapter's own default still governs.
+        // Converted alongside the bounds it sits between, for the same reason
+        // they are: the dictionary states a temperature in Celsius.
+        const dispDef = isTemp ? toDisplayTemp(arg.default, settings) : arg.default;
+        const wheelStart = !wheel ? 0
+            : Math.min(wheel.hi, Math.max(wheel.lo, Math.round(dispDef ?? wheel.lo)));
+
         return (
-            <div className="field">
-                <label className="dim">{text}</label>
-                <button className="sheet-trigger" onClick={() => setSheetOpen(true)}>
-                    {options.find(o => o.value === current)
-                        ? <span>{options.find(o => o.value === current).label}</span>
-                        : <span className="sheet-trigger-placeholder">{t('routineedit.select')}</span>}
-                    <span className="sheet-trigger-arrow">▾</span>
-                </button>
-                <BottomSheet
-                    open={sheetOpen}
-                    title={formatPascalCase(arg.name)}
-                    options={options}
-                    value={current}
-                    onSelect={v => { onChange(v === '' ? undefined : v === 'true'); setSheetOpen(false); }}
-                    onClose={() => setSheetOpen(false)}
-                />
-            </div>
+            <>
+                {!nulled && (
+                    wheel
+                        ? <ValueWheel
+                            value={typeof dispVal === 'number' ? dispVal : wheelStart}
+                            min={wheel.lo}
+                            max={wheel.hi}
+                            ariaLabel={arg.name}
+                            onChange={v => onChange(v)}
+                          />
+                        : <input
+                            type="number"
+                            min={dispMin ?? undefined}
+                            max={dispMax ?? undefined}
+                            step={isP100 ? 0.01 : 1}
+                            value={dispVal ?? ''}
+                            onChange={e => {
+                                if (e.target.value === '') { onChange(undefined); return; }
+                                const n = isP100
+                                    ? Math.round(parseFloat(e.target.value) * 100)
+                                    : parseInt(e.target.value, 10);
+                                onChange(isNaN(n) ? undefined : n);
+                            }}
+                          />
+                )}
+            </>
         );
+
     }
 
-    // ── Picklist ────────────────────────────────────────────────────────────
-    if (isPicklist(arg)) {
-        const current  = value === undefined || value === null ? '' : String(value);
-        const selected = arg.options.find(o => String(o.value) === current);
-        // A command option arrives as a bare name because the word for it is
-        // i18n and the server has none; every other kind arrives labelled.
-        const optionLabel = (o) =>
-            arg.input_type === 'command' ? commandLabel(o.value, t) : o.label;
-        return (
-            <div className="field">
-                <label className="dim">{text}</label>
-                <button className="sheet-trigger" onClick={() => setSheetOpen(true)}>
-                    {selected
-                        ? <span>{optionLabel(selected)}</span>
-                        : <span className="sheet-trigger-placeholder">{t('routineedit.select')}</span>}
-                    <span className="sheet-trigger-arrow">▾</span>
-                </button>
-                <BottomSheet
-                    open={sheetOpen}
-                    title={formatPascalCase(arg.name)}
-                    options={arg.options.map(o => ({ value: String(o.value), label: optionLabel(o) }))}
-                    value={current}
-                    onSelect={v => {
-                        // The option's own value, not the sheet's string — this
-                        // is what keeps an integer enum an integer and a mapped
-                        // attribute value a string.
-                        const picked = arg.options.find(o => String(o.value) === v);
-                        onChange(picked ? picked.value : undefined);
-                        setSheetOpen(false);
-                    }}
-                    onClose={() => setSheetOpen(false)}
-                />
-            </div>
-        );
-    }
+    // Bare: the control and nothing else. The field around it — title above,
+    // notes below — is the wrapper's, and putting any of it in here is what
+    // knocks the "?" off centre.
+    if (bare) return renderControl();
 
-    // ── Bitmap ──────────────────────────────────────────────────────────────
-    if (arg.input_type === 'bitmap') {
-        const bits = typeof value === 'number' ? value : 0;
-        return (
-            <div className="field">
-                <label className="dim">{text}</label>
-                <div className="bitmap-options">
-                    {(arg.options ?? []).map(opt => (
-                        <label key={opt.value} className="bitmap-option">
-                            <input
-                                type="checkbox"
-                                checked={!!(bits & opt.value)}
-                                onChange={e => onChange(e.target.checked ? (bits | opt.value) : (bits & ~opt.value))}
-                            />
-                            {opt.label}
-                        </label>
-                    ))}
-                </div>
-            </div>
-        );
-    }
-
-    // ── Text ────────────────────────────────────────────────────────────────
-    if (arg.input_type === 'text') {
-        return (
-            <div className="field">
-                <label className="dim">{text}</label>
-                <input
-                    type="text"
-                    value={value ?? ''}
-                    onChange={e => onChange(e.target.value || undefined)}
-                />
-            </div>
-        );
-    }
-
-    // ── Number (integer, percent, percent100ths) ────────────────────────────
-    // percent100ths is stored at 100× its displayed value; the scaling lives
-    // here so every host shows and stores it identically.
-    //
-    // A temperature's BOUNDS arrive in Celsius (the device reports its limits
-    // through the same resolver everything else reads) while the VALUE is
-    // already in the user's unit — the domain routines have always stored and
-    // the write path already understands. So the bounds convert and the value
-    // does not, and the label follows the user rather than the dictionary.
-    const isTemp  = arg.type === 'temperature';
-    const isP100  = arg.input_type === 'percent100ths';
-    const isP     = arg.input_type === 'percent';
-    const dispMin = isP100 || isP ? 0   : (isTemp ? toDisplayTemp(arg.min, settings) : arg.min);
-    const dispMax = isP100 || isP ? 100 : (isTemp ? toDisplayTemp(arg.max, settings) : arg.max);
-    const dispVal = isP100 && value != null ? (value / 100) : value;
-    const nulled  = arg.is_nullable && value === null;
-    const unit    = isP100 || isP ? '%'
-                  : isTemp       ? tempUnitLabel(settings)
-                  : (arg.unit ?? '');
-    // percent100ths keeps the box: its two decimals are the point of it.
-    const wheel   = isP100 ? null : wheelBounds(dispMin, dispMax);
-
+    // The whole field: title, control, and the lines under it. The sentence
+    // among them says what this argument DOES; it rides on the descriptor
+    // (adapter hint, else the dictionary's notes), so it appears wherever an
+    // argument is rendered without any host having to know what the argument
+    // means — a Volume explains that it overrides the default, a Duration that
+    // it needs a sound that loops. Silent when the descriptor has nothing to
+    // say.
     return (
         <div className="field">
-            <label className="dim">{text}{unit ? ` (${unit})` : ''}</label>
-            {arg.is_nullable && (
-                <label className="checkbox-row">
-                    <input
-                        type="checkbox"
-                        checked={nulled}
-                        onChange={e => onChange(e.target.checked ? null : undefined)}
-                    />
-                    {t('routineedit.use_default')}
-                </label>
-            )}
-            {!nulled && (
-                wheel
-                    ? <ValueWheel
-                        value={typeof dispVal === 'number' ? dispVal : wheel.lo}
-                        min={wheel.lo}
-                        max={wheel.hi}
-                        unit={unit}
-                        ariaLabel={arg.name}
-                        onChange={v => onChange(v)}
-                      />
-                    : <input
-                        type="number"
-                        min={dispMin ?? undefined}
-                        max={dispMax ?? undefined}
-                        step={isP100 ? 0.01 : 1}
-                        value={dispVal ?? ''}
-                        onChange={e => {
-                            if (e.target.value === '') { onChange(undefined); return; }
-                            const n = isP100
-                                ? Math.round(parseFloat(e.target.value) * 100)
-                                : parseInt(e.target.value, 10);
-                            onChange(isNaN(n) ? undefined : n);
-                        }}
-                      />
-            )}
+            <label className="dim">{text}</label>
+            {renderControl()}
+            <ArgUnder arg={arg} value={value} onChange={onChange} />
         </div>
     );
 }

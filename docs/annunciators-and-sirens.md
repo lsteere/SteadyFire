@@ -36,7 +36,10 @@ Read from the live DB, the source, or YoLink's published API — not assumed.
 | `SpeakerHub.playAudio` takes `tone` (4 fixed), `message` (TTS), `volume`, `repeat` (0-10); **no stop** | cached API docs |
 | YoLink `repeat: 0` means *play once* | `SpeakerHub.playAudio` spec |
 | `alarm.wav` is loopable by construction (continuous phase, edge fades); `chime.wav` is a two-strike bell | `server/sounds/README.md` |
+| ↑ **no longer true of `alarm.wav`** (2026-08-09, migration 2019): it was rebuilt as a one-second rising klaxon sweep and `is_loopable` is now 0. Nothing in the shipped library loops, so §2.3's rule stands with an empty left-hand side — Duration is offered by nothing until a sound that can hold a note is added | `server/sounds/synth.mjs` |
 | `sound_library` has **zero rows**; the built-ins resolve by path, beside the library | live DB, `Notification.js:479` |
+| ↑ **the table is gone** (2026-08-10, migration 2020) — the sounds directory is the library, `is_loopable` rides in the filename as `_loop`, and `level` is deleted along with the urgency→file ladder. See §2.9 | migration 2020 |
+| `alert_action.sound_id` was declared with an FK to `sound_library` and **never used by a single one of the 37 rows**; 18 were `sound_type='chime'`, 7 `'tts'`, 12 neither | live DB, 2026-08-10 |
 | Audio playback is one-shot: write PCM, end stdin, await close. No loop, no duration, no cancel, no handle | `Notification.js:1025` |
 | The routine editor already renders typed command args generically | `Endpoint.js:193` → `_buildArgList` at `_shared.js:344` |
 | `char_string`→text, `elapsed_s`→integer, `percent`→percent, enum→picklist all render today | `_ARG_PRIMITIVE_MAP`, `_shared.js:329` |
@@ -88,6 +91,12 @@ leak into it.
 rather than two that have to be kept in agreement.
 
 ### 2.2 The sound argument is an URGENCY, not a file
+
+> **SUPERSEDED for `Local` on 2026-08-10 — migration 2020.** A Pi annunciator now
+> names the **file** it plays, chosen from the sounds directory. This section
+> still holds in full for the SpeakerHub, which is where the reasoning below
+> actually bites, and it is the reason the two adapters now declare *different*
+> arguments. Read §2.9 for what changed and why it did not break the group case.
 
 A per-endpoint file picklist cannot survive a group action: the Pi's option is
 `alarm.wav`, the SpeakerHub's is `"Emergency"`, and one params object cannot
@@ -166,6 +175,48 @@ No new action type. You pick an annunciator the way you pick a light, and choose
 `Play`. This is the strongest answer to "will the waters get muddied": nothing new
 appears in the UI at all.
 
+### 2.9 A Pi annunciator names the file — and the directory is the library
+
+*Added 2026-08-10, migration 2020. Supersedes §2.2 for `Local` only.*
+
+**What changed.** `Local`'s Play argument is `Sound`, a picklist of the `.wav`
+files in `sounds_dir`. The `sound_library` table is gone, and with it the
+`level` column and the urgency→file ladder (`_soundForLevel`).
+
+**Why §2.2's objection stopped applying.** It was never wrong — it is still the
+reason the SpeakerHub keeps `Urgency`. What changed is the realisation that the
+two adapters do not have to declare the *same* argument for a group to work. A
+group sends one params object; the hub finds no `Urgency` in one carrying a
+`Sound`, reads the default rung, and sounds its own tone while the Pi plays the
+named file. The graceful case needs a **default tone**, not a four-rung mapping,
+and the hub already had one.
+
+**Why the table went.** Its foreign key is the argument against it:
+`alert_action.sound_id REFERENCES sound_library(sound_id) ON DELETE SET NULL`
+protected against a library *row* vanishing — a hand-edit of the database — while
+the failure that actually happens, someone deleting the *file*, passed straight
+through. It guarded the impossible case and permitted the real one. Everything
+else it held is derivable from the filename. Checked before deleting: 37
+`alert_action` rows, **not one** had ever used `sound_id`.
+
+**Loopability rides in the filename** (`siren_loop.wav`), so the fact travels with
+the file when it is copied or backed up. The cost was accepted explicitly:
+renaming `siren_loop.wav` breaks stored references *and* silently stops the
+looping. It is the only filename rule in the system and nothing else may add one.
+Note it reproduces the post-2019 truth exactly — neither shipped sound loops —
+with no data migration for loopability at all.
+
+**What this gives up, on purpose.** Urgency was a property of the *occasion*, not
+of the waveform — the same klaxon is a smoke alarm at 3am and a doorbell test at
+noon — so it stopped being something a user types per action. Consequence:
+**nothing preempts any more.** Everything queues at SERIOUS and `preempts` is
+live code with no caller that can reach EMERGENCY. `playParts` keeps a `level`
+parameter as the seam an alert's own `priority` will come through — the §6
+cleanup — and until that lands this is a real, recorded loss, not an oversight.
+
+**Unchanged:** the YoLink SpeakerHub (four tones, `Urgency`, no filesystem) and
+the YoLink Siren (one noise, no argument at all).
+
 ---
 
 ## 3. Phases
@@ -238,12 +289,16 @@ and the only reading that cannot surprise a sleeping house. Volume arrives in
 Phase 7 as LevelControl, where Matter puts it, with MinLevel/MaxLevel to state
 the real scale.
 
-Two things the plan did call, and both held: canonical `Repeat: 1` maps to YoLink
-`repeat: 0` (their field counts *repeats*; ours counts *plays*, so the adapter
-subtracts one at its own edge and `test/YoLink.test.js` pins it), and the hub
+Two things the plan did call, and both held: the canonical `Repeat` and YoLink's
+`repeat` mean the same thing, and the hub
 never reports whether it is sounding — so its OnOff is inferred from what we last
 told it to do, `true` when the send is acked and `false` after
-plays × `SPEAKER_TONE_MS`. That estimate is deliberately generous and can never
+plays × `SPEAKER_TONE_MS`. (It took migration 2018 to make the first of those
+true: the canonical field counted *plays* until then, so the adapter subtracted
+one at its own edge. `Repeat` now counts repeats exactly as YoLink's does — `0`
+sounds it once — which is both the honest reading of the word and the only one
+that gives "just once" a spelling. `test/YoLink.test.js` pins the direction.)
+That estimate is deliberately generous and can never
 stick ON. Attributes marked `inferred` in a definition are skipped by
 `_emitState` and `readEndpointState`, so a device report carrying no such field
 cannot cancel a play we are still counting down.

@@ -15,7 +15,7 @@
 //   ALERT_ACTIONS  — alert_id           → [ alert_action rows ]
 //   CHANNELS       — user_id            → [ notification_channel rows ]
 //   PREFS          — user_id            → [ notification_pref rows ]
-//   SOUNDS         — sound_id           → sound_library row
+//   SOUNDS         — file name          → sound scanned from sounds_dir
 //   USERS          — user_id            → user_account row
 //
 // Audio devices are NOT loaded here — they live in config.json under
@@ -27,9 +27,11 @@
 //   - Watch evaluation or routine sequencing
 // ============================================================================
 
+import fs                    from 'fs';
 import path                  from 'path';
 import nodemailer            from 'nodemailer';
 import { AudioPlayer }       from './AudioPlayer.js';
+import { isSoundFile, soundLabel, soundLoops } from '../../../shared/Audio.js';
 import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS, ORIGIN }    from '../../../shared/Shared.js';
@@ -178,10 +180,54 @@ export class Notification {
             this.PREFS, r => r.user_id, { grouped: true });
     }
 
-    _loadSounds() {
-        return this._loadTable('sound(s)',
-            `SELECT * FROM sound_library WHERE is_active = 1`,
-            this.SOUNDS, r => r.sound_id);
+    /**
+     * The sounds directory IS the sound library.
+     *
+     * ★ THERE IS NO TABLE BEHIND THIS ANY MORE, and the argument that ended it
+     * is the foreign key it used to have: `alert_action.sound_id` referenced
+     * `sound_library(sound_id) ON DELETE SET NULL`, which protected against a
+     * library ROW vanishing — something only a hand-edit of the database could
+     * do — while the failure that actually happens, somebody deleting the FILE,
+     * went straight through unnoticed. It guarded the impossible case and
+     * permitted the real one. Everything else the table held is derivable from
+     * the directory (the name from the filename, looping from the `_loop`
+     * marker) or served an import screen that no longer needs to exist: drop a
+     * .wav in and it is playable, which is what a user expected all along.
+     *
+     * ⚠ SCANNED ONCE, NOT PER PLAY. A readdir is cheap but the alert path is not
+     * the place to spend it, and a directory read that fails mid-alarm must not
+     * be what decides whether the house makes a noise. Re-scanned on the same
+     * reload that re-reads the tables.
+     *
+     * ⚠ THE MAP IS CLEARED ONLY AFTER THE READ SUCCEEDS, which is what makes a
+     * rescan safe to run from a picker. A transient failure then leaves the
+     * PREVIOUS list standing rather than emptying the library out from under an
+     * alarm that is about to need it; at boot there is nothing to keep, so the
+     * same code leaves it empty. Either way the server still starts, every other
+     * channel still delivers, and the failure is one line in the log.
+     */
+    async _loadSounds() {
+        const dir = this._soundsDir();
+        try {
+            const names = (await fs.promises.readdir(dir)).filter(isSoundFile).sort();
+            this.SOUNDS.clear();
+            for (const file_name of names) {
+                this.SOUNDS.set(file_name, {
+                    sound_id:    file_name,
+                    name:        soundLabel(file_name),
+                    file_path:   file_name,
+                    is_loopable: soundLoops(file_name) ? 1 : 0,
+                });
+            }
+            log(this.App, 'INFO', 'Notification', `Loaded ${names.length} sound(s) from ${dir}`);
+        } catch (error) {
+            log(this.App, 'ERROR', 'Notification', `Failed to read sounds directory ${dir}`, error);
+        }
+    }
+
+    /** Where the sounds live. One reader of the config key, so one default. */
+    _soundsDir() {
+        return this.App.config?.sounds_dir || './sounds';
     }
 
     _loadUsers() {
@@ -426,9 +472,9 @@ export class Notification {
      *   force: true  — sends test email, returns { recipient }.
      *
      * Audio:
-     *   options.sound_type  'tts' | 'chime' | 'alarm' | 'file'
+     *   options.sound_type  'tts' | 'file'
      *   options.text        TTS message (sound_type 'tts')
-     *   options.sound_id    sound_library ID (sound_type 'file')
+     *   options.sound_id    file name in sounds_dir (sound_type 'file')
      *   Returns {}.
      *
      * @param {string}  channel_type  'email' | 'audio'
@@ -467,7 +513,7 @@ export class Notification {
         }
 
         if (channel_type === 'audio') {
-            const { sound_type = 'chime', text, sound_id, alsa_device = null, piper_model = null, volume: vol = null, start_silence_ms = 0 } = options;
+            const { sound_type = 'file', text, sound_id, alsa_device = null, piper_model = null, volume: vol = null, start_silence_ms = 0 } = options;
             const volume = vol ?? this.App.config?.default_volume ?? 80;
 
             if (sound_type === 'tts') {
@@ -671,15 +717,18 @@ export class Notification {
      * put a SECOND aplay process on one device, which is the exact thing the
      * queue exists to prevent.
      *
-     * ⚠ URGENCY IS SENT ONLY WHEN THE ACTION NAMES A SOUND. Every audio action
-     * shipped today is `sound_type: 'tts'` with no sound, and an urgency implies
-     * a sound (see playParts) — so passing the alert's own severity here would
-     * put a siren in front of "Network restored". The consequence, stated rather
-     * than hidden: a spoken alert arbitrates at the default rung, so an
-     * emergency that only speaks will not preempt a lesser sound. Fixing that
-     * means giving an alert a real urgency, which is the `priority` /
-     * `is_emergency` / LEVEL cleanup in §6 of the design record, not a guess
-     * made here.
+     * ⚠ A SOUND IS SENT ONLY WHEN THE ACTION NAMES ONE. Every audio action
+     * shipped today is `sound_type: 'tts'` with no sound, and naming a sound is
+     * what makes one play (see playParts) — so reaching for a default here would
+     * put a siren in front of "Network restored".
+     *
+     * The consequence, stated rather than hidden: NOTHING an alert sends
+     * arbitrates above the default rung, so an emergency will not preempt a
+     * lesser sound already playing. That was true of a spoken alert before and
+     * is now true of every alert, because urgency stopped being something the
+     * request carries. Fixing it means giving an alert a real urgency from what
+     * it already knows — the `priority` / `is_emergency` / LEVEL cleanup in §6 of
+     * the design record — not a guess made here.
      */
     async _sendViaAnnunciator(cluster_cid, action, alert, context) {
         let message = null;
@@ -691,12 +740,18 @@ export class Notification {
                 if (!message) throw new Error('TTS text is empty after template resolution');
                 Params_.Message = message;
             } else {
-                // _lookupSound is the one resolver for both the 'chime'/'alarm'
-                // shorthand and an explicit library pick. The sound's own LEVEL
-                // is the urgency — the annunciator then answers it from what IT
-                // has, which is what lets a group of mixed speakers share one
-                // request. On a single Pi that resolves back to the same file.
-                Params_.Urgency = this._lookupSound(action.sound_type, action.sound_id).level;
+                // ★ THE ALERT NAMES THE SOUND IT MEANS. This used to convert the
+                // sound to a LEVEL and ship that, letting the annunciator pick a
+                // file back out of the rung — a round trip that returned the
+                // same file only while no other sound shared or exceeded that
+                // level, so adding one sound could silently repoint every alert
+                // that named another. The name goes over the wire now and the
+                // lookup is gone.
+                //
+                // A SpeakerHub target sees a Sound it cannot play, reads no
+                // Urgency, and sounds its default tone — the graceful case,
+                // unchanged and untouched by this.
+                Params_.Sound = this._lookupSound(action.sound_type, action.sound_id).sound_id;
             }
             if (action.volume != null) Params_.Volume = action.volume;
 
@@ -709,6 +764,11 @@ export class Notification {
             // ten-minute siren cannot hold an alert open for ten minutes. A
             // playback failure after the ack surfaces in the log, and properly
             // in the audio-health work (see docs/alert-delivery-*.md).
+            //
+            // ★ AN ALERT IS NOT A STEP IN A LIST, which is why it does not ask
+            // DeviceService.whenSilent the way a routine action does. Delivery
+            // is the alert's job and it is finished the moment the sound is
+            // under way; there is no "next step" here to talk over.
             await this._logOutcome(alert, 'audio', 'sent', { message: message || '' });
         } catch (error) {
             log(this.App, 'ERROR', 'Notification',
@@ -1039,38 +1099,41 @@ export class Notification {
     }
 
     /**
-     * Resolve an action's sound to its sound_library row.
+     * Resolve an action's sound to a scanned sound.
      *
-     * ★ THE SHORTHAND IS A ROW ID. 'chime' and 'alarm' are the sound_id of the
-     * rows migration 2011 seeds, so a shorthand and an explicit library pick are
-     * the SAME lookup — there is no second way to name a sound, and no path is
-     * built here or anywhere else. 'file' names a row by id the same way; it
-     * exists only because alert_action stores the two separately today.
+     * ★ THE NAME IS THE FILENAME. Migration 2020 rewrote the last shorthands
+     * ('chime', 'alarm') into the filenames they always stood for, so there is
+     * exactly one way to name a sound and no path is built from a sound_type
+     * anywhere.
      *
      * Throws rather than falling back to silence: an alert that cannot find its
      * sound has to say so, or a house goes quiet with nothing in the log.
      */
     _lookupSound(sound_type, sound_id) {
-        const id = sound_type === 'file' ? sound_id : sound_type;
-        if (!id) throw new Error('sound_type "file" requires a sound_id');
+        const id = sound_id || sound_type;
+        if (!id) throw new Error('an audio action requires a sound');
         const Sound_ = this.SOUNDS.get(id);
-        if (!Sound_) throw new Error(`Sound not found in library: ${id}`);
+        if (!Sound_) throw new Error(`Sound not found in ${this._soundsDir()}: ${id}`);
         return Sound_;
     }
 
     /**
-     * Absolute path of a library sound.
+     * Path of a scanned sound, resolved against sounds_dir.
      *
-     * A relative file_path is resolved against sounds_dir — that is what lets
-     * the shipped sounds be seeded as portable rows ('alarm.wav') rather than a
-     * path that would be wrong on every machine but the one it was written on.
-     * An absolute path is left alone, so a user can add a sound from anywhere.
+     * ★ THE ONLY SAFE INPUT IS ONE THAT CAME OUT OF `SOUNDS`. A sound name is
+     * now CLIENT INPUT — it arrives as a Play argument and as an alert action's
+     * sound — so a name joined straight onto a directory is a file read waiting
+     * to happen (`../../etc/shadow`). Every caller therefore goes through
+     * `_lookupSound` first, which can only return an entry the scan itself put
+     * in the map; this function joins a name the filesystem already gave us
+     * back, never one a request supplied. Do not add a string overload.
+     *
+     * Absolute paths are no longer honoured. A sound is a file in the sounds
+     * directory, and accepting a path from anywhere would reopen exactly the
+     * hole the lookup closes.
      */
     _soundPath(Sound_) {
-        const file_path = Sound_.file_path;
-        return path.isAbsolute(file_path)
-            ? file_path
-            : path.join(this.App.config?.sounds_dir || './sounds', file_path);
+        return path.join(this._soundsDir(), Sound_.file_path);
     }
 
     /**
