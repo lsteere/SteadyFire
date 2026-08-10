@@ -872,9 +872,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         setAudioTestingId(alsa_device ?? 'default');
         setAudioTestError(null);
         try {
+            // No sound named on purpose: this button tests a SPEAKER, and the
+            // server plays its configured default. A name here would be a
+            // second place a sound is spelled, which is how it came to be
+            // spelled wrong.
             await send(COMMANDS.NOTIFICATION_TEST, {
                 channel_type: 'audio',
-                sound_type:   'chime',
                 volume,
                 ...(alsa_device ? { alsa_device } : {}),
             });

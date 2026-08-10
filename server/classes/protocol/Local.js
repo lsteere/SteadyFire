@@ -506,22 +506,18 @@ export class Local extends ProtocolAdapter {
     }
 
     /**
-     * The sound an untouched Play uses — `default_sound` in config, and the
-     * shipped chime only if there is no configuration at all.
+     * The sound an untouched Play uses.
      *
      * Same shape as `_defaultVolume` and for the same reason: `_resolveSound`
      * plays it and `getArgDefault` parks the picker on it, so what the editor
      * shows is BY CONSTRUCTION what the speaker will sound.
      *
-     * ★ chime.wav BECAUSE THAT IS WHAT `On` ALREADY PLAYED, not because it is
-     * the nicer noise. The old ladder resolved an unstated urgency to SERIOUS
-     * and then to the loudest sound at or below it, which with alarm.wav sitting
-     * at EMERGENCY meant the chime. Picking the klaxon here would have been a
-     * silent behaviour change on every existing On — a power button that started
-     * shrieking — smuggled in under a refactor.
+     * The answer itself belongs to `Notification`, which owns the library the
+     * name has to exist in — see `Notification.defaultSound()` for why it is
+     * chime.wav. Local is one of three callers, not the definition.
      */
     _defaultSound() {
-        return this.app.config?.default_sound ?? 'chime.wav';
+        return this.app.Notification.defaultSound();
     }
 
     /**

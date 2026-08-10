@@ -67,6 +67,9 @@ function localAdapter(Audio, Events_ = []) {
             Audio,
             SOUNDS: new Map([[1, { sound_id: 1, level: 3, is_loopable: 1, file_name: 'siren.wav', is_active: 1 }]]),
             _soundPath: () => '/sounds/siren.wav',
+            // Notification owns the default sound; Local asks it rather than
+            // keeping a second copy of the answer.
+            defaultSound: () => 'chime.wav',
         },
     };
     const Adapter = new Local(app, {});

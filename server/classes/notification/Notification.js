@@ -230,6 +230,30 @@ export class Notification {
         return this.App.config?.sounds_dir || './sounds';
     }
 
+    /**
+     * The sound to play when nobody named one — `default_sound` in config, and
+     * the shipped chime only if there is no configuration at all.
+     *
+     * Lives here, with the library it names, because everything that needs a
+     * sound without being told which one asks the same question: an untouched
+     * `Play` (Local), the Sound picker's resting value, and the speaker test
+     * button, whose whole point is "make a noise on THIS device" and which has
+     * no business caring which noise.
+     *
+     * ★ chime.wav BECAUSE THAT IS WHAT `On` ALREADY PLAYED, not because it is
+     * the nicer noise. The old ladder resolved an unstated urgency to SERIOUS
+     * and then to the loudest sound at or below it, which with alarm.wav sitting
+     * at EMERGENCY meant the chime. Picking the klaxon here would have been a
+     * silent behaviour change on every existing On — a power button that started
+     * shrieking — smuggled in under a refactor.
+     *
+     * ★ A FILENAME, NOT A SHORTHAND. Migration 2020 made the file name the only
+     * way to name a sound; a caller that still says 'chime' names nothing.
+     */
+    defaultSound() {
+        return this.App.config?.default_sound ?? 'chime.wav';
+    }
+
     _loadUsers() {
         // Only what delivery decisions need (role checks, quiet-hours settings).
         // Deliberately excludes password_hash — no secrets in a long-lived map.
@@ -472,9 +496,9 @@ export class Notification {
      *   force: true  — sends test email, returns { recipient }.
      *
      * Audio:
-     *   options.sound_type  'tts' | 'file'
+     *   options.sound_type  'tts' | 'file'  (a KIND, never a sound's name)
      *   options.text        TTS message (sound_type 'tts')
-     *   options.sound_id    file name in sounds_dir (sound_type 'file')
+     *   options.sound_id    file name in sounds_dir; omit for the default sound
      *   Returns {}.
      *
      * @param {string}  channel_type  'email' | 'audio'
@@ -523,7 +547,12 @@ export class Notification {
                 return {};
             }
 
-            const Sound_    = this._lookupSound(sound_type, sound_id);
+            // ★ A TEST NAMES A DEVICE, NOT A SOUND. The speaker buttons ask for
+            // a noise on one output; leaving the sound unstated is the honest
+            // request, and the configured default is the answer to it. Before
+            // this, the button carried a hardcoded name of its own — a pre-2020
+            // shorthand — and every test failed with "Sound not found".
+            const Sound_    = this._lookupSound(null, sound_id || this.defaultSound());
             const file_path = this._soundPath(Sound_);
             log(this.App, 'INFO', 'Notification', `Audio test: playing "${Sound_.name}" (${file_path})`);
             await this.Audio.playFile(file_path, volume, alsa_device);

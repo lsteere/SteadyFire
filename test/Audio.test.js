@@ -15,10 +15,15 @@
 
 import test   from 'node:test';
 import assert from 'node:assert/strict';
+import fs     from 'node:fs';
+import path   from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { playPlan, playCount, playLevel, playParts, loopCount, preempts, outputEndpointId,
          isSoundFile, soundLoops, soundLabel } from '../shared/Audio.js';
 import { LEVEL } from '../shared/Severity.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('an unstated urgency is SERIOUS — never silent-by-default, never preempting', () => {
     // Every annunciator reads the same params object, so they have to agree on
@@ -255,4 +260,48 @@ test('naming a sound is what makes one play, not how urgent it is', () => {
     assert.equal(playParts({ sound: 'chime.wav', message: 'Laundry done' }).sound, true);
     assert.equal(playParts({ level: LEVEL.EMERGENCY, message: 'Laundry done' }).sound, false);
     assert.equal(playParts({ sound: '   ',        message: 'Laundry done' }).sound, false);
+});
+
+// ============================================================================
+// sound_type is a KIND, never a name
+// ============================================================================
+// Migration 2020 made the file name the only way to name a sound and rewrote
+// every row that still said 'chime' or 'alarm'. One caller was not a row: the
+// Audio Devices test button passed `sound_type: 'chime'` from the client, and
+// every speaker test answered "Sound not found in ./sounds: chime" — the file
+// was right there. Nothing could catch it, because a shorthand is a perfectly
+// ordinary string until the moment it is looked up in a map keyed by filename.
+//
+// So the rule is asserted against the source: `sound_type` carries 'file' or
+// 'tts', and a sound is named by `sound_id` with its extension. A third value
+// means someone has spelled a sound in a second place again.
+
+test('no source names a sound where a sound KIND belongs', () => {
+    const files = [];
+    for (const root of [path.join(ROOT, 'client', 'src'), path.join(ROOT, 'server')]) {
+        if (!fs.existsSync(root)) continue;
+        (function walk(dir) {
+            for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+                if (e.name === 'node_modules') continue;
+                const p = path.join(dir, e.name);
+                if (e.isDirectory()) walk(p);
+                else if (/\.jsx?$/.test(e.name)) files.push(p);
+            }
+        })(root);
+    }
+
+    const offenders = [];
+    for (const f of files) {
+        // Prose says 'chime' constantly, and correctly — strip comments first.
+        const src = fs.readFileSync(f, 'utf8')
+            .replace(/\/\*[\s\S]*?\*\//g, ' ')
+            .replace(/(^|[^:])\/\/[^\n]*/g, '$1 ');
+        for (const m of src.matchAll(/sound_type:\s*'([^']*)'/g)) {
+            if (m[1] !== 'file' && m[1] !== 'tts') {
+                offenders.push(`${path.relative(ROOT, f)}: sound_type: '${m[1]}'`);
+            }
+        }
+    }
+
+    assert.deepEqual(offenders, [], 'sound_type is a kind; name the sound in sound_id, with its .wav');
 });
