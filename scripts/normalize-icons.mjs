@@ -4,8 +4,8 @@
 // ============================================================================
 // normalize-icons.mjs
 // ============================================================================
-// One canonical form for every <Glyph>-rendered line icon. Rewrites each
-// client/images/icons/system/*.svg to:
+// One canonical form for every line icon. Rewrites each .svg under
+// client/images/icons/ — BOTH system/ and user/ — to:
 //
 //     <svg xmlns="…" viewBox="0 0 24 24"><path d="…"/>…</svg>
 //
@@ -19,8 +19,24 @@
 // supplies its own overridable attrs, so currentColor theming, the app's
 // stroke width, and prop overrides (e.g. the filled heart) still win.
 //
-// Run this whenever a new system icon is dropped in, so the files cannot drift
-// out of the standard. It is idempotent: a clean file rewrites to itself.
+// Run this whenever a new icon is dropped in, so the files cannot drift out of
+// the standard. It is idempotent: a clean file rewrites to itself.
+//
+// ⚠ NEITHER DIRECTORY RENDERS THE ROOT <svg>, so normalizing is about keeping
+// ONE form on disk — it cannot change a pixel in the app:
+//   • system/ — inline via <Glyph>, which DISCARDS the root and supplies its
+//     own paint.
+//   • user/   — mode icons resolved to a URL and used as a CSS MASK
+//     (.mode-btn-icon in index.css). A mask reads ALPHA ONLY: paint comes from
+//     the element's background-color: currentColor, and `center / contain`
+//     against a fixed --icon-size makes the file's own width/height irrelevant.
+//     So a source colour, fill, stroke or intrinsic size cannot reach the
+//     screen — the CSS comment there says as much.
+// The canonical root exists so a file looks right opened on its own, and so
+// the two sets read alike. user/ went unnormalized until 2026-08-10 and had
+// accumulated three redistributor exports carrying a hardcoded `style="color:
+// …"`, 64×64 sizing and aria/role cruft. That is dead weight and drift, NOT a
+// rendering bug — do not "fix" a visual complaint by reaching for this script.
 //
 // Two kinds of files are deliberately SKIPPED (and reported), never mangled:
 //   • multicolor assets (logos: gradients / hardcoded hex|rgb fills / <style>) —
@@ -35,7 +51,8 @@ import { readdirSync, readFileSync, writeFileSync } from 'fs';
 import { fileURLToPath }                            from 'url';
 import path, { dirname }                            from 'path';
 
-const _DIR     = path.join(dirname(fileURLToPath(import.meta.url)), '../client/images/icons/system');
+const _ICONS   = path.join(dirname(fileURLToPath(import.meta.url)), '../client/images/icons');
+const _SETS    = ['system', 'user'];
 const _DRY_RUN = process.argv.includes('--dry-run');
 
 // A file is multicolor (a logo) if it carries gradients, a <style> block, or a
@@ -105,22 +122,29 @@ function _normalizeInner(svg) {
 
 let changed = 0, skipped = 0, clean = 0;
 
-for (const name of readdirSync(_DIR).filter(f => f.endsWith('.svg')).sort()) {
-    const file = path.join(_DIR, name);
-    const src  = readFileSync(file, 'utf8');
+// Both sets are reported under their directory: the two can hold the same
+// filename, so a bare name would not say which file was rewritten.
+for (const set of _SETS) {
+    const dir = path.join(_ICONS, set);
 
-    if (_hasAttribution(src)) { console.log(`  SKIP  ${name}  (embedded license/credit — preserve & attribute by hand)`); skipped++; continue; }
-    if (_isMulticolor(src))   { console.log(`  skip  ${name}  (multicolor — keep as <img>)`); skipped++; continue; }
+    for (const name of readdirSync(dir).filter(f => f.endsWith('.svg')).sort()) {
+        const file = path.join(dir, name);
+        const id   = `${set}/${name}`;
+        const src  = readFileSync(file, 'utf8');
 
-    const vb = (src.match(/viewBox="([^"]*)"/) || [])[1];
-    if (vb !== '0 0 24 24') { console.log(`  SKIP  ${name}  (viewBox "${vb ?? 'none'}" — re-export at 24×24)`); skipped++; continue; }
+        if (_hasAttribution(src)) { console.log(`  SKIP  ${id}  (embedded license/credit — preserve & attribute by hand)`); skipped++; continue; }
+        if (_isMulticolor(src))   { console.log(`  skip  ${id}  (multicolor — keep as <img>)`); skipped++; continue; }
 
-    const out = `${_rootFor(src)}${_normalizeInner(src)}</svg>\n`;
+        const vb = (src.match(/viewBox="([^"]*)"/) || [])[1];
+        if (vb !== '0 0 24 24') { console.log(`  SKIP  ${id}  (viewBox "${vb ?? 'none'}" — re-export at 24×24)`); skipped++; continue; }
 
-    if (out === src) { clean++; continue; }
-    console.log(`  ${_DRY_RUN ? 'would fix' : 'fixed'}  ${name}`);
-    if (!_DRY_RUN) writeFileSync(file, out);
-    changed++;
+        const out = `${_rootFor(src)}${_normalizeInner(src)}</svg>\n`;
+
+        if (out === src) { clean++; continue; }
+        console.log(`  ${_DRY_RUN ? 'would fix' : 'fixed'}  ${id}`);
+        if (!_DRY_RUN) writeFileSync(file, out);
+        changed++;
+    }
 }
 
 console.log(`\n${_DRY_RUN ? '[dry-run] ' : ''}${changed} ${_DRY_RUN ? 'to fix' : 'fixed'}, ${clean} already clean, ${skipped} skipped.`);
