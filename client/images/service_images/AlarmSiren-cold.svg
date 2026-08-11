@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 180 170"
+   width="180"
+   height="170"
+   version="1.1"
+   id="svg11"
+   sodipodi:docname="AlarmSiren-cold.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview11"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="4.6941176"
+     inkscape:cx="90.006266"
+     inkscape:cy="85"
+     inkscape:window-width="2560"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg11" />
+  <defs
+     id="defs4">
+    <filter
+       id="glow"
+       x="-0.051346155"
+       y="-0.12136364"
+       width="1.1026923"
+       height="1.2427273">
+      <feGaussianBlur
+         stdDeviation="2.4"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
+    </filter>
+    <radialGradient
+       id="beam"
+       cx="90"
+       cy="72"
+       r="66"
+       fx="90"
+       fy="72"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="matrix(0.99978491,0,0,1.0222557,0.01936198,27.033408)">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.55"
+         id="stop2" />
+      <stop
+         offset="60%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.14"
+         id="stop3" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop4" />
+    </radialGradient>
+  </defs>
+  <path
+     d="m 50.008606,125.16986 v -24.53405 a 39.991397,40.890229 0 0 1 79.982794,0 v 24.53405 z"
+     fill="#b3f9ce"
+     stroke="#5dc6b2"
+     stroke-width="4.04383"
+     stroke-linejoin="round"
+     id="path4"
+     style="fill:#c7c4a2;fill-opacity:0" />
+  <rect
+     x="42.010326"
+     y="125.16997"
+     width="95.979347"
+     height="20.445112"
+     rx="6.9984941"
+     fill="#b3f9ce"
+     stroke="#5dc6b2"
+     stroke-width="4.04383"
+     id="rect4"
+     style="fill:#c7c4a2;fill-opacity:0" />
+  <rect
+     x="54.007748"
+     y="145.61491"
+     width="71.984505"
+     height="14.31158"
+     rx="4.9989243"
+     fill="#b3f9ce"
+     stroke="#5dc6b2"
+     stroke-width="4.04383"
+     id="rect5"
+     style="fill:#c7c4a2;fill-opacity:0" />
+</svg>
