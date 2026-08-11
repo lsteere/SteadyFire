@@ -36,6 +36,7 @@ import assert from 'node:assert/strict';
 
 import { Local }  from '../server/classes/protocol/Local.js';
 import { YoLink } from '../server/classes/protocol/YoLink.js';
+import { playCount } from '../shared/Audio.js';
 
 // A player whose plays finish only when the test says so, so "did it wait?" is
 // answerable without a clock.
@@ -43,8 +44,8 @@ function stubPlayer() {
     const Plays_ = [];
     return {
         Plays_,
-        play() {
-            const Play_ = {};
+        play(Job_) {
+            const Play_ = { Job_ };
             Play_.done = new Promise(resolve => { Play_.finish = resolve; });
             Plays_.push(Play_);
             return Play_.done;
@@ -209,4 +210,66 @@ test('shutting the adapter down releases anything waiting on a sound', async () 
 test('a hub that was never asked to sound answers at once', async () => {
     const Adapter = yolinkAdapter();
     assert.equal(await settled(Adapter.whenSilent('YoLink.fab.dev1.1.6')), true);
+});
+
+// ============================================================================
+// What Repeat counts
+// ============================================================================
+// Repeat counts REPEATS, not plays (see playCount), and it counts the whole
+// ANNOUNCEMENT rather than one half of it. Both halves of that were wrong at
+// once and the failure was silent — nothing throws when a speaker says a thing
+// twice, it just does, and a user has to sit through it to find out.
+//
+// These read the jobs the adapter hands the player, because that is where the
+// arithmetic is: by the time anything is audible there is no number left to
+// check. `plays` is the honest unit — one job may sound several times.
+
+const jobsOf   = (Audio) => Audio.Plays_.map(p => p.Job_);
+const playsOf  = (Job_)  => playCount(Job_.repeat);
+
+test('a message is spoken ONCE — Repeat is a request, not a doubling', async () => {
+    const Audio   = stubPlayer();
+    const Adapter = localAdapter(Audio);
+    await Adapter.connect();
+
+    await Adapter.sendClusterCommand(outputClusterCid(Adapter), 'Play', { Message: 'Laundry done' });
+
+    // `repeat: 1` was hardcoded here and meant TWICE, so every spoken alert in
+    // the house said itself twice regardless of what the routine asked for.
+    const Jobs_ = jobsOf(Audio);
+    assert.deepEqual(Jobs_.map(j => j.kind), ['tts']);
+    assert.equal(playsOf(Jobs_[0]), 1, 'the message was spoken more than once');
+});
+
+test('Repeat counts announcements, so the words come with every sounding', async () => {
+    const Audio   = stubPlayer();
+    const Adapter = localAdapter(Audio);
+    await Adapter.connect();
+
+    // Repeat 1 is ONE repeat: the whole announcement twice. Repeating only the
+    // sound would warn three times and explain once.
+    await Adapter.sendClusterCommand(outputClusterCid(Adapter), 'Play',
+        { Message: 'Intruder in the garage', Sound: 'siren.wav', Repeat: 1 });
+
+    const Jobs_ = jobsOf(Audio);
+    assert.deepEqual(Jobs_.map(j => j.kind), ['file', 'tts', 'file', 'tts']);
+    // Each part sounds once WITHIN its round — a repeat left on a part as well
+    // would multiply the rounds instead of counting them.
+    for (const Job_ of Jobs_) assert.equal(playsOf(Job_), 1);
+});
+
+test('a sound with no message repeats inside ONE process, seam and all', async () => {
+    const Audio   = stubPlayer();
+    const Adapter = localAdapter(Audio);
+    await Adapter.connect();
+
+    // The rule that makes a looped siren affordable: nothing comes between two
+    // soundings, so the device stays open and there is no audible join. Rounds
+    // are for announcements; a bare sound keeps its repeat inside the job.
+    await Adapter.sendClusterCommand(outputClusterCid(Adapter), 'Play', { Repeat: 2 });
+
+    const Jobs_ = jobsOf(Audio);
+    assert.equal(Jobs_.length, 1, 'a repeated sound was split into one process per round');
+    assert.equal(Jobs_[0].kind, 'file');
+    assert.equal(playsOf(Jobs_[0]), 3, 'two repeats is three soundings');
 });

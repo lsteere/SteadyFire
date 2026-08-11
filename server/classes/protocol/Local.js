@@ -38,7 +38,7 @@
 import { ProtocolAdapter } from './ProtocolAdapter.js';
 import { log }             from '../../../shared/Utils.js';
 import { buildId, parseId } from '../../../shared/cid.js';
-import { outputEndpointId, playParts } from '../../../shared/Audio.js';
+import { outputEndpointId, playParts, playCount } from '../../../shared/Audio.js';
 import { Fabric }          from '../domain/Fabric.js';
 
 export class Local extends ProtocolAdapter {
@@ -361,18 +361,32 @@ export class Local extends ProtocolAdapter {
      * filesystem keeps the rung (see getArgOptions), which is what lets a group
      * hold both.
      *
-     * ⚠ REPEAT COUNTS THE SOUND; THE MESSAGE IS SPOKEN ONCE. The SpeakerHub
-     * repeats tone-and-message together because one `playAudio` carries both and
-     * YoLink counts the pair — a difference imposed by their API, not a decision
-     * taken twice. Matching it here would mean re-spawning aplay per round and
-     * putting an audible seam into every looped siren, which is the artefact the
-     * one-process-per-plan rule exists to avoid.
+     * ⚠ REPEAT COUNTS THE ANNOUNCEMENT, NOT ONE HALF OF IT. A sound and the words
+     * that follow it are one thing said once, so "say it twice" repeats the pair:
+     * chime, words, chime, words. Repeating only the sound would announce a
+     * warning three times and explain it once, and a user who asked for two
+     * announcements would count two chimes and hear one message.
+     *
+     * This is also what the SpeakerHub already does — one `playAudio` carries
+     * tone and message and YoLink counts the pair — so a group action holding
+     * both annunciators now sounds the SAME on each, rather than two devices
+     * disagreeing about what a number meant.
+     *
+     * ⚠ THE SEAM RULE STILL HOLDS, which is what makes this affordable. One aplay
+     * process per plan exists so a looped siren has no audible join; that binds
+     * only while the sound repeats CONTIGUOUSLY. Once words come between two
+     * soundings the device has already closed and reopened, so a pair costs
+     * nothing new — and a Play with no message still repeats inside a single
+     * process, exactly as before. Hence the split below: the repeat rides INSIDE
+     * the job when there is one part, and becomes rounds when there are two.
      */
     _buildJobs(Output_, Args_) {
         const message = Args_.Message ?? Args_.message;
         const sound   = Args_.Sound   ?? Args_.sound;
         const Parts_  = playParts({ sound, message });
         const volume  = Args_.Volume  ?? Args_.volume ?? this._defaultVolume();
+        const repeat  = Args_.Repeat  ?? Args_.repeat ?? null;
+        const seconds = Args_.Duration ?? Args_.duration;
 
         const Base_ = {
             volume,
@@ -382,26 +396,33 @@ export class Local extends ProtocolAdapter {
             start_silence_ms: Output_.start_silence_ms,
         };
 
+        // Resolved once: the same sound sounds every round, and a missing file
+        // is one warning rather than one per repeat.
+        const Sound_ = Parts_.sound ? this._resolveSound(sound) : null;
+
+        const soundJob = (rpt) => ({
+            ...Base_,
+            kind:        'file',
+            file_path:   this.app.Notification._soundPath(Sound_),
+            is_loopable: !!Sound_.is_loopable,
+            repeat:      rpt,
+            duration_ms: seconds != null ? Number(seconds) * 1000 : null,
+        });
+
+        // ⚠ 0 IS ONCE. Repeat counts REPEATS, not plays (see playCount). A `1`
+        // stood here and meant TWICE, so every message was spoken twice however
+        // the routine was set — written when 1 meant one play, and migration
+        // 2018 changed the meaning under it.
+        const speechJob = (rpt) => ({ ...Base_, kind: 'tts', text: String(message), repeat: rpt });
+
+        // One part: the repeat rides inside the single job, so a siren keeps
+        // looping seamlessly and a duration still applies to it.
+        if (!Parts_.speech) return [soundJob(repeat)];
+        if (!Parts_.sound)  return [speechJob(repeat)];
+
+        // Both: one round per play, each part sounding once within it.
         const Jobs_ = [];
-
-        if (Parts_.sound) {
-            const Sound_ = this._resolveSound(sound);
-            Jobs_.push({
-                ...Base_,
-                kind:        'file',
-                file_path:   this.app.Notification._soundPath(Sound_),
-                is_loopable: !!Sound_.is_loopable,
-                repeat:      Args_.Repeat ?? Args_.repeat ?? null,
-                duration_ms: (Args_.Duration ?? Args_.duration) != null
-                                 ? Number(Args_.Duration ?? Args_.duration) * 1000
-                                 : null,
-            });
-        }
-
-        if (Parts_.speech) {
-            Jobs_.push({ ...Base_, kind: 'tts', text: String(message), repeat: 1 });
-        }
-
+        for (let i = 0; i < playCount(repeat); i++) Jobs_.push(soundJob(0), speechJob(0));
         return Jobs_;
     }
 
