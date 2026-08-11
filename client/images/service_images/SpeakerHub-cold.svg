@@ -153,32 +153,6 @@
        style="stroke:#5dc6b2;stroke-opacity:1" />
   </g>
   <g
-     fill="#5dc6b2"
-     font-family="Helvetica, Arial, sans-serif"
-     font-weight="700"
-     text-anchor="middle"
-     transform="matrix(1,0,0,0.86,0,8)"
-     id="g11">
-    <text
-       x="80"
-       y="62"
-       font-size="10"
-       letter-spacing="0.5"
-       id="text8">PWR</text>
-    <text
-       x="110"
-       y="62"
-       font-size="10"
-       letter-spacing="0.5"
-       id="text9">WIFI</text>
-    <text
-       x="140"
-       y="62"
-       font-size="10"
-       letter-spacing="0.5"
-       id="text10">FEAT</text>
-  </g>
-  <g
      fill="none"
      stroke="#5dc6b2"
      stroke-width="4"
@@ -219,16 +193,6 @@
        id="path14"
        style="stroke:#5dc6b2;stroke-opacity:1" />
   </g>
-  <text
-     x="110"
-     y="111"
-     fill="#5dc6b2"
-     font-family="Helvetica, Arial, sans-serif"
-     font-size="9"
-     font-weight="700"
-     letter-spacing="0.6"
-     text-anchor="middle"
-     id="text14">SET</text>
   <g
      fill="none"
      stroke="#ef5a4a"

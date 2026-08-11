@@ -28,7 +28,7 @@
      inkscape:window-x="0"
      inkscape:window-y="0"
      inkscape:window-maximized="1"
-     inkscape:current-layer="g11" />
+     inkscape:current-layer="svg23" />
   <defs
      id="defs4">
     <filter
@@ -113,32 +113,6 @@
        id="path8" />
   </g>
   <g
-     fill="#5dc6b2"
-     font-family="Helvetica, Arial, sans-serif"
-     font-weight="700"
-     text-anchor="middle"
-     transform="matrix(1,0,0,0.86,0,8)"
-     id="g11">
-    <text
-       x="80"
-       y="62"
-       font-size="10"
-       letter-spacing="0.5"
-       id="text8">PWR</text>
-    <text
-       x="110"
-       y="62"
-       font-size="10"
-       letter-spacing="0.5"
-       id="text9">WIFI</text>
-    <text
-       x="140"
-       y="62"
-       font-size="10"
-       letter-spacing="0.5"
-       id="text10">FEAT</text>
-  </g>
-  <g
      fill="none"
      stroke="#5dc6b2"
      stroke-width="4"
@@ -176,16 +150,6 @@
        d="M 149 106 h 14 M 156 101 v 10"
        id="path14" />
   </g>
-  <text
-     x="110"
-     y="111"
-     fill="#5dc6b2"
-     font-family="Helvetica, Arial, sans-serif"
-     font-size="9"
-     font-weight="700"
-     letter-spacing="0.6"
-     text-anchor="middle"
-     id="text14">SET</text>
   <g
      fill="none"
      stroke="#ef5a4a"
