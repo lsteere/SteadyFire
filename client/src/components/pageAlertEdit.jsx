@@ -45,7 +45,7 @@ const ROLES = ['admin', 'dev', 'user'];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function actionSummary(action, users, audioDevices, t) {
+function actionSummary(action, users, audioDevices, t, annunciators) {
     if (action.action_type === 'email') {
         if (action.target_users === 'all')  return t('alertedit.summary_email_everyone');
         if (action.target_users === 'role') return t('alertedit.summary_email_role', { role: action.target_role || t('alertedit.role_fallback') });
@@ -58,11 +58,17 @@ function actionSummary(action, users, audioDevices, t) {
         const type   = action.sound_type === 'file'
             ? (action.sound_id || t('alertedit.sound_file'))
             : (action.sound_type || 'file');
-        const device = action.audio_device_id
+        // A named annunciator is the most specific answer to "where does this
+        // come out", so it wins the summary line over the output the alert
+        // would otherwise have been derived onto.
+        const named  = action.target_cid
+            ? (annunciators?.find(a => a.cid === action.target_cid)?.label ?? action.target_cid)
+            : null;
+        const device = named ?? (action.audio_device_id
             ? (audioDevices?.find(d => d.alsa_device === action.audio_device_id)?.user_name
                ?? audioDevices?.find(d => d.alsa_device === action.audio_device_id)?.name
                ?? action.audio_device_id)
-            : t('alertedit.all_devices');
+            : t('alertedit.all_devices'));
         return t('alertedit.summary_audio', { type, device });
     }
     if (action.action_type === 'app_notification') {
@@ -75,7 +81,7 @@ function actionsSig(list) {
     return JSON.stringify((list || []).map(a => [
         a.action_type, a.target_users ?? null, a.target_role ?? null, a.user_id ?? null,
         a.audio_device_id ?? null, a.sound_type ?? null, a.subject_template ?? null,
-        a.sound_id ?? null, a.volume ?? null,
+        a.sound_id ?? null, a.volume ?? null, a.target_cid ?? null,
         // Switching an action off is an edit like any other — leave it out and
         // the Save button never lights up for the one change the user made.
         a.enabled === 0 ? 0 : 1,
@@ -114,6 +120,10 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     const [users,        setUsers]        = useState([]);
     const [sounds,       setSounds]       = useState([]);
     const [audioDevices, setAudioDevices] = useState([]);
+    // Services and groups that can be told to Play. The SERVER decides which
+    // those are — see notification.annunciator.list — so this page never has to
+    // know what makes something a speaker.
+    const [annunciators, setAnnunciators] = useState([]);
 
     // ── Editor state ─────────────────────────────────────────────────────────
     const [nameValue,       setNameValue]       = useState(initialAlert?.name ?? '');
@@ -134,6 +144,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     const [prioritySheetOpen,    setPrioritySheetOpen]    = useState(false);
     const [targetSheetOpen,      setTargetSheetOpen]      = useState(false);
     const [audioDeviceSheetOpen, setAudioDeviceSheetOpen] = useState(false);
+    const [annunciatorSheetOpen, setAnnunciatorSheetOpen] = useState(false);
     const [soundTypeSheetOpen,   setSoundTypeSheetOpen]   = useState(false);
 
     const loadedSig = useRef('');
@@ -145,6 +156,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
         send(COMMANDS.USER_GET_ALL).then(r => !cancelled && setUsers(r.users || [])).catch(() => {});
         send(COMMANDS.NOTIFICATION_SOUND_LIST).then(r => !cancelled && setSounds(r.sounds || [])).catch(() => {});
         send(COMMANDS.SYSTEM_CONFIG_GET).then(r => !cancelled && setAudioDevices(r.config?.audio_devices || [])).catch(() => {});
+        send(COMMANDS.NOTIFICATION_ANNUNCIATOR_LIST).then(r => !cancelled && setAnnunciators(r.targets || [])).catch(() => {});
 
         (async () => {
             let actions = initialAlert?.actions ?? [];
@@ -254,7 +266,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     // ── Action sub-form helpers ─────────────────────────────────────────────────
 
     function openAddActionForm() {
-        setActionForm({ mode: 'add', draft: { action_type: null, target_users: 'all', target_role: null, user_id: null, audio_device_id: null, sound_type: 'file', subject_template: '', sound_id: null, volume: 80 } });
+        setActionForm({ mode: 'add', draft: { action_type: null, target_users: 'all', target_role: null, user_id: null, audio_device_id: null, target_cid: null, sound_type: 'file', subject_template: '', sound_id: null, volume: 80 } });
     }
 
     function openEditActionForm(index) {
@@ -368,6 +380,22 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                             </button>
                         </div>
                         <div className="field">
+                            <label className="dim">{t('alertedit.annunciator')}</label>
+                            <button className="sheet-trigger" onClick={() => setAnnunciatorSheetOpen(true)}>
+                                {draft.target_cid
+                                    ? <span>{annunciators.find(a => a.cid === draft.target_cid)?.label ?? draft.target_cid}</span>
+                                    : <span className="sheet-trigger-placeholder">{t('alertedit.annunciator_default')}</span>
+                                }
+                                <span className="sheet-trigger-arrow">▾</span>
+                            </button>
+                        </div>
+                        {/* Only meaningful while nothing is named: once an alert
+                            says WHICH speaker, the Pi-output choice it would
+                            otherwise be derived from no longer decides anything,
+                            and leaving both on screen invites setting one and
+                            reading the other. */}
+                        {!draft.target_cid && (
+                        <div className="field">
                             <label className="dim">{t('alertedit.audio_device')}</label>
                             <button className="sheet-trigger" onClick={() => setAudioDeviceSheetOpen(true)}>
                                 {draft.audio_device_id
@@ -377,6 +405,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
                         </div>
+                        )}
                         {draft.sound_type === 'file' && (
                             <div className="field">
                                 <label className="dim">{t('alertedit.sound_file')}</label>
@@ -520,7 +549,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                                             </span>
                                         </div>
                                         <div className="pl-xs">
-                                            <span className="font-sm dim">{actionSummary(action, users, audioDevices, t)}</span>
+                                            <span className="font-sm dim">{actionSummary(action, users, audioDevices, t, annunciators)}</span>
                                         </div>
                                     </SwipeRow>
                                     <div
@@ -576,7 +605,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                 open={pendingDeleteIdx != null}
                 title={t('alertedit.delete_action_title')}
                 body={pendingDeleteIdx != null
-                    ? t('alertedit.delete_action_body', { summary: actionSummary(editActions[pendingDeleteIdx] ?? {}, users, audioDevices, t) })
+                    ? t('alertedit.delete_action_body', { summary: actionSummary(editActions[pendingDeleteIdx] ?? {}, users, audioDevices, t, annunciators) })
                     : ''}
                 confirmLabel={t('common.delete')}
                 danger={true}
@@ -622,6 +651,25 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                 value={actionForm?.draft?.audio_device_id ?? ''}
                 onSelect={v => { updateDraft('audio_device_id', v || null); setAudioDeviceSheetOpen(false); }}
                 onClose={() => setAudioDeviceSheetOpen(false)}
+                showCancel
+            />
+            <BottomSheet
+                open={annunciatorSheetOpen}
+                title={t('alertedit.annunciator')}
+                options={[
+                    { value: '', label: t('alertedit.annunciator_default') },
+                    ...annunciators.map(a => ({ value: a.cid, label: a.label })),
+                ]}
+                value={actionForm?.draft?.target_cid ?? ''}
+                // Naming a speaker retires the derived one: clearing
+                // audio_device_id at the same moment keeps the row saying one
+                // thing, so nothing later has to work out which of the two won.
+                onSelect={v => {
+                    updateDraft('target_cid', v || null);
+                    if (v) updateDraft('audio_device_id', null);
+                    setAnnunciatorSheetOpen(false);
+                }}
+                onClose={() => setAnnunciatorSheetOpen(false)}
                 showCancel
             />
             <BottomSheet

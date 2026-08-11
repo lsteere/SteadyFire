@@ -27,9 +27,13 @@
  *
  * Only audio actions are exempted rather than each other type being listed —
  * a new action_type must EARN a sound by having something that plays one.
+ *
+ * `target_cid` (the annunciator an alert names, migration 2023) belongs to the
+ * same set and for the same reason: an email has no speaker, so a speaker named
+ * on one is a value nothing will ever read and everything will keep current.
  */
 export function stripUnusableFields(Draft_) {
     if (!Draft_) return Draft_;
     if (Draft_.action_type === 'audio') return Draft_;
-    return { ...Draft_, sound_type: null, sound_id: null };
+    return { ...Draft_, sound_type: null, sound_id: null, target_cid: null };
 }

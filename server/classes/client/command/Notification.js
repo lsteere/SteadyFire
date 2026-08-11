@@ -3,8 +3,8 @@
 
 import { CommandError, requireParams, requireSelfOrAdmin } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { buildCid } from '../../../../shared/Utils.js';
-import { ENTITY } from '../../../../shared/cid.js';
+import { buildCid, cidName } from '../../../../shared/Utils.js';
+import { ENTITY, parseId } from '../../../../shared/cid.js';
 
 // ============================================================================
 // NOTIFICATION HANDLERS
@@ -57,6 +57,48 @@ export function notificationHandlers(app) {
             await app.Notification._loadSounds();
             const sounds = [...app.Notification.SOUNDS.values()];
             return { sounds };
+        },
+
+        // Everything an alert could name as the thing that sounds it: every
+        // service that can be told to Play, plus every group that can.
+        //
+        // ★ "CAN IT SOUND" IS ANSWERED HERE AND ONLY HERE. The rule is the one
+        // every other lister already applies — the cluster declares a Play whose
+        // `required_feature` its FeatureMap satisfies — so a SpeakerHub qualifies
+        // by declaring ANN and a valve does not, with no type id written down
+        // anywhere. Deriving it on the client would mean a second copy of that
+        // gate, and the copy that drifts is the one that offers somebody a
+        // garage door to play a siren through.
+        [COMMANDS.NOTIFICATION_ANNUNCIATOR_LIST]: async (_params, _user) => {
+            const canSound = (cluster_cid) => {
+                const cluster = app.DeviceService.getAllClusters()[cluster_cid];
+                if (!cluster) return false;
+                const { protocol } = parseId(cluster_cid);
+                const features = cluster.active_features ?? [];
+                return Object.values(
+                    app.Dictionaries?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster.cluster_id] ?? {}
+                ).some(cmd => cmd.name === 'Play'
+                           && (cmd.required_feature == null || features.includes(cmd.required_feature)));
+            };
+
+            const services = [];
+            for (const cluster_cid of Object.keys(app.DeviceService.getAllClusters())) {
+                if (!canSound(cluster_cid)) continue;
+                services.push({ cid: cluster_cid, label: await cidName(app, cluster_cid), kind: 'service' });
+            }
+
+            // A group qualifies when EVERY member can sound. A partial one would
+            // half-work and read as broken from the room: the alert would fire,
+            // some speakers would answer and the silent ones would look like a
+            // fault rather than a choice.
+            const groups = [];
+            for (const group of Object.values(app.Group?.getAllGroups?.() ?? {})) {
+                const members = group.members ?? [];
+                if (!members.length || !members.every(canSound)) continue;
+                groups.push({ cid: group.cluster_group_cid, label: group.name, kind: 'group' });
+            }
+
+            return { targets: [...groups, ...services] };
         },
 
         [COMMANDS.NOTIFICATION_FIRE]: async (params, user) => {
@@ -164,8 +206,9 @@ export function notificationHandlers(app) {
                     await db.run(
                         `INSERT INTO alert_action
                             (action_id, alert_id, action_type, user_id, target_users, target_role,
-                             subject_template, sound_type, sound_id, volume, audio_device_id, enabled)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+                             subject_template, sound_type, sound_id, volume, audio_device_id,
+                             target_cid, enabled)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
                         [
                             action_id,
                             alert_id,
@@ -178,6 +221,7 @@ export function notificationHandlers(app) {
                             action.sound_id        ?? null,
                             action.volume          ?? null,
                             action.audio_device_id ?? null,
+                            action.target_cid      ?? null,
                         ]
                     );
                 }
@@ -289,6 +333,7 @@ export function notificationHandlers(app) {
                         sound_id         = ?,
                         subject_template = ?,
                         volume           = ?,
+                        target_cid       = ?,
                         enabled          = COALESCE(?, enabled)
                      WHERE action_id = ?`,
                     [
@@ -301,6 +346,7 @@ export function notificationHandlers(app) {
                         params.sound_id         ?? null,
                         params.subject_template ?? null,
                         params.volume           ?? null,
+                        params.target_cid       ?? null,
                         params.enabled === undefined ? null : (params.enabled === 0 ? 0 : 1),
                         action_id,
                     ]
@@ -309,8 +355,9 @@ export function notificationHandlers(app) {
                 await app.Database.run(
                     `INSERT INTO alert_action
                         (action_id, alert_id, action_type, target_users, target_role,
-                         user_id, audio_device_id, sound_type, sound_id, subject_template, volume, enabled)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                         user_id, audio_device_id, sound_type, sound_id, subject_template, volume,
+                         target_cid, enabled)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                     [
                         action_id,
                         params.alert_id,
@@ -323,6 +370,7 @@ export function notificationHandlers(app) {
                         params.sound_id         ?? null,
                         params.subject_template ?? null,
                         params.volume           ?? null,
+                        params.target_cid       ?? null,
                         params.enabled === 0 ? 0 : 1,
                     ]
                 );

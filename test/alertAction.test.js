@@ -21,9 +21,16 @@ test('a non-audio action is saved without a sound, however the draft was seeded'
     // The seed is `sound_type: 'file'` for every new action regardless of type
     // — which is how fifteen app_notification rows came to name chime.wav.
     for (const action_type of ['app_notification', 'email', 'sms']) {
-        const Saved_ = stripUnusableFields({ action_type, sound_type: 'file', sound_id: 'chime.wav' });
+        const Saved_ = stripUnusableFields({
+            action_type, sound_type: 'file', sound_id: 'chime.wav',
+            target_cid: 'Group.019fa704-d502-7439-8c8b-fe09505cd282',
+        });
         assert.equal(Saved_.sound_type, null, `${action_type} kept a sound kind`);
         assert.equal(Saved_.sound_id,   null, `${action_type} kept a sound`);
+        // The speaker an alert names is audio's field too (migration 2023). An
+        // email that names one is the same decoy a sound on an email was: dead
+        // on the row, and kept current by every migration that touches speakers.
+        assert.equal(Saved_.target_cid, null, `${action_type} kept an annunciator`);
     }
 });
 
@@ -31,7 +38,7 @@ test('switching an audio action to another type leaves no sound behind', () => {
     // The case the hidden controls hide: the fields were filled in legitimately
     // and then the action stopped being the kind that could use them.
     const Saved_ = stripUnusableFields({ action_type: 'email', sound_type: 'file', sound_id: 'alarm.wav', subject_template: 'Leak' });
-    assert.deepEqual(Saved_, { action_type: 'email', sound_type: null, sound_id: null, subject_template: 'Leak' });
+    assert.deepEqual(Saved_, { action_type: 'email', sound_type: null, sound_id: null, target_cid: null, subject_template: 'Leak' });
 });
 
 test('an audio action keeps every field, untouched', () => {

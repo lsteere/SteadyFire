@@ -516,6 +516,8 @@
   "alertedit.sound_type": "Sound Type",
   "alertedit.sound_tts": "TTS",
   "alertedit.sound_file": "Sound File",
+  "alertedit.annunciator": "Sound It On",
+  "alertedit.annunciator_default": "Default Speaker",
   "alertedit.audio_device": "Audio Device",
   "alertedit.all_devices_cap": "All Devices",
   "alertedit.select_sound": "Select sound…",

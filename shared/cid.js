@@ -70,6 +70,26 @@ export function isEntityPrefix(prefix) {
 }
 
 /**
+ * True when `cid` names a GROUP rather than a single service.
+ *
+ * "A target may be one service or a group of them" is a rule three different
+ * senders hold — a routine action, an alert action, and the editors that offer
+ * the choice — and every one of them used to spell it as a literal
+ * `startsWith('Group.')`. That is the same shape as the ":<attribute_id>" seam
+ * below: a format inlined at call sites until the copies disagree. ENTITY.GROUP
+ * is the one place the prefix is written, so this is the one place it is tested.
+ *
+ * ⚠ TAKES A BARE CID. A group cid can carry an ":<attribute_id>" suffix
+ * (see below), so call `baseCid` first if the value might be a watch source's.
+ *
+ * @param {string} cid
+ * @returns {boolean}
+ */
+export function isGroupCid(cid) {
+    return typeof cid === 'string' && cid.startsWith(`${ENTITY.GROUP}.`);
+}
+
+/**
  * True when `cid` is protocol-rooted ("Matter.<fabric>.<node>…") rather than an
  * entity cid ("Wtch.019f…").
  *

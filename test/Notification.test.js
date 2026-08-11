@@ -69,3 +69,73 @@ test('a sound that was NAMED and is missing throws — it does not become the de
 test('a named sound resolves to itself', () => {
     assert.equal(resolver()._lookupSound('alarm.wav').sound_id, 'alarm.wav');
 });
+
+// ── Which speaker an alert reaches (migration 2023) ─────────────────────────
+// ★ EVERY FAILURE HERE HAS TO FALL TOWARDS AUDIBLE. Phase 6 is the one that can
+// make a house go quiet without saying so: it stopped alerts from opening the
+// sound card directly and routed them through a service instead, so anything
+// that makes the service unreachable now stands between an alarm and the room.
+// An alert that names a speaker gets it; an alert whose named speaker is gone
+// must still sound on the one it would have used anyway.
+
+// An annunciator resolver over a known index. `Named_` is what a human picked;
+// `output_id` is what the derivation would have found on its own.
+function speakers({ Named_ = null, indexed = ['Local.host.server.7232.6'], group = null } = {}) {
+    const N = Object.create(Notification.prototype);
+    N.App = {
+        config: { default_audio_device: 'speaker' },
+        Local:  { annunciatorClusterCid: () => 'Local.host.server.7232.6' },
+        Group:  { getGroup: (cid) => (group && group.cluster_group_cid === cid ? group : null) },
+        DeviceService: { CLUSTERS: Object.fromEntries(indexed.map(cid => [cid, {}])) },
+    };
+    return N._annunciatorsFor({ target_cid: Named_, audio_device_id: null });
+}
+
+test('an alert with no named speaker still sounds where it always did', () => {
+    // NULL is every row until somebody picks something, so the derivation is
+    // what answers for the whole existing database. It must be untouched.
+    assert.deepEqual(speakers(), ['Local.host.server.7232.6']);
+});
+
+test('the speaker an alert names wins over the one it would have derived', () => {
+    // The point of the column: a SpeakerHub is not an entry in audio_devices, so
+    // no derivation could ever have reached it.
+    const hub = 'YoLink.fab.d88b4c160400a443.1.6';
+    assert.deepEqual(
+        speakers({ Named_: hub, indexed: ['Local.host.server.7232.6', hub] }),
+        [hub],
+    );
+});
+
+test('a named speaker that is GONE falls back — it never silences the alert', () => {
+    // ⚠ THE ONE THAT MATTERS. Deleted, never synced, or dark before it was ever
+    // indexed: the alert still has to come out of something. Returning nothing
+    // here would hand the caller an empty list, and an empty list means the
+    // direct path is skipped too — silence, with a row that looks configured.
+    assert.deepEqual(
+        speakers({ Named_: 'YoLink.fab.deadbeef.1.6' }),
+        ['Local.host.server.7232.6'],
+    );
+});
+
+test('a named GROUP sounds every member that can be reached', () => {
+    const a = 'Local.host.server.7232.6';
+    const b = 'YoLink.fab.d88b4c160400a443.1.6';
+    const group = { cluster_group_cid: 'Group.019fa704', members: [a, b] };
+    assert.deepEqual(speakers({ Named_: group.cluster_group_cid, indexed: [a, b], group }), [a, b]);
+
+    // A group whose hub is dark still sounds the speaker that is not. Dropping
+    // the whole group because one member is unreachable would be the tidier
+    // read and the one that leaves a house quiet.
+    assert.deepEqual(speakers({ Named_: group.cluster_group_cid, indexed: [a], group }), [a]);
+});
+
+test('an emptied group falls back rather than sounding nothing', () => {
+    // A group with no reachable member is indistinguishable, from the room, from
+    // a deleted one — so it takes the same path.
+    const group = { cluster_group_cid: 'Group.019fa704', members: [] };
+    assert.deepEqual(
+        speakers({ Named_: group.cluster_group_cid, group }),
+        ['Local.host.server.7232.6'],
+    );
+});

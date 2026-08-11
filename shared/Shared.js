@@ -229,6 +229,7 @@ export const COMMANDS = {
     NOTIFICATION_PREF_LIST:    'notification.pref.list',
     NOTIFICATION_PREF_SET:     'notification.pref.set',
     NOTIFICATION_SOUND_LIST:   'notification.sound.list',
+    NOTIFICATION_ANNUNCIATOR_LIST: 'notification.annunciator.list',
 
     // Notification inbox (home-page ack card)
     NOTIFICATION_INBOX_LIST:   'notification.inbox.list',

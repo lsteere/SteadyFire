@@ -33,7 +33,7 @@ import nodemailer            from 'nodemailer';
 import { AudioPlayer }       from './AudioPlayer.js';
 import { isSoundFile, soundLabel, soundLoops } from '../../../shared/Audio.js';
 import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
-import { ENTITY } from '../../../shared/cid.js';
+import { ENTITY, isGroupCid } from '../../../shared/cid.js';
 import { EVENTS, ORIGIN }    from '../../../shared/Shared.js';
 import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY } from '../../../shared/Severity.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
@@ -721,18 +721,63 @@ export class Notification {
      * quiet without saying so, and a fallback that sounds is always better than
      * a delegation that is tidier.
      */
-    _annunciatorFor(action) {
-        if (action.alsa_override) return null;
+    _annunciatorsFor(action) {
+        // ★ A NAMED TARGET WINS, AND ONLY A HUMAN CAN NAME ONE. `target_cid` is
+        // NULL on every row until somebody picks something (migration 2023), so
+        // the derivation below still answers for every alert that has not been
+        // told otherwise — which is all of them until the day it isn't.
+        //
+        // This is also the only way to reach an annunciator that is not a Pi
+        // output: a SpeakerHub has no entry in `config.audio_devices`, so no
+        // value of `audio_device_id` could ever resolve to it.
+        if (action.target_cid) {
+            const Named_ = this._resolveTarget(action.target_cid);
+            if (Named_.length) return Named_;
+            // ⚠ FALL THROUGH, DO NOT GIVE UP. A target that no longer resolves
+            // — deleted, offline before it was ever indexed, a group emptied of
+            // members — must not silence the alert. The derived output is a
+            // working speaker; the named one is a preference. This phase is the
+            // one that can make a house go quiet without saying so.
+            log(this.App, 'WARN', 'Notification',
+                `Alert audio target ${action.target_cid} did not resolve — using the default output`);
+        }
+
+        if (action.alsa_override) return [];
 
         const output_id = action.audio_device_id ?? this.App.config?.default_audio_device ?? null;
-        if (!output_id) return null;
+        if (!output_id) return [];
 
         // The ADAPTER owns the mapping from a configured output to its service.
         // Building the cid here would put a protocol's cid shape into the
         // notification layer, and the next adapter that grew an annunciator
         // would need a second copy of it.
         const cluster_cid = this.App.Local?.annunciatorClusterCid(output_id) ?? null;
-        return cluster_cid && this.App.DeviceService?.CLUSTERS?.[cluster_cid] ? cluster_cid : null;
+        return this._isSoundable(cluster_cid) ? [cluster_cid] : [];
+    }
+
+    /**
+     * The service cids a chosen target names: one for a service, every member
+     * for a group, none for anything that cannot be reached right now.
+     *
+     * A group is expanded HERE rather than sent to as a unit because an alert
+     * has no group semantics of its own — the members are just the speakers it
+     * meant. `isGroupCid` is what tells the two cid shapes apart, from the one
+     * place the prefix is written (shared/cid.js).
+     */
+    _resolveTarget(target_cid) {
+        if (isGroupCid(target_cid)) {
+            const group = this.App.Group?.getGroup(target_cid);
+            // Members that are not indexed are dropped rather than attempted:
+            // a mixed group whose Pi speaker is present and whose hub is dark
+            // should still sound the speaker.
+            return (group?.members ?? []).filter(cid => this._isSoundable(cid));
+        }
+        return this._isSoundable(target_cid) ? [target_cid] : [];
+    }
+
+    /** True when this cid names a cluster the device index can actually command. */
+    _isSoundable(cluster_cid) {
+        return !!(cluster_cid && this.App.DeviceService?.CLUSTERS?.[cluster_cid]);
     }
 
     /**
@@ -759,7 +804,7 @@ export class Notification {
      * it already knows — the `priority` / `is_emergency` / LEVEL cleanup in §6 of
      * the design record — not a guess made here.
      */
-    async _sendViaAnnunciator(cluster_cid, action, alert, context) {
+    async _sendViaAnnunciator(Cluster_Cids, action, alert, context) {
         let message = null;
         try {
             const Params_ = {};
@@ -784,10 +829,31 @@ export class Notification {
             }
             if (action.volume != null) Params_.Volume = action.volume;
 
-            await this.App.DeviceService.processClusterCommand(
-                cluster_cid, 'Play', Params_, 'alert',
-                { origin: ORIGIN.ALERT, event_id: context?.event_id ?? null },
-            );
+            // ★ EVERY TARGET IS SOUNDED, AND ONE THAT FAILS DOES NOT SILENCE THE
+            // REST. A group of annunciators is sent to in parallel so the house
+            // sounds together rather than in sequence around the rooms — the
+            // same rule Routine._executeCommandOnGroup applies to a routine's
+            // fan-out. The single-target case is this loop with one member.
+            const Results_ = await Promise.allSettled(Cluster_Cids.map(cluster_cid =>
+                this.App.DeviceService.processClusterCommand(
+                    cluster_cid, 'Play', Params_, 'alert',
+                    { origin: ORIGIN.ALERT, event_id: context?.event_id ?? null },
+                )));
+
+            for (const [i, Result_] of Results_.entries()) {
+                if (Result_.status === 'rejected') {
+                    log(this.App, 'ERROR', 'Notification',
+                        `Audio for alert "${alert.name}" failed on ${Cluster_Cids[i]}: ${Result_.reason?.message}`);
+                }
+            }
+            // ⚠ THE ALERT FAILED ONLY IF NOTHING SOUNDED. A partial delivery is
+            // a delivery: somebody heard it. Recording a group as 'failed'
+            // because one speaker of four was unreachable would put a real
+            // failure and a working alarm in the same bucket, and the log is
+            // what a person checks when they are asking whether they were told.
+            if (!Results_.some(R_ => R_.status === 'fulfilled')) {
+                throw new Error(Results_[0]?.reason?.message ?? 'no annunciator accepted the sound');
+            }
             // Success is the command being accepted, exactly as it is for every
             // other command — Play deliberately does not await the sound, so a
             // ten-minute siren cannot hold an alert open for ten minutes. A
@@ -801,14 +867,14 @@ export class Notification {
             await this._logOutcome(alert, 'audio', 'sent', { message: message || '' });
         } catch (error) {
             log(this.App, 'ERROR', 'Notification',
-                `Audio for alert "${alert.name}" failed on ${cluster_cid}: ${error.message}`);
+                `Audio for alert "${alert.name}" failed on ${Cluster_Cids.join(', ')}: ${error.message}`);
             await this._logOutcome(alert, 'audio', 'failed', { error_msg: error.message });
         }
     }
 
     async _sendAudio(action, alert, context) {
-        const cluster_cid = this._annunciatorFor(action);
-        if (cluster_cid) return this._sendViaAnnunciator(cluster_cid, action, alert, context);
+        const Cluster_Cids = this._annunciatorsFor(action);
+        if (Cluster_Cids.length) return this._sendViaAnnunciator(Cluster_Cids, action, alert, context);
 
         const audio_payload = {
             sound_type:    action.sound_type,
