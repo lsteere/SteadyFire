@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
+//
+// ⚠ THE CODE IN THIS FILE IS AGPL; THE ARTWORK IN IT IS NOT ALL OURS. The SPDX
+// line above covers the components, maps and resolution logic. The inline SVG
+// path data is vendored third-party glyph artwork under its own separate
+// license — see the ICON ARTWORK CREDIT block below and the full notices in
+// ../../../THIRD_PARTY_LICENSES.md. Do not read the header as a claim over the
+// path data, and do not relicense the path data by editing this header.
 
 // ============================================================================
 // Icons.jsx
 // ============================================================================
-// Single source of truth for all icons in the app. The app owns its icon
-// artwork — no third-party icon package is imported.
+// Single source of truth for all icons in the app. No third-party icon package
+// is imported — the artwork is vendored file-by-file, which is a statement
+// about our dependency graph and NOT about who owns the glyphs (see above).
 //
 // Four categories:
 //   1. Action/UI icons  — local inline-SVG components (currentColor, sizable)
@@ -20,11 +28,25 @@
 // glyphs too (line-art, currentColor); only the data-driven sets (mode,
 // endpoint/service) stay file-based via <img>, since those are multicolor art.
 //
-// ICON ARTWORK CREDIT: the glyphs are from several icon sets (Lucide/Feather,
-// Bootstrap, Microsoft, Iconscout). Full per-source license text and required
-// notices are in ../../../THIRD_PARTY_LICENSES.md — keep it in sync when adding or
-// removing vendored artwork. The protocol lettermarks (Matter/Thread/YoLink) are
-// our own placeholders, not vendored — see their .svg headers.
+// ICON ARTWORK CREDIT: every vendored glyph comes from ONE set — Lucide (parts
+// of which derive from Feather). It was not always so: this comment used to name
+// Bootstrap, Microsoft and Iconscout as well, and stayed that way after those
+// glyphs had been deliberately removed — so the file was crediting sources no
+// longer present while THIRD_PARTY_LICENSES.md credited only Lucide. Two files
+// disagreeing about provenance is the failure worth avoiding here, since the
+// notices file is the one with legal effect. Verified 2026-08-10: all 164 files
+// under images/icons/ are 24×24, fill="none", stroke="currentColor",
+// stroke-width="2" — Lucide's geometry, no other set's.
+//
+// ⚠ SINGLE-SOURCE IS A PROPERTY TO PRESERVE, not just a fact. Adding a glyph
+// from anywhere but Lucide means adding a section to
+// ../../../THIRD_PARTY_LICENSES.md in the same commit — the notices file is
+// what the license obliges us to keep true, and this comment is not a
+// substitute for it.
+//
+// The protocol lettermarks (Matter/Thread/YoLink) are our own placeholders, not
+// vendored — see their .svg headers, and the first-party section of the notices
+// file for why they must not be swapped for the official logos.
 
 // The app's icon sizes — THE single source of truth for every icon size in
 // the app. Every icon renders at one of these, whether it's an inline <svg>

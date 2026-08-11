@@ -1,15 +1,63 @@
 # Third-Party Licenses & Notices
 
-This project bundles code, artwork, and data from the third parties listed
-below. Their license terms are reproduced in full (or, for the Apache-2.0
+**Everything in this repository is © 2026 Larry Steere and licensed under the
+GNU Affero General Public License v3.0 or later (see [`LICENSE`](LICENSE)),
+except the third-party code, artwork, and data listed below.** This file is the
+list of exceptions; there is no corresponding inventory of first-party files,
+because the rule is the default and the exceptions are the list. Source files
+additionally carry the license per-file as an `SPDX-License-Identifier` header.
+
+Third-party license terms are reproduced in full (or, for the Apache-2.0
 license, provided in [`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt)) as
 required.
 
 Icon artwork lives in [`client/src/utils/Icons.jsx`](client/src/utils/Icons.jsx)
 (inline path data) and as `.svg` files under
 [`client/images/icons/`](client/images/icons/) (`system/` for app UI glyphs,
-`user/` for user-selectable mode icons). The source of each icon set is
-credited below.
+`user/` for user-selectable mode icons). Every one of those glyphs comes from a
+single source — Lucide — credited below, with the sole exception of the three
+protocol lettermarks noted in the next section. ⚠ Those glyphs are the *only*
+artwork here that is third-party: the service artwork and the sounds are
+original work, and the next section says so precisely because artwork and audio
+are what a reader otherwise assumes was licensed from somewhere.
+
+---
+
+## First-Party Artwork & Audio
+
+The following are **original works created for this project**, © 2026 Larry
+Steere, licensed under the AGPL-3.0-or-later like the rest of the repository.
+They are called out by name only because artwork and audio are the categories a
+downstream reader is most likely to assume were licensed from a third party.
+
+**Service artwork** — [`client/images/service_images/`](client/images/service_images/)
+(`*-hot.svg` / `*-cold.svg`, one pair per service type). Original drawings,
+authored in Inkscape for this project. These are **not** derived from Lucide or
+any other icon set, and share neither their geometry nor their conventions: the
+third-party glyphs under `client/images/icons/` are uniform 24×24 line art on
+`currentColor`, while these are multicolor artwork on per-drawing canvases.
+
+**Protocol lettermarks** — `matter-logo.svg`, `thread-logo.svg` and
+`yolink-logo.svg` in [`client/images/icons/system/`](client/images/icons/system/).
+Original generic "M" / "T" / "Y" line-art placeholders drawn in the house style.
+They sit in the icon directory but are **not** Lucide glyphs, and they are
+deliberately **not** the official Matter, Thread or YoLink logos — those are
+trademarks this project has no licence to use. Replacing one of these files with
+an official mark would ship a trademark we have no right to ship; see the
+comment at the top of each file before touching it.
+
+**Sounds** — the `.wav` files in [`server/sounds/`](server/sounds/). Original
+synthesized audio, generated programmatically by additive synthesis; they
+contain no third-party recording or sample. They are the output of
+[`server/sounds/synth.mjs`](server/sounds/synth.mjs), a first-party build tool
+in this repository that regenerates them from oscillators
+(`node server/sounds/synth.mjs`) — which is what makes that claim checkable
+rather than merely asserted. See [`server/sounds/README.md`](server/sounds/README.md)
+for what each sound is and how it was built.
+
+TTS voice models are **not** first-party and are not distributed with this
+project — they are downloaded at the operator's direction, and each voice
+carries its own license. See `piper_model` in `config.json`.
 
 ---
 
@@ -66,11 +114,15 @@ http://www.apache.org/licenses/LICENSE-2.0
 
 ## Lucide
 
-All of the icon artwork in this project — both the inline path data in
-[`client/src/utils/Icons.jsx`](client/src/utils/Icons.jsx) and the `.svg`
-files under [`client/images/icons/`](client/images/icons/) — is derived from
-the [Lucide](https://lucide.dev) icon set. The original work remains under the
+Icon glyphs in this project — the inline path data in
+[`client/src/utils/Icons.jsx`](client/src/utils/Icons.jsx) and the `.svg` files
+under [`client/images/icons/`](client/images/icons/) — are derived from the
+[Lucide](https://lucide.dev) icon set. The original work remains under the
 license below.
+
+⚠ This section covers `Icons.jsx` and `client/images/icons/` **only**. It does
+not extend to [`client/images/service_images/`](client/images/service_images/),
+which is original first-party artwork — see "First-Party Artwork & Audio" above.
 
 The following is Lucide's `LICENSE` file, reproduced verbatim. The icon list
 it contains is Lucide's own record of which of *their* icons derive from the
