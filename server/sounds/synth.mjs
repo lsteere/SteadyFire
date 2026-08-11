@@ -3,30 +3,46 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// synth.mjs — regenerate alarm.wav
+// synth.mjs — regenerate the synthesized sounds in this directory
 // ============================================================================
-// Run: node server/sounds/synth.mjs [outfile]
+// Run: node server/sounds/synth.mjs [name]     (no name regenerates all of them)
 //
-// The alarm is a KLAXON: a pitch that whoops up and back down, a gap, and again
-// — the shape every alert siren in television and film has used since the war
-// films, and the one a person recognizes as "something is wrong" before they
-// have decided anything. This is an ORIGINAL synthesis of that shape, built
-// from oscillators here in this file. No recording, sample or third-party asset
-// is involved, which is what keeps server/sounds/README.md's provenance claim
-// true and the whole file under the project's own licence.
+// Two sounds are built here out of one set of oscillators:
 //
-// ★ IT IS ONE CALL, NOT A SIREN. A single sweep and then it is over — the
-// alarm sounds again because something ASKED for it again (Repeat), never
-// because the file ran on by itself. That is why `is_loopable` is 0 for it in
-// sound_library: looping is a property of the sound, and this sound does not.
+//   alarm.wav       a KLAXON — a pitch that whoops up, a gap, and that is the
+//                   whole file. The shape every alert siren in television and
+//                   film has used since the war films, and the one a person
+//                   recognizes as "something is wrong" before they have decided
+//                   anything. IT IS ONE CALL, NOT A SIREN: it sounds again
+//                   because something ASKED for it again (Repeat), never
+//                   because the file ran on by itself.
 //
-// ⚠ IT STILL HAS TO BEGIN AND END IN SILENCE. Not for looping — for REPEATS.
-// AudioPlayer writes this same pcm into one open aplay stream once per play
-// (its "one aplay process for the whole plan" note), so a Repeat of 3 joins the
-// clip to itself three times. Any level left at either edge is a click at every
+//   siren_loop.wav  a SIREN — a shrill electronic wail that rises and falls
+//                   without stopping, in the manner of the sounder built into a
+//                   YoLink alarm. It has no beginning and no end; it runs until
+//                   something stops it, which is exactly what its `_loop`
+//                   marker promises to the rest of the system.
+//
+// Both are ORIGINAL syntheses, built from oscillators here in this file. No
+// recording, sample or third-party asset is involved, which is what keeps
+// server/sounds/README.md's provenance claim true and both files under the
+// project's own licence.
+//
+// ⚠ THE TWO EDGE RULES ARE DIFFERENT, AND EACH IS LOAD-BEARING.
+//
+// A one-shot MUST BEGIN AND END IN SILENCE — not for looping, for REPEATS.
+// AudioPlayer writes the same pcm into one open aplay stream once per play (its
+// "one aplay process for the whole plan" note), so a Repeat of 3 joins the clip
+// to itself three times. Any level left at either edge is a click at every
 // join, and a tail still ringing at the end would pile onto the next call's
-// attack. The rest at the end is what gives repeats their cadence: back-to-back
-// sweeps with no space between them stop sounding like separate calls.
+// attack. The rest at the end is what gives repeats their cadence.
+//
+// A loop must do the OPPOSITE: never reach silence, and never fade. It is
+// joined to itself the same way, so what it needs is that the join be
+// INAUDIBLE — the waveform has to continue across it. That is a phase
+// condition, not a level one, and it is enforced in `alignLoop()` below.
+// Fading a loop's edges would put a dip in the sound once per pass, which is
+// the artifact everyone recognizes as a badly cut loop.
 // ============================================================================
 
 import fs   from 'node:fs';
@@ -52,6 +68,35 @@ const WHOOP_S  = 0.85;     // the sounding part; the remainder is the rest
 const F_LO     = 283;
 const F_HI     = 735;
 
+// ── The siren ───────────────────────────────────────────────────────────────
+// A wail that rises and falls and rises again, forever. It sits an octave and a
+// half above the klaxon and stays there: a klaxon sweeps up from a growl, but a
+// siren of this kind lives entirely in the band the ear is most sensitive to
+// (roughly 1–4 kHz), which is the whole reason a small plastic sounder can be
+// so hard to be in a room with. There is nothing down low to give it weight —
+// that is not a deficiency, it is the sound.
+const WAIL_LO  = 950;
+const WAIL_HI  = 2150;
+
+// One rise-and-fall, and how many of them are in the file. The sweep is FAST —
+// a leisurely wail reads as a passing vehicle, an urgent one reads as an alarm
+// in the room with you, and this one is nearly three passes a second. More than
+// one cycle per file is not a musical choice: it just means fewer joins per
+// minute of sounding, so any imperfection left in the seam is heard less often.
+//
+// ⚠ THE COUNT IS SET AGAINST THE PERIOD, not chosen for itself — together they
+// keep the file about a second long. Shortening the wail without raising the
+// count just yields a shorter file that loops more often, which is a different
+// change from the one anyone means when they say the siren should be faster.
+const WAIL_S       = 0.3667;
+const WAIL_CYCLES  = 3;
+
+// How much of the cycle is spent climbing. Rising faster than it falls is what
+// makes each pass read as an urgent lunge upward rather than a symmetric
+// warble; a symmetric wail is a siren, this is a siren that is agitated.
+const WAIL_RISE = 0.42;
+
+// ── Shared voicing ──────────────────────────────────────────────────────────
 // Three voices a few cents apart. The beating between them is the entire
 // difference between a synthesizer tone and something with a metal throat.
 const DETUNE_CENTS = [0, +8, -8];
@@ -60,15 +105,16 @@ const VOICE_PHASE  = [0, 0.31, 0.67];   // radians·π — never start them alig
 
 // A short slap per channel, at different delays, for the width and hard
 // surfaces of a corridor. Long enough to hear, short enough that its tail is
-// spent inside the rest — a tail still ringing at the end would land on top of
-// the next call's attack every time the alarm repeats.
+// spent inside the klaxon's rest — a tail still ringing at the end would land
+// on top of the next call's attack every time the alarm repeats.
 const SLAP_MS   = [71, 83];
 const SLAP_FEED = 0.26;
 const SLAP_MIX  = 0.34;
 
-// The last few milliseconds are forced to zero. The slap's tail is small by the
-// end but not exactly nothing, and "small" is still a step when the clip is
-// joined to itself — a click at every repeat.
+// The last few milliseconds of a ONE-SHOT are forced to zero. The slap's tail
+// is small by the end but not exactly nothing, and "small" is still a step when
+// the clip is joined to itself — a click at every repeat. A loop is never
+// faded; see the header.
 const FADE_MS = 15;
 
 // ⚠ A KLAXON IS NOT A FLUTE, AND LOUDNESS IS THE POINT. Sum a harmonic stack
@@ -79,6 +125,11 @@ const FADE_MS = 15;
 // squared-off rasp of something being blown hard, which is the character
 // anyway. Soft, not hard: a clipper would buzz and would alias on the way up.
 const DRIVE = 2.8;
+
+// The siren is driven harder still. A klaxon is something being blown; this is
+// a small sounder being pushed past what it can comfortably reproduce, and that
+// edge of breakup is most of what makes the real thing unpleasant.
+const SIREN_DRIVE = 4.2;
 
 const PEAK = 0.89;   // leave headroom; the player applies its own gain after
 
@@ -91,6 +142,24 @@ const PEAK = 0.89;   // leave headroom; the player applies its own gain after
  */
 function sweep(u) {
     return F_LO * Math.pow(F_HI / F_LO, u);
+}
+
+/**
+ * The wail's pitch at `u` (0→1 through ONE rise-and-fall).
+ *
+ * ⚠ IT HAS TO ARRIVE BACK WHERE IT STARTED. The value at u=1 is the value at
+ * u=0, so the pitch is continuous where the loop is joined to itself; a wail
+ * cut off part-way up would jump back down once per pass and be heard as a
+ * tick, however well the phase behaved. The corner at the top is not the same
+ * problem: a sudden turn in pitch is what a wail IS.
+ *
+ * Exponential for the same reason as `sweep()` — even in semitones, not hertz.
+ */
+function wail(u) {
+    const climb = u < WAIL_RISE
+        ? u / WAIL_RISE
+        : (1 - u) / (1 - WAIL_RISE);
+    return WAIL_LO * Math.pow(WAIL_HI / WAIL_LO, climb);
 }
 
 /**
@@ -151,7 +220,41 @@ function horn(phase, f) {
     return norm > 0 ? sum / norm : 0;
 }
 
-function render() {
+/** Soft saturation, normalized so a full-scale input stays full-scale. */
+function saturate(x, drive) {
+    return Math.tanh(drive * x) / Math.tanh(drive);
+}
+
+/**
+ * Nudge a voice's frequency so that ONE PASS OF THE FILE IS A WHOLE NUMBER OF
+ * WAVELENGTHS, and return the per-sample phase increments that do it.
+ *
+ * ⚠ THIS IS WHAT MAKES THE LOOP SEAMLESS, and nothing else does. Joining a clip
+ * to itself joins the waveform at whatever phase it happened to stop at; unless
+ * that is the phase it started at, there is a step in the waveform at every
+ * pass, and a step is a click. Trimming to a zero crossing is the usual folk
+ * remedy and it is not enough here — three detuned voices, each with a harmonic
+ * stack, do not share a zero crossing.
+ *
+ * So instead of cutting the sound to fit the loop, the sound is stretched to
+ * fit: scale every increment by the same factor `k` chosen so the accumulated
+ * phase lands on an exact multiple of 2π. Because a pass holds several hundred
+ * wavelengths, `k` is within a small fraction of a percent of 1 — far under a
+ * cent, so the detuning between voices survives intact and no one can hear the
+ * correction. Every harmonic follows for free: an integer multiple of a whole
+ * number of turns is still a whole number of turns.
+ */
+function alignLoop(Inc_) {
+    let total = 0;
+    for (const inc of Inc_) total += inc;
+    const turns = Math.max(1, Math.round(total / (2 * Math.PI)));
+    const k     = (turns * 2 * Math.PI) / total;
+    for (let i = 0; i < Inc_.length; i++) Inc_[i] *= k;
+    return k;
+}
+
+/** The klaxon: one rising whoop, enveloped to silence, then a rest. */
+function renderKlaxon() {
     const total  = Math.round(TOTAL_S * RATE);
     const whoopN = Math.round(WHOOP_S * RATE);
     const dry    = new Float64Array(total);
@@ -174,23 +277,102 @@ function render() {
         // signal would flatten the attack and the release along with it, and it
         // is the release that has to reach true silence.
         const mixed = s / VOICE_GAIN.reduce((a, b) => a + b, 0);
-        dry[i] = (Math.tanh(DRIVE * mixed) / Math.tanh(DRIVE)) * envelope(u);
+        dry[i] = saturate(mixed, DRIVE) * envelope(u);
+    }
+    return dry;
+}
+
+/**
+ * The siren: a wail that never lands, at a level that never dips.
+ *
+ * There is no envelope here at all — no attack, no release, no tremolo. A loop
+ * has no first pass and no last one, so anything shaped across the file would
+ * be heard as a pulse once per pass, at a rate that has nothing to do with the
+ * wail. The sound is at full level from the first sample and stays there, which
+ * is also why it is the louder of the two files by a wide margin: a one-shot
+ * spends much of its length arriving and leaving, and this spends none.
+ */
+function renderSiren() {
+    // ⚠ A WAIL IS A WHOLE NUMBER OF SAMPLES, AND THE FILE IS A WHOLE NUMBER OF
+    // WAILS. Taking the total straight from WAIL_S × WAIL_CYCLES × RATE instead
+    // leaves the last sample part-way through a wail whenever the period is not
+    // an exact count of samples — the pitch then steps at the join, which no
+    // amount of phase alignment can hide because it is the sweep itself that is
+    // discontinuous. The period divided evenly at 0.55s by luck and does not at
+    // most values, so deriving the length in this direction is what keeps the
+    // seam a property of the code rather than of the number someone last typed.
+    const cycleN = Math.round(WAIL_S * RATE);
+    const total  = cycleN * WAIL_CYCLES;
+    const dry    = new Float64Array(total);
+
+    const gain_sum = VOICE_GAIN.reduce((a, b) => a + b, 0);
+
+    for (let v = 0; v < DETUNE_CENTS.length; v++) {
+        const detune = Math.pow(2, DETUNE_CENTS[v] / 1200);
+
+        // The whole voice's increments are laid out first because the loop
+        // correction is a property of the pass as a whole — it cannot be known
+        // one sample at a time.
+        const Inc_ = new Float64Array(total);
+        for (let i = 0; i < total; i++) {
+            const u = (i % cycleN) / cycleN;
+            Inc_[i] = (2 * Math.PI * wail(u) * detune) / RATE;
+        }
+        alignLoop(Inc_);
+
+        let phase = VOICE_PHASE[v] * Math.PI;
+        for (let i = 0; i < total; i++) {
+            phase += Inc_[i];
+            // The frequency handed to `horn` is the corrected one, so its
+            // brightness tracking and its harmonic ceiling stay honest.
+            const f = (Inc_[i] * RATE) / (2 * Math.PI);
+            dry[i] += (VOICE_GAIN[v] / gain_sum) * horn(phase, f);
+        }
     }
 
-    // Per-channel slap. Feedback only reads samples already written, so the
-    // tail is inside the file — nothing wraps past the end.
+    for (let i = 0; i < total; i++) dry[i] = saturate(dry[i], SIREN_DRIVE);
+    return dry;
+}
+
+/**
+ * Turn the mono voice into the two channels that get written, by way of a slap
+ * per side, and normalize.
+ *
+ * @param wrap — whether the file is joined to ITSELF end-to-start.
+ *
+ * ⚠ THE SLAP IS WHY `wrap` EXISTS. An echo run once from silence starts with no
+ * echo, so a loop would arrive at its own start dry and then bloom, once per
+ * pass — the same tick the phase alignment was there to prevent, arriving by a
+ * different route. Running the delay repeatedly over a signal that is already
+ * periodic lets its state converge to what it would be if the sound had been
+ * going forever, which is the state a loop is claiming to be in. A one-shot
+ * wants the opposite and gets it: one pass from silence, then a fade that puts
+ * the tail to rest inside the file.
+ */
+function finish(dry, { wrap }) {
+    const total  = dry.length;
     const Chans_ = SLAP_MS.map(ms => {
-        const d   = Math.round((ms / 1000) * RATE);
-        const out = new Float64Array(total);
-        for (let i = 0; i < total; i++) {
-            const echo = i >= d ? out[i - d] * SLAP_FEED : 0;
-            out[i] = dry[i] + echo;
+        const d    = Math.round((ms / 1000) * RATE);
+        const out  = new Float64Array(total);
+        const Line_ = new Float64Array(d);   // carried across passes when wrapping
+        let w = 0;
+
+        const passes = wrap ? 3 : 1;
+        for (let p = 0; p < passes; p++) {
+            for (let i = 0; i < total; i++) {
+                const wet = dry[i] + Line_[w] * SLAP_FEED;
+                Line_[w]  = wet;
+                w         = (w + 1) % d;
+                out[i]    = wet;
+            }
         }
         for (let i = 0; i < total; i++) out[i] = dry[i] * (1 - SLAP_MIX) + out[i] * SLAP_MIX;
 
-        const fadeN = Math.round((FADE_MS / 1000) * RATE);
-        for (let i = 0; i < fadeN; i++) {
-            out[total - fadeN + i] *= 0.5 + 0.5 * Math.cos(Math.PI * (i / fadeN));
+        if (!wrap) {
+            const fadeN = Math.round((FADE_MS / 1000) * RATE);
+            for (let i = 0; i < fadeN; i++) {
+                out[total - fadeN + i] *= 0.5 + 0.5 * Math.cos(Math.PI * (i / fadeN));
+            }
         }
         return out;
     });
@@ -228,10 +410,35 @@ function wav(pcm) {
     return Buffer.concat([header, pcm]);
 }
 
-const out = process.argv[2] ?? path.join(import.meta.dirname, 'alarm.wav');
-const pcm = render();
-fs.writeFileSync(out, wav(pcm));
+// ⚠ THE `_loop` MARKER IN THE FILENAME IS THE WHOLE DECLARATION. shared/Audio.js
+// reads it and nothing else — there is no table and no id — so a sound built to
+// loop must be named to loop, and a name changed here changes the sound's
+// identity everywhere it is stored. See server/sounds/README.md.
+const Sounds_ = {
+    'alarm.wav': {
+        render:   () => finish(renderKlaxon(), { wrap: false }),
+        describe: () => `one ${WHOOP_S}s sweep ${F_LO}→${F_HI} Hz, then a rest`,
+    },
+    'siren_loop.wav': {
+        render:   () => finish(renderSiren(), { wrap: true }),
+        describe: () => `${WAIL_CYCLES} seamless wails, ${WAIL_S}s each, `
+            + `${WAIL_LO}⇅${WAIL_HI} Hz`,
+    },
+};
 
-const seconds = pcm.length / (RATE * CHANNELS * (BITS / 8));
-console.log(`${out} — ${seconds.toFixed(3)}s, ${RATE} Hz, ${CHANNELS} ch, ${BITS}-bit, `
-    + `one ${WHOOP_S}s sweep ${F_LO}→${F_HI} Hz`);
+const want = process.argv[2];
+if (want && !Sounds_[want]) {
+    console.error(`unknown sound "${want}" — one of: ${Object.keys(Sounds_).join(', ')}`);
+    process.exit(1);
+}
+
+for (const [name, Sound_] of Object.entries(Sounds_)) {
+    if (want && name !== want) continue;
+    const out = path.join(import.meta.dirname, name);
+    const pcm = Sound_.render();
+    fs.writeFileSync(out, wav(pcm));
+
+    const seconds = pcm.length / (RATE * CHANNELS * (BITS / 8));
+    console.log(`${out} — ${seconds.toFixed(3)}s, ${RATE} Hz, ${CHANNELS} ch, ${BITS}-bit, `
+        + Sound_.describe());
+}
