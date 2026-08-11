@@ -24,6 +24,7 @@ import { LabelProvider } from './context/LabelContext.jsx';
 import { SeverityProvider } from './context/SeverityContext.jsx';
 import { useT } from './context/I18nContext.jsx';
 import { getStoredEmail, clearEmail } from './utils/userIdentity.js';
+import { retryChunk } from './utils/chunkRecovery.js';
 import LoginPage          from './components/pageLogin.jsx';
 import SetPasswordPage    from './components/pageSetPassword.jsx';
 import DisclaimerPage     from './components/pageDisclaimer.jsx';
@@ -41,38 +42,45 @@ import { itemKind, itemId }      from './components/_routineLink.js';
 // _navViewport.jsx. LoginPage/SetPasswordPage stay eager (auth entry, rendered
 // before the shell). ModalCommission is lazy too, which pulls the jsqr QR
 // library into its chunk so it only loads when the commission modal opens.
-const DevicesPage          = lazy(() => import('./components/pageDevices.jsx'));
-const HomePage             = lazy(() => import('./components/pageHome.jsx'));
-const ModalCommission      = lazy(() => import('./components/_modalCommission.jsx'));
-const ServiceDetailPage    = lazy(() => import('./components/pageServiceDetail.jsx'));
-const ContainerDetailPage  = lazy(() => import('./components/pageContainerDetail.jsx'));
-const DevicePropertiesPage = lazy(() => import('./components/pageDeviceProperties.jsx'));
-const DeviceControlPage    = lazy(() => import('./components/pageDeviceControl.jsx'));
-const WatchManagerPage     = lazy(() => import('./components/pageWatches.jsx'));
-const LocationManagerPage  = lazy(() => import('./components/pageLocations.jsx'));
-const RoutineManagerPage   = lazy(() => import('./components/pageRoutines.jsx'));
-const RoutineEditPage      = lazy(() => import('./components/pageRoutineEdit.jsx'));
-const WatchEditPage        = lazy(() => import('./components/pageWatchEdit.jsx'));
-const ServiceBehaviorsPage = lazy(() => import('./components/pageServiceBehaviors.jsx'));
-const ScheduleManagerPage  = lazy(() => import('./components/pageSchedules.jsx'));
-const ScheduleAllowEditPage = lazy(() => import('./components/pageScheduleAllowEdit.jsx'));
-const CurvesPage           = lazy(() => import('./components/pageCurves.jsx'));
-const CurveEditPage        = lazy(() => import('./components/pageCurveEdit.jsx'));
-const SpecialDatesPage     = lazy(() => import('./components/pageSpecialDates.jsx'));
-const UserSettingsPage     = lazy(() => import('./components/pageUserSettings.jsx'));
-const AccountPage          = lazy(() => import('./components/pageAccount.jsx'));
-const ServerConfigPage     = lazy(() => import('./components/pageServerConfig.jsx'));
-const SecurityPolicyPage   = lazy(() => import('./components/pageSecurityPolicy.jsx'));
-const SeverityColorsPage   = lazy(() => import('./components/pageSeverityColors.jsx'));
-const DeviceCatalogPage    = lazy(() => import('./components/pageDeviceCatalog.jsx'));
-const MatterConfigPage     = lazy(() => import('./components/pageMatterConfig.jsx'));
-const YoLinkConfigPage     = lazy(() => import('./components/pageYoLinkConfig.jsx'));
-const UserAdminPage        = lazy(() => import('./components/pageUserAdmin.jsx'));
-const UserEditPage         = lazy(() => import('./components/pageUserEdit.jsx'));
-const AlertsPage           = lazy(() => import('./components/pageAlerts.jsx'));
-const AlertEditPage        = lazy(() => import('./components/pageAlertEdit.jsx'));
-const ModeEditPage         = lazy(() => import('./components/pageModeEdit.jsx'));
-const NotesPage            = lazy(() => import('./components/pageNotes.jsx'));
+//
+// Every one of them goes through lazyPage rather than lazy directly: a tab open
+// across a rebuild asks for a chunk hash the server no longer has, and
+// chunkRecovery.js turns that 404 into a reload instead of a crash screen. The
+// import() call stays literal at each site so the bundler can still see it.
+const lazyPage = (load) => lazy(() => retryChunk(load));
+
+const DevicesPage          = lazyPage(() => import('./components/pageDevices.jsx'));
+const HomePage             = lazyPage(() => import('./components/pageHome.jsx'));
+const ModalCommission      = lazyPage(() => import('./components/_modalCommission.jsx'));
+const ServiceDetailPage    = lazyPage(() => import('./components/pageServiceDetail.jsx'));
+const ContainerDetailPage  = lazyPage(() => import('./components/pageContainerDetail.jsx'));
+const DevicePropertiesPage = lazyPage(() => import('./components/pageDeviceProperties.jsx'));
+const DeviceControlPage    = lazyPage(() => import('./components/pageDeviceControl.jsx'));
+const WatchManagerPage     = lazyPage(() => import('./components/pageWatches.jsx'));
+const LocationManagerPage  = lazyPage(() => import('./components/pageLocations.jsx'));
+const RoutineManagerPage   = lazyPage(() => import('./components/pageRoutines.jsx'));
+const RoutineEditPage      = lazyPage(() => import('./components/pageRoutineEdit.jsx'));
+const WatchEditPage        = lazyPage(() => import('./components/pageWatchEdit.jsx'));
+const ServiceBehaviorsPage = lazyPage(() => import('./components/pageServiceBehaviors.jsx'));
+const ScheduleManagerPage  = lazyPage(() => import('./components/pageSchedules.jsx'));
+const ScheduleAllowEditPage = lazyPage(() => import('./components/pageScheduleAllowEdit.jsx'));
+const CurvesPage           = lazyPage(() => import('./components/pageCurves.jsx'));
+const CurveEditPage        = lazyPage(() => import('./components/pageCurveEdit.jsx'));
+const SpecialDatesPage     = lazyPage(() => import('./components/pageSpecialDates.jsx'));
+const UserSettingsPage     = lazyPage(() => import('./components/pageUserSettings.jsx'));
+const AccountPage          = lazyPage(() => import('./components/pageAccount.jsx'));
+const ServerConfigPage     = lazyPage(() => import('./components/pageServerConfig.jsx'));
+const SecurityPolicyPage   = lazyPage(() => import('./components/pageSecurityPolicy.jsx'));
+const SeverityColorsPage   = lazyPage(() => import('./components/pageSeverityColors.jsx'));
+const DeviceCatalogPage    = lazyPage(() => import('./components/pageDeviceCatalog.jsx'));
+const MatterConfigPage     = lazyPage(() => import('./components/pageMatterConfig.jsx'));
+const YoLinkConfigPage     = lazyPage(() => import('./components/pageYoLinkConfig.jsx'));
+const UserAdminPage        = lazyPage(() => import('./components/pageUserAdmin.jsx'));
+const UserEditPage         = lazyPage(() => import('./components/pageUserEdit.jsx'));
+const AlertsPage           = lazyPage(() => import('./components/pageAlerts.jsx'));
+const AlertEditPage        = lazyPage(() => import('./components/pageAlertEdit.jsx'));
+const ModeEditPage         = lazyPage(() => import('./components/pageModeEdit.jsx'));
+const NotesPage            = lazyPage(() => import('./components/pageNotes.jsx'));
 
 import { applyClusterStateToEndpoints, applyClusterStateToDevices, nodeCidOf, firstServiceEpFilter } from './utils/helpers.js';
 import { useNavStack, STACK_KEY } from './hooks/useNavStack.js';

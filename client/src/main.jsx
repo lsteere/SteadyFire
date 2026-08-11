@@ -8,6 +8,12 @@ import ErrorBoundary from './components/_errorBoundary.jsx';
 import { I18nProvider } from './context/I18nContext.jsx';
 import { applyIconSizeVars } from './utils/Icons.jsx';
 import { applyStoredOverrides as applySeverityColors } from './utils/severityColors.js';
+import { installChunkRecovery } from './utils/chunkRecovery.js';
+
+// A chunk request that 404s because this tab outlived a rebuild is recoverable
+// by reloading — see chunkRecovery.js. Installed first so it covers a preload
+// failure during the very first render, not just later navigations.
+installChunkRecovery();
 
 // Mirror the icon-size constants (Icons.jsx) into CSS custom properties before
 // first paint, so CSS-sized icons and JS `size`-prop icons share one source of
