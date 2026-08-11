@@ -273,3 +273,62 @@ test('a sound with no message repeats inside ONE process, seam and all', async (
     assert.equal(Jobs_[0].kind, 'file');
     assert.equal(playsOf(Jobs_[0]), 3, 'two repeats is three soundings');
 });
+
+// ── How long to sound: one question per sound ───────────────────────────────
+// A siren is bounded by a Duration and a chime by a Repeat, and the editor is
+// supposed to offer exactly the one that fits the sound the user picked. Only
+// half of that was built: Duration declared its rule and Repeat declared none,
+// so a looping sound offered BOTH — two fields asking the same thing in units
+// that disagree, with no way to tell which wins. (`playPlan` answers Duration
+// first and silently discards the Repeat.)
+//
+// ★ THE PROPERTY IS THE COMPLEMENT, NOT EITHER RULE ALONE. Written as two
+// independent lists, they can drift into overlapping (both fields shown) or
+// into leaving a gap (NEITHER shown — a sound that cannot be asked to sound
+// twice), and neither mistake throws. So this asks the only question that
+// catches both: for every sound in the library, does exactly one apply?
+function appliesFor(Adapter, arg_name, sound) {
+    const Rule_ = Adapter.getArgApplies(Local.ONOFF_CLUSTER_ID, arg_name);
+    // Evaluated the way client helpers' argApplies does — blank is a VALUE.
+    if (!Rule_) return true;
+    return Rule_.values.includes(sound === undefined ? null : sound);
+}
+
+test('a sound is bounded by a Duration or a Repeat — never both, never neither', () => {
+    const Adapter = localAdapter(stubPlayer());
+    Adapter.app.Notification.SOUNDS = new Map([
+        ['chime.wav',      { sound_id: 'chime.wav',      is_loopable: 0 }],
+        ['alarm.wav',      { sound_id: 'alarm.wav',      is_loopable: 0 }],
+        ['siren_loop.wav', { sound_id: 'siren_loop.wav', is_loopable: 1 }],
+    ]);
+
+    for (const sound of ['chime.wav', 'alarm.wav', 'siren_loop.wav', undefined]) {
+        const duration = appliesFor(Adapter, 'Duration', sound);
+        const repeat   = appliesFor(Adapter, 'Repeat',   sound);
+        assert.notEqual(duration, repeat,
+            `${sound ?? 'a blank Sound'} offers ${duration && repeat ? 'BOTH' : 'NEITHER'}`);
+    }
+
+    // And the right one of the two: a duration only means something to a sound
+    // that can honestly run for one.
+    assert.equal(appliesFor(Adapter, 'Duration', 'siren_loop.wav'), true);
+    assert.equal(appliesFor(Adapter, 'Duration', 'chime.wav'), false);
+});
+
+test('a blank Sound is bounded by whatever the CONFIGURED default needs', () => {
+    const Adapter = localAdapter(stubPlayer());
+    Adapter.app.Notification.SOUNDS = new Map([
+        ['chime.wav',      { sound_id: 'chime.wav',      is_loopable: 0 }],
+        ['siren_loop.wav', { sound_id: 'siren_loop.wav', is_loopable: 1 }],
+    ]);
+
+    // Blank is not "unanswered" — it is the configured default, a real sound.
+    // So which field applies to it moves when that setting moves.
+    Adapter.app.Notification.defaultSound = () => 'chime.wav';
+    assert.equal(appliesFor(Adapter, 'Repeat',   undefined), true);
+    assert.equal(appliesFor(Adapter, 'Duration', undefined), false);
+
+    Adapter.app.Notification.defaultSound = () => 'siren_loop.wav';
+    assert.equal(appliesFor(Adapter, 'Duration', undefined), true);
+    assert.equal(appliesFor(Adapter, 'Repeat',   undefined), false);
+});

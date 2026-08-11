@@ -341,6 +341,22 @@ const _ARG_PRIMITIVE_MAP = {
     posix_ms:          'suppressed',  systime_ms:  'suppressed',
 };
 
+// The unit a value is IN, read off the declared type — because for these types
+// the unit IS the type. `elapsed_s` does not merely happen to hold seconds; the
+// name says so, and a Duration rendered without it is a box that accepts 30 and
+// leaves the user to guess whether the siren runs for half a minute or half a
+// second.
+//
+// ⚠ DERIVED, NOT STORED, and deliberately so. `attribute_dict` carries a `unit`
+// column because an attribute's unit is genuinely extra information (a Level is
+// a percent, an int16u tells you nothing) — but a column here would be a second
+// place to write down what the type already says, free to disagree with it and
+// needing a row filled in for every duration anyone ever adds. Every argument of
+// a self-describing type gets its unit for nothing, on every protocol at once.
+const _ARG_UNIT_MAP = {
+    elapsed_s: 'seconds',
+};
+
 export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
     // Live options can go stale between requests — a sound is added by copying a
     // .wav into a directory, with no save anywhere to hang a reload off. Both
@@ -379,6 +395,9 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
             argument_id: row.argument_id,
             name:        row.name,
             input_type,
+            // Shown in the LABEL, once — "Duration (seconds)". The control never
+            // repeats it beneath itself; see argLabel/argUnit in _argInput.jsx.
+            unit:        _ARG_UNIT_MAP[type_lc] ?? null,
             is_optional: !!row.is_optional,
             is_nullable: !!row.is_nullable,
             // The sentence shown under the input. Two sources, one field, so

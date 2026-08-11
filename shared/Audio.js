@@ -26,14 +26,18 @@ import { LEVEL } from './Severity.js';
  *
  * ⚠ DURATION BELONGS TO LOOPABLE SOUNDS ONLY. Looping is a property of the
  * SOUND, not of the request: a siren is authored to loop seamlessly (continuous
- * phase, faded edges) and can honestly run for ten minutes; a two-strike chime
- * cannot, and asking it to would just replay the strike with a seam every time.
- * So a duration on a non-loopable sound is IGNORED rather than rejected — the
- * editor does not offer the field for such a sound, and a stale value arriving
- * from an older routine must not fail the play.
+ * phase across its own seam, and edges that are never faded) and can honestly
+ * run for ten minutes; a two-strike chime cannot, and asking it to would just
+ * replay the strike with a seam every time. So a duration on a non-loopable
+ * sound is IGNORED rather than rejected — the editor does not offer the field
+ * for such a sound, and a stale value arriving from an older routine must not
+ * fail the play.
  *
  * A loopable sound with no duration plays a COUNT like anything else, which is
- * what keeps an existing alert that plays alarm.wav sounding exactly once.
+ * what keeps an existing alert that plays alarm.wav sounding exactly once — and
+ * what a loopable sound falls back to now that the editor offers it no Repeat
+ * to set (Local.getArgApplies), so an absent duration is the only way one can
+ * arrive.
  *
  * @param   {object}  Request_
  * @param   {boolean} Request_.is_loopable  the sound loops seamlessly
@@ -100,7 +104,7 @@ export function isSoundFile(file_name) {
  *
  * ⚠ THE FILENAME IS THE METADATA, which is the whole reason there is no longer a
  * table here. Looping is a property of the sound — a siren authored with
- * continuous phase and faded edges can honestly run for ten minutes, a
+ * continuous phase across its own seam can honestly run for ten minutes, a
  * two-strike chime would just replay its strike with a seam every cycle — and a
  * property of the sound travels with the file when it is copied, backed up or
  * dropped in by hand. A column could not.

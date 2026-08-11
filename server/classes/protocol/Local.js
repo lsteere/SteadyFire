@@ -459,8 +459,9 @@ export class Local extends ProtocolAdapter {
     }
 
     /**
-     * Duration applies to LOOPABLE SOUNDS ONLY, so the editor offers it only for
-     * the urgencies whose sound loops.
+     * How long to sound is asked ONE WAY PER SOUND: a looping sound is bounded by
+     * a Duration, everything else by a Repeat. So the editor offers exactly one
+     * of the two, decided by the sound the user picked.
      *
      * ⚠ LOOPING IS A PROPERTY OF THE SOUND, NOT OF THE REQUEST — a siren is
      * authored to loop seamlessly and can honestly run for ten minutes; a
@@ -470,24 +471,41 @@ export class Local extends ProtocolAdapter {
      * the other half that was specified alongside it and never built — the editor
      * not offering a field that cannot do anything.
      *
-     * ★ Computed from the LIVE directory, and now from the sound the user
-     * actually picked rather than from whichever sound a rung happened to
-     * resolve to. Drop a `siren_loop.wav` in and Duration starts being offered
-     * for it, with nothing here to update; that is also the whole of how
-     * Duration comes back (see migration 2019).
+     * ⚠ THE TWO RULES ARE COMPLEMENTS AND MUST STAY THAT WAY, which is why they
+     * come from one predicate rather than two lists. Offering both for a siren
+     * asks the same question twice in units that disagree, and the user cannot
+     * tell which one wins — `playPlan` answers Duration first and silently
+     * discards the Repeat they set. A gap in the other direction would be worse:
+     * a sound with NEITHER field offered could not be asked to sound twice.
      *
-     * `null` in the list means "also applies when Sound is blank" — blank is the
-     * configured default, a real answer rather than an absence, so it is
-     * included exactly when THAT sound loops.
+     * ★ Computed from the LIVE directory, and from the sound the user actually
+     * picked rather than from whichever sound a rung happened to resolve to.
+     * Drop a `siren_loop.wav` in and Duration starts being offered for it — and
+     * Repeat stops — with nothing here to update; that is also the whole of how
+     * Duration comes back (see migration 2019).
      */
     getArgApplies(cluster_id, arg_name) {
-        if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID || arg_name !== 'Duration') return null;
+        if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID) return null;
+        if (arg_name === 'Duration') return this._soundsThatLoop(true);
+        if (arg_name === 'Repeat')   return this._soundsThatLoop(false);
+        return null;
+    }
 
+    /**
+     * The Sound values whose sound does (or does not) loop, as an `applies_when`.
+     *
+     * `null` in the list means "also applies when Sound is blank" — blank is the
+     * configured default, a real answer rather than an absence, so it lands on
+     * whichever side THAT sound is on. With no default resolvable at all it lands
+     * on the Repeat side: a count is the reading that works for any sound, and an
+     * empty sounds directory must not leave a Play with no way to say "twice".
+     */
+    _soundsThatLoop(loops) {
         const Sounds_ = [...this.app.Notification.SOUNDS.values()];
-        const values  = Sounds_.filter(s => s.is_loopable).map(s => s.sound_id);
+        const values  = Sounds_.filter(s => !!s.is_loopable === loops).map(s => s.sound_id);
 
         const Default_ = this.app.Notification.SOUNDS.get(this._defaultSound());
-        if (Default_?.is_loopable) values.push(null);
+        if (!!Default_?.is_loopable === loops) values.push(null);
 
         return { arg: 'Sound', values };
     }
