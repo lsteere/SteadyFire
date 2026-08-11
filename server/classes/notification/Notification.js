@@ -552,7 +552,7 @@ export class Notification {
             // request, and the configured default is the answer to it. Before
             // this, the button carried a hardcoded name of its own — a pre-2020
             // shorthand — and every test failed with "Sound not found".
-            const Sound_    = this._lookupSound(null, sound_id || this.defaultSound());
+            const Sound_    = this._lookupSound(sound_id);
             const file_path = this._soundPath(Sound_);
             log(this.App, 'INFO', 'Notification', `Audio test: playing "${Sound_.name}" (${file_path})`);
             await this.Audio.playFile(file_path, volume, alsa_device);
@@ -780,7 +780,7 @@ export class Notification {
                 // A SpeakerHub target sees a Sound it cannot play, reads no
                 // Urgency, and sounds its default tone — the graceful case,
                 // unchanged and untouched by this.
-                Params_.Sound = this._lookupSound(action.sound_type, action.sound_id).sound_id;
+                Params_.Sound = this._lookupSound(action.sound_id).sound_id;
             }
             if (action.volume != null) Params_.Volume = action.volume;
 
@@ -1123,24 +1123,38 @@ export class Notification {
             return;
         }
 
-        const Sound_ = this._lookupSound(sound_type, sound_id);
+        const Sound_ = this._lookupSound(sound_id);
         await this.Audio.playFile(this._soundPath(Sound_), volume, alsa_device ?? null);
     }
 
     /**
-     * Resolve an action's sound to a scanned sound.
+     * Resolve a sound's name to a scanned sound.
      *
      * ★ THE NAME IS THE FILENAME. Migration 2020 rewrote the last shorthands
      * ('chime', 'alarm') into the filenames they always stood for, so there is
      * exactly one way to name a sound and no path is built from a sound_type
      * anywhere.
      *
-     * Throws rather than falling back to silence: an alert that cannot find its
-     * sound has to say so, or a house goes quiet with nothing in the log.
+     * ⚠ IT TAKES A NAME, AND NEVER A KIND. This used to fall back
+     * `sound_id || sound_type`, from the days when sound_type WAS the name. After
+     * 2020 that column only ever holds 'file' or 'tts', so the fallback could
+     * produce exactly one thing — the literal string 'file' — and an audio action
+     * whose sound was never picked failed with "Sound not found in ./sounds:
+     * file". A kind is not a name. Do not reintroduce the parameter.
+     *
+     * ⚠ NOTHING NAMED MEANS THE DEFAULT, NOT AN ERROR — one place to change what
+     * the house sounds, rather than the name copied onto every row that might
+     * want it. That this is safe rests on the caller: naming no sound at all is
+     * how an action says it wants SPEECH, and that decision is made before here
+     * (see the ⚠ on _sendViaAnnunciator). By the time anything asks this
+     * question, a sound is already wanted.
+     *
+     * Throws rather than falling back to silence when a name IS given and misses:
+     * an alert that cannot find its sound has to say so, or a house goes quiet
+     * with nothing in the log.
      */
-    _lookupSound(sound_type, sound_id) {
-        const id = sound_id || sound_type;
-        if (!id) throw new Error('an audio action requires a sound');
+    _lookupSound(sound_id) {
+        const id = sound_id || this.defaultSound();
         const Sound_ = this.SOUNDS.get(id);
         if (!Sound_) throw new Error(`Sound not found in ${this._soundsDir()}: ${id}`);
         return Sound_;

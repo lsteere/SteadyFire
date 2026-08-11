@@ -35,6 +35,7 @@ import DisabledBanner from './_disabledBanner.jsx';
 import MessageInput from './_messageInput.jsx';
 import AutoTextarea from './_autoTextarea.jsx';
 import SwipeRow from './_swipeRow.jsx';
+import { stripUnusableFields } from '../utils/alertAction.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -275,10 +276,11 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
         if (!actionForm) return;
         const { draft, mode, index } = actionForm;
         if (!draft.action_type) { setActionForm(null); return; }
+        const Saved_ = stripUnusableFields(draft);
         if (mode === 'add') {
-            setEditActions(prev => [...prev, { ...draft, _key: newKey('ak') }]);
+            setEditActions(prev => [...prev, { ...Saved_, _key: newKey('ak') }]);
         } else {
-            setEditActions(prev => prev.map((a, i) => i === index ? { ...a, ...draft } : a));
+            setEditActions(prev => prev.map((a, i) => i === index ? { ...a, ...Saved_ } : a));
         }
         setActionForm(null);
     }
