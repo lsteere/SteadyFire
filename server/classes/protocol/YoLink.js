@@ -111,8 +111,27 @@ export class YoLink extends ProtocolAdapter {
     //                                           (radio drop / hub congestion / waking)
     // Both usually clear on a second attempt a moment later.
     static RETRYABLE_RE            = /\b(020104|000201)\b|busy|cannot connect/i;
+    // ⚠ THE BACKOFF DOUBLES, AND THE REASON IS MEASURED. A flat 1.2s x 3 gave up
+    // 2.4s after the first attempt, and five live "Device is busy" failures on
+    // the SpeakerHub (2026-08-09/10, in system_log) all cleared on their own
+    // within roughly 5-10s — so every one of them was abandoned while the device
+    // was still about to recover, and surfaced YoLink's raw error code to whoever
+    // pressed the button.
+    //
+    // The doubling matters as much as the count. The failure at 19:50:00.627 came
+    // 7.3s after a send that had ALREADY spent three retries on the same device,
+    // i.e. six requests in ten seconds — so a fixed short interval is not just too
+    // brief to outlast the busy window, it is fast enough to be part of what
+    // sustains it. Delays of 1.2 / 2.4 / 4.8s reach 8.4s in four attempts while
+    // asking less often as it goes.
+    //
+    // What "busy" actually MEANS on a SpeakerHub is still unknown — a rate cap, a
+    // tone still sounding, and the hub's LoRa bridge duty were each tested against
+    // the logged sends and none of them fit (a 3.8s gap failed where a 4.4s gap
+    // succeeded; sends went through at 9-11 calls/min right after a rejection).
+    // This waits out a transient the device reports; it does not claim to model it.
     static BUSY_RETRY_MS           = 1_200;
-    static BUSY_MAX_ATTEMPTS       = 3;
+    static BUSY_MAX_ATTEMPTS       = 4;
     // Brightness sends are coalesced to the latest value and throttled to this
     // interval (first send immediate), keeping under YoLink's ~6 req/device/min
     // cap and giving the dimmer time to finish each level. Each level's busy
@@ -1081,12 +1100,23 @@ export class YoLink extends ProtocolAdapter {
                 return await this._sendCommandOnce(Device, command);
             } catch (err) {
                 if (YoLink.RETRYABLE_RE.test(err.message) && attempt < YoLink.BUSY_MAX_ATTEMPTS) {
-                    await new Promise(r => setTimeout(r, YoLink.BUSY_RETRY_MS));
+                    await new Promise(r => setTimeout(r, YoLink.busyBackoffMs(attempt)));
                     continue;
                 }
                 throw err;
             }
         }
+    }
+
+    /**
+     * How long to wait before retry number `attempt + 1`, in ms.
+     *
+     * Kept pure and separate from the loop that uses it so the schedule can be
+     * asserted without a test spending the eight seconds it describes. See
+     * BUSY_MAX_ATTEMPTS for why it doubles rather than repeating.
+     */
+    static busyBackoffMs(attempt) {
+        return YoLink.BUSY_RETRY_MS * 2 ** (attempt - 1);
     }
 
     /** One YoLink API call; emit the echoed state so the write confirmation

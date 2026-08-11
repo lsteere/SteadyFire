@@ -78,3 +78,75 @@ test('volume is never sent, so the hub keeps its own', () => {
     // Volume arrives later as LevelControl, where Matter's Speaker type puts it.
     assert.equal('volume' in speakerAudio({ Volume: 50 }), false);
 });
+
+// ── The busy retry ──────────────────────────────────────────────────────────
+// ★ THE HUB SAYS "020104 Device is busy, try again later" AND MEANS IT. Five
+// live failures (2026-08-09/10) each cleared on their own within ~5-10s, while
+// the retry budget was three attempts 1.2s apart — so every one of them was
+// abandoned 2.4s in and handed YoLink's raw error code to whoever pressed Play.
+// What "busy" means is still unknown; that it passes is what these pin.
+
+test('the retry budget outlasts a busy window the device recovers from', () => {
+    let elapsed = 0;
+    for (let attempt = 1; attempt < YoLink.BUSY_MAX_ATTEMPTS; attempt++) {
+        elapsed += YoLink.busyBackoffMs(attempt);
+    }
+    // The last attempt must land AFTER the slowest recovery actually observed.
+    // Giving up early is the whole defect; a couple of extra seconds costs a
+    // sound that arrives late, which is not the same thing as one that never
+    // arrives at all.
+    assert.ok(elapsed >= 8_000, `retries give up after ${elapsed}ms`);
+});
+
+test('each retry asks less often than the one before', () => {
+    // Not decoration: the failure at 19:50:00.627 followed a send that had
+    // already spent three retries on the same device — six requests in ten
+    // seconds. A fixed short interval is fast enough to be part of what keeps a
+    // busy device busy, so the gap has to grow.
+    let previous = 0;
+    for (let attempt = 1; attempt < YoLink.BUSY_MAX_ATTEMPTS; attempt++) {
+        const wait = YoLink.busyBackoffMs(attempt);
+        assert.ok(wait > previous, `retry ${attempt} waited ${wait}ms, no longer than ${previous}ms`);
+        previous = wait;
+    }
+});
+
+test('a busy device is retried to the budget, then the failure is told', async () => {
+    // Drive the real loop with the real error text, only faster: the schedule is
+    // pinned above, so this is about the COUNT and about a genuine failure still
+    // reaching the caller. A retry that swallowed the error would leave a house
+    // believing it had been told something.
+    const backoff = YoLink.busyBackoffMs;
+    YoLink.busyBackoffMs = () => 0;
+    try {
+        const Adapter = Object.create(YoLink.prototype);
+        let attempts  = 0;
+        Adapter._sendCommandOnce = async () => {
+            attempts++;
+            throw new Error('YoLink SpeakerHub.playAudio failed: 020104 Device is busy, try again later.');
+        };
+        await assert.rejects(() => Adapter._sendCommand({}, {}), /Device is busy/);
+        assert.equal(attempts, YoLink.BUSY_MAX_ATTEMPTS);
+
+        // A device that recovers mid-budget is not punished for the earlier
+        // refusal — the play goes through and the caller never sees an error.
+        let tries = 0;
+        Adapter._sendCommandOnce = async () => {
+            if (++tries < 3) throw new Error('020104 Device is busy, try again later.');
+            return { ok: true };
+        };
+        assert.deepEqual(await Adapter._sendCommand({}, {}), { ok: true });
+
+        // A failure that is NOT transient must not be retried at all: an
+        // unsupported command is not going to start working on the third ask.
+        let asked = 0;
+        Adapter._sendCommandOnce = async () => {
+            asked++;
+            throw new Error('YoLink: unsupported command Off on cluster 6');
+        };
+        await assert.rejects(() => Adapter._sendCommand({}, {}), /unsupported command/);
+        assert.equal(asked, 1);
+    } finally {
+        YoLink.busyBackoffMs = backoff;
+    }
+});
