@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies } from '../client/src/utils/helpers.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -310,4 +310,56 @@ test('a group/kit member carries its OWN device status, not the container\'s', (
     assert.equal(serviceOnline(container, { status: 2, available: true }),  false);
     assert.equal(serviceOnline(container, { status: 1, available: false }), false);
     assert.equal(serviceOnline(container, { status: 1, available: true }),  true);
+});
+
+test('an unnamed device reads as its vendor and product together', () => {
+    // ★ These two strings ARE the card's label when the user has not named the
+    // device — deviceLabel falls through to the product identity, which joins
+    // them. So they have to read as a phrase: "This Server" beside the vendor
+    // made the card say "RapidFyer This Server".
+    assert.equal(
+        deviceLabel({ vendor_name: 'RapidFyer', product_name: 'Server',
+                      services: [{ endpoint_type_name: 'Annunciator' },
+                                 { endpoint_type_name: 'Annunciator' }] }),
+        'RapidFyer Server');
+});
+
+test("a user's own name still beats the product identity", () => {
+    assert.equal(
+        deviceLabel({ name: 'Hall', vendor_name: 'RapidFyer', product_name: 'Server',
+                      services: [{ endpoint_type_name: 'Annunciator' },
+                                 { endpoint_type_name: 'Annunciator' }] }),
+        'Hall');
+});
+
+// ── announceOffline — who gets to say it ────────────────────────────────────
+
+test('a reachable service never says "Offline", whatever is around it', () => {
+    assert.equal(announceOffline(true, true,  true),  false);
+    assert.equal(announceOffline(true, false, false), false);
+});
+
+test('a standalone card always speaks — nothing sits above it', () => {
+    assert.equal(announceOffline(false, true,  true), true);
+    assert.equal(announceOffline(false, false, true), true);
+});
+
+test('★ an embedded leaf speaks ONLY when its device is fine', () => {
+    // The new case: an unplugged speaker on a host that cannot be offline. The
+    // device header is telling the truth and still says nothing about it.
+    assert.equal(announceOffline(false, true, false), true);
+});
+
+test('★ an embedded leaf stays QUIET when the whole device is dark', () => {
+    // The header already says "Offline". Repeating it on every service row of a
+    // dark multi-service device is the noise this rule exists to prevent — and
+    // is what ungating the line outright would have caused.
+    assert.equal(announceOffline(false, false, false), false);
+});
+
+test('a caller that passes nothing keeps its old silence', () => {
+    // ⚠ The default is the safe direction. Every existing embedded call site
+    // predates this argument, and defaulting the other way would have added a
+    // line to every service row in the app at once.
+    assert.equal(announceOffline(false), false);
 });

@@ -16,6 +16,11 @@
 
 import test   from 'node:test';
 import assert from 'node:assert/strict';
+import fs     from 'node:fs';
+import path   from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 import { brokenRowPresentation } from '../client/src/components/_inventoryRow.js';
 import { SITUATIONS } from '../shared/Severity.js';
@@ -86,4 +91,30 @@ test('a row with no reason at all still groups and still opens its record', () =
         { function: 'watch', situation: SITUATIONS.RECORD_DANGLING }, t, SITUATION_KEY);
     assert.equal(r.fix, null);
     assert.equal(r.group, 'monitor.fn_watch · monitor.why_dangling');
+});
+
+// ── The reason reaches the PAGE, not only the card ──────────────────────────
+// Source-scanned rather than imported, like toggleSwitch.test.js — the rule
+// lives in .jsx. See that file for why a dumb scan is the right tool here.
+
+test('★ every editor that resolves a record severity also SHOWS the reason', () => {
+    // The gap this closes: the card in the list has carried the sentence for as
+    // long as ReasonLine has existed, and the editor the user taps THROUGH to
+    // said nothing — so the one screen holding the controls to repair the fault
+    // was the one screen that would not name it.
+    //
+    // Scoped to EDITORS, and the scope is the rule rather than a convenience:
+    // forRecord is also how a rollup is built (pageHome walks every routine and
+    // watch for the home badge), and a rollup has no single record to explain.
+    // An editor is the page holding one record and the controls to repair it.
+    const dir   = path.join(ROOT, 'client', 'src', 'components');
+    const pages = fs.readdirSync(dir).filter(f => /^page.*Edit\.jsx$/.test(f));
+    assert.ok(pages.length >= 3, 'the scan found no editors — the glob has drifted');
+
+    const silent = pages.filter(f => {
+        const src = fs.readFileSync(path.join(dir, f), 'utf8');
+        return src.includes('forRecord(') && !src.includes('<ReasonLine');
+    });
+    assert.deepEqual(silent, [],
+        `these pages ask what is broken and never say it: ${silent.join(', ')}`);
 });

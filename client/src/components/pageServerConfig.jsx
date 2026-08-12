@@ -421,6 +421,16 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [scanResults,   setScanResults]   = useState([]);
     const [scanSheetOpen, setScanSheetOpen] = useState(false);
 
+    // config id -> is that speaker still plugged in. From the SERVER, which
+    // holds the one membership test (Local.isEndpointAvailable) — diffing
+    // scanResults against audioDevices here would be a second copy of it, free
+    // to say a speaker is fine while the adapter has it marked missing.
+    //
+    // ⚠ Deliberately NOT merged into `audioDevices`. That array is saved
+    // straight back to config.json, so a derived flag riding inside it would be
+    // written out as a setting.
+    const [outputPresent, setOutputPresent] = useState({});
+
     // Load config each time the page opens
     useEffect(() => {
         if (!open) return;
@@ -494,6 +504,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 setPiperModels([]);
                 setAudioDevices(c.audio_devices ?? []);
                 setDefaultDeviceId(c.default_audio_device ?? null);
+                // A missing speaker is worth knowing about WITHOUT pressing
+                // Scan — the whole failure is that nobody goes looking. Silent
+                // on error: an unreadable probe leaves every row unmarked,
+                // which reads as "fine", and guessing "missing" from a failed
+                // request would flag every speaker on a transient.
+                readOutputs().catch(() => {});
                 setVolume(c.default_volume ?? 80);
                 setNetworkDraft({ port: c.port ?? 8080, pwaPort: c.pwaPort ?? 8443 });
                 setInviteDraft({
@@ -891,11 +907,22 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         }
     }
 
+    // The one call that answers both "what could I add" and "is what I have
+    // still there". Scan opens the sheet with it; the page load just reads the
+    // presence half. Two callers, one answer — the alternative was a second
+    // request whose reply could disagree with this one.
+    async function readOutputs() {
+        const result = await send(COMMANDS.SYSTEM_APLAY_ENUMERATE);
+        setScanResults(result.devices || []);
+        setOutputPresent(Object.fromEntries(
+            (result.configured || []).map(c => [c.id, c.present !== false])));
+        return result;
+    }
+
     async function handleScan() {
         setScanning(true);
         try {
-            const result = await send(COMMANDS.SYSTEM_APLAY_ENUMERATE);
-            setScanResults(result.devices || []);
+            await readOutputs();
             setScanSheetOpen(true);
         } catch (e) { setAudioError(e.message || t('serverconfig.scan_failed')); }
         finally { setScanning(false); }
@@ -1457,7 +1484,19 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                         ))}
                                         className="w-full"
                                     />
-                                    <span className="font-sm dim">{device.alsa_device}</span>
+                                    {/* ★ The device id, or — when the speaker has
+                                        gone — what happened to it. One line, not
+                                        two: the alsa id is diagnostic detail and
+                                        "this is not plugged in" outranks it.
+                                        Stated in WORDS with the ⚠ mark, never by
+                                        colour alone. */}
+                                    {outputPresent[device.id] === false ? (
+                                        <span className="font-sm text-amber">
+                                            ⚠ {t('serverconfig.output_missing')} · {device.alsa_device}
+                                        </span>
+                                    ) : (
+                                        <span className="font-sm dim">{device.alsa_device}</span>
+                                    )}
                                 </span>
                                 {/* ⚠ THIS ROW CANNOT BE SWIPED, so Remove is a BUTTON.
                                     A swipe only arms on a press that does NOT land on a

@@ -269,6 +269,11 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                 onOffAttr={onOffAttr}
                                 levelAttr={levelAttr}
                                 online={serviceOnline(device, svc)}
+                                // Lets the leaf tell "my device is dark" (the
+                                // header already says so) from "only I am" — an
+                                // unplugged speaker on a live host, which nothing
+                                // above this row reports.
+                                deviceOnline={online}
                                 send={send}
                                 onOpen={onOpenService ? () => onOpenService(svc) : null}
                                 favorite={(!isMemberContainer && onToggleFavorite) ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite, exclusiveWith: [device.device_cid] } : null}

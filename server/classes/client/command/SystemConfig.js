@@ -292,9 +292,32 @@ export function systemConfigHandlers(app) {
         // sound hardware. It is the SAME list the Local adapter checks its
         // configured outputs against, and two copies of the parse would mean the
         // picker could offer a device the adapter then reads as unplugged.
+        //
+        // `devices`   what ALSA reports — the Scan sheet's picklist.
+        // `configured` presence for each entry ALREADY in config, so the card can
+        //             mark a speaker that has gone missing.
+        //
+        // ⚠ `configured` IS A SEPARATE MAP, NOT A FLAG ON THE CONFIG ENTRIES.
+        // That card edits `audio_devices` and saves the array straight back to
+        // config.json, so anything folded into those objects would be written
+        // out as if the user had set it — a derived, momentary fact persisted
+        // into a settings file, wrong the moment a speaker is plugged back in.
+        //
+        // ★ And presence is ASKED, not re-derived. The membership test lives in
+        // Local.isEndpointAvailable and nowhere else; a client-side diff of
+        // `devices` against config would be a second copy of it, free to tell
+        // the user a speaker is fine while the adapter has it marked missing.
         [COMMANDS.SYSTEM_APLAY_ENUMERATE]: async (_params, user) => {
             const devices = await app.Notification?.Audio?.listOutputs() ?? [];
-            return { devices };
+
+            const Local = app.Local;
+            await Local?.refreshEndpointAvailability?.().catch(() => {});
+            const configured = (app.config?.audio_devices ?? []).map(Device_ => ({
+                id:      Device_.id ?? Device_.alsa_device ?? null,
+                present: Local ? Local.isOutputPresent(Device_.id ?? Device_.alsa_device) : true,
+            }));
+
+            return { devices, configured };
         },
 
     };

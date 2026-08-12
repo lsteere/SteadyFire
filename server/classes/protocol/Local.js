@@ -695,6 +695,19 @@ export class Local extends ProtocolAdapter {
     }
 
     /**
+     * Is the output with this CONFIG id present? The audio devices card's
+     * question, which is asked by config id because that is what the card holds.
+     *
+     * A thin turn of the same crank as annunciatorClusterCid: how a config id
+     * becomes an endpoint is this adapter's arithmetic (see outputEndpointId),
+     * and the caller should not hold a second copy of it.
+     */
+    isOutputPresent(output_id) {
+        if (!output_id) return true;
+        return this.isEndpointAvailable(Local.NODE_ID, outputEndpointId(output_id));
+    }
+
+    /**
      * Are ALL configured outputs present? The health subsystem's question.
      *
      * Refreshes first, so the pip and the service cards are reading one probe
@@ -727,9 +740,14 @@ export class Local extends ProtocolAdapter {
             node_id:           Local.NODE_ID,
             protocol:          this.protocol,
             fabric_id:         Local.FABRIC_ID,
+            // ★ vendor + product IS the card's label when the user has not named
+            // the device — deviceLabel falls through to _productIdentity, which
+            // joins these two. So they read together or not at all: "This
+            // Server" made the card say "RapidFyer This Server". Neither is
+            // stored, so changing them costs nothing but the next sync.
             vendor_name:       'RapidFyer',
             vendor_id:         null,
-            product_name:      'This Server',
+            product_name:      'Server',
             product_id:        'host',
             part_number:       null,
             serial_number:     null,

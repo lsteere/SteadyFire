@@ -34,6 +34,7 @@ import AutoTextarea from './_autoTextarea.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
+import ReasonLine     from './_reasonLine.jsx';
 import SwipeRow from './_swipeRow.jsx';
 import { AskableArg, isHiddenArg } from './_argInput.jsx';
 import AskMark from './_askMark.jsx';
@@ -197,7 +198,7 @@ export default function RoutineEditPage({
     // Suppressed while new: a record still being built has nothing wrong with it
     // yet, and colouring the page the user is mid-way through filling in reports
     // their unfinished work as a fault.
-    const { level: sevLevel } = severity.forRecord(isNew ? null : auto, devices, routines);
+    const { level: sevLevel, reasonKey, reasonVars } = severity.forRecord(isNew ? null : auto, devices, routines);
 
     // ── Self-loaded picker context ───────────────────────────────────────────
     // Watches (for the "Fired by" picker + name) and groups (for the action
@@ -1435,6 +1436,20 @@ export default function RoutineEditPage({
                         message={t('disabled.routine')}
                         onEnable={toggleEnabled}
                     />
+
+                    {/* ★ WHY IT IS BROKEN, on the page that can fix it. The card
+                        in the list has carried this sentence for as long as
+                        ReasonLine has existed; the editor the user taps THROUGH
+                        to said nothing, so the one screen with the controls to
+                        repair the fault was the one screen that would not name
+                        it. Same key as the card and the System Monitor's Broken
+                        row, so all three word it identically.
+
+                        Resolved with `devices` and `routines` in hand, which the
+                        card cannot do — so the names of the devices that broke
+                        this record come out right here even when the card shows
+                        the sentence alone. */}
+                    <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
 
                     {/* Name + description. Label = the field noun followed by the
                         "*" convention, since a field already holding a "*"-marked

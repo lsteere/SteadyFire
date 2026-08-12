@@ -666,6 +666,34 @@ export function serviceOnline(device, svc) {
 }
 
 /**
+ * Should THIS card say "Offline", or has something above it already?
+ *
+ * ★ A standalone card has no header above it — it IS the device, or it is a
+ * group/kit member drawing its own chrome — so it always speaks. An embedded
+ * leaf sits under a device header that already carries the device's state, and
+ * repeating "Offline" on every service row of a dark device was noise, which is
+ * why the line used to be standalone-only outright.
+ *
+ * What changed is that a service can now be dark while its device is NOT: an
+ * unplugged USB speaker on a host that, being the server process itself, cannot
+ * be offline. The header is telling the truth and still says nothing about it,
+ * so the leaf has to.
+ *
+ * ⚠ `deviceOnline` DEFAULTS TO FALSE — silence. Every caller that does not pass
+ * it keeps exactly the behaviour it had, so no card in the app gains a line it
+ * did not have before.
+ *
+ * @param {boolean} online       is this SERVICE reachable (see serviceOnline)
+ * @param {boolean} deviceOnline is the device behind it reachable
+ * @param {boolean} standalone   does this card draw its own device chrome
+ * @returns {boolean}
+ */
+export function announceOffline(online, deviceOnline = false, standalone = false) {
+    if (online) return false;
+    return standalone ? true : !!deviceOnline;
+}
+
+/**
  * Pick the primary state attribute from a service's primary_attrs.
  * Prefers the explicit is_primary flag (set when endpoint_type_dict has a
  * primary_cluster_id seeded for this endpoint type). Falls back to a non-utility

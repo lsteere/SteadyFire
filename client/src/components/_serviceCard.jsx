@@ -33,10 +33,14 @@
 //   star keyed by its endpoint_cid.
 //
 //   <ServiceCard svc primaryAttr onOffAttr levelAttr online send onOpen favorite />
+//
+//   `online` is THIS SERVICE's reachability; `deviceOnline` is its device's, and
+//   an embedded leaf needs both to know whether the header above it has already
+//   reported the outage. See announceOffline.
 //   <ServiceCard … standalone={{ label, locationName, protocol, isThread,
 //       wifiRssi, battery, offlineSince, dragHandle }} />
 
-import { serviceLabel, serviceTimestampLabel, cardActivate } from '../utils/helpers.js';
+import { serviceLabel, serviceTimestampLabel, cardActivate, announceOffline } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -46,7 +50,7 @@ import { CONTROL_REGISTRY } from './controls/index.js';
 import { useT } from '../context/I18nContext.jsx';
 import OfflineLabel from './_offlineLabel.jsx';
 
-export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelAttr = null, online = true, send, onOpen = null, standalone = null, favorite = null, dragHandle = null }) {
+export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelAttr = null, online = true, deviceOnline = false, send, onOpen = null, standalone = null, favorite = null, dragHandle = null }) {
     const { settings } = useUser();
     const { t } = useT();
     const { forDevice } = useSeverity();
@@ -84,6 +88,10 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     // glance, so it earns the badge. Replaces the old per-tier `warns` flag,
     // which could disagree with the tint sitting right next to it.
     const warns = sevLevel > 0;
+
+    // Whether to say "Offline" at all — the rule, and the reasoning behind it,
+    // live in helpers.js beside serviceOnline.
+    const saysOffline = announceOffline(online, deviceOnline, !!sa);
 
     // The artwork keeps its own fixed column (nothing prints above or below it),
     // and the corner cluster FLOATS into the top right of the text column — so
@@ -140,8 +148,8 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
 
                 {sa?.locationName && <div className="dim font-md text-left">{sa.locationName}</div>}
 
-                {sa && !online ? (
-                    <OfflineLabel since={sa.offlineSince} />
+                {saysOffline ? (
+                    <OfflineLabel since={sa?.offlineSince} />
                 ) : (levelPct || lastChanged) && (
                     <div className={`${isOn ? 'primary-value' : 'dim'} font-md`}>
                         {levelPct && <span>{levelPct}</span>}

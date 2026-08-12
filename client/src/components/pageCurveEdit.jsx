@@ -21,6 +21,8 @@ import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import { specValid } from './_timeSpec.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }    from '../context/I18nContext.jsx';
+import { useSeverity } from '../context/SeverityContext.jsx';
+import ReasonLine from './_reasonLine.jsx';
 
 // Signature of the editable state, for dirty detection. Rows reduce to their
 // meaningful fields so incidental object identity doesn't read as a change.
@@ -37,6 +39,19 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     const [rows,      setRows]      = useState(initialCurve?.rows ?? []);
     const [saving,    setSaving]    = useState(false);
     const [saveError, setSaveError] = useState(null);
+
+    // Why this curve is broken, on the page that can fix it — the same sentence
+    // its card shows, resolved from the same key so the two can never word it
+    // differently.
+    //
+    // Read from the LIVE rows rather than the loaded ones: emptying a curve says
+    // so before it is saved, and adding the first point back stops saying so at
+    // once. Suppressed while new, like every other editor — a record still being
+    // built has nothing wrong with it yet.
+    const severity = useSeverity();
+    const { reasonKey, reasonVars } = isNew
+        ? { reasonKey: null, reasonVars: {} }
+        : severity.forRecord({ ...initialCurve, rows, row_count: rows.length }, [], []);
 
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
     // The curve arrives fully in initialCurve (no async load), so the baseline
@@ -94,6 +109,8 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
             }>
             <main className="card-grid">
                 <div className="editor-content">
+
+                    <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
 
                     <div className="separator-line">
                         <div className="field">

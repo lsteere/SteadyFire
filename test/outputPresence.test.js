@@ -30,6 +30,7 @@ import test   from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Local } from '../server/classes/protocol/Local.js';
+import { deviceLabel } from '../client/src/utils/helpers.js';
 
 // A Local adapter over the given config outputs, with a stubbed ALSA answer.
 // `outputs` is what listOutputs() reports; reassign Audio.outputs to simulate a
@@ -172,4 +173,44 @@ test('a host with no speakers never shells out to ALSA', async () => {
     const Adapter = new Local(app, {});
     assert.equal(await Adapter.outputsPresent(), null);
     assert.equal(probes, 0);
+});
+
+// ── isOutputPresent — the audio devices card's question ─────────────────────
+
+test('presence is answerable by CONFIG id, not just endpoint id', async () => {
+    // The Server Config card holds config ids; how one becomes an endpoint is
+    // this adapter's arithmetic (outputEndpointId) and the card must not hold a
+    // second copy of it.
+    const { Adapter, Audio } = localAdapter(TWO, ['hw:0,0']);
+    await Adapter.refreshEndpointAvailability();
+    assert.equal(Adapter.isOutputPresent('usb'),  false);
+    assert.equal(Adapter.isOutputPresent('hdmi'), true);
+});
+
+test('an unknown or absent id is present, never missing', async () => {
+    // The card asks about whatever is in config. An id this adapter does not
+    // recognise must not be flagged — silence is the safe direction, and the
+    // loud one would put a warning on a speaker that works.
+    const { Adapter } = localAdapter(TWO, ['hw:1,0', 'hw:0,0']);
+    await Adapter.refreshEndpointAvailability();
+    assert.equal(Adapter.isOutputPresent(null), true);
+    assert.equal(Adapter.isOutputPresent(''),   true);
+});
+
+// ── The card's own name ─────────────────────────────────────────────────────
+
+test('★ vendor_name and product_name are JOINED, so they must read as a phrase', () => {
+    // Nothing in Local.js says these two are concatenated — deviceLabel does it,
+    // a repo away, and only when the user has not named the device. That is how
+    // "This Server" beside the vendor came to make the card read "RapidFyer This
+    // Server". Asserted through the REAL label resolver, because a golden string
+    // in isolation would not have caught it either.
+    const info = new Local({ config: {} }, {})._buildNodeInfo();
+    const device = {
+        vendor_name:  info.vendor_name,
+        product_name: info.product_name,
+        services: [{ endpoint_type_name: 'Annunciator' },
+                   { endpoint_type_name: 'Annunciator' }],
+    };
+    assert.equal(deviceLabel(device), 'RapidFyer Server');
 });

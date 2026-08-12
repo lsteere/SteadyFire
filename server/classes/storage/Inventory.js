@@ -58,6 +58,7 @@
 // ============================================================================
 
 import { cidName } from '../../../shared/Utils.js';
+import { nodeCidOf } from '../../../shared/cid.js';
 import { LEVEL, SITUATIONS, levelOfResponse } from '../../../shared/Severity.js';
 import { recordSituations } from '../../../shared/Broken.js';
 import { unavailableCids, buildUnavailableContext } from '../client/command/_shared.js';
@@ -87,7 +88,9 @@ import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
 async function _offline(App) {
     const nodes = Object.values(App.DeviceService?.getAllNodes?.() ?? {});
     const dark  = nodes.filter(n => n.enabled !== 0 && n.status !== 1);
-    if (dark.length === 0) return [];
+
+    const services = await _offlineServices(App, new Set(dark.map(n => n.node_cid)));
+    if (dark.length === 0) return services;
 
     const cids  = dark.map(n => n.node_cid);
     const holes = cids.map(() => '?').join(',');
@@ -124,7 +127,70 @@ async function _offline(App) {
         importance: r.importance ?? null,
     })));
 
-    return out;
+    return [...out, ...services];
+}
+
+/**
+ * SERVICES that are dark while their device is not.
+ *
+ * ★ WHY THIS IS A SEPARATE PASS. The list above reads the node index, and that
+ * was the whole of "offline" for as long as a service could only go dark by way
+ * of its device. A Pi speaker broke that: the host node IS the server process
+ * and can never be offline, so an unplugged USB speaker was invisible to every
+ * count on this screen while its card sat there reading ready. Reachability now
+ * has two levels (DeviceService.isTargetAvailable) and so does this list.
+ *
+ * ⚠ ONE DECISION, ONE ROW — the counting rule this whole module states. A
+ * service belonging to a device already listed above is NOT repeated here: the
+ * device being dark is the one fact, and its services are downstream of it.
+ * That is what `darkNodes` is for.
+ *
+ * The three exclusions are the node list's own, applied one level down:
+ *   node `enabled = 0`   out of service is not offline (counted under Disabled)
+ *   service disabled     same decision, at the service level (migration 2009)
+ *   importance Ignore    the user said this device going dark is not an event —
+ *                        read from the NODE, because importance is a device
+ *                        setting and a service has none of its own
+ *
+ * `owner` is the ENDPOINT cid, not the node's: navigateToCid resolves an
+ * endpoint-deep cid straight to that service, which is where the fix is (plug
+ * it back in, or take the entry out of the audio devices card). Sending the user
+ * to the device would land them on a card whose other services are all fine.
+ */
+async function _offlineServices(App, darkNodes) {
+    const Svc = App.DeviceService;
+    const endpoints = Object.values(Svc?.getAllEndpoints?.() ?? {});
+    if (endpoints.length === 0) return [];
+
+    // An Endpoint carries its parts but not its node_cid, so resolve it the way
+    // everything else does rather than re-joining the pieces here.
+    const missing = endpoints
+        .map(ep => ({ ep, node_cid: nodeCidOf(ep.endpoint_cid) }))
+        .filter(({ ep, node_cid }) =>
+               node_cid
+            && !darkNodes.has(node_cid)
+            && Svc.getNode(node_cid)?.enabled !== 0
+            && !Svc.isServiceDisabled(ep.endpoint_cid)
+            && Svc.isServiceAvailable(ep.endpoint_cid) === false);
+    if (missing.length === 0) return [];
+
+    const node_cids = [...new Set(missing.map(m => m.node_cid))];
+    const rows = await App.Database.all(
+        `SELECT node_cid, importance FROM node WHERE node_cid IN (${node_cids.map(() => '?').join(',')})`,
+        node_cids
+    );
+    const importance = new Map(rows.map(r => [r.node_cid, r.importance]));
+
+    return (await Promise.all(missing.map(async ({ ep, node_cid }) => {
+        const imp = importance.get(node_cid) ?? null;
+        if (levelOfResponse(imp) <= LEVEL.NOMINAL) return null;
+        return {
+            id:         ep.endpoint_cid,
+            owner:      ep.endpoint_cid,
+            label:      await cidName(App, ep.endpoint_cid),
+            importance: imp,
+        };
+    }))).filter(Boolean);
 }
 
 // ============================================================================
