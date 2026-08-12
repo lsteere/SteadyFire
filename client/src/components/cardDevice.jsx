@@ -15,15 +15,31 @@
 
 import { deviceLabel, serviceLabel, serviceOnline, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, locationPathFull, cardActivate } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { PowerIcon, FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.jsx';
-import { EndpointIcon, DeviceBadges, ServiceArtwork } from './_deviceComponents.jsx';
-import { CONTROL_REGISTRY }        from './controls/index.js';
+import { FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.jsx';
+import { DeviceBadges }             from './_deviceComponents.jsx';
 import ServiceCard                 from './_serviceCard.jsx';
 import SwipeRow                    from './_swipeRow.jsx';
 import OfflineLabel                from './_offlineLabel.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
+// ============================================================================
+// ONE SHAPE, WHATEVER THE SERVICE COUNT
+// ============================================================================
+// Every card is a device HEADER (name, location, badges) followed by one
+// ServiceCard per service. There is no single-service layout and no bridge
+// layout — those were three more shapes for the same object, and a card that
+// changes structure with its service count teaches the user that the device and
+// the service are sometimes the same thing and sometimes not, which is the one
+// idea they were never supposed to need.
+//
+// A device with one service therefore shows a header and one row, and that is
+// the point: the header is the hardware ("Eve Energy"), the row is what it does
+// ("Light"). Both are real names now, stored separately and derived from
+// different rules — see productIdentity in shared/Utils.js.
+//
+// A bridge and a device whose services have no resolved type render the same
+// header with an EMPTY list. Still one shape; the list is just empty.
+//
 // ============================================================================
 // Slide gestures — WHICH REGION MEANS WHICH LEVEL
 // ============================================================================
@@ -31,9 +47,8 @@ import { useT } from '../context/I18nContext.jsx';
 // needs two places to express them. The rule is that a slide means THE WHOLE
 // THING THE REGION REPRESENTS:
 //
-//   single-service device   the card IS the device        → device
-//   multi-service header    the device's own identity row → device
-//   multi-service row       one service leaf              → that service
+//   header                  the device's own identity row → device
+//   service row             one service leaf              → that service
 //   bridged child           a service on a node it does
 //                           NOT own — its "device" is the
 //                           bridge, shared with siblings  → that service
@@ -44,7 +59,17 @@ import { useT } from '../context/I18nContext.jsx';
 //
 // The bridged-child line is the one that looks like an exception and isn't:
 // same rule, different referent. Sliding it at device level would take the
-// bridge and every sibling down with it.
+// bridge and every sibling down with it — so on a bridged child the HEADER
+// carries only delete, and the out-of-service slide lives on its service row
+// where it belongs.
+//
+// ★ A SOLE SERVICE SHOWS NO ROW-LEVEL STAR OR SLIDE. Both levels exist and both
+// are real, but with one service the row-level ones are a choice with no
+// consequence: favouriting the device and favouriting its only service produce
+// the same Home card, and the two out-of-service flags silence the same single
+// thing. Offering both would be asking the user to pick between two identical
+// outcomes. The LAYOUT stays uniform; only these two affordances collapse, and
+// they are invisible when absent.
 //
 // ★ GRAB THE HEADER, MOVE THE WHOLE CARD. On a multi-service card the device
 // gesture is scoped to the header by `handle`, but the SwipeRow wraps the
@@ -90,20 +115,19 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
 
     // A group or kit is a member-container: members are foreign service leaves
     // rendered standalone with their own per-device chrome (status / location /
-    // badges), and the container shows no per-service stars and no aggregate
-    // power button. Groups have no collective on/off yet (deferred); kits never
-    // have one by design (a kit is a viewport, not a controllable unit).
+    // badges), and the container shows no per-service stars. Neither has a
+    // collective on/off — groups' is deferred, and a kit is a viewport rather
+    // than a controllable unit — so power lives on the service rows either way.
     const isMemberContainer = device.is_group || device.is_kit;
-    const primaryOnOff    = isMemberContainer ? null : (services.find(s => s.onOffAttr)?.onOffAttr ?? null);
-    const isOn            = primaryOnOff?.is_active === true;
     const serviceEpCids = services.map(s => s.svc.endpoint_cid);
 
     // ── Gesture wiring (see the block above the component) ──────────────────
     // A group/kit is a view, so it gets no gesture at any level — its members
     // carry their own on their own cards.
     const gestures     = (swipe && !isMemberContainer) ? swipe : null;
-    // A bridged child's node belongs to the bridge, so its card-level slide is
-    // service-level. The bridge's own card (is_bridge) is the node and keeps it.
+    // A bridged child's node belongs to the BRIDGE, shared with every sibling,
+    // so its out-of-service flag lives on its service row rather than its
+    // header. The bridge's own card (is_bridge) is the node and keeps it.
     const isBridgeChild = !!device.bridge_cid && !device.is_bridge;
 
     // Device level: delete + the node's own out-of-service flag.
@@ -122,21 +146,37 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
         open:      svc.enabled === 0,
     } : null;
 
-    // The card-level gesture, for the shapes where the card IS one thing. A
-    // bridged child slides at SERVICE level (its node is the bridge's, shared
-    // with every sibling) but still deletes at card level, where "delete" is
-    // already the blocked-with-an-explanation path for exactly this case.
-    const cardSwipe = !gestures ? null
+    // A bridged child's node is the BRIDGE's, shared with every sibling, so its
+    // header must not offer an out-of-service slide — that flag belongs to its
+    // service row. Delete stays: it is already the blocked-with-an-explanation
+    // path for exactly this case.
+    const headerSwipe = !gestures ? null
         : isBridgeChild
-            ? { ...serviceSwipe(services[0]?.svc), onDelete: gestures.onDelete }
+            ? { onDelete: gestures.onDelete }
             : deviceSwipe;
 
-    // serviceCid → render ONE service of this (multi-service) device as a
-    // STANDALONE card: the service shown outside its native device container
-    // (a per-service favorite on Home, a SET member, …). It adopts the
-    // single-service-device-card format — the service's own label + the parent
-    // device's location/badges — and its star is keyed to the service, mutually
-    // exclusive with the whole-device favorite.
+    // With one service, the row-level star and slide are choices with no
+    // consequence — see the ★ in the block above. A bridged child is the
+    // exception and keeps its row slide: there, the row is the ONLY place its
+    // out-of-service flag can live.
+    //
+    // A service already muted on its own stays reachable either way: the detail
+    // page shows a per-service banner carrying its own Enable button, which is
+    // the path that can name WHICH thing it is putting back.
+    const soleService  = services.length === 1 && !isMemberContainer;
+    const showRowSwipe = !soleService || isBridgeChild;
+    const showRowStar  = !isMemberContainer && !soleService && !!onToggleFavorite;
+
+    // serviceCid → render ONE service of this device as a STANDALONE card: the
+    // service shown outside its native device container (a per-service favorite
+    // on Home, a SET member, …) — the service's own label dressed with the
+    // parent device's location/badges, its star keyed to the service and
+    // mutually exclusive with the whole-device favorite.
+    //
+    // ⚠ NOT THE SINGLE-VS-MULTI FORK. This is a service deliberately pulled OUT
+    // of its device by something that asked for it that way, which is a
+    // different subject, not a different shape for the same one. It survives the
+    // collapse below untouched.
     if (serviceCid) {
         const entry = services.find(s => s.svc.endpoint_cid === serviceCid);
         if (!entry) return null;
@@ -167,15 +207,13 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
         );
     }
 
-    // A multi-service device (or a group) is a CONTAINER: a compact device
-    // header + one tappable ServiceCard per service. Single-service devices and
-    // bridges fall through to the bare single-card layout below.
-    const isContainer = !device.is_bridge && (isMemberContainer || services.length > 1);
-    if (isContainer) {
-        // Every container's services get the same breathing room above/below —
-        // a multi-service device reads exactly like a kit's member list.
-        const servicePad = { padding: 'var(--space-sm) 0' };
-        return (
+    // THE ONE SHAPE: a compact device header + one tappable ServiceCard per
+    // service. Every device renders this — one service, six, a bridge with none.
+
+    // Every card's services get the same breathing room above/below — a device
+    // reads exactly like a kit's member list.
+    const servicePad = { padding: 'var(--space-sm) 0' };
+    return (
             // The DEVICE gesture: grabbed by the header, but it is the WHOLE
             // card that slides — header and every service row together, because
             // what is going out of service is the device, not its title strip.
@@ -186,11 +224,11 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
             <SwipeRow
                 style={{ display: 'flex', flexDirection: 'column', width: '100%' }}
                 handle="[data-device-handle]"
-                disabled={!deviceSwipe}
-                onDelete={deviceSwipe?.onDelete}
-                onDisable={deviceSwipe?.onDisable}
-                onEnable={deviceSwipe?.onEnable}
-                open={!!deviceSwipe?.open}
+                disabled={!headerSwipe}
+                onDelete={headerSwipe?.onDelete}
+                onDisable={headerSwipe?.onDisable}
+                onEnable={headerSwipe?.onEnable}
+                open={!!headerSwipe?.open}
             >
 
                 {/* Container header — the physical device / group identity.
@@ -241,13 +279,14 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                 {/* One ServiceCard per service — the leaf the user taps into.
 
                     A GROUP is not a member's native device card, so members
-                    render in STANDALONE single-service format with their OWN
-                    parent-device chrome (per-member label / location / badges /
-                    online). A multi-service DEVICE is native to its services, so
-                    those stay embedded leaves (and carry per-service stars). */}
+                    render in STANDALONE format with their OWN parent-device
+                    chrome (per-member label / location / badges / online). A
+                    DEVICE is native to its services, so those stay embedded
+                    leaves (and carry per-service stars once there is more than
+                    one service for a star to distinguish). */}
                 <div className="mt-xs">
                     {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => {
-                      const rowSwipe = serviceSwipe(svc);
+                      const rowSwipe = showRowSwipe ? serviceSwipe(svc) : null;
                       return (
                         <div key={svc.endpoint_cid}>
                             {/* Divider sits OUTSIDE the padded wrapper so the per-service
@@ -276,7 +315,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                 deviceOnline={online}
                                 send={send}
                                 onOpen={onOpenService ? () => onOpenService(svc) : null}
-                                favorite={(!isMemberContainer && onToggleFavorite) ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite, exclusiveWith: [device.device_cid] } : null}
+                                favorite={showRowStar ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite, exclusiveWith: [device.device_cid] } : null}
                                 standalone={isMemberContainer ? {
                                     label:        serviceLabel(svc),
                                     locationName: locationPathFull(svc.location_id, locations) || null,
@@ -299,141 +338,5 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                 </div>
 
             </SwipeRow>
-        );
-    }
-
-    // Single-service device → the unified service card in STANDALONE mode: the
-    // service IS the card, dressed with its parent device's chrome (location,
-    // badges, favorite, drag, power). This is the single-service-device-card
-    // format, now sourced from the one reusable ServiceCard.
-    if (!device.is_bridge && services.length === 1) {
-        const { svc, primaryAttr, onOffAttr, levelAttr } = services[0];
-        return (
-            // The card IS the device here, so one gesture covers it — except for
-            // a bridged child, whose card is a service on the bridge's node (see
-            // cardSwipe). Same wrapper either way; only the level differs.
-            <SwipeRow
-                disabled={!cardSwipe}
-                onDelete={cardSwipe?.onDelete}
-                onDisable={cardSwipe?.onDisable}
-                onEnable={cardSwipe?.onEnable}
-                open={!!cardSwipe?.open}
-            >
-            <ServiceCard
-                svc={svc}
-                primaryAttr={primaryAttr}
-                onOffAttr={onOffAttr}
-                levelAttr={levelAttr}
-                online={serviceOnline(device, svc)}
-                send={send}
-                onOpen={
-                    onOpenService ? () => onOpenService(svc)
-                        : onControl ? () => onControl()
-                        : onProperties ? () => onProperties()
-                        : null
-                }
-                favorite={onToggleFavorite ? { cid: device.device_cid, favorites, onToggle: onToggleFavorite, exclusiveWith: serviceEpCids } : null}
-                standalone={{
-                    label: deviceLabel(device),
-                    locationName,
-                    protocol: device.protocol,
-                    isThread: device.is_thread,
-                    repeaterRole: device.repeater_role,
-                    wifiRssi: device.wifi_rssi,
-                    battery: device.battery,
-                    offlineSince: device.offline_since,
-                    tier: device.importance,
-                    dragHandle,
-                }}
-            />
-            </SwipeRow>
-        );
-    }
-
-    // Bridge (or the rare device with no resolved services) — a device-level
-    // summary card: identity + online/offline status. Not a service, so it keeps
-    // its own bare layout rather than the ServiceCard — but the same flow one
-    // (see .card-flow): the artwork holds its own column, the badge cluster
-    // floats into the text's top-right corner so the name wraps around it, and
-    // the power button is pegged to the card's bottom-right. The whole card
-    // opens the device (cardActivate lets the power button, favorite and drag
-    // handle keep their own clicks).
-    return (
-        // A bridge slides at NODE level, taking its children with it — that is
-        // the correct reading, not a side effect: the children are services on
-        // this very node, and the bridge going out of service is exactly what
-        // stops them answering.
-        <SwipeRow className="card-flow"
-             disabled={!deviceSwipe}
-             onDelete={deviceSwipe?.onDelete}
-             onDisable={deviceSwipe?.onDisable}
-             onEnable={deviceSwipe?.onEnable}
-             open={!!deviceSwipe?.open}
-             style={(onControl || onProperties) ? { cursor: 'pointer' } : undefined}
-             onClick={cardActivate(
-                 onControl ? e => { e.stopPropagation(); onControl(); }
-                     : (onProperties ? e => { e.stopPropagation(); onProperties(); } : null)
-             )}>
-
-            <div className="card-flow-icon">
-                {services
-                    .filter(({ svc }) => !device.is_bridge || svc.icon_name === 'Aggregator')
-                    .slice(0, 1)
-                    .map(({ svc, primaryAttr }) => {
-                        const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
-                        // A plain icon is artwork and opens the device with the
-                        // rest of the row; a live control owns its own touches.
-                        return (
-                            <ServiceArtwork key={svc.endpoint_cid} online={online}>
-                                {CustomControl
-                                    ? <span data-no-activate="" className="row-inline">
-                                          <CustomControl service={svc} online={online} iconHeight={45} />
-                                      </span>
-                                    : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} />}
-                            </ServiceArtwork>
-                        );
-                    })}
-            </div>
-
-            <div className="card-flow-text">
-
-                {/* Corner cluster — badges inline with the favorite and drag
-                    handle, out of the wrapping title. */}
-                <div className="row-actions card-flow-actions">
-                    <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} battery={device.battery} online={online} />
-                    {onToggleFavorite && (
-                        <span className="icon-slot">
-                            <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={onToggleFavorite} />
-                        </span>
-                    )}
-                    {dragHandle && (
-                        <span className="icon-slot">{dragHandle}</span>
-                    )}
-                </div>
-
-                <div className="name font-lg">
-                    {!online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
-                    <span>{deviceLabel(device)}</span>
-                </div>
-
-                {locationName && (
-                    <div className="dim font-md text-left">{locationName}</div>
-                )}
-
-                {!online && <OfflineLabel since={device.offline_since} />}
-
-                {online && primaryOnOff && (
-                    <button
-                        className="btn-bare card-flow-power"
-                        title={isOn ? t('device.turn_off') : t('device.turn_on')}
-                        onClick={e => { e.stopPropagation(); send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: primaryOnOff.cluster_cid, command: 'Toggle' }).catch(() => {}); }}
-                    >
-                        <PowerIcon tone={isOn ? 'accent-amber' : 'muted'} />
-                    </button>
-                )}
-
-            </div>
-
-        </SwipeRow>
     );
 }

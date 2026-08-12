@@ -199,40 +199,35 @@ export function endpointIdentity(app, Endpoint) {
 }
 
 /**
- * The vendor-supplied identity for a device ("Eve Energy"). For protocols with
- * no separate product field this is where the name the user gave the device in
- * the vendor's own app arrives — YoLink puts Home.getDeviceList's `name` here.
+ * WHAT A DEVICE NOBODY HAS NAMED IS CALLED — the vendor's own identity for the
+ * hardware ("Eve Energy"), which is what its owner recognises. For protocols
+ * with no separate product field this is where the name the user gave the device
+ * in the vendor's own app arrives — YoLink puts Home.getDeviceList's `name` here.
  *
  * A product_name is REQUIRED; vendor alone is not an identity. Every YoLink node
  * carries vendor_name "YoLink", so joining unguarded labelled a device with no
  * product name just "YoLink" — worse than the type name it displaced.
+ *
+ * One rule, two callers: the client falls back to it when a device has no stored
+ * name, and AutoName DERIVES the stored name from it. They have to be the same
+ * rule or the marker sits on text that argues with the card next to it — which
+ * is exactly what happened when the deriver answered with the bare type while
+ * the client answered with the product name, so a door sensor's page read
+ * "Hallway Door" and its own rename box read "·Door Sensor".
+ *
+ * ⚠ THIS NAMES THE DEVICE, NEVER A SERVICE. A service is named from its TYPE
+ * ("Leak Sensor", "Temperature Sensor"), whether it has siblings or not. The two
+ * used to be one function with a `sole` flag: a device's only service borrowed
+ * the vendor identity, on the reasoning that the card WAS the service. That flag
+ * was the device/service layering leaking into the naming rule, and it is what
+ * made a single-service device unable to hold a name of its own — the card, the
+ * page hero and the rename box all pointed at one string that was pretending to
+ * be two things. The device row carries the vendor identity now, so both levels
+ * have a name and neither has to borrow.
  */
 export function productIdentity(vendor_name, product_name) {
     if (!product_name) return null;
     return [vendor_name, product_name].filter(Boolean).join(' ').trim() || null;
-}
-
-/**
- * WHAT A SERVICE NOBODY HAS NAMED IS CALLED. One rule, two callers: the client
- * falls back to it when a service has no stored name, and AutoName DERIVES the
- * stored name from it. They have to be the same rule or the marker sits on text
- * that argues with the card next to it — which is exactly what happened when the
- * deriver answered with the bare type while the client answered with the product
- * name, so a door sensor's page read "Hallway Door" and its own rename box read
- * "·Door Sensor".
- *
- * ⚠ `sole` is the whole subtlety. When a device has ONE service, the card IS
- * that service, so it should read as the device it is — the vendor's name for
- * the hardware, which is what its owner recognises. When a device has several,
- * the vendor's name belongs to the CONTAINER and each service has to say which
- * part it is ("Leak Sensor", "Temperature Sensor"), so the type is the answer.
- *
- * `typeLabel` is passed in rather than computed: the server has an indexed
- * Endpoint (endpointIdentity) and the client has a service POJO (serviceLabel),
- * and those two already agree.
- */
-export function serviceIdentity({ typeLabel, sole, vendor_name, product_name }) {
-    return (sole ? productIdentity(vendor_name, product_name) : null) || typeLabel;
 }
 
 // Entity CIDs are the OTHER cid namespace: "Prefix.uuidv7" minted by buildCid

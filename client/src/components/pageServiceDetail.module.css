@@ -64,9 +64,11 @@
     flex-direction: column;
 }
 
-/* Sibling service strip (below the location row): a fixed "Siblings:" label
-   then a horizontally-scrollable row of service tabs. The label stays put while
-   only the tabs scroll. Reuses .tab / .tabActive / .tabName for the buttons. */
+/* Service strip (below the location row): a fixed "Service:" / "Siblings:"
+   label, a horizontally-scrollable row of service tabs, and a pinned rename
+   button. The label and the button stay put while only the tabs scroll — which
+   is the whole reason the button is a sibling of .siblingTabs rather than a
+   child of it. Reuses .tab / .tabActive / .tabName for the buttons. */
 .siblingRow {
     display: flex;
     align-items: center;
@@ -89,6 +91,9 @@
     display: flex;
     overflow-x: auto;
     min-width: 0;
+    /* Takes the slack so the rename button after it is pinned to the right
+       edge rather than floating beside the last tab. */
+    flex: 1;
 }
 
 .tabBar {

@@ -7,7 +7,7 @@
 // Non-UI constants and pure utility functions shared across components.
 
 import { formatPascalCase } from '../../../shared/Shared.js';
-import { qualifyLabel, stripAutoName, productIdentity, serviceIdentity } from '../../../shared/Utils.js';
+import { qualifyLabel, stripAutoName, productIdentity } from '../../../shared/Utils.js';
 import { parseId, nodeCidOf, isAttrSuffixOf } from '../../../shared/cid.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
 import { referenceValue, runKey } from '../../../shared/RoutineParam.js';
@@ -601,9 +601,10 @@ export function serviceTimestampLabel(primaryAttr, firstSeen, settings, t) {
 // the location half + collision handling live in resolveLabel(), surfaced to
 // components through the useLabel() hook (context/LabelContext.jsx).
 //   • serviceLabel(svc)   → name override, else the formatted endpoint type.
-//   • deviceLabel(device) → single-service: its one service's label;
-//                           multi-service: product/vendor identity, else the
-//                           generic "Multi-Service" marker; group: its name.
+//   • deviceLabel(device) → name override, else product/vendor identity, else
+//                           the generic marker; group/kit: its own name. The
+//                           service count does NOT enter into it — see the ⚠ on
+//                           deviceLabel for why it used to.
 //   • resolveLabel(...)   → { label, location, qualified } parsed parts, with
 //                           the minimal disambiguating location suffix + an
 //                           ordinal only when two peers are truly identical.
@@ -1069,17 +1070,20 @@ function _productIdentity(device) {
 /**
  * Base display label for a device — the type/name half only (no location).
  *
- *   • group          → its own name (groups are abstract, so they keep a name).
- *   • single service → that service's label, except that the product identity
- *                      stands in ahead of the bare type name: the card IS the
- *                      service there, so an unnamed one should read as the
- *                      device it is. Both branches therefore run the same
- *                      chain — name, product identity, generic — which is what
- *                      they had drifted apart on (a two-service YoLink leak
- *                      sensor showed its cloud name; a one-service door sensor
- *                      on the same account showed "Contact Sensor").
- *   • multi-service  → product/vendor identity ("Eve Energy"), else the generic
- *                      "Multi-Service" marker. No primary service is consulted.
+ * ⚠ ONE CHAIN, NO SERVICE COUNT. Its stored name leads (auto or not — the SERVER
+ * derives that name through the very rule below, so a swept row already holds
+ * this answer and the card, the page hero and the rename box all read one
+ * string); the product identity is the fallback for a row the sweep has not
+ * reached; the generic marker is the last resort.
+ *
+ * A device with ONE service used to answer with THAT SERVICE'S name instead,
+ * because the card was the service. That is what made a single-service device
+ * unable to hold a name of its own, and it is gone — the device row carries the
+ * vendor identity now (AutoName._deriveDevice) and the service carries its type,
+ * so both levels have a name and the card can show the two of them.
+ *
+ * Groups and kits are abstract, so they keep their own typed name and their own
+ * generic markers.
  *
  * Location + collision handling are layered on by resolveLabel(); this stays the
  * pure type/name half so non-UI callers (sort, search) can use it directly.
@@ -1091,24 +1095,9 @@ export function deviceLabel(device) {
     if (!device) return 'Unnamed';
     if (device.is_group) return device.name || 'Group';
     if (device.is_kit) return device.name || 'Kit';
-    const services = (device.services || []).filter(s => s.endpoint_type_name);
-    if (services.length <= 1) {
-        const svc = services[0] ?? device.services?.[0] ?? {};
-        // The service's stored name leads, auto or not — the SERVER derives that
-        // name through the very rule below (shared serviceIdentity), so a swept
-        // row already holds this answer and the card, the page and the rename box
-        // all read one string. The chain stays as the fallback for a row the
-        // sweep has not reached.
-        return svc.name || serviceIdentity({
-            typeLabel:    serviceLabel(svc),
-            sole:         true,
-            vendor_name:  device.vendor_name,
-            product_name: device.product_name,
-        });
-    }
-    // Multi-service container: a user-set name overrides the product identity
-    // (matches the group/single-service branches); else product, else generic.
-    return device.name || _productIdentity(device) || 'Multi-Service';
+    // Matches AutoName's `fallback` for the device deriver, so the text a card
+    // shows before the first sweep is the text the sweep then stores.
+    return device.name || _productIdentity(device) || 'Device';
 }
 
 /**

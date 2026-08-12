@@ -35,7 +35,7 @@
 
 import { COMMANDS }                     from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid, nodeCidOf } from '../../../shared/cid.js';
-import { log, cidName, endpointIdentity, serviceIdentity, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
+import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
@@ -108,6 +108,7 @@ export class AutoName {
 
         this._registerWatch();
         this._registerRoutine();
+        this._registerDevice();
         this._registerService();
     }
 
@@ -532,6 +533,61 @@ export class AutoName {
     }
 
     // ------------------------------------------------------------------
+    // DEVICE
+    // ------------------------------------------------------------------
+    // A device names itself after the HARDWARE — the vendor's own identity for
+    // it ("Eve Energy"), which is what its owner recognises on a shelf or in the
+    // vendor's app. Its services name themselves after their types; those are
+    // two different questions with two different answers, and the device row is
+    // where the first one now lives.
+    //
+    // Every `device` row is a real node (groups and kits are their own tables),
+    // so there is no shape here that has no hardware to be named after.
+    //
+    // No description: `device` has no such column, and a device has nothing to
+    // say about itself that its product identity does not already say.
+
+    _registerDevice() {
+        this._DERIVERS[ENTITY.DEVICE] = {
+            table:    'device',
+            key:      'device_cid',
+            fields:   ['name'],
+            fallback: 'Device',
+            derive:   (cid) => this._deriveDevice(cid),
+        };
+    }
+
+    /**
+     * ★ SAME COLD-INDEX HAZARD AS _deriveService — see the block there.
+     *
+     * vendor_name / product_name live on the INDEXED Node, and a boot sync
+     * empties that index before refilling it. Falling back to the "Device"
+     * fallback for an unindexed node would rename every device in the database
+     * to the word "Device" the first time a sweep landed in that window. So an
+     * unindexed node resolves to nothing, _label throws transient, _refreshRow
+     * keeps the text the row already has, and the next sweep names it.
+     */
+    async _deriveDevice(device_cid) {
+        const row = await this.App.Database.get(
+            `SELECT node_cid FROM device WHERE device_cid = ?`, [device_cid]
+        );
+        const Node = row?.node_cid
+            ? this.App.DeviceService?.getNode?.(row.node_cid)
+            : null;
+
+        // NOT INDEXED YET is the transient case, and the only one that may
+        // refuse to write: ask _label, which throws so the row keeps its text.
+        if (!Node) return { name: await this._label(device_cid, null) };
+
+        // Indexed, but the protocol never told us what the hardware is. That is
+        // a PERMANENT answer, not a wait — some nodes simply report no product
+        // name — so it returns empty and lets _refreshRow apply the fallback.
+        // Throwing here instead would leave the row on its bare "·" marker
+        // forever, re-derived and re-refused on every sweep for all time.
+        return { name: productIdentity(Node.vendor_name, Node.product_name) };
+    }
+
+    // ------------------------------------------------------------------
     // SERVICE
     // ------------------------------------------------------------------
     // A service names itself after what it IS — its type, plus whatever name the
@@ -540,6 +596,13 @@ export class AutoName {
     // so is finally distinguishable from a name a person typed. Rows reading
     // "Contact Sensor 1" beside "Tuna" were the reason: both were plain text in
     // one column, and nothing could tell which one somebody had chosen.
+    //
+    // ⚠ THE TYPE IS THE WHOLE ANSWER, sibling count included. A device's ONLY
+    // service used to borrow the vendor identity instead (serviceIdentity's
+    // `sole` flag), because the card WAS the service and had to read as the
+    // device. That is gone: the DEVICE row carries the vendor identity now, so
+    // "Light" under "Eve Energy" is two names for two things rather than one
+    // name doing double duty. See productIdentity in shared/Utils.js.
     //
     // No description: device_service has no such column, and a service has
     // nothing to say about itself that its type does not already say.
@@ -576,30 +639,9 @@ export class AutoName {
         const Endpoint = this.App.DeviceService?.getEndpoint?.(endpoint_cid);
         if (!Endpoint?.endpoint_type_name) return { name: await this._label(endpoint_cid, null) };
 
-        const Node = this.App.DeviceService?.getNode?.(nodeCidOf(endpoint_cid));
         return {
-            name: await this._label(endpoint_cid, serviceIdentity({
-                typeLabel:    endpointIdentity(this.App, Endpoint),
-                sole:         await this._isSoleService(endpoint_cid),
-                vendor_name:  Node?.vendor_name,
-                product_name: Node?.product_name,
-            })),
+            name: await this._label(endpoint_cid, endpointIdentity(this.App, Endpoint)),
         };
-    }
-
-    /**
-     * Is this the only service on its device? The DB is the authority, not the
-     * index: `device_service` is what the client counts too (its `services`
-     * array is built from these very rows), so the two answers cannot drift
-     * apart the way an index-vs-table pair would.
-     */
-    async _isSoleService(endpoint_cid) {
-        const row = await this.App.Database.get(
-            `SELECT COUNT(*) AS n FROM device_service
-              WHERE device_cid = (SELECT device_cid FROM device_service WHERE endpoint_cid = ?)`,
-            [endpoint_cid]
-        );
-        return (row?.n ?? 0) <= 1;
     }
 }
 

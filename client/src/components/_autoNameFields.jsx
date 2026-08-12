@@ -90,8 +90,22 @@ export function useAutoName(value, onChange) {
     };
 }
 
-/** One auto-namable field: label, Auto toggle, and the input itself. */
-function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline }) {
+/**
+ * One auto-namable field: label, Auto toggle, and the input itself.
+ *
+ * Exported because a SERVICE is renamed from a sheet off its device page rather
+ * than from an editor form, and it has to be this control — the Auto toggle, the
+ * read-only-while-auto rule and the placeholder that says the server owns the
+ * text are one behaviour, and a second copy drawn to match is a second copy to
+ * keep matching.
+ *
+ * ★ MOUNT IT WITH THE EDIT SESSION. useAutoName holds one piece of state — "the
+ * user has taken this field back" — and that claim belongs to a single edit; a
+ * field claimed and then cancelled must not still read as claimed next time. A
+ * Sheet unmounts its children when it closes, so hosting this in one satisfies
+ * that for free (the hero splits HeroNameEditor out for the same reason).
+ */
+export function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline }) {
     const { auto, toggle } = useAutoName(value, onChange);
 
     const Input = multiline ? AutoTextarea : NameInput;

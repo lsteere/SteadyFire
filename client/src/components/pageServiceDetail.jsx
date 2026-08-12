@@ -44,10 +44,11 @@ import { percentToLevel } from '../utils/level.js';
 import { TelemetrySection }            from './_telemetryChart.jsx';
 import DurationPicker                  from './_durationPicker.jsx';
 import styles                          from './pageServiceDetail.module.css';
-import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, FavoriteButton } from '../utils/Icons.jsx';
+import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, EditIcon, FavoriteButton } from '../utils/Icons.jsx';
 import CollapseCard                 from './_collapseCard.jsx';
 import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';
 import PageHero                     from './_pageHero.jsx';
+import { AutoField }                from './_autoNameFields.jsx';
 import DisabledBanner               from './_disabledBanner.jsx';
 import { CONTROL_REGISTRY }           from './controls/index.js';
 import { useT }                      from '../context/I18nContext.jsx';
@@ -418,15 +419,23 @@ export default function ServiceDetailPage({
     // Service image picker state
     const [imageSheetOpen, setImageSheetOpen] = useState(false);
 
-    // Seeds from the SERVICE'S OWN STORED NAME, not from displayLabel. The two
-    // differ on purpose: the hero of a single-service device shows the device's
-    // label (often the vendor's product name), while this box edits the one
-    // thing a rename can write — device_service.name. Seeding it with the hero's
-    // text put a name the user never chose into the field, and the marker on a
-    // stored auto name is what tells the Auto toggle which state it is in.
+    // Service rename lives in its own sheet, opened from the service strip —
+    // see the strip's comment for why it is not inline there.
+    const [serviceNameSheetOpen, setServiceNameSheetOpen] = useState(false);
+    const [serviceNameInput,     setServiceNameInput]     = useState('');
+
+    // Both name boxes seed from THE STORED NAME, never from the displayed label.
+    // The marker on a stored auto name is what tells the Auto toggle which state
+    // it is in, and a label is the marker already resolved away — seeding from
+    // one puts text the user never chose into the field and reads as custom.
     function startEditName() {
-        setNameInput(targetService?.name ?? '');
+        setNameInput(device?.name ?? '');
         setEditingName(true);
+    }
+
+    function openServiceNameSheet() {
+        setServiceNameInput(targetService?.name ?? '');
+        setServiceNameSheetOpen(true);
     }
 
     // Tick every second to keep timer countdowns live.
@@ -502,18 +511,35 @@ export default function ServiceDetailPage({
         setEditingName(false);
     }
 
+    // The HERO renames the DEVICE. Empty (or marked) hands the name back to the
+    // server, which derives it from the node's vendor/product identity — so the
+    // optimistic patch is a guess and the DEVICE_UPDATED broadcast carries the
+    // text that actually landed.
     async function confirmEditName() {
-        if (!targetService) return;
+        if (!device) return;
         const trimmed = nameInput.trim();
         setEditingName(false);
         // Compared against the SAME text the field was seeded with, so an
         // untouched box writes nothing — including the marker, which would
         // otherwise re-derive a name that is already derived.
+        if (trimmed === (device.name ?? '')) return;
+        const name = trimmed || null;
+        setDevice(prev => prev && { ...prev, name });
+        try {
+            await send(COMMANDS.DEVICE_UPDATE, { device_cid: device.device_cid, name });
+        } catch {
+            // DEVICE_UPDATED broadcast will reconcile
+        }
+    }
+
+    // The STRIP's sheet renames the SERVICE the page is scoped to. Same shape as
+    // the hero's rename one level down: same seed-from-stored-name rule, same
+    // hand-it-back-by-clearing, different row.
+    async function confirmServiceName() {
+        setServiceNameSheetOpen(false);
+        if (!targetService) return;
+        const trimmed = serviceNameInput.trim();
         if (trimmed === (targetService.name ?? '')) return;
-        // This page is scoped to one service, so a rename renames THAT endpoint.
-        // Empty (or marked) hands the name back to the server, which derives it
-        // from the service's type — so the optimistic patch below is a guess and
-        // the SERVICE_UPDATED broadcast carries the text that actually landed.
         const name = trimmed || null;
         const endpoint_cid = targetService.endpoint_cid;
         setDevice(prev => prev && {
@@ -773,17 +799,16 @@ export default function ServiceDetailPage({
         : device.services?.[0]) : null;
     const targetPrimaryAttr = pickPrimaryAttr(targetService?.primary_attrs);
 
-    // What this page calls its subject — the hero, the rename field's seed, and
-    // the rename's no-op guard all read THIS, so the page can never show one
-    // label and pre-fill another. A single-service device labels with
-    // deviceLabel(): scoping to the only service is the same thing as the
-    // device, and its card labels that way, so anything else would show two
-    // names for one unit. Only a service scoped out of a MULTI-service device
-    // labels from the service alone.
-    const displayLabel = !device ? ''
-        : ((device.services?.length ?? 0) <= 1 || !targetService)
-            ? deviceLabel(device)
-            : serviceLabel(targetService);
+    // What this page calls its subject: THE DEVICE, at every service count.
+    //
+    // ⚠ THE HERO NEVER CHANGES WHEN YOU SWITCH SERVICES. It used to: a page
+    // scoped to one service of a multi-service device showed that SERVICE's
+    // name, so tabbing along the strip retitled the page under the reader. The
+    // page is the device's — its location, its When Offline, its badges, its
+    // Device Settings are all node-level and none of them re-scope — and the
+    // strip at the bottom is what says which service the scoped sections are
+    // showing. One subject, named once, in the place that does not move.
+    const displayLabel = device ? deviceLabel(device) : '';
 
     // Telemetry attributes across all services → "Sensor History" charts.
     // Service page: a tap on a specific service (ep_filter) scopes this page to
@@ -867,9 +892,9 @@ export default function ServiceDetailPage({
     // ---- Render -------------------------------------------------------------
 
     // Header names the page *type*; the specific name lives in the body hero.
-    const headerType = isGroup
-        ? t('detail.type_group')
-        : (serviceScoped ? t('detail.type_service') : t('detail.type_device'));
+    // One type for every real device now — the hero is the device whether the
+    // scoped sections below are showing one of six services or its only one.
+    const headerType = isGroup ? t('detail.type_group') : t('detail.type_device');
 
     // The page carries the same tint its card does, so opening a device doesn't
     // lose the signal that something is wrong with it.
@@ -883,8 +908,18 @@ export default function ServiceDetailPage({
             <Header
                 title={headerType}
                 onClose={onClose}
+                // The DEVICE favorite. Exclusive with its services' stars — the
+                // two are alternative representations of the same hardware, so
+                // Home must not show both. Its twin is the SERVICE star in the
+                // action row below, which excludes this one in return.
                 actions={device
-                    ? <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={onToggleFavorite} />
+                    ? <FavoriteButton
+                          cid={device.device_cid}
+                          favorites={favorites}
+                          onToggle={onToggleFavorite && (cid => onToggleFavorite(cid, {
+                              exclusiveWith: (device.services || []).map(s => s.endpoint_cid),
+                          }))}
+                      />
                     : undefined}
             />
 
@@ -895,8 +930,11 @@ export default function ServiceDetailPage({
 
                 <PageHero
                     label={displayLabel}
-                    editable={!!device && canRun(user, COMMANDS.ENDPOINT_RENAME)}
-                    autoName={!isGroup && !!targetService}
+                    editable={!!device && canRun(user, COMMANDS.DEVICE_UPDATE)}
+                    // A device names itself from its hardware identity now, so it
+                    // carries the same Auto toggle its services do. A group has no
+                    // hardware to be named after and stays hand-named.
+                    autoName={!isGroup}
                     editing={editingName}
                     value={nameInput}
                     onChange={setNameInput}
@@ -943,13 +981,13 @@ export default function ServiceDetailPage({
                         <DisabledBanner
                             key={`off-${s.endpoint_cid}`}
                             disabled
-                            // Named only when the page is showing more than one
-                            // service — on a service-scoped page the name is
-                            // already the page title, and repeating it reads as
-                            // a different service being referred to.
-                            message={scopedServices.length > 1
-                                ? t('disabled.service_named', { name: serviceLabel(s) })
-                                : t('disabled.service')}
+                            // ALWAYS NAMED. It used to go unnamed on a scoped
+                            // page, on the grounds that the service's name was
+                            // already the page title — which stopped being true
+                            // when the hero became the device. Unnamed, it now
+                            // reads as "this device is out of service" on a
+                            // device with five other services that are fine.
+                            message={t('disabled.service_named', { name: serviceLabel(s) })}
                             onEnable={canRun(user, COMMANDS.DEVICE_TOGGLE)
                                 ? () => enableService(s.endpoint_cid) : null}
                         />
@@ -1137,9 +1175,28 @@ export default function ServiceDetailPage({
                 )}
 
 
-                {/* Action row: Offline status (centered) | Timer · Power.
-                    The favorite now lives in the page header, left of the menu. */}
+                {/* Action row: Favorite · Offline status (centered) · Timer · Power.
+                    The DEVICE favorite lives in the page header; this one is the
+                    SERVICE favorite, keyed to the service the page is scoped to
+                    and mutually exclusive with it — the same pair the card draws
+                    (device star in the header, service star on the row), in the
+                    same relationship.
+
+                    ★ margin-auto, not space-between. The row is flex-end so the
+                    timer/power group stays right; pushing the star left with
+                    `auto` keeps that true whether or not the star renders, where
+                    space-between would drag the group across the row the moment
+                    the star was absent. */}
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-sm) var(--space-md)', flexShrink: 0 }}>
+                    {!isGroup && targetService && onToggleFavorite && (
+                        <span style={{ marginRight: 'auto' }}>
+                            <FavoriteButton
+                                cid={targetService.endpoint_cid}
+                                favorites={favorites}
+                                onToggle={cid => onToggleFavorite(cid, { exclusiveWith: [device.device_cid] })}
+                            />
+                        </span>
+                    )}
                     {!online && (
                         <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>
                             <OfflineLabel since={device?.offline_since} />
@@ -1285,15 +1342,31 @@ export default function ServiceDetailPage({
                     />
                 )}
 
-                {/* Sibling service strip — the other services sharing this device.
-                    A "Siblings:" label then a horizontal, highlight-the-current tab
-                    bar that re-scopes the whole page in place (setActiveEp) instead
-                    of pushing a new page, so touring siblings never grows the nav
-                    stack. Shown only when there's more than one service to switch
-                    between. */}
-                {serviceTabs.length > 1 && (
+                {/* Service strip — WHICH SERVICE the scoped sections above and
+                    below are showing, and the only place a service is named.
+                    A label, a horizontal highlight-the-current tab bar that
+                    re-scopes the page in place (setActiveEp) rather than pushing
+                    a page (so touring services never grows the nav stack), and a
+                    rename button.
+
+                    ★ ALWAYS RENDERED, one service or six. It used to appear only
+                    at two or more, which made a device's one service the one
+                    thing on this page with nowhere to be seen or named — the
+                    hero was the device, and the service it was scoped to went
+                    unmentioned. The label is all that changes: "Service:" for
+                    one, "Siblings:" when there are others to switch between.
+
+                    The rename button sits OUTSIDE .siblingTabs deliberately —
+                    that div is the horizontal scroller, and anything inside it
+                    scrolls out of reach. It always acts on the ACTIVE tab, and
+                    the sheet it opens is titled with that service's name, since
+                    a button pinned at the right edge is otherwise ambiguous
+                    about which of six tabs it edits. */}
+                {serviceTabs.length > 0 && (
                     <div className={styles.siblingRow}>
-                        <span className={styles.siblingLabel}>{t('detail.siblings_label')}</span>
+                        <span className={styles.siblingLabel}>
+                            {t(serviceTabs.length > 1 ? 'detail.siblings_label' : 'detail.service_label')}
+                        </span>
                         <div className={styles.siblingTabs} role="tablist">
                             {serviceTabs.map(svc => (
                                 <button
@@ -1307,8 +1380,52 @@ export default function ServiceDetailPage({
                                 </button>
                             ))}
                         </div>
+                        {targetService && canRun(user, COMMANDS.ENDPOINT_RENAME) && (
+                            <button
+                                className="btn btn-icon shrink-0"
+                                title={t('detail.rename_service')}
+                                aria-label={t('detail.rename_service')}
+                                onClick={openServiceNameSheet}
+                            >
+                                <EditIcon />
+                            </button>
+                        )}
                     </div>
                 )}
+
+                {/* The service's name, in the one control that draws an
+                    auto-namable field. Reused, not redrawn: the Auto toggle, the
+                    read-only-while-auto rule and the "the server owns this"
+                    placeholder are one behaviour, and the watch and routine
+                    editors already use this exact control for their own names.
+
+                    A Sheet is what hosts it because the strip is a horizontal
+                    scroller — a text field inside one is a bad place to type —
+                    and because closing a Sheet UNMOUNTS its children, which is
+                    what keeps useAutoName's "the user took this field back"
+                    claim from surviving a cancelled edit. */}
+                <Sheet
+                    open={serviceNameSheetOpen}
+                    title={targetService ? serviceLabel(targetService) : t('detail.rename_service')}
+                    // The sheet's own header button reads "Close", so dismissing
+                    // discards — a name field that saved on backdrop-tap would
+                    // commit an edit the user was backing out of. Save commits.
+                    onClose={() => setServiceNameSheetOpen(false)}
+                    keyboardAware
+                >
+                    <div className="col gap-md pt-sm px-lg pb-md">
+                        <AutoField
+                            label={t('common.name')}
+                            value={serviceNameInput}
+                            onChange={setServiceNameInput}
+                            placeholder={t('common.name_placeholder')}
+                            autoPlaceholder={t('common.name_auto_placeholder')}
+                        />
+                        <button className="btn btn-primary" onClick={confirmServiceName}>
+                            {t('common.save')}
+                        </button>
+                    </div>
+                </Sheet>
 
                 {/* Behaviors. Real devices use the per-service launcher: the
                     device is a container, the service is the atomic subject, so

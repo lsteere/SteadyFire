@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 
 import {
     buildCid, AUTO_NAME_PREFIX, isAutoName, stripAutoName, markAutoName, customName,
-    qualifyLabel, productIdentity, serviceIdentity, cidName, scrubCids, markReported, isReported,
+    qualifyLabel, productIdentity, cidName, scrubCids, markReported, isReported,
     setDebug, isDebug, uuidv7, extractTimestamp, isValidUuid, isValidUuidv7,
 } from '../shared/Utils.js';
 import { ENTITY, RETIRED_ENTITY_PREFIXES, isEntityPrefix, parseId } from '../shared/cid.js';
@@ -91,19 +91,16 @@ test('an auto name is NOT a name someone chose', () => {
     assert.equal(customName('Contact Sensor 1'), 'Contact Sensor 1');
 });
 
-// What an unnamed service is CALLED — the rule the client falls back to and the
+// What an unnamed DEVICE is CALLED — the rule the client falls back to and the
 // server derives from. See the helpers test for why the two must agree.
-test('a service that IS its device reads as the device; one of several reads as its type', () => {
-    const hw = { vendor_name: 'YoLink', product_name: 'Hallway Door' };
-    assert.equal(serviceIdentity({ typeLabel: 'Door Sensor', sole: true,  ...hw }), 'YoLink Hallway Door');
-    // One of several: the vendor's name belongs to the container, and the service
-    // has to say which part of it this is.
-    assert.equal(serviceIdentity({ typeLabel: 'Door Sensor', sole: false, ...hw }), 'Door Sensor');
-    // Vendor alone is not an identity — every YoLink node carries "YoLink", so
-    // joining unguarded would displace the type name with less.
-    assert.equal(serviceIdentity({ typeLabel: 'Door Sensor', sole: true, vendor_name: 'YoLink' }), 'Door Sensor');
+test('a device is named after its hardware, and vendor alone is not an identity', () => {
+    assert.equal(productIdentity('YoLink', 'Hallway Door'), 'YoLink Hallway Door');
+    // Every YoLink node carries vendor_name "YoLink", so joining unguarded
+    // labelled a device with no product name just "YoLink" — worse than nothing,
+    // because it displaced a real answer with a brand.
     assert.equal(productIdentity('YoLink', null), null);
     assert.equal(productIdentity(null, 'Hallway Door'), 'Hallway Door');
+    assert.equal(productIdentity(null, null), null);
 });
 
 test('"Name (Location)" is the system-wide form, in ONE place', () => {

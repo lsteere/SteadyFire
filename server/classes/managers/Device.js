@@ -377,39 +377,35 @@ export class Device {
     }
 
     /**
-     * Set a device's name.
+     * Set a device's name — always on the device row, whatever its service count.
      *
-     * MULTI-service device: it has its own name, distinct from its services —
-     * stored on the device row (device.name). Single-service device: the device
-     * IS its one service, so its label is that service's name (device_service.name)
-     * and renaming the device renames that service.
+     * ⚠ THIS USED TO FORK. A single-service device had no name of its own: the
+     * device WAS its one service, so renaming it wrote device_service.name and
+     * left device.name null. That fork is gone (see deviceLabel in the client and
+     * productIdentity in shared/Utils.js). A device is named after its hardware
+     * and a service after its type, at every service count, so there is one
+     * writer and one row.
      *
-     * Broadcasts DEVICE_UPDATED (the device-label field) and, for the
-     * single-service case, SERVICE_UPDATED for the renamed endpoint (so the
-     * service's name updates everywhere it appears, including as a group member).
+     * Blank or "·"-marked hands the name back to the server, which derives it
+     * from the node's vendor/product identity before this returns — mirroring
+     * setServiceName, so the broadcast carries the text the row ACTUALLY ends up
+     * with rather than the empty string that asked for it.
+     *
+     * @returns {Promise<?string>} the name the row now carries, marker and all
      */
     async setName(device_cid, name) {
-        const services = await this.App.Database.all(
-            `SELECT endpoint_cid FROM device_service WHERE device_cid = ? ORDER BY sort ASC`,
-            [device_cid]
+        await this.App.Database.run(
+            `UPDATE device SET name = ? WHERE device_cid = ?`,
+            [AutoName.pending(name), device_cid]
         );
-        if (services.length === 0) return;
+        const derived = await this.App.AutoName?.refresh(ENTITY.DEVICE, device_cid);
 
-        if (services.length > 1) {
-            await this.App.Database.run(
-                `UPDATE device SET name = ? WHERE device_cid = ?`,
-                [name || null, device_cid]
-            );
-            this.App.broadcastEvent?.(EVENTS.DEVICE_UPDATED, { device_cid, name: name || null });
-            return;
-        }
-
-        // Renaming a single-service device renames its one service, so this is
-        // setServiceName's job — including handing a blank name back to the
-        // server to derive. Broadcasting SERVICE_UPDATED separately here is what
-        // let the two paths drift: only one of them can be the writer.
-        const final = await this.setServiceName(services[0].endpoint_cid, name);
+        const row = await this.App.Database.get(
+            `SELECT name FROM device WHERE device_cid = ?`, [device_cid]
+        );
+        const final = derived?.name ?? row?.name ?? null;
         this.App.broadcastEvent?.(EVENTS.DEVICE_UPDATED, { device_cid, name: final });
+        return final;
     }
 
     /**
@@ -859,18 +855,20 @@ export class Device {
 
             devices.push({
                 device_cid:           dev.device_cid,
-                // Multi-service devices carry their own name (device.name);
-                // single-service devices self-label from their one service —
-                // marker and all, because AutoName derives that service's name
-                // through the same rule this label would have fallen back to
-                // (shared serviceIdentity), so the stored text is the answer.
-                name:                 (services.length > 1 ? dev.name : primary?.name) ?? null,
+                // A device's name is its OWN row, at every service count. This
+                // used to hand back the sole service's name instead — the third
+                // copy of one fork (with deviceLabel and setName), and the one
+                // that mattered most, because it is what the client receives:
+                // fixing the other two while this still projected the service's
+                // name would have left the hero and the service strip showing
+                // the same string.
+                name:                 dev.name ?? null,
                 serial_number:        dev.serial_number,
                 location_id:          dev.location_id,
                 node_cid:             dev.node_cid,
                 bridge_cid:           dev.bridge_cid,
-                // Product/vendor identity → the multi-service container's label
-                // (single-service devices self-label from their one service).
+                // Product/vendor identity → what an unnamed device falls back to,
+                // and what AutoName derives its stored name from.
                 vendor_name:          node?.vendor_name  ?? null,
                 product_name:         node?.product_name ?? null,
                 primary_endpoint_cid: primary?.endpoint_cid ?? null,

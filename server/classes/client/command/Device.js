@@ -27,7 +27,8 @@ export function deviceHandlers(app) {
         );
 
         // Order services primary-first (hero = services[0]) and identify the
-        // primary, whose name is the device's display label. Shared rule with
+        // primary, which supplies primary_endpoint_cid. It does NOT supply the
+        // device's name — see the `name` key below. Shared rule with
         // Device.getAll() so the list and single-device paths stay consistent.
         const { services: ordered_rows, primary } = app.Device.orderServicesPrimaryFirst(service_rows);
 
@@ -68,9 +69,12 @@ export function deviceHandlers(app) {
 
         return {
             device_cid:           dev.device_cid,
-            // Multi-service devices carry their own name (device.name); single-
-            // service devices self-label from their one service.
-            name:                 (ordered_rows.length > 1 ? dev.name : primary?.name) ?? null,
+            // A device's name is its OWN row, at every service count — the same
+            // rule Device.getAll() projects. This is the path the DETAIL PAGE
+            // loads through, so a fork left here shows up as the page hero
+            // reading the service's name while the card beside it reads the
+            // device's.
+            name:                 dev.name ?? null,
             serial_number:        dev.serial_number ?? null,
             location_id:          dev.location_id,
             node_cid:             dev.node_cid,

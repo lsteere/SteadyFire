@@ -12,7 +12,7 @@ import test   from 'node:test';
 import assert from 'node:assert/strict';
 
 import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies, compareLabels } from '../client/src/utils/helpers.js';
-import { AUTO_NAME_PREFIX, markAutoName, stripAutoName, serviceIdentity } from '../shared/Utils.js';
+import { AUTO_NAME_PREFIX, markAutoName, stripAutoName, productIdentity } from '../shared/Utils.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -73,25 +73,32 @@ test('service count never decides whether a device shows its vendor name', () =>
     assert.match(door, /Hallway Door/);
 });
 
-test('a name the user typed outranks the vendor name, on either branch', () => {
-    const vendor = { vendor_name: 'YoLink', product_name: 'Hallway Door' };
-    // Single service: the name rides on the service, since the card IS the service.
+test('a name the user typed outranks the vendor name, at any service count', () => {
+    const vendor = { vendor_name: 'YoLink', product_name: 'Hallway Door', name: 'Back Door' };
+    // The name rides on the DEVICE row either way. It used to ride on the SERVICE
+    // when there was only one, which is the fork this whole change deleted — see
+    // "a device and its ONLY service are named independently".
     assert.equal(deviceLabel({ ...vendor,
-        services: [{ endpoint_type_name: 'ContactSensor', name: 'Back Door' }] }), 'Back Door');
-    // Multi-service: the name rides on the container.
-    assert.equal(deviceLabel({ ...vendor, name: 'Basement',
+        services: [{ endpoint_type_name: 'ContactSensor' }] }), 'Back Door');
+    assert.equal(deviceLabel({ ...vendor,
         services: [{ endpoint_type_name: 'WaterLeakDetector' }, { endpoint_type_name: 'TemperatureSensor' }] }),
-        'Basement');
+        'Back Door');
+    // And a service's own name is not consulted for it, ever.
+    assert.equal(deviceLabel({ vendor_name: 'YoLink', product_name: 'Hallway Door',
+        services: [{ endpoint_type_name: 'ContactSensor', name: 'Chime' }] }), 'YoLink Hallway Door');
 });
 
 test('a vendor with no product name is not an identity', () => {
     // Every YoLink node carries vendor_name "YoLink". Joining it unguarded
-    // labelled an unnamed device "YoLink" — displacing the type name with less.
+    // labelled an unnamed device "YoLink" — displacing a real answer with a
+    // brand. With nothing to derive from, the generic marker is the answer, and
+    // it matches AutoName's `fallback` for the device deriver so the text shown
+    // before the first sweep is the text the sweep then stores.
     assert.equal(deviceLabel({ vendor_name: 'YoLink',
-        services: [{ endpoint_type_name: 'ContactSensor' }] }), 'Contact Sensor');
+        services: [{ endpoint_type_name: 'ContactSensor' }] }), 'Device');
     assert.equal(deviceLabel({ vendor_name: 'YoLink', services: [
         { endpoint_type_name: 'WaterLeakDetector' }, { endpoint_type_name: 'TemperatureSensor' },
-    ] }), 'Multi-Service');
+    ] }), 'Device');
 });
 
 test('a protocol-provided name distinguishes twins, in parentheses', () => {
@@ -142,9 +149,9 @@ test('a derived service name is shown as it stands, marker and all', () => {
     assert.equal(serviceLabel({ endpoint_type_name: 'ContactSensor', name: null }), 'Contact Sensor');
 });
 
-test('a swept service and an unswept one label IDENTICALLY', () => {
+test('a swept device and an unswept one label IDENTICALLY', () => {
     // ★★ THE INVARIANT THE WHOLE FEATURE RESTS ON. The client falls back to
-    // serviceIdentity when a service has no stored name; the server DERIVES the
+    // productIdentity when a device has no stored name; the server DERIVES the
     // stored name from that same call. Let the two answer differently and the
     // seam shows immediately — a door sensor's page read "Hallway Door" while
     // its own rename box read "·Door Sensor", because the deriver replied with
@@ -152,18 +159,43 @@ test('a swept service and an unswept one label IDENTICALLY', () => {
     const svc = { endpoint_cid: 'Matter.1.2.1', endpoint_type_name: 'ContactSensor' };
     const unswept = { vendor_name: 'Eve', product_name: 'Door', services: [svc] };
 
-    // What the server stores for that one service, by the shared rule.
-    const derived = markAutoName(serviceIdentity({
-        typeLabel: serviceLabel(svc), sole: true,
-        vendor_name: unswept.vendor_name, product_name: unswept.product_name,
-    }));
-    const swept = { ...unswept, services: [{ ...svc, name: derived }] };
+    // What the server stores for that device, by the shared rule.
+    const derived = markAutoName(productIdentity(unswept.vendor_name, unswept.product_name));
+    const swept = { ...unswept, name: derived };
 
     assert.equal(deviceLabel(swept), `${AUTO_NAME_PREFIX}Eve Door`);
     assert.equal(stripAutoName(deviceLabel(swept)), deviceLabel(unswept));
 
     // A name they DID type still wins, marker or no marker.
-    assert.equal(deviceLabel({ ...unswept, services: [{ ...svc, name: 'Tuna' }] }), 'Tuna');
+    assert.equal(deviceLabel({ ...unswept, name: 'Tuna' }), 'Tuna');
+});
+
+test('a device and its ONLY service are named independently', () => {
+    // ★ THE FORK THAT WAS DELETED. A device with one service used to answer with
+    // THAT SERVICE'S name (deviceLabel) and be renamed by writing that service's
+    // row (Device.setName), while the service in turn borrowed the VENDOR
+    // identity instead of its own type (serviceIdentity's `sole` flag). One
+    // string did duty as two names, which is why a single-service device could
+    // never hold a name of its own — and why the card, the page hero and the
+    // rename box could not show the device and the service as two things.
+    //
+    // Both levels answer from their own row now, and neither consults the other.
+    const svc    = { endpoint_cid: 'Matter.1.2.1', endpoint_type_name: 'ContactSensor' };
+    const device = { name: 'Front Door', vendor_name: 'Eve', product_name: 'Door', services: [svc] };
+
+    assert.equal(deviceLabel(device), 'Front Door');
+    assert.equal(serviceLabel(svc),   'Contact Sensor');
+
+    // Sibling count changes NEITHER answer. Adding a second service used to flip
+    // the device from its service's name to the product identity, and flip the
+    // first service from the product identity to its type — two labels moving
+    // because a THIRD thing was added.
+    const twoUp = { ...device, services: [svc, { endpoint_cid: 'Matter.1.2.2', endpoint_type_name: 'OnOffLight' }] };
+    assert.equal(deviceLabel(twoUp), 'Front Door');
+    assert.equal(serviceLabel(svc),  'Contact Sensor');
+
+    // An unnamed device falls to its hardware, never to a service's type.
+    assert.equal(deviceLabel({ ...device, name: null }), 'Eve Door');
 });
 
 test('lists sort on the NAME, not on the marker in front of it', () => {

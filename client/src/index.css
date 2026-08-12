@@ -1108,7 +1108,19 @@ header h1 {
     transition: background var(--t), color var(--t);
 }
 
+/* ⚠ GENERIC HOVERS FIRST, COLOUR VARIANTS AFTER. These two and the variant
+   hovers below are all one class + one pseudo-class, so they carry IDENTICAL
+   specificity and SOURCE ORDER is the only thing deciding between them. Declared
+   after .btn-primary:hover, `.btn-icon:hover` silently repainted every icon
+   button that also carried a colour variant — which is what made the Auto-name
+   toggle look stuck: pressing it turned `auto` back on and re-applied
+   .btn-primary, but the pointer was still over the button (and a tap leaves
+   :hover asserted on mobile until you touch elsewhere), so the grey won and the
+   button appeared not to have changed at all. The state was right; only the
+   paint was wrong, which is why it read as a dead control rather than a broken
+   one. Same bug reached .btn-danger icon buttons. */
 .btn:hover { background: var(--accent-hover); }
+.btn-icon:hover { background: var(--border); }
 .btn:disabled { color: var(--text-muted); opacity: 0.5; cursor: not-allowed; }
 
 .btn-primary           { background: var(--accent);   color: var(--text-on-accent); }
@@ -1128,8 +1140,6 @@ header h1 {
     width: var(--icon-size);
     height: var(--icon-size);
 }
-
-.btn-icon:hover { background: var(--border); }
 
 .drag-handle {
     touch-action: none;
