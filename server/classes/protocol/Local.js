@@ -598,6 +598,26 @@ export class Local extends ProtocolAdapter {
      * Sound, so `playLevel` gives it SERIOUS and it sounds its default tone
      * while the Pi plays the named file.
      */
+    /**
+     * Message says up front what it depends on.
+     *
+     * ⚠ A SPOKEN MESSAGE NEEDS A TTS VOICE INSTALLED, and this host may not have
+     * one — Piper is an optional install, so the field can be filled in
+     * perfectly and produce silence. That is the worst shape a dependency can
+     * take: the failure arrives later, on the occasion the message existed for.
+     *
+     * It used to be the last clause of a sentence UNDER the box, which is read
+     * after typing if at all. In the label it is read before.
+     *
+     * ★ Local's fact, not the product's — the SpeakerHub does its own speech in
+     * the cloud and needs nothing installed here, which is why this lives in the
+     * adapter rather than beside the argument in the dictionary.
+     */
+    getArgLabel(cluster_id, arg_name) {
+        if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID) return null;
+        return arg_name === 'Message' ? 'Message (Needs TTS to work)' : null;
+    }
+
     getArgOptions(cluster_id, arg_name) {
         if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID || arg_name !== 'Sound') return null;
         return [

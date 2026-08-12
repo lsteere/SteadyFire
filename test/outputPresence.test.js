@@ -260,3 +260,22 @@ test('★ choosing None keeps Repeat and drops Duration', () => {
     assert.ok(duration.values.includes('siren_loop.wav'));
     assert.ok(repeat.values.includes('chime.wav'));
 });
+
+test('★ Message says up front that it needs TTS', () => {
+    // A spoken message needs a voice installed, and Piper is optional — so the
+    // field can be filled in perfectly and produce silence, with the failure
+    // arriving on the occasion the message existed for. It used to be the last
+    // clause of a sentence UNDER the box, read after typing if at all.
+    const { Adapter } = localAdapter(TWO, []);
+    assert.equal(Adapter.getArgLabel(6, 'Message'), 'Message (Needs TTS to work)');
+});
+
+test('a label override is the exception, not the rule', () => {
+    // ⚠ It changes the words above the box and never the argument's `name`,
+    // which is the wire identifier and the params key. Everything else keeps
+    // its own spaced name.
+    const { Adapter } = localAdapter(TWO, []);
+    assert.equal(Adapter.getArgLabel(6, 'Volume'), null);
+    assert.equal(Adapter.getArgLabel(6, 'Sound'),  null);
+    assert.equal(Adapter.getArgLabel(8, 'Message'), null);   // not our cluster
+});

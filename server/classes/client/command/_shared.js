@@ -395,6 +395,11 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
             argument_id: row.argument_id,
             name:        row.name,
             input_type,
+            // What to CALL it, when the protocol name is not the whole story.
+            // Null (the default) leaves the client spacing `name` as it always
+            // has — see ProtocolAdapter.getArgLabel for why this is a qualifier
+            // and never a rename.
+            label:       app[protocol]?.getArgLabel?.(cluster_id, row.name) ?? null,
             // Shown in the LABEL, once — "Duration (seconds)". The control never
             // repeats it beneath itself; see argLabel/argUnit in _argInput.jsx.
             unit:        _ARG_UNIT_MAP[type_lc] ?? null,

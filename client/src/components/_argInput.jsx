@@ -42,8 +42,12 @@ import BottomSheet    from './_bottomSheet.jsx';
 import AskMark        from './_askMark.jsx';
 import { useT }       from '../context/I18nContext.jsx';
 import { useUser }    from '../context/UserContext.js';
-import { tempUnitLabel, toDisplayTemp, commandLabel } from '../utils/helpers.js';
+import { tempUnitLabel, toDisplayTemp, commandLabel, argLabel, isSliderArg } from '../utils/helpers.js';
 import { PARAM_MARK, isMark } from '../../../shared/RoutineParam.js';
+// Re-exported: argLabel is a RULE and lives in helpers.js with the rest of
+// them, but callers have always reached it through the component that draws
+// the field, and moving the file is not a reason to move every import.
+export { argLabel, isSliderArg } from '../utils/helpers.js';
 import { ValueWheel } from './_durationPicker.jsx';
 
 // A wheel is only kinder than a number box when it has real ends to spin
@@ -130,43 +134,6 @@ function isNumberArg(arg) {
     return !isPicklist(arg) && !['boolean', 'bitmap', 'text'].includes(arg.input_type);
 }
 
-// The unit a value is SHOWN in — '%' for either percent flavour, the user's own
-// temperature scale for a setpoint, otherwise whatever the descriptor names.
-// It belongs to the label and appears there once: a wheel that repeats it under
-// itself is saying "%" twice about the same number.
-function argUnit(arg, settings) {
-    if (arg.input_type === 'percent100ths' || arg.input_type === 'percent') return '%';
-    if (arg.type === 'temperature') return tempUnitLabel(settings);
-    return arg.unit ?? '';
-}
-
-/**
- * The title over an argument's input, unit and all.
- *
- * Exported because the "?" mark splits the pair apart: the label sits above the
- * whole row and the input beside the mark, so the two are rendered by different
- * components and only one of them holds the descriptor.
- *
- * ⚠ THE MARKED CASE IS THE MANDATORY ONE, not the optional one. It used to be
- * the other way round, and it read as a warning about the wrong fields: every
- * argument an annunciator's Play takes is optional, so four of five carried
- * "(optional)" while saying nothing the user could act on. The one fact worth a
- * word is which field is holding Save down — `is_optional` is exactly what the
- * editor's canSave loop tests, so this marks that same field and nothing else.
- *
- * @param override — caller-supplied text in place of the argument's own name
- */
-export function argLabel(arg, t, settings, override) {
-    if (!arg) return '';
-    // The descriptor's `name` is the protocol's identifier ('OccupiedCoolingSetpoint',
-    // 'LockState') — the thing to look it up BY, never the thing to show. Spaced
-    // once here so every control built from a descriptor reads the same way.
-    const shown = formatPascalCase(arg.name);
-    const base  = override ?? (arg.is_optional ? shown : `${shown} ${t('common.required')}`);
-    const unit  = argUnit(arg, settings);
-    return unit ? `${base} (${unit})` : base;
-}
-
 /**
  * An argument the author may leave for the caller — the "?" on the action line.
  *
@@ -192,7 +159,7 @@ export function AskableArg({ arg, value, onChange, askedElsewhere = false }) {
     // also holds a title, a hint or a checkbox.
     return (
         <AskMark
-            label={argLabel(arg, t, settings)}
+            label={argLabel(arg, t, settings, undefined, value)}
             under={<ArgUnder arg={arg} value={value} onChange={onChange} asking={asking} />}
             asking={asking}
             disabled={!asking && askedElsewhere}
@@ -218,7 +185,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
 
     if (!arg || isHiddenArg(arg)) return null;
 
-    const text = argLabel(arg, t, settings, label);
+    const text = argLabel(arg, t, settings, label, value);
 
     // The control alone — the label is put on by the single wrapper below, so
     // every input type gets the same title treatment instead of six copies of
@@ -398,33 +365,31 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
             <>
                 {!nulled && (
                     slider
-                        // A slider needs its number beside it — the handle's
-                        // position is an estimate, and the label above carries
-                        // the unit rather than the value. Dimmed while the value
-                        // is still unset, so "resting here" is visibly not the
-                        // same as "set to this".
-                        ? <span className="row">
-                            <input
-                                type="range"
-                                min={dispMin}
-                                max={dispMax}
-                                step={1}
-                                aria-label={arg.name}
-                                // ⚠ PARKING IS NOT CHOOSING, and a slider has no
-                                // way to show "untouched" — it must rest
-                                // somewhere. It rests on what the argument would
-                                // ACTUALLY do if left alone (its default, else
-                                // mid-scale), and the value stays unset until the
-                                // user moves it, so an untouched Volume is still
-                                // absent from the params object and the server's
-                                // own default governs.
-                                value={sliderValue}
-                                onChange={e => onChange(Number(e.target.value))}
-                            />
-                            <span className={typeof dispVal === 'number' ? '' : 'dim'}>
-                                {sliderValue}
-                            </span>
-                          </span>
+                        // ⚠ FULL WIDTH, and w-full is what makes it so. A range
+                        // input has an intrinsic width and does not stretch to
+                        // its container the way a text input does — dropped into
+                        // the same slot it rendered about a third as wide as
+                        // every other control on the form, which is both uglier
+                        // and harder to aim.
+                        //
+                        // ⚠ PARKING IS NOT CHOOSING, and a slider has no way to
+                        // show "untouched" — it must rest somewhere. It rests on
+                        // what the argument would ACTUALLY do if left alone (its
+                        // default, else mid-scale), and the value stays unset
+                        // until the user moves it, so an untouched Volume is
+                        // still absent from the params object and the server's
+                        // own default governs. The label says so by printing no
+                        // number until there is one.
+                        ? <input
+                            type="range"
+                            className="w-full"
+                            min={dispMin}
+                            max={dispMax}
+                            step={1}
+                            aria-label={arg.name}
+                            value={sliderValue}
+                            onChange={e => onChange(Number(e.target.value))}
+                          />
                     : wheel
                         ? <ValueWheel
                             value={typeof dispVal === 'number' ? dispVal : wheelStart}

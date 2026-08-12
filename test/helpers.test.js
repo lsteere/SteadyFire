@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies } from '../client/src/utils/helpers.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -362,4 +362,62 @@ test('a caller that passes nothing keeps its old silence', () => {
     // predates this argument, and defaulting the other way would have added a
     // line to every service row in the app at once.
     assert.equal(announceOffline(false), false);
+});
+
+// ── argLabel — the words above the box ──────────────────────────────────────
+
+const SETTINGS = {};
+
+test('an argument is titled by its own name, spaced', () => {
+    assert.equal(argLabel({ name: 'Message', is_optional: true }, t, SETTINGS), 'Message');
+    assert.equal(argLabel({ name: 'TransitionTime', is_optional: true }, t, SETTINGS),
+                 'Transition Time');
+});
+
+test("★ the adapter's own wording replaces the name, and only the name", () => {
+    // getArgLabel exists so a protocol can say something the identifier cannot —
+    // here, that a spoken Message needs a TTS voice this host may not have. The
+    // required marker and the unit are facts ABOUT the argument and still apply.
+    assert.equal(
+        argLabel({ name: 'Message', label: 'Message (Needs TTS to work)', is_optional: true },
+                 t, SETTINGS),
+        'Message (Needs TTS to work)');
+    assert.equal(
+        argLabel({ name: 'Message', label: 'Spoken', is_optional: false }, t, SETTINGS),
+        'Spoken common.required');
+});
+
+test('a caller override still beats the descriptor', () => {
+    assert.equal(
+        argLabel({ name: 'Message', label: 'Message (Needs TTS to work)', is_optional: true },
+                 t, SETTINGS, 'Say what'),
+        'Say what');
+});
+
+test('★ a slider prints its value in the LABEL — but only once chosen', () => {
+    // ⚠ An untouched slider rests on what would happen anyway. Printing that
+    // number would report a default back to the user as a decision they made.
+    const volume = { name: 'Volume', input_type: 'percent', min: 0, max: 100, is_optional: true };
+    assert.equal(argLabel(volume, t, SETTINGS, undefined, 70), 'Volume (%) — 70');
+    assert.equal(argLabel(volume, t, SETTINGS, undefined, 0),  'Volume (%) — 0');
+    assert.equal(argLabel(volume, t, SETTINGS, undefined, undefined), 'Volume (%)');
+    assert.equal(argLabel(volume, t, SETTINGS, undefined, null),      'Volume (%)');
+});
+
+test('a non-slider argument never grows a readout', () => {
+    // The wheel and the number box show their own value; repeating it in the
+    // label would be the same number twice, disagreeing while the user types.
+    const repeat = { name: 'Repeat', input_type: 'integer', min: 0, max: 10, is_optional: true };
+    assert.equal(argLabel(repeat, t, SETTINGS, undefined, 3), 'Repeat');
+});
+
+test('★ only a percent is a slider', () => {
+    // A magnitude is set by feel; an exact quantity is not. percent100ths is
+    // excluded by the same rule read the other way — its two decimals are the
+    // whole reason it exists and a slider cannot express them.
+    assert.equal(isSliderArg({ input_type: 'percent' }),        true);
+    assert.equal(isSliderArg({ input_type: 'percent100ths' }),  false);
+    assert.equal(isSliderArg({ input_type: 'integer' }),        false);
+    assert.equal(isSliderArg({ input_type: 'enum' }),           false);
+    assert.equal(isSliderArg(null),                             false);
 });

@@ -605,6 +605,33 @@ export class ProtocolAdapter {
     async refreshArgOptions() {}
 
     /**
+     * What to CALL this argument, when its protocol name is not the whole story.
+     *
+     * The last member of the same family as getArgHint / getArgOptions /
+     * getArgApplies / getArgDefault: the dictionary states what an argument IS,
+     * and the adapter answers the parts only a protocol can know. Default null
+     * means "use the argument's own name, spaced" — which is right for almost
+     * everything, and the reason this is an override rather than a column.
+     *
+     * ★ FOR A QUALIFIER, NOT A RENAME. `name` is the wire identifier and the
+     * params key; this only changes the words above the box. A label that hid
+     * which argument it was would make a routine's stored params unreadable
+     * against the form that produced them.
+     *
+     * ⚠ A LABEL IS NOT A HINT. Use this for something the user must know BEFORE
+     * they fill the field in — a dependency they may not have — and getArgHint
+     * for what the value means once they are typing. A sentence underneath is
+     * read after the decision it was meant to inform.
+     *
+     * @param {number} cluster_id
+     * @param {string} arg_name
+     * @returns {string|null}
+     */
+    getArgLabel(cluster_id, arg_name) {
+        return null;
+    }
+
+    /**
      * Where an argument's control should OPEN when the user has chosen nothing.
      *
      * ⚠ THIS IS A PROMISE ABOUT LEAVING IT ALONE. Whatever a control is parked
