@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { getServiceIcon, getEndpointIcon, serviceImageKey, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
-import { deviceLabel, primaryAttrText, isHotValue, qualifyLabel, pickIdentityAttr } from '../utils/helpers.js';
+import { deviceLabel, primaryAttrText, isHotValue, qualifyLabel, pickIdentityAttr, compareLabels } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -32,8 +32,7 @@ import { useT } from '../context/I18nContext.jsx';
 // Shared comparator so every "Device or Group" picklist lists entries by
 // name in ascending order (case-insensitive), with groups and devices
 // interleaved alphabetically.
-export const byDeviceName = (a, b) =>
-    (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+export const byDeviceName = (a, b) => compareLabels(a.name, b.name);
 
 export function deviceOrGroupOption(entry) {
     if (entry.is_group) {

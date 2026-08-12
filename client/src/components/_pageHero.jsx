@@ -21,24 +21,48 @@
 //   showEditControls — show the inline Save/Cancel buttons while editing
 //                      (default true; false when naming is part of creation and
 //                      the value is committed elsewhere, e.g. live-bound)
+//   autoName     — this thing can name ITSELF: show the Auto toggle while
+//                  editing, and hold the field read-only while it is on. The
+//                  same control _autoNameFields.jsx draws, because a service is
+//                  named from its hero and a watch from a form field, and one
+//                  meaning cannot have two buttons.
 //   actions      — optional trailing content (e.g. a favorite star)
 
 import NameInput from './_nameInput.jsx';
+import { AutoNameToggle, useAutoName } from './_autoNameFields.jsx';
 import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-export default function PageHero({ label, editable = false, editing = false, value, onChange, onStartEdit, onCommit, onCancel, showEditControls = true, actions }) {
+/**
+ * The editing half, as its own component so it MOUNTS WITH THE EDIT SESSION.
+ * useAutoName keeps one piece of state — "the user has taken this field back" —
+ * and that claim belongs to a single edit. Left mounted, a field claimed and
+ * then cancelled would still read as claimed the next time the name was tapped.
+ */
+function HeroNameEditor({ value, onChange, onCommit, onCancel, showEditControls, autoName }) {
     const { t } = useT();
+    const { auto, toggle } = useAutoName(value, onChange);
+    return (
+        <>
+            {autoName && <AutoNameToggle auto={auto} onToggle={toggle} />}
+            <NameInput value={value} onChange={onChange} onCommit={onCommit} onCancel={onCancel}
+                       readOnly={autoName && auto} autoFocus size="xl" />
+            {showEditControls && (<>
+                <button className="btn btn-icon" onClick={onCancel} title={t('common.cancel')}><CancelIcon /></button>
+                <button className="btn btn-icon" onClick={onCommit} title={t('common.save')}><SaveIcon /></button>
+            </>)}
+        </>
+    );
+}
+
+export default function PageHero({ label, editable = false, editing = false, value, onChange, onStartEdit, onCommit, onCancel, showEditControls = true, autoName = false, actions }) {
     return (
         <div className="page-hero">
             {editing ? (
-                <>
-                    <NameInput value={value} onChange={onChange} onCommit={onCommit} onCancel={onCancel} autoFocus size="xl" />
-                    {showEditControls && (<>
-                        <button className="btn btn-icon" onClick={onCancel} title={t('common.cancel')}><CancelIcon /></button>
-                        <button className="btn btn-icon" onClick={onCommit} title={t('common.save')}><SaveIcon /></button>
-                    </>)}
-                </>
+                <HeroNameEditor
+                    value={value} onChange={onChange} onCommit={onCommit} onCancel={onCancel}
+                    showEditControls={showEditControls} autoName={autoName}
+                />
             ) : (
                 <h2
                     className="page-hero-name font-xl"

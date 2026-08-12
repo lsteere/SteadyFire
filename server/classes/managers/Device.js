@@ -24,9 +24,10 @@
 //   - WebSocket transport
 // ============================================================================
 
-import { log, buildCid } from '../../../shared/Utils.js';
+import { log, buildCid, stripAutoName } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
+import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
 import { inheritResponse } from '../../../shared/Severity.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 
@@ -170,10 +171,11 @@ export class Device {
 
         // ----------------------------------------------------------------
         // Pre-compute each grouping's serial number (used for stable device
-        // identity across bridge endpoint reshuffling). Services are never
-        // auto-named, so no name is derived here — device_service.name is left
-        // NULL on creation and the display layer derives a label from the
-        // endpoint type.
+        // identity across bridge endpoint reshuffling). No name is derived here:
+        // a new row is inserted with a NULL name, which reads as auto, and
+        // AutoName fills it in from the sweep scheduled at the end of this
+        // method. Deriving inline would name a service from an index this very
+        // method is in the middle of rebuilding.
         // ----------------------------------------------------------------
         for (const g of groupings) {
             if (g.key.startsWith('ep:')) {
@@ -303,6 +305,12 @@ export class Device {
             tables: ['service_settings'],
             reason: `endpoint rebuild ${node.node_cid}`,
         });
+
+        // Name the services this rebuild created. Debounced, so a boot sync
+        // across every node costs one pass, and deliberately AFTER the rows
+        // exist rather than inline above — a service is named from the index,
+        // and the index is what a sync is in the middle of rewriting.
+        this.App.AutoName?.sweepSoon();
     }
 
     // ========================================================================
@@ -320,6 +328,11 @@ export class Device {
      *
      * Returns the primary service's name, or null if not found.
      * For { node_cid } the return is an array of strings (may be empty).
+     *
+     * ⚠ READS STRIP THE AUTO MARKER, writes keep it. These return a name to be
+     * SHOWN — spoken in an alert, printed in a log line — and the "·" is a fact
+     * about who wrote the text, not part of it. Anything that needs to know
+     * whether a person chose the name asks customName() of the column instead.
      */
     async getName({ device_cid, endpoint_cid, node_cid } = {}) {
         if (device_cid) {
@@ -327,7 +340,7 @@ export class Device {
                 `SELECT name FROM device_service WHERE device_cid = ? ORDER BY sort ASC LIMIT 1`,
                 [device_cid]
             );
-            return row?.name ?? null;
+            return stripAutoName(row?.name) || null;
         }
         if (endpoint_cid) {
             const row = await this.App.Database.get(
@@ -336,7 +349,7 @@ export class Device {
                  ORDER BY sort ASC LIMIT 1`,
                 [endpoint_cid]
             );
-            return row?.name ?? null;
+            return stripAutoName(row?.name) || null;
         }
         if (node_cid) {
             const rows = await this.App.Database.all(
@@ -346,21 +359,21 @@ export class Device {
                    AND ds.sort = (SELECT MIN(x.sort) FROM device_service x WHERE x.device_cid = ds.device_cid)`,
                 [node_cid]
             );
-            return rows.map(r => r.name).filter(Boolean);
+            return rows.map(r => stripAutoName(r.name)).filter(Boolean);
         }
         return null;
     }
 
     /**
      * Read a service's display name (device_service.name) — the single source
-     * of truth for a given endpoint's label.
+     * of truth for a given endpoint's label. Marker stripped; see getName.
      */
     async getServiceName(endpoint_cid) {
         const row = await this.App.Database.get(
             `SELECT name FROM device_service WHERE endpoint_cid = ? LIMIT 1`,
             [endpoint_cid]
         );
-        return row?.name ?? null;
+        return stripAutoName(row?.name) || null;
     }
 
     /**
@@ -391,17 +404,12 @@ export class Device {
             return;
         }
 
-        const endpoint_cid = services[0].endpoint_cid;
-        await this.App.Database.run(
-            `UPDATE device_service SET name = ? WHERE endpoint_cid = ?`,
-            [name || null, endpoint_cid]
-        );
-        this.App.broadcastEvent?.(EVENTS.DEVICE_UPDATED, { device_cid, name: name || null });
-        this.App.broadcastEvent?.(EVENTS.SERVICE_UPDATED, {
-            device_cid,
-            endpoint_cid,
-            name: name || null,
-        });
+        // Renaming a single-service device renames its one service, so this is
+        // setServiceName's job — including handing a blank name back to the
+        // server to derive. Broadcasting SERVICE_UPDATED separately here is what
+        // let the two paths drift: only one of them can be the writer.
+        const final = await this.setServiceName(services[0].endpoint_cid, name);
+        this.App.broadcastEvent?.(EVENTS.DEVICE_UPDATED, { device_cid, name: final });
     }
 
     /**
@@ -427,24 +435,35 @@ export class Device {
 
     /**
      * Set a service's name. Broadcasts SERVICE_UPDATED for live UI patching.
-     * Pass `null` to clear (UI then falls back to the device name).
+     *
+     * Blank or "·"-marked hands the name back to the server, which derives it
+     * from the service's type before this returns — so the broadcast carries the
+     * text the row ACTUALLY ends up with, not the empty string that asked for
+     * it. Clearing the field is therefore a rename to the derived name, not to
+     * nothing: a service always has a name now, and only the marker says whose.
+     *
+     * @returns {Promise<?string>} the name the row now carries, marker and all
      */
     async setServiceName(endpoint_cid, name) {
         await this.App.Database.run(
             `UPDATE device_service SET name = ? WHERE endpoint_cid = ?`,
-            [name || null, endpoint_cid]
+            [AutoName.pending(name), endpoint_cid]
         );
+        const derived = await this.App.AutoName?.refresh(ENDPOINT_ENTITY, endpoint_cid);
+
         const row = await this.App.Database.get(
-            `SELECT device_cid FROM device_service WHERE endpoint_cid = ?`,
+            `SELECT device_cid, name FROM device_service WHERE endpoint_cid = ?`,
             [endpoint_cid]
         );
+        const final = derived?.name ?? row?.name ?? null;
         if (row) {
             this.App.broadcastEvent?.(EVENTS.SERVICE_UPDATED, {
-                device_cid:   row.device_cid,
+                device_cid: row.device_cid,
                 endpoint_cid,
-                name:         name || null,
+                name:       final,
             });
         }
+        return final;
     }
 
     // ========================================================================
@@ -701,8 +720,10 @@ export class Device {
             endpoint_type_category: ep.endpoint_type_category,
             name:                   s.name ?? null,
             // The protocol's own name for this service, when it has one — read
-            // live from the adapter, stored nowhere. `name` above is the user's
-            // and stays NULL until they type one; this is a name they already
+            // live from the adapter, stored nowhere. `name` above is the SERVICE's
+            // own — a person's, or one the server derived and marked "·" — and it
+            // goes over the wire marked, because only the marker tells the client
+            // which of the two it is holding. This is a name they already
             // gave the same hardware elsewhere (the Pi's audio device card), and
             // the display shows it in parentheses so two identical services are
             // told apart by something meaningful instead of an ordinal.
@@ -839,7 +860,10 @@ export class Device {
             devices.push({
                 device_cid:           dev.device_cid,
                 // Multi-service devices carry their own name (device.name);
-                // single-service devices self-label from their one service.
+                // single-service devices self-label from their one service —
+                // marker and all, because AutoName derives that service's name
+                // through the same rule this label would have fallen back to
+                // (shared serviceIdentity), so the stored text is the answer.
                 name:                 (services.length > 1 ? dev.name : primary?.name) ?? null,
                 serial_number:        dev.serial_number,
                 location_id:          dev.location_id,

@@ -418,8 +418,14 @@ export default function ServiceDetailPage({
     // Service image picker state
     const [imageSheetOpen, setImageSheetOpen] = useState(false);
 
+    // Seeds from the SERVICE'S OWN STORED NAME, not from displayLabel. The two
+    // differ on purpose: the hero of a single-service device shows the device's
+    // label (often the vendor's product name), while this box edits the one
+    // thing a rename can write — device_service.name. Seeding it with the hero's
+    // text put a name the user never chose into the field, and the marker on a
+    // stored auto name is what tells the Auto toggle which state it is in.
     function startEditName() {
-        setNameInput(displayLabel);
+        setNameInput(targetService?.name ?? '');
         setEditingName(true);
     }
 
@@ -500,14 +506,14 @@ export default function ServiceDetailPage({
         if (!targetService) return;
         const trimmed = nameInput.trim();
         setEditingName(false);
-        // Compared against the SAME text the field was seeded with, not against
-        // serviceLabel() — otherwise confirming an untouched box would store the
-        // displayed fallback (the vendor's name for the device) as a real
-        // endpoint name, turning a derived placeholder into data.
-        if (trimmed === displayLabel) return;
-        // This page is scoped to one service, so a rename renames THAT endpoint
-        // (empty clears the override → label reverts to the type). Optimistic
-        // patch; the SERVICE_UPDATED broadcast reconciles other views.
+        // Compared against the SAME text the field was seeded with, so an
+        // untouched box writes nothing — including the marker, which would
+        // otherwise re-derive a name that is already derived.
+        if (trimmed === (targetService.name ?? '')) return;
+        // This page is scoped to one service, so a rename renames THAT endpoint.
+        // Empty (or marked) hands the name back to the server, which derives it
+        // from the service's type — so the optimistic patch below is a guess and
+        // the SERVICE_UPDATED broadcast carries the text that actually landed.
         const name = trimmed || null;
         const endpoint_cid = targetService.endpoint_cid;
         setDevice(prev => prev && {
@@ -890,6 +896,7 @@ export default function ServiceDetailPage({
                 <PageHero
                     label={displayLabel}
                     editable={!!device && canRun(user, COMMANDS.ENDPOINT_RENAME)}
+                    autoName={!isGroup && !!targetService}
                     editing={editingName}
                     value={nameInput}
                     onChange={setNameInput}

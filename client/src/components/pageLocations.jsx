@@ -14,7 +14,7 @@ import BottomSheet    from './_bottomSheet.jsx';
 import CardLocation from './cardLocation.jsx';
 import { ServiceOptionIcon } from './_deviceComponents.jsx';
 import { serviceImageKey } from '../utils/Icons.jsx';
-import { deviceLabel } from '../utils/helpers.js';
+import { deviceLabel, compareLabels } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function LocationManagerPage({
@@ -92,7 +92,7 @@ export default function LocationManagerPage({
                 icon: <ServiceOptionIcon image_key={serviceImageKey(d.services?.[0])} />,
             };
         })
-        .sort((a, b) => a.label.localeCompare(b.label));
+        .sort((a, b) => compareLabels(a.label, b.label));
 
     const devicesHereCids = devices
         .filter(d => !d.is_group && !d.is_kit && d.location_id === devicesForLocId)

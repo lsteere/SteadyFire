@@ -41,18 +41,58 @@ import { useT }    from '../context/I18nContext.jsx';
 import NameInput   from './_nameInput.jsx';
 import AutoTextarea from './_autoTextarea.jsx';
 
-/** One auto-namable field: label, Auto toggle, and the input itself. */
-function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline }) {
+/**
+ * The Auto button itself. Exported because a service is named from its page
+ * HERO rather than from a form field, and the control has to be the same one:
+ * same glyph, same filled-vs-outline state, same meaning. A second button drawn
+ * to match is a second button to keep matching.
+ */
+export function AutoNameToggle({ auto, onToggle }) {
     const { t } = useT();
-    const [claimed, setClaimed] = useState(false);
+    return (
+        /* The button sits inline to the LEFT of the input, showing the marker
+           alone. Its glyph is the one that appears in the name itself, which is
+           what ties the control to the "·" a user sees on a card — a word on the
+           button would explain it once, the glyph explains it every time. State
+           reads as filled-vs-outline, never a colour swap. */
+        <button
+            type="button"
+            className={`btn btn-icon btn-icon--small font-lg shrink-0 ${auto ? 'btn-primary' : 'btn-secondary'}`}
+            aria-pressed={auto}
+            aria-label={t('common.auto_name_toggle')}
+            title={t(auto ? 'common.auto_name_on' : 'common.auto_name_off')}
+            onClick={onToggle}
+        >
+            {AUTO_NAME_PREFIX}
+        </button>
+    );
+}
 
+/**
+ * The auto state of a field and the handler that flips it.
+ *
+ * ⚠ AUTO IS DERIVED FROM THE VALUE (see the file header), so the only state is
+ * `claimed`. Shared with the hero rename for that reason — the derivation and
+ * the claim have to move together, and a caller re-deriving `auto` by hand is
+ * how the polarity trap got in the first time.
+ */
+export function useAutoName(value, onChange) {
+    const [claimed, setClaimed] = useState(false);
     const auto = !claimed && isAutoName(value);
 
-    function toggle() {
-        const next = toggleAuto({ auto, value });
-        setClaimed(!next.auto);   // the transition decides; `auto` re-derives to match
-        onChange(next.value);
-    }
+    return {
+        auto,
+        toggle() {
+            const next = toggleAuto({ auto, value });
+            setClaimed(!next.auto);   // the transition decides; `auto` re-derives to match
+            onChange(next.value);
+        },
+    };
+}
+
+/** One auto-namable field: label, Auto toggle, and the input itself. */
+function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline }) {
+    const { auto, toggle } = useAutoName(value, onChange);
 
     const Input = multiline ? AutoTextarea : NameInput;
     const inputProps = multiline
@@ -62,22 +102,8 @@ function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multi
     return (
         <div className="field">
             <label className="font-sm dim">{label}</label>
-            {/* The button sits inline to the LEFT of the input, showing the marker
-                alone. Its glyph is the one that appears in the name itself, which
-                is what ties the control to the "·" a user sees on a card — a word
-                on the button would explain it once, the glyph explains it every
-                time. State reads as filled-vs-outline, never a colour swap. */}
             <div className="row">
-                <button
-                    type="button"
-                    className={`btn btn-icon btn-icon--small font-lg shrink-0 ${auto ? 'btn-primary' : 'btn-secondary'}`}
-                    aria-pressed={auto}
-                    aria-label={t('common.auto_name_toggle')}
-                    title={t(auto ? 'common.auto_name_on' : 'common.auto_name_off')}
-                    onClick={toggle}
-                >
-                    {AUTO_NAME_PREFIX}
-                </button>
+                <AutoNameToggle auto={auto} onToggle={toggle} />
                 {/* Wrapper rather than a className override on the input: both the
                     input and the textarea are already width:100%, so flex-1 here
                     fills the row for either without NameInput losing its own

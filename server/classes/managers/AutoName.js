@@ -5,8 +5,8 @@
 // AUTO NAME
 // ============================================================================
 // Generates the name and description of records that can describe themselves
-// from their own configuration — today watches and routines, by design more
-// later.
+// from their own configuration — today watches, routines and services, by
+// design more later.
 //
 // The convention is defined in shared/Utils.js: a leading "·" means "the server
 // owns this text". There is no boolean column. The client's Auto toggle puts the
@@ -34,8 +34,8 @@
 // ============================================================================
 
 import { COMMANDS }                     from '../../../shared/Shared.js';
-import { ENTITY, parseId, baseCid }     from '../../../shared/cid.js';
-import { log, cidName, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
+import { ENTITY, parseId, baseCid, nodeCidOf } from '../../../shared/cid.js';
+import { log, cidName, endpointIdentity, serviceIdentity, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
@@ -44,6 +44,17 @@ import { PARAM_MARK, referenceValue, routineDisplayName } from '../../../shared/
 // flagged dangling too (CID_REFERENCES), so this is the wording that flag reads
 // as in a list — deliberately plain, and never the raw cid.
 const _DELETED_TARGET = '(deleted)';
+
+/**
+ * Registry key for a SERVICE.
+ *
+ * Every other key is an ENTITY prefix, because every other auto-named record is
+ * keyed by an entity cid it minted for itself. A service is keyed by its
+ * protocol endpoint cid ("Matter.<fabric>.<node>.<endpoint>"), which has no
+ * prefix of its own — so the key is spelled here instead, and matches the name
+ * CID_REFERENCES already gives the same authority.
+ */
+export const ENDPOINT_ENTITY = 'endpoint';
 
 // Commands after which auto-named text may no longer match reality. A derived
 // string quotes the names of OTHER records — a group, a mode, an alert, a
@@ -60,12 +71,16 @@ const REFRESH_AFTER = new Set([
     COMMANDS.WATCH_CREATE,   COMMANDS.WATCH_UPDATE,   COMMANDS.WATCH_DELETE,
     COMMANDS.WATCH_SOURCE_ADD, COMMANDS.WATCH_SOURCE_DELETE, COMMANDS.WATCH_SOURCE_REORDER,
     COMMANDS.ROUTINE_CREATE, COMMANDS.ROUTINE_UPDATE, COMMANDS.ROUTINE_DELETE,
+    // A service is named by the same rename that can UNname it — handing the
+    // field back to the server is a rename to blank, and the sweep is what
+    // fills it in.
+    COMMANDS.ENDPOINT_RENAME,
     // Names those records quote
     COMMANDS.GROUP_CREATE,   COMMANDS.GROUP_UPDATE,   COMMANDS.GROUP_DELETE,
     COMMANDS.MODE_CREATE,    COMMANDS.MODE_UPDATE,    COMMANDS.MODE_DELETE,
     COMMANDS.ALERT_CREATE,   COMMANDS.ALERT_UPDATE,   COMMANDS.ALERT_DELETE,
     COMMANDS.LOCATION_CREATE, COMMANDS.LOCATION_UPDATE, COMMANDS.LOCATION_DELETE, COMMANDS.LOCATION_MOVE,
-    COMMANDS.ENDPOINT_RENAME, COMMANDS.NODE_RENAME,   COMMANDS.DEVICE_UPDATE,
+    COMMANDS.NODE_RENAME,     COMMANDS.DEVICE_UPDATE,
     // Service type labels come from the catalog, so editing it renames devices
     COMMANDS.CATALOG_UPDATE,
 ]);
@@ -79,15 +94,21 @@ export class AutoName {
     constructor(app) {
         this.App = app;
 
-        // entity prefix → { table, key, fallback, derive(cid) }
+        // entity → { table, key, fields, fallback, derive(cid) }
         // The extension point: an entity becomes auto-namable by appearing here
         // and nowhere else. Everything downstream — the write path, the sweep,
-        // the "*" marker — is already generic.
+        // the "·" marker — is already generic.
+        //
+        // `fields` names the auto-namable columns, because not every record has
+        // both: a service has a name and no description column at all, and the
+        // sweep would have asked for one. A record's NAME is what a list shows,
+        // so it is the field every entry must have; a description is optional.
         this._DERIVERS = {};
         this._sweepTimer = null;
 
         this._registerWatch();
         this._registerRoutine();
+        this._registerService();
     }
 
     // ------------------------------------------------------------------
@@ -129,11 +150,11 @@ export class AutoName {
         );
         if (!row) return null;
 
-        const unchanged = { text: { name: row.name, description: row.description }, changed: false };
+        const current   = Object.fromEntries(deriver.fields.map(f => [f, row[f]]));
+        const unchanged = { text: current, changed: false };
 
-        const nameAuto = isAutoName(row.name);
-        const descAuto = isAutoName(row.description);
-        if (!nameAuto && !descAuto) return unchanged;
+        const auto = deriver.fields.filter(f => isAutoName(row[f]));
+        if (auto.length === 0) return unchanged;
 
         let derived;
         try {
@@ -141,25 +162,34 @@ export class AutoName {
         } catch (err) {
             // A record that cannot describe itself keeps the text it has. Showing
             // a stale name beats losing the name altogether.
-            log(this.App, 'ERROR', 'autoname',
+            //
+            // ⚠ "Nothing can name it YET" is not an error, and logging it as one
+            // is how a sweep landing mid-boot turns a self-healing wait into a
+            // page of red — one line per row, on a channel that can notify a
+            // person. _label throws that case tagged, and the next sweep fixes
+            // it; anything else is a real failure and still says so.
+            log(this.App, err.transient ? 'DEBUG' : 'ERROR', 'autoname',
                 `Could not derive ${entity} ${cid}: ${err.message}`);
             return unchanged;
         }
 
-        const name = nameAuto
-            ? markAutoName(derived.name || deriver.fallback)
-            : row.name;
-        const description = descAuto
-            ? markAutoName(derived.description)
-            : row.description;
+        // Only `name` takes the fallback: a record has to be called something in
+        // a list, while a description it cannot write is better left empty.
+        const text = { ...current };
+        for (const field of auto) {
+            text[field] = markAutoName(
+                field === 'name' ? (derived.name || deriver.fallback) : derived[field]
+            );
+        }
 
-        if (name === row.name && description === row.description) return unchanged;
+        if (deriver.fields.every(f => text[f] === row[f])) return unchanged;
 
         await this.App.Database.run(
-            `UPDATE ${deriver.table} SET name = ?, description = ? WHERE ${deriver.key} = ?`,
-            [name, description, cid]
+            `UPDATE ${deriver.table} SET ${deriver.fields.map(f => `${f} = ?`).join(', ')}
+              WHERE ${deriver.key} = ?`,
+            [...deriver.fields.map(f => text[f]), cid]
         );
-        return { text: { name, description }, changed: true };
+        return { text, changed: true };
     }
 
     /**
@@ -182,9 +212,8 @@ export class AutoName {
             const marked = `${AUTO_NAME_PREFIX}%`;
             const rows = await this.App.Database.all(
                 `SELECT ${deriver.key} AS cid FROM ${deriver.table}
-                 WHERE name LIKE ? OR name IS NULL
-                    OR description LIKE ? OR description IS NULL`,
-                [marked, marked]
+                  WHERE ${deriver.fields.map(f => `${f} LIKE ? OR ${f} IS NULL`).join(' OR ')}`,
+                deriver.fields.map(() => marked)
             );
             for (const row of rows) {
                 if ((await this._refreshRow(entity, row.cid))?.changed) changed++;
@@ -203,6 +232,19 @@ export class AutoName {
      */
     noteCommand(command) {
         if (!REFRESH_AFTER.has(command)) return;
+        this.sweepSoon();
+    }
+
+    /**
+     * Schedule a sweep for something that is NOT a command.
+     *
+     * A protocol sync is the case that needs this: commissioning a node creates
+     * its services, and nothing a user typed did it. Sweeping is safe at any
+     * moment precisely because a deriver that cannot resolve throws rather than
+     * writing — a sweep landing mid-sync leaves those rows as they were and the
+     * next one names them.
+     */
+    sweepSoon() {
         clearTimeout(this._sweepTimer);
         this._sweepTimer = setTimeout(() => {
             this.refreshAll().catch(err =>
@@ -237,7 +279,7 @@ export class AutoName {
      *                index used to rewrite every name in the database to raw cids
      *                here; refusing to write is what makes that impossible.
      *
-     * A name BORROWED from another record drops that record's own "*": the marker
+     * A name BORROWED from another record drops that record's own marker: it
      * says "the server wrote this text" and belongs to the record it marks, not
      * to every record mentioning it. Left in, a watch running an auto-named
      * routine reads 'Runs "*Valve (Garage) — Off"', marking the wrong thing.
@@ -245,7 +287,14 @@ export class AutoName {
     async _label(cid, resolved) {
         if (resolved && resolved !== cid) return stripAutoName(resolved);
         if (!(await cidExists(this.App, cid))) return _DELETED_TARGET;
-        throw new Error(`Nothing can name ${cid} yet`);
+
+        // Tagged, because this branch is transient BY DEFINITION — the record is
+        // there and only the naming is not ready yet. _refreshRow logs it
+        // quietly for that reason; the write it refuses is the point, not a
+        // failure worth waking anybody for.
+        const wait = new Error(`Nothing can name ${cid} yet`);
+        wait.transient = true;
+        throw wait;
     }
 
     /**
@@ -305,6 +354,7 @@ export class AutoName {
         this._DERIVERS[ENTITY.WATCH] = {
             table:    'watch',
             key:      'watch_cid',
+            fields:   ['name', 'description'],
             fallback: 'Watch',
             derive:   (cid) => this._deriveWatch(cid),
         };
@@ -398,6 +448,7 @@ export class AutoName {
         this._DERIVERS[ENTITY.ROUTINE] = {
             table:    'routine',
             key:      'routine_cid',
+            fields:   ['name', 'description'],
             fallback: 'Routine',
             derive:   (cid) => this._deriveRoutine(cid),
         };
@@ -478,6 +529,77 @@ export class AutoName {
             default:
                 return action.action_type ?? 'Unknown action';
         }
+    }
+
+    // ------------------------------------------------------------------
+    // SERVICE
+    // ------------------------------------------------------------------
+    // A service names itself after what it IS — its type, plus whatever name the
+    // protocol already gave it. That is the same string the card has always
+    // shown for an unnamed service; what changes is that it is now STORED, and
+    // so is finally distinguishable from a name a person typed. Rows reading
+    // "Contact Sensor 1" beside "Tuna" were the reason: both were plain text in
+    // one column, and nothing could tell which one somebody had chosen.
+    //
+    // No description: device_service has no such column, and a service has
+    // nothing to say about itself that its type does not already say.
+
+    _registerService() {
+        this._DERIVERS[ENDPOINT_ENTITY] = {
+            table:    'device_service',
+            key:      'endpoint_cid',
+            fields:   ['name'],
+            fallback: 'Service',
+            derive:   (cid) => this._deriveService(cid),
+        };
+    }
+
+    /**
+     * ★★ THE ONE THING THIS MUST NOT DO IS GUESS.
+     *
+     * Its whole input is the DeviceService index, and a boot sync EMPTIES that
+     * index before refilling it (see SyncService). Every other deriver reads
+     * records that sit still; this one reads the one structure that is briefly
+     * and legitimately empty on every restart. A fallback here — the "Service"
+     * that endpointIdentity() hands back for an endpoint with no type — would
+     * therefore rename every service in the database to the word "Service" the
+     * first time a sweep landed in that window, silently, exactly as a cold
+     * index once rewrote 11 of 13 auto names to raw cids.
+     *
+     * So an unindexed or untyped endpoint resolves to nothing and _label throws,
+     * which makes _refreshRow keep the text the row already has. The next sweep
+     * names it. (The (deleted) branch is unreachable from the sweep — the row
+     * came from device_service, which is the authority for whether a service
+     * exists — but refresh() can be called with anything, so _label still asks.)
+     */
+    async _deriveService(endpoint_cid) {
+        const Endpoint = this.App.DeviceService?.getEndpoint?.(endpoint_cid);
+        if (!Endpoint?.endpoint_type_name) return { name: await this._label(endpoint_cid, null) };
+
+        const Node = this.App.DeviceService?.getNode?.(nodeCidOf(endpoint_cid));
+        return {
+            name: await this._label(endpoint_cid, serviceIdentity({
+                typeLabel:    endpointIdentity(this.App, Endpoint),
+                sole:         await this._isSoleService(endpoint_cid),
+                vendor_name:  Node?.vendor_name,
+                product_name: Node?.product_name,
+            })),
+        };
+    }
+
+    /**
+     * Is this the only service on its device? The DB is the authority, not the
+     * index: `device_service` is what the client counts too (its `services`
+     * array is built from these very rows), so the two answers cannot drift
+     * apart the way an index-vs-table pair would.
+     */
+    async _isSoleService(endpoint_cid) {
+        const row = await this.App.Database.get(
+            `SELECT COUNT(*) AS n FROM device_service
+              WHERE device_cid = (SELECT device_cid FROM device_service WHERE endpoint_cid = ?)`,
+            [endpoint_cid]
+        );
+        return (row?.n ?? 0) <= 1;
     }
 }
 

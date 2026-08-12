@@ -20,7 +20,7 @@
 // - WebSocket transport
 // ============================================================================
 
-import { log, buildCid } from '../../../shared/Utils.js';
+import { log, buildCid, stripAutoName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 
 export class Location {
@@ -120,7 +120,7 @@ export class Location {
         );
         const nodes = assignedRows.map(row => ({
             node_cid:     row.node_cid,
-            display_name: row.name || row.node_cid,
+            display_name: stripAutoName(row.name) || row.node_cid,
         }));
 
         // Probe only — return info without modifying anything

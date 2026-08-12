@@ -7,7 +7,7 @@
 // Non-UI constants and pure utility functions shared across components.
 
 import { formatPascalCase } from '../../../shared/Shared.js';
-import { qualifyLabel } from '../../../shared/Utils.js';
+import { qualifyLabel, stripAutoName, productIdentity, serviceIdentity } from '../../../shared/Utils.js';
 import { parseId, nodeCidOf, isAttrSuffixOf } from '../../../shared/cid.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
 import { referenceValue, runKey } from '../../../shared/RoutineParam.js';
@@ -626,6 +626,17 @@ export function serviceTimestampLabel(primaryAttr, firstSeen, settings, t) {
  * The user's own name still wins outright: once they name the service, that IS
  * the service, and appending the borrowed name would only argue with them.
  *
+ * ★ A SERVICE NOBODY HAS NAMED NOW HAS A STORED NAME ANYWAY — the server writes
+ * the line below into device_service.name and marks it "·" (shared/Utils.js).
+ * That marked text is shown AS IT IS, marker included, exactly as a watch card
+ * shows its derived name: the glyph is how a user tells a name the system wrote
+ * from one they typed, which is the entire reason the names are stored.
+ *
+ * The computation stays as the fallback rather than becoming dead code. A row
+ * reaches here unnamed in two ordinary cases — a service created since the last
+ * sweep, and one whose endpoint was not indexed when the sweep ran — and in both
+ * a card should read normally instead of blank.
+ *
  * @param {object} svc - service object (from DEVICE_GET_ALL services array)
  * @returns {string}
  */
@@ -634,6 +645,18 @@ export function serviceLabel(svc) {
 
     const type = (svc?.endpoint_type_name && formatPascalCase(svc.endpoint_type_name)) || 'Service';
     return svc?.provided_name ? `${type} (${svc.provided_name})` : type;
+}
+
+/**
+ * Comparator for anything listed by the name a user reads.
+ *
+ * ⚠ SORTS ON THE TEXT, NOT THE MARKER. "·" sorts ahead of every letter, so a
+ * raw localeCompare clumps every auto-named row at the top of the list — and
+ * once services name themselves that is most of the device list, alphabetical
+ * in name only.
+ */
+export function compareLabels(a, b) {
+    return stripAutoName(a).localeCompare(stripAutoName(b), undefined, { sensitivity: 'base' });
 }
 
 // The unit a value is SHOWN in — '%' for either percent flavour, the user's own
@@ -1038,21 +1061,9 @@ export function supportsOnOffActions(system_name) {
     return system_name === ONOFF_SYSTEM_NAME;
 }
 
-/**
- * The vendor-supplied identity for a device ("Eve Energy"). For protocols with
- * no separate product field this is where the name the user gave the device in
- * the vendor's own app arrives — YoLink puts Home.getDeviceList's `name` here.
- *
- * A product_name is REQUIRED; vendor alone is not an identity. Every YoLink node
- * carries vendor_name "YoLink", so joining unguarded labelled a device with no
- * product name just "YoLink" — worse than the type name it displaced.
- *
- * @param {object} device
- * @returns {?string}
- */
+/** The vendor-supplied identity for a device ("Eve Energy") — see shared/Utils.js. */
 function _productIdentity(device) {
-    if (!device?.product_name) return null;
-    return [device.vendor_name, device.product_name].filter(Boolean).join(' ').trim() || null;
+    return productIdentity(device?.vendor_name, device?.product_name);
 }
 
 /**
@@ -1083,7 +1094,17 @@ export function deviceLabel(device) {
     const services = (device.services || []).filter(s => s.endpoint_type_name);
     if (services.length <= 1) {
         const svc = services[0] ?? device.services?.[0] ?? {};
-        return svc.name || _productIdentity(device) || serviceLabel(svc);
+        // The service's stored name leads, auto or not — the SERVER derives that
+        // name through the very rule below (shared serviceIdentity), so a swept
+        // row already holds this answer and the card, the page and the rename box
+        // all read one string. The chain stays as the fallback for a row the
+        // sweep has not reached.
+        return svc.name || serviceIdentity({
+            typeLabel:    serviceLabel(svc),
+            sole:         true,
+            vendor_name:  device.vendor_name,
+            product_name: device.product_name,
+        });
     }
     // Multi-service container: a user-set name overrides the product identity
     // (matches the group/single-service branches); else product, else generic.

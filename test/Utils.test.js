@@ -15,8 +15,8 @@ import test   from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    buildCid, AUTO_NAME_PREFIX, isAutoName, stripAutoName, markAutoName,
-    qualifyLabel, cidName, scrubCids, markReported, isReported,
+    buildCid, AUTO_NAME_PREFIX, isAutoName, stripAutoName, markAutoName, customName,
+    qualifyLabel, productIdentity, serviceIdentity, cidName, scrubCids, markReported, isReported,
     setDebug, isDebug, uuidv7, extractTimestamp, isValidUuid, isValidUuidv7,
 } from '../shared/Utils.js';
 import { ENTITY, RETIRED_ENTITY_PREFIXES, isEntityPrefix, parseId } from '../shared/cid.js';
@@ -73,6 +73,37 @@ test('the marker round-trips, and stripping is safe on every value', () => {
     assert.equal(stripAutoName(null), '');
     assert.equal(stripAutoName(''), '');
     assert.equal(markAutoName('x').startsWith(AUTO_NAME_PREFIX), true);
+});
+
+// customName is the PRECEDENCE question, not the display one: several chains
+// rank a stored name above a derived identity ("this service's name, else the
+// product's"), and they all used to test the column for null. Once services name
+// themselves that test is wrong — a row nobody has named would outrank the
+// vendor's name for the same hardware.
+test('an auto name is NOT a name someone chose', () => {
+    assert.equal(customName(`${AUTO_NAME_PREFIX}Contact Sensor`), null);
+    assert.equal(customName(null), null);
+    assert.equal(customName(''), null);
+    assert.equal(customName('   '), null);
+    assert.equal(customName('Tuna'), 'Tuna');
+    // A legacy row reading like a derived name is still the user's — nothing but
+    // the marker decides, which is the whole reason the marker exists.
+    assert.equal(customName('Contact Sensor 1'), 'Contact Sensor 1');
+});
+
+// What an unnamed service is CALLED — the rule the client falls back to and the
+// server derives from. See the helpers test for why the two must agree.
+test('a service that IS its device reads as the device; one of several reads as its type', () => {
+    const hw = { vendor_name: 'YoLink', product_name: 'Hallway Door' };
+    assert.equal(serviceIdentity({ typeLabel: 'Door Sensor', sole: true,  ...hw }), 'YoLink Hallway Door');
+    // One of several: the vendor's name belongs to the container, and the service
+    // has to say which part of it this is.
+    assert.equal(serviceIdentity({ typeLabel: 'Door Sensor', sole: false, ...hw }), 'Door Sensor');
+    // Vendor alone is not an identity — every YoLink node carries "YoLink", so
+    // joining unguarded would displace the type name with less.
+    assert.equal(serviceIdentity({ typeLabel: 'Door Sensor', sole: true, vendor_name: 'YoLink' }), 'Door Sensor');
+    assert.equal(productIdentity('YoLink', null), null);
+    assert.equal(productIdentity(null, 'Hallway Door'), 'Hallway Door');
 });
 
 test('"Name (Location)" is the system-wide form, in ONE place', () => {

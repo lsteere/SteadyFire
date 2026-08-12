@@ -116,7 +116,7 @@
 // what is left of the old parent_join, and now only fetches a name.
 // ============================================================================
 
-import { log, cidName } from '../../../shared/Utils.js';
+import { log, cidName, customName } from '../../../shared/Utils.js';
 import { ENTITY, nodeCidOf } from '../../../shared/cid.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
 import { inheritResponse, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
@@ -560,13 +560,19 @@ export async function readDisabled(App) {
                 // recognise is the record it belongs to, and the context already
                 // holds that mapping. Every other owner kind passes through it
                 // unchanged.
-                label:    row.label ?? await cidName(App, ctx.watchCidOfOwner(owner)),
+                //
+                // customName, not the raw column: a SERVICE names itself now, and
+                // its derived name is the bare type ("Contact Sensor"). cidName
+                // says the same thing qualified by location and with no marker,
+                // which is what an inventory row wants. A record whose name a
+                // person did write outranks it, as it always has.
+                label:    customName(row.label) ?? await cidName(App, ctx.watchCidOfOwner(owner)),
                 // What this row is called once it sits UNDER that name. Resolved
                 // here rather than at render time for the same reason as above:
                 // the client has no resolver, and an unresolved cid on screen is
                 // the failure this file already fixed once. Null where the row
                 // points at nothing nameable — the client prints the level word.
-                self_label: (Entry.label_names_self ? row.label : null)
+                self_label: (Entry.label_names_self ? customName(row.label) : null)
                             ?? await _nameOrNull(App, self_cid),
                 // Every row in this loop is a switch a person threw. The derived
                 // rows added below are not, and that difference is the only thing
@@ -651,8 +657,8 @@ async function _silencedByDevice(App, rows, responseOf) {
             level:      LEVEL.SERVICE,
             id:         service.endpoint_cid,
             owner:      service.endpoint_cid,
-            label:      service.name ?? await _nameOrNull(App, service.endpoint_cid),
-            self_label: service.name ?? await _nameOrNull(App, service.endpoint_cid),
+            label:      customName(service.name) ?? await _nameOrNull(App, service.endpoint_cid),
+            self_label: customName(service.name) ?? await _nameOrNull(App, service.endpoint_cid),
             own_switch: false,
             parents:    [service.node_cid],
             importance: responseOf(service.node_cid),

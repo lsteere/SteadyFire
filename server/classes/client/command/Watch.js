@@ -452,7 +452,7 @@ export function watchHandlers(app) {
 
                     // A watch is name + enabled + source_logic + modifiers. Fire
                     // semantics (change/hold/schedule) live per source, not here.
-                    // A "*"-marked or blank field is stored as a bare "*" and
+                    // A marked or blank field is stored as a bare marker and
                     // filled in by AutoName after the transaction commits — the
                     // sources it derives from are written below, so there is
                     // nothing to read from yet.
@@ -462,7 +462,7 @@ export function watchHandlers(app) {
                         [
                             watch_cid,
                             AutoName.pending(params.name),
-                            params.description === undefined ? '*' : AutoName.pending(params.description),
+                            AutoName.pending(params.description),
                             now,
                             params.source_logic ?? 'or',
                         ]
@@ -515,8 +515,9 @@ export function watchHandlers(app) {
                     if (!existing) throw new CommandError(ERRORS.WATCH_NOT_FOUND, `Watch not found: ${watch_cid}`);
 
                     // A field the caller left out keeps whatever it has —
-                    // including its "*" if it was auto. One the caller sent is
-                    // normalized to "*" when marked or blank, then derived below.
+                    // including its marker if it was auto. One the caller sent
+                    // is normalized to a bare marker when marked or blank, then
+                    // derived below.
                     await tx.run(
                         `UPDATE watch SET name = ?, description = ?, enabled = ?, source_logic = ?
                          WHERE watch_cid = ?`,

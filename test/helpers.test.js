@@ -11,7 +11,8 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies, compareLabels } from '../client/src/utils/helpers.js';
+import { AUTO_NAME_PREFIX, markAutoName, stripAutoName, serviceIdentity } from '../shared/Utils.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -121,6 +122,58 @@ test('a name the user typed replaces the borrowed one rather than joining it', (
     assert.equal(
         serviceLabel({ endpoint_type_name: 'Annunciator', provided_name: 'USB', name: 'Loud One' }),
         'Loud One',
+    );
+});
+
+// ── auto-named services ─────────────────────────────────────────────────────
+// A service that nobody has named now carries a STORED name the server derived,
+// marked with "·" (shared/Utils.js). Two rules follow, and the second is the one
+// that breaks quietly.
+
+test('a derived service name is shown as it stands, marker and all', () => {
+    // Same as a watch card: the glyph is how a user tells a name the system
+    // wrote from one they typed, which is why the names are stored at all.
+    assert.equal(
+        serviceLabel({ endpoint_type_name: 'ContactSensor', name: `${AUTO_NAME_PREFIX}Contact Sensor` }),
+        `${AUTO_NAME_PREFIX}Contact Sensor`,
+    );
+    // The computation stays as the fallback: a row created since the last sweep,
+    // or one whose endpoint was not indexed when the sweep ran, still reads.
+    assert.equal(serviceLabel({ endpoint_type_name: 'ContactSensor', name: null }), 'Contact Sensor');
+});
+
+test('a swept service and an unswept one label IDENTICALLY', () => {
+    // ★★ THE INVARIANT THE WHOLE FEATURE RESTS ON. The client falls back to
+    // serviceIdentity when a service has no stored name; the server DERIVES the
+    // stored name from that same call. Let the two answer differently and the
+    // seam shows immediately — a door sensor's page read "Hallway Door" while
+    // its own rename box read "·Door Sensor", because the deriver replied with
+    // the bare type where the display rule replies with the product identity.
+    const svc = { endpoint_cid: 'Matter.1.2.1', endpoint_type_name: 'ContactSensor' };
+    const unswept = { vendor_name: 'Eve', product_name: 'Door', services: [svc] };
+
+    // What the server stores for that one service, by the shared rule.
+    const derived = markAutoName(serviceIdentity({
+        typeLabel: serviceLabel(svc), sole: true,
+        vendor_name: unswept.vendor_name, product_name: unswept.product_name,
+    }));
+    const swept = { ...unswept, services: [{ ...svc, name: derived }] };
+
+    assert.equal(deviceLabel(swept), `${AUTO_NAME_PREFIX}Eve Door`);
+    assert.equal(stripAutoName(deviceLabel(swept)), deviceLabel(unswept));
+
+    // A name they DID type still wins, marker or no marker.
+    assert.equal(deviceLabel({ ...unswept, services: [{ ...svc, name: 'Tuna' }] }), 'Tuna');
+});
+
+test('lists sort on the NAME, not on the marker in front of it', () => {
+    // "·" sorts ahead of every letter. Sorted raw, the auto-named rows clump at
+    // the top of the list — and once services name themselves that is most of
+    // the device list, alphabetical in name only.
+    const names = ['Zebra', `${AUTO_NAME_PREFIX}Contact Sensor`, 'Alpha', 'Tuna'];
+    assert.deepEqual(
+        [...names].sort(compareLabels),
+        ['Alpha', `${AUTO_NAME_PREFIX}Contact Sensor`, 'Tuna', 'Zebra'],
     );
 });
 

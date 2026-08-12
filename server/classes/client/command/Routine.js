@@ -429,7 +429,7 @@ export function routineHandlers(app) {
             const now         = new Date().toISOString();
 
             await app.Database.transaction(async (tx) => {
-                // A "*"-marked or blank field is stored as a bare "*" and filled
+                // A marked or blank field is stored as a bare marker and filled
                 // in by AutoName after the transaction commits — the actions it
                 // derives from are written below, so there is nothing to read
                 // from yet.
@@ -438,7 +438,7 @@ export function routineHandlers(app) {
                      VALUES (?, ?, ?, 1, ?)`,
                     [routine_cid,
                      AutoName.pending(params.name),
-                     params.description === undefined ? '*' : AutoName.pending(params.description),
+                     AutoName.pending(params.description),
                      now]
                 );
                 for (let i = 0; i < (params.actions?.length ?? 0); i++) {
@@ -475,8 +475,8 @@ export function routineHandlers(app) {
 
             await app.Database.transaction(async (tx) => {
                 // A field the caller left out keeps whatever it has — including
-                // its "*" if it was auto. One the caller sent is normalized to
-                // "*" when marked or blank, then derived below.
+                // its marker if it was auto. One the caller sent is normalized
+                // to a bare marker when marked or blank, then derived below.
                 const existing = await tx.get(
                     `SELECT name, description FROM routine WHERE routine_cid = ?`,
                     [params.routine_cid]
@@ -488,7 +488,7 @@ export function routineHandlers(app) {
                     [
                         params.name !== undefined
                             ? AutoName.pending(params.name)
-                            : existing?.name ?? '*',
+                            : AutoName.pending(existing?.name),
                         params.description !== undefined
                             ? AutoName.pending(params.description)
                             : existing?.description ?? null,

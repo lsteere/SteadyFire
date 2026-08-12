@@ -70,7 +70,6 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { parseId, baseCid, isAttrSuffixOf } from '../../../shared/cid.js';
-import { stripAutoName } from '../../../shared/Utils.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
 import {
     deviceFromCid,
@@ -85,6 +84,7 @@ import {
     groupBySharedParents,
     pickLevelAttr,
     paramValueLabel,
+    compareLabels,
 } from '../utils/helpers.js';
 import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
@@ -300,7 +300,7 @@ export default function ServiceBehaviorsPage({
     // under the one heading rather than standing as bare tagged rows, and it is
     // listed only when it applies. Names are compared WITHOUT the auto marker —
     // the leading marker would sort every auto-named object ahead of the rest.
-    const byName = (a, b) => stripAutoName(a.name).localeCompare(stripAutoName(b.name));
+    const byName = (a, b) => compareLabels(a.name, b.name);
     const invokerByKey = new Map();   // invoker key → { kind, record?, schedule? }
     const runByKeyCtl  = new Map();   // run key → the routine as that link runs it
     const controlEntries = [];

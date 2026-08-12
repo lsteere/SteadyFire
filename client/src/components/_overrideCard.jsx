@@ -41,7 +41,7 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import { formatElapsedSince } from '../utils/helpers.js';
+import { formatElapsedSince, compareLabels } from '../utils/helpers.js';
 import CollapseCard from './_collapseCard.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';
@@ -162,7 +162,7 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
     const indicatorOptions = [
         { value: '', label: t('detail.indicator_none') },
         ...[...indicatorByCid.values()]
-            .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })),
+            .sort((a, b) => compareLabels(a.label, b.label)),
     ];
     const indicatorCid   = service?.override_indicator_cid ?? null;
     const indicatorLabel = indicatorCid
