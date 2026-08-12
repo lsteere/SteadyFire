@@ -25,6 +25,7 @@ import { SeverityProvider } from './context/SeverityContext.jsx';
 import { useT } from './context/I18nContext.jsx';
 import { getStoredEmail, clearEmail } from './utils/userIdentity.js';
 import { retryChunk } from './utils/chunkRecovery.js';
+import { subsystemRoute } from './utils/subsystemRoutes.js';
 import LoginPage          from './components/pageLogin.jsx';
 import SetPasswordPage    from './components/pageSetPassword.jsx';
 import DisclaimerPage     from './components/pageDisclaimer.jsx';
@@ -1164,16 +1165,14 @@ export default function App() {
     // a new invite draft). A fresh _editKey forces the keyed editor to remount.
     const openUserEdit              = (account = null, roles = []) => pushPage({ page: 'user_edit', account, roles, _editKey: Date.now() });
 
-    // Subsystem monitor deep links — the one table mapping a HealthMonitor
-    // subsystem key to the page that configures it. Keys with no destination
-    // (network, database) never reach here; the strip renders them inert.
+    // Subsystem monitor deep links. The table lives in utils/subsystemRoutes.js
+    // — a switch here said it was "the one table" while the strip kept a second
+    // list of which icons were tappable, and the two disagreed about two of the
+    // eight subsystems. A route row IS a pushPage descriptor, so this hands it
+    // straight over; keys with no destination render inert and never arrive.
     const openSubsystem = (key) => {
-        switch (key) {
-            case 'bluetooth':     return pushPage({ page: 'server_config', focus: 'bluetooth' });
-            case 'matter':        return pushPage({ page: 'matter_config' });
-            case 'border_router': return pushPage({ page: 'matter_config', focus: 'thread' });
-            case 'yolink':        return pushPage({ page: 'yolink_config' });
-        }
+        const Route_ = subsystemRoute(key);
+        if (Route_) pushPage({ ...Route_ });
     };
 
     // ---- Mode actions ------------------------------------------------------

@@ -34,9 +34,11 @@
 // glyphs had been deliberately removed — so the file was crediting sources no
 // longer present while THIRD_PARTY_LICENSES.md credited only Lucide. Two files
 // disagreeing about provenance is the failure worth avoiding here, since the
-// notices file is the one with legal effect. Verified 2026-08-10: all 164 files
+// notices file is the one with legal effect. Verified 2026-08-11: all 168 files
 // under images/icons/ are 24×24, fill="none", stroke="currentColor",
-// stroke-width="2" — Lucide's geometry, no other set's.
+// stroke-width="2" — Lucide's geometry, no other set's. (The four added since
+// the previous count are the volume set, Lucide like the rest, so the notices
+// file needed no new section.)
 //
 // ⚠ SINGLE-SOURCE IS A PROPERTY TO PRESERVE, not just a fact. Adding a glyph
 // from anywhere but Lucide means adding a section to
@@ -197,6 +199,7 @@ const _FILE_MAP = {
     Database:            'database',
     Network:             'network',
     Mail:                'mail',
+    Volume:              'volume',
     NodeHardwareOutline: 'node-hardware-outline',
     Save:                'save',
     SliderVertical:      'git-commit-vertical',
@@ -265,11 +268,6 @@ export const AlertIcon            = (props) => <Glyph d={_d('BellElectric')} {..
 // AlertIcon above is the Alert entity (a notification), which is a different
 // thing and must not be borrowed for this.
 export const IssueIcon            = (props) => <Glyph d={_d('TriangleAlert')} {...props} />;
-// A thing that MAKES A NOISE — the product's "annunciator". Distinct from
-// AlertIcon (bell-electric) directly above, which is the Alert entity: one is
-// the message, this is the hardware that sounds it. bell-ring was already
-// vendored from the same Lucide set, so nothing new is being credited.
-export const AnnunciatorIcon      = (props) => <Glyph d={_d('BellRing')} {...props} />;
 export const SettingsIcon         = (props) => <Glyph d={_d('Settings2')} {...props} />;
 export const InfoIcon             = (props) => <Glyph d={_d('Info')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;
@@ -277,6 +275,13 @@ export const BluetoothIcon        = (props) => <Glyph d={_d('Bluetooth')} {...pr
 export const DatabaseIcon         = (props) => <Glyph d={_d('Database')} {...props} />;
 export const NetworkIcon          = (props) => <Glyph d={_d('Network')} {...props} />;
 export const MailIcon             = (props) => <Glyph d={_d('Mail')} {...props} />;
+// SOUND COMING OUT OF A SPEAKER — the Monitor's local_audio subsystem, which is
+// the host's own outputs. Deliberately a speaker and not a bell: the bell glyphs
+// on either side of it here are the Alert entity (bell-electric) and the thing
+// that sounds one, and this icon answers a different question — whether the box
+// can make a noise at all. It replaced bell-ring for exactly that reason, and
+// nothing else used bell-ring, so that export went with it.
+export const VolumeIcon           = (props) => <Glyph d={_d('Volume')} {...props} />;
 export const UserAdminIcon        = (props) => <Glyph d={_d('Users')} {...props} />;
 export const UserActionIcon       = (props) => <Glyph d={_d('User')} {...props} />;
 export const AccountIcon          = (props) => <Glyph d={_d('User')} {...props} />;

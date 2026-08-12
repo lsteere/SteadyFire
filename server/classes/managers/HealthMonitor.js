@@ -16,12 +16,17 @@
 //   network        — LAN reachability (ping the default gateway). Also reports
 //                    which medium the default route runs over, and the RSSI
 //                    when that is WiFi, as getStatus() `detail`.
-//   database       — SQL adapter connection.
 //   bluetooth      — THE HOST RADIO, and nothing else: is a controller present
 //                    and powered? Whether Matter can USE it (capability,
 //                    adapter, unit) belongs to matter below. Splitting the two
 //                    is why a healthy Pi no longer reports a Bluetooth fault
 //                    for a matterjs-server deployment problem.
+//                    ★ IT SITS BESIDE network BECAUSE THE ORDER IS WHAT THE
+//                    STRIP DRAWS. These are the box's two radios, and the eye
+//                    groups adjacent icons whether or not anything meant it to —
+//                    so database between them read as a third member of a set it
+//                    has nothing to do with.
+//   database       — SQL adapter connection.
 //   matter         — connection to matterjs-server, the network credentials it
 //                    would hand a new device, AND its own use of Bluetooth.
 //                    Every one of those is a matterjs-server fact.
@@ -88,9 +93,11 @@ export class HealthMonitor {
     // debounced path muted and the raw one loud. One confirmed transition
     // replaces both.
     static SUBSYSTEMS = [
+        // ⚠ THIS ORDER IS THE ORDER ON SCREEN — the Monitor renders what arrives,
+        // unsorted, so moving a row here moves an icon. The two radios lead.
         { key: 'network',       alerting: true  },
-        { key: 'database',      alerting: false },
         { key: 'bluetooth',     alerting: false },
+        { key: 'database',      alerting: false },
         { key: 'matter',        alerting: true  },
         { key: 'border_router', alerting: true  },
         { key: 'yolink',        alerting: true  },

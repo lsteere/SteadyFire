@@ -50,10 +50,13 @@
 // fires offline alerts). We poll while the page is open; states change on a
 // ~30s server cadence, so a light client poll is plenty live.
 //
-// Deep links: the subsystems that have somewhere to go (Bluetooth, Matter,
-// Thread, YoLink) are tappable and call onOpenSubsystem(key). The strip only
+// Deep links: a subsystem is tappable exactly when utils/subsystemRoutes.js has
+// somewhere for it to go, and tapping calls onOpenSubsystem(key). The strip only
 // says WHICH subsystem was tapped — where that lands is the host page's call,
-// since Server Config configures Bluetooth itself but pushes the rest.
+// since Server Config configures several of these itself and pushes the rest.
+// ⚠ The tappable list is DERIVED, never a flag kept here: a hand-kept flag and
+// the route table disagreed twice, and both times the icon looked fine and did
+// nothing. See that file.
 //
 // Props:
 //   open            — whether the parent page is visible (gates polling)
@@ -85,12 +88,13 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { SITUATIONS, severityOf, levelOfResponse } from '../../../shared/Severity.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
 import { brokenRowPresentation } from './_inventoryRow.js';
+import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useNav }   from '../context/NavContext.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon, PauseIcon,
-    BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon, AnnunciatorIcon,
+    BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon, VolumeIcon,
     ICON_SIZE, ICON_SIZE_SM, ICON_SIZE_XS,
 } from '../utils/Icons.jsx';
 import SectionHeader from './_sectionHeader.jsx';
@@ -141,7 +145,7 @@ function SubsystemIcon({ subKey, detail }) {
         case 'matter':        return <ProtoBadge protocol="Matter" size={ICON_PX} />;
         case 'border_router': return <ThreadBadge isThread size={ICON_PX} />;
         case 'yolink':        return <ProtoBadge protocol="YoLink" size={ICON_PX} />;
-        case 'local_audio':   return <AnnunciatorIcon size={ICON_PX} />;
+        case 'local_audio':   return <VolumeIcon     size={ICON_PX} />;
         case 'email':         return <MailIcon     size={ICON_PX} />;
         default:              return null;
     }
@@ -219,18 +223,22 @@ export default function SubsystemStatusStrip({
         } catch { setDetail({ offline: [], broken: [], disabled: [] }); }
     }
 
-    // Screen-reader name per subsystem key, and whether it deep-links. Matter/
-    // YoLink are brand names (not translated); the rest use i18n. Network and
-    // Database have no settings page of their own, so they stay inert.
+    // Screen-reader name per subsystem key. Matter/YoLink are brand names (not
+    // translated); the rest use i18n.
+    //
+    // ⚠ NAMES ONLY. Whether an icon deep-links is NOT a property anyone sets
+    // here — it is hasSubsystemRoute(key), so a subsystem is tappable if and
+    // only if there is a page to tap through to. See subsystemRoutes.js for the
+    // two icons that were wrong while this map owned that flag.
     const META = {
-        network:       { name: t('serverconfig.sub_network')             },
-        database:      { name: t('serverconfig.sub_database')            },
-        bluetooth:     { name: 'Bluetooth',                  link: true },
-        matter:        { name: 'Matter',                     link: true },
-        border_router: { name: t('serverconfig.sub_thread'), link: true },
-        yolink:        { name: 'YoLink',                     link: true },
-        local_audio:   { name: t('serverconfig.sub_local_audio'), link: true },
-        email:         { name: t('serverconfig.sub_email')              },
+        network:       { name: t('serverconfig.sub_network')      },
+        database:      { name: t('serverconfig.sub_database')     },
+        bluetooth:     { name: 'Bluetooth'                        },
+        matter:        { name: 'Matter'                           },
+        border_router: { name: t('serverconfig.sub_thread')       },
+        yolink:        { name: 'YoLink'                           },
+        local_audio:   { name: t('serverconfig.sub_local_audio')  },
+        email:         { name: t('serverconfig.sub_email')        },
     };
 
     // Network names the medium it actually measured, and its strength on WiFi,
@@ -279,10 +287,9 @@ export default function SubsystemStatusStrip({
                     )}
 
                     {subsystems?.map(({ key, state, detail }) => {
-                        const meta = META[key] ?? { name: key };
                         const name = nameOf(key, detail);
                         const s    = STATES[state] ?? STATES.not_configured;
-                        const clickable = !!meta.link && typeof onOpenSubsystem === 'function';
+                        const clickable = hasSubsystemRoute(key) && typeof onOpenSubsystem === 'function';
                         const openIt = () => onOpenSubsystem(key);
                         // Matter carries the BLE gaps now — see CommissionReadiness.
                         const bleTrouble = key === 'matter' && (detail?.gaps ?? []).some(isBleGap);
@@ -370,8 +377,8 @@ export default function SubsystemStatusStrip({
                                 key={`${key}-${gap}`}
                                 type="button"
                                 className="monitor-inventory-item text-warning font-sm"
-                                onClick={META[key]?.link && onOpenSubsystem ? () => onOpenSubsystem(key) : undefined}
-                                disabled={!META[key]?.link || !onOpenSubsystem}
+                                onClick={hasSubsystemRoute(key) && onOpenSubsystem ? () => onOpenSubsystem(key) : undefined}
+                                disabled={!hasSubsystemRoute(key) || !onOpenSubsystem}
                             >
                                 {`⚠ ${name} — ${t(`monitor.gap_${gap}`)}`}
                             </button>

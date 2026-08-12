@@ -25,6 +25,7 @@ import Gate                    from './_gate.jsx';
 import PasswordInput           from './_passwordInput.jsx';
 import HelpButton, { HelpBody } from './_helpBody.jsx';
 import { DeleteIcon }          from '../utils/Icons.jsx';
+import { subsystemRoute }      from '../utils/subsystemRoutes.js';
 import SubsystemStatusStrip    from './_subsystemStatusStrip.jsx';
 import { appliedAdapter, isAdapterDirty, isAdapterActive } from './_bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
@@ -302,14 +303,17 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const requestFocus  = (section) => setFocusKey(`${section}#${++focusSeq.current}`);
     const focusTokenFor = (section) => (focusKey?.startsWith(`${section}#`) ? focusKey : null);
 
-    // Subsystem monitor deep links. Bluetooth is configured on this very page,
-    // so it scrolls in place rather than pushing a second copy of Server Config;
-    // everything else routes through the app-level table.
+    // Subsystem monitor deep links. Several subsystems are configured on THIS
+    // page, so those scroll in place rather than pushing a second copy of Server
+    // Config over the one already open; everything else routes through the app.
+    //
+    // ⚠ WHICH ONES IS DERIVED, not listed here. This used to name bluetooth and
+    // local_audio by hand, so a subsystem whose card lives on this page reached
+    // it only if it had been added in both places — and the route table is
+    // already the thing that knows a destination is a section of this page.
     const handleOpenSubsystem = (key) => {
-        if (key === 'bluetooth')        requestFocus('bluetooth');
-        // A missing speaker is repaired where speakers are configured: either
-        // plug it back in, or take the entry out. Both happen on this page.
-        else if (key === 'local_audio') requestFocus('audio');
+        const Route_ = subsystemRoute(key);
+        if (Route_?.page === 'server_config' && Route_.focus) requestFocus(Route_.focus);
         else onOpenSubsystem?.(key);
     };
 
@@ -1310,7 +1314,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 </CollapseCard>
 
                 {/* ── Email (SMTP) ─────────────────────────────────────────── */}
-                <CollapseCard title={t('serverconfig.email_smtp')} persistKey="serverconfig.email">
+                <CollapseCard
+                    title={t('serverconfig.email_smtp')}
+                    persistKey="serverconfig.email"
+                    focus={focusTokenFor('email')}
+                >
 
                     {[
                         { key: 'host', label: t('serverconfig.host'), type: 'text'   },

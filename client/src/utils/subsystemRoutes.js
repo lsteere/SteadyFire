@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// subsystemRoutes.js — where a System Monitor subsystem icon goes when tapped
+// ============================================================================
+// ★ ONE TABLE, BECAUSE "IS IT TAPPABLE" AND "WHERE DOES IT GO" ARE ONE FACT.
+// They used to be two: the strip carried a `link: true` flag per subsystem and
+// App.jsx carried a switch of destinations, and a subsystem was only actually
+// reachable if somebody remembered to edit both. Two of the eight didn't get
+// that — `local_audio` was flagged tappable with no app-level destination, so it
+// worked on Server Config (which intercepts its own sections) and did nothing at
+// all from Home; `email` had neither, so its icon was inert everywhere. Neither
+// is a typo anybody could see at the edit site, which is why the flag is now
+// DERIVED from this table (`hasSubsystemRoute`) and cannot disagree with it.
+//
+// Adding a destination for a subsystem is adding a row here, and nothing else.
+//
+// A row is what `pushPage` takes, because that is what the caller does with it:
+//   page  — the page key App.jsx pushes
+//   focus — the section within it to scroll to and expand, where the page has
+//           sections. Deep-link tokens, read by useFocusTarget.
+//
+// ⚠ A SUBSYSTEM WITH NOWHERE TO GO BELONGS IN `_NO_ROUTE`, NOT LEFT OUT. Network
+// and Database are diagnostics with no page to configure them, and that is a
+// decision rather than an omission — recording it is what lets the test assert
+// that every subsystem the server can report has been considered here, which is
+// the check that would have caught `email` on the day it was added.
+
+/** Subsystem key → the page tapping its icon opens. */
+export const SUBSYSTEM_ROUTE = {
+    bluetooth:     { page: 'server_config', focus: 'bluetooth' },
+    matter:        { page: 'matter_config' },
+    border_router: { page: 'matter_config', focus: 'thread' },
+    yolink:        { page: 'yolink_config' },
+    // A missing speaker is repaired where speakers are configured: either plug
+    // it back in, or take the entry out. Both happen on the Audio Devices card.
+    local_audio:   { page: 'server_config', focus: 'audio' },
+    // Not configured is the normal state on a fresh install, so this icon is
+    // most often tapped by somebody who wants to set SMTP up for the first time.
+    email:         { page: 'server_config', focus: 'email' },
+};
+
+/**
+ * Subsystems that deliberately have no destination.
+ *
+ * Both are measurements rather than settings — a gateway ping and a database
+ * connection — so there is no page that could act on a tap. Listed rather than
+ * omitted so the distinction is stated once, here, and can be checked.
+ */
+export const _NO_ROUTE = ['network', 'database'];
+
+/** Where this subsystem's icon goes, or null if it goes nowhere. */
+export function subsystemRoute(key) {
+    return SUBSYSTEM_ROUTE[key] ?? null;
+}
+
+/** Should this subsystem's icon be tappable at all? */
+export function hasSubsystemRoute(key) {
+    return !!SUBSYSTEM_ROUTE[key];
+}
