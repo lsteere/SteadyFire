@@ -31,12 +31,15 @@
 // shared/Audio.js, because server/ is outside what the test suite can load.
 // ============================================================================
 
-import { spawn }     from 'child_process';
-import { Transform } from 'stream';
-import fs            from 'fs';
-import { log }       from '../../../shared/Utils.js';
-import { LEVEL }     from '../../../shared/Severity.js';
-import { playPlan, loopCount, preempts } from '../../../shared/Audio.js';
+import { spawn, exec } from 'child_process';
+import { promisify }   from 'util';
+import { Transform }   from 'stream';
+import fs              from 'fs';
+import { log }         from '../../../shared/Utils.js';
+import { LEVEL }       from '../../../shared/Severity.js';
+import { playPlan, loopCount, preempts, parseAplayOutputs } from '../../../shared/Audio.js';
+
+const execAsync = promisify(exec);
 
 // aplay exits non-zero on a real failure. A process we killed ourselves exits
 // with a null code and a signal instead — that is a successful stop, not an
@@ -55,6 +58,40 @@ export class AudioPlayer {
         // that name no device are contending for the same speaker and must share
         // one queue, or they would collide exactly as before.
         this._Outputs = new Map();
+    }
+
+    // ========================================================================
+    // THE HOST'S OUTPUTS
+    // ========================================================================
+
+    /**
+     * Every playback device ALSA currently reports.
+     *
+     * This object owns the host's sound hardware, so it is also the one that
+     * answers what hardware there IS. Two callers ask: the Server Config picker
+     * listing devices a user can add, and the Local adapter checking that the
+     * ones already configured are still plugged in.
+     *
+     * ⚠ AN EMPTY LIST IS AMBIGUOUS AND MUST BE TREATED AS SUCH. `aplay` missing,
+     * ALSA not yet up during boot, and a machine with genuinely no sound card
+     * all look identical from here. This returns the empty list for all three
+     * and says nothing about what it means; the Local adapter is the one that
+     * decides, and it deliberately declines to mark anything unavailable on an
+     * empty answer rather than silencing every speaker in the house over a
+     * missing binary.
+     *
+     * @returns {Promise<{card_num: number, device_num: number, name: string,
+     *                    alsa_device: string}[]>}
+     */
+    async listOutputs() {
+        try {
+            const { stdout } = await execAsync('aplay -l 2>/dev/null');
+            return parseAplayOutputs(stdout);
+        } catch {
+            // aplay exits 1 with "no soundcards found" on a silent box. That is
+            // an answer, not a failure, and it is the same empty list either way.
+            return [];
+        }
     }
 
     // ========================================================================

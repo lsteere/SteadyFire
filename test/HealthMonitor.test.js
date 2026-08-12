@@ -97,3 +97,52 @@ test('★ INVARIANT: an indeterminate probe never alerts, for any subsystem', as
         assert.deepEqual(fired, [], `${key} alerted on an indeterminate probe`);
     }
 });
+
+// ── local_audio ─────────────────────────────────────────────────────────────
+// The house's own speaker is the one output that survives a cut fiber, and it
+// was the one subsystem nobody was watching. The probe delegates entirely to
+// the Local adapter — what "present" means is that adapter's business — so what
+// is pinned here is the three-valued contract between them.
+
+test('★ a host with no speakers configured is not_configured, never down', async () => {
+    // The overwhelmingly common install. Reporting a fault here would put a
+    // permanent red pip on every headless server that never wanted audio.
+    const H = monitor({ Local: { outputsPresent: async () => null } });
+    assert.equal(await stateAfter(H, 'local_audio', await H._probe('local_audio')),
+                 'not_configured');
+});
+
+test('no Local adapter at all is not_configured', async () => {
+    const H = monitor({});
+    assert.equal(await H._probe('local_audio'), null);
+});
+
+test('every speaker present is up; one missing is down', async () => {
+    const Up = monitor({ Local: { outputsPresent: async () => true } });
+    assert.equal(await stateAfter(Up, 'local_audio', await Up._probe('local_audio')), 'up');
+
+    const Down = monitor({ Local: { outputsPresent: async () => false } });
+    assert.equal(await stateAfter(Down, 'local_audio', await Down._probe('local_audio')), 'down');
+});
+
+test('★ a probe that THROWS degrades to not_configured, and does not take the tick down', async () => {
+    // _probe runs inside the loop that polls every other subsystem. An
+    // unhandled rejection here would stop network, matter and yolink being
+    // checked at all — one speaker fault blinding the entire monitor.
+    const H = monitor({
+        Local: { outputsPresent: async () => { throw new Error('aplay exploded'); } },
+        Database: { isConnected: () => true },
+    });
+    assert.equal(await H._probe('local_audio'), null);
+});
+
+test('local_audio is registered, and registered as ALERTING', async () => {
+    // `alerting` is not a preference — it says whether a transition may be
+    // announced AT ALL. Audio is the announcement path itself; its going quiet
+    // is the most important thing it could ever have to say. Migration 2024
+    // seeds the two alert rows that make that switchable, and a subsystem that
+    // is alerting with no rows announces nothing.
+    const Row = HealthMonitor.SUBSYSTEMS.find(s => s.key === 'local_audio');
+    assert.ok(Row, 'local_audio must be in SUBSYSTEMS');
+    assert.equal(Row.alerting, true);
+});

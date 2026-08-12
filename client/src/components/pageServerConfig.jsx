@@ -306,7 +306,10 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     // so it scrolls in place rather than pushing a second copy of Server Config;
     // everything else routes through the app-level table.
     const handleOpenSubsystem = (key) => {
-        if (key === 'bluetooth') requestFocus('bluetooth');
+        if (key === 'bluetooth')        requestFocus('bluetooth');
+        // A missing speaker is repaired where speakers are configured: either
+        // plug it back in, or take the entry out. Both happen on this page.
+        else if (key === 'local_audio') requestFocus('audio');
         else onOpenSubsystem?.(key);
     };
 
@@ -1416,7 +1419,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 </CollapseCard>
 
                 {/* ── Audio Devices ────────────────────────────────────────── */}
-                <CollapseCard title={t('serverconfig.audio_devices')} persistKey="serverconfig.audio">
+                <CollapseCard
+                    title={t('serverconfig.audio_devices')}
+                    persistKey="serverconfig.audio"
+                    focus={focusTokenFor('audio')}
+                >
 
                     {audioDevices.length === 0 && (
                         <div className="drawer-item font-md dim">

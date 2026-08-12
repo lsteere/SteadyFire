@@ -224,3 +224,80 @@ test('a user override silences a routine, and never an alert', () => {
             assert.deepEqual(sent.map(s => s.name), ['Play']);
         });
 });
+
+// ── isTargetAvailable — the ONE liveness rule ──────────────────────────────
+// It had two identical implementations (unavailableCids and
+// Routine._targetUnavailable) and now has one, because it decides whether a
+// routine fires. Every rule below is one the two copies already held; they are
+// pinned here so the collapse cannot quietly lose one.
+
+// A DeviceService with just the pieces the reachability rule reads.
+function liveness(nodes = {}, adapters = {}) {
+    const Svc_ = new DeviceService({ ...adapters });
+    Svc_.NODES = nodes;
+    return Svc_;
+}
+
+test('a target is unavailable exactly when its node is not status 1', () => {
+    const Svc_ = liveness({
+        'Matter.f.1': { status: 1 },
+        'Matter.f.2': { status: 2 },
+    });
+    assert.equal(Svc_.isTargetAvailable('Matter.f.1.1.6.0'), true);
+    assert.equal(Svc_.isTargetAvailable('Matter.f.2.1.6.0'), false);
+    // Any depth resolves to the same node — callers hold whichever they have.
+    assert.equal(Svc_.isTargetAvailable('Matter.f.2'), false);
+    assert.equal(Svc_.isTargetAvailable('Matter.f.2.1'), false);
+});
+
+test('★ a node the index does not know is AVAILABLE, not offline', () => {
+    // The boot sync empties the index before rebuilding it. Guessing "offline"
+    // in that window reports the whole house as broken and silently skips every
+    // routine action on a healthy install.
+    const Svc_ = liveness({});
+    assert.equal(Svc_.isTargetAvailable('Matter.f.99.1.6.0'), true);
+});
+
+test('a cid with no node — group, routine, nothing — is available', () => {
+    // A group is partly reachable by nature; callers that care expand it to
+    // members FIRST and ask about each, so that the MEMBER that is down is what
+    // gets reported rather than the group that named it.
+    const Svc_ = liveness({ 'Matter.f.2': { status: 2 } });
+    assert.equal(Svc_.isTargetAvailable('Group.abc'), true);
+    assert.equal(Svc_.isTargetAvailable('Routine.abc'), true);
+    assert.equal(Svc_.isTargetAvailable(null), true);
+    assert.equal(Svc_.isTargetAvailable(''), true);
+});
+
+test('★ the endpoint answer may only ever SUBTRACT', () => {
+    // An adapter claiming a service is fine cannot bring a dark device back —
+    // resurrecting one service at a time is not a state that means anything.
+    const Svc_ = liveness(
+        { 'Local.host.server': { status: 2 } },
+        { Local: { isEndpointAvailable: () => true } },
+    );
+    assert.equal(Svc_.isTargetAvailable('Local.host.server.7232.6.0'), false);
+});
+
+test('a live node with a missing service is unavailable AT THAT SERVICE ONLY', () => {
+    // The Pi speaker case: the host is the process asking and can never be
+    // offline, while the USB speaker it presents as a service is unplugged.
+    const Svc_ = liveness(
+        { 'Local.host.server': { status: 1 } },
+        { Local: { isEndpointAvailable: (_n, ep) => Number(ep) !== 7232 } },
+    );
+    assert.equal(Svc_.isTargetAvailable('Local.host.server.7232.6.0'), false);
+    assert.equal(Svc_.isTargetAvailable('Local.host.server.2910.6.0'), true);
+    // The DEVICE is still fine — one dead output must not darken the machine.
+    assert.equal(Svc_.isTargetAvailable('Local.host.server'), true);
+});
+
+test('an adapter with no opinion leaves every service available', () => {
+    // Matter and YoLink never implement the hook. Inheriting anything but
+    // "available" here would take out every device in the house.
+    const Svc_ = liveness({ 'Matter.f.1': { status: 1 } }, { Matter: {} });
+    assert.equal(Svc_.isTargetAvailable('Matter.f.1.1.6.0'), true);
+
+    const NoAdapter_ = liveness({ 'Matter.f.1': { status: 1 } });
+    assert.equal(NoAdapter_.isTargetAvailable('Matter.f.1.1.6.0'), true);
+});

@@ -72,6 +72,12 @@ export class Local extends ProtocolAdapter {
         // LATEST play is kept: they queue in the player, so the last one queued
         // is the one that finishes last.
         this._SOUNDING = new Map();
+
+        // The alsa_device strings ALSA currently reports, or null for "never
+        // probed". ★ null and empty-set are different answers and must stay
+        // that way: null means every output is presumed present, an empty set
+        // would mean every one of them is gone.
+        this._PRESENT = null;
     }
 
     // ========================================================================
@@ -610,9 +616,110 @@ export class Local extends ProtocolAdapter {
      * card is not an offline NODE; it is an output that fails when played, and
      * marking the whole machine offline for it would hide the machine's other
      * speakers along with it.
+     *
+     * ⚠ DO NOT MAKE THIS FALSE WHEN A SPEAKER GOES MISSING. That is what
+     * isEndpointAvailable below is for. One dead USB device would otherwise take
+     * the HDMI output and every other speaker on the box down with it.
      */
     async pingNode(node_id) {
         return String(node_id) === Local.NODE_ID;
+    }
+
+    /**
+     * Is this speaker still plugged in?
+     *
+     * Config says which outputs SHOULD exist; ALSA says which ones DO. An
+     * endpoint exists because config names it — that is deliberate, because a
+     * speaker unplugged for an hour must not have its cid deleted out from under
+     * every routine that aims at it — so this is the only thing standing between
+     * a user and a service card that reads ready while nothing is connected to
+     * it.
+     *
+     * ★ ONLY EVER A DOWNGRADE. An output absent from _PRESENT is unavailable;
+     * one that is present is exactly as available as it always was. Anything not
+     * yet probed is available, for the same reason an unindexed node is (see
+     * DeviceService.isTargetAvailable): "not known yet" is not "broken".
+     *
+     * A configured output with no `alsa_device` at all cannot be checked — the
+     * membership test has nothing to match — so it is left available rather than
+     * condemned on a technicality.
+     */
+    isEndpointAvailable(node_id, endpoint_id) {
+        if (String(node_id) !== Local.NODE_ID) return false;
+        if (this._PRESENT === null) return true;
+
+        const Output_ = this._OUTPUTS.get(Number(endpoint_id));
+        if (!Output_) return false;
+        if (!Output_.alsa_device) return true;
+
+        return this._PRESENT.has(Output_.alsa_device);
+    }
+
+    /**
+     * Re-read which outputs ALSA reports, on the HealthMonitor tick.
+     *
+     * ★ AN EMPTY ANSWER IS REFUSED, NOT BELIEVED. `aplay` missing from the
+     * image, ALSA not up yet during boot, and a genuinely silent box are
+     * indistinguishable here, and two of those three are transient. Acting on
+     * the empty list would mark every speaker in the house unavailable — and the
+     * whole reason this adapter exists is to be the output that still works when
+     * everything else has failed. It stays at its last known answer instead,
+     * which for a box that really has no sound card is a set of endpoints that
+     * simply never existed (see getNodeList).
+     */
+    async refreshEndpointAvailability() {
+        // Config first: a speaker added or removed since the last tick changes
+        // WHICH outputs there are to check, and the comparison below is against
+        // the current set or it is against nothing.
+        this._loadOutputs();
+
+        const outputs = await this.app.Notification?.Audio?.listOutputs() ?? [];
+        if (outputs.length === 0) return;
+
+        const present = new Set(outputs.map(o => o.alsa_device).filter(Boolean));
+
+        // Log the transition, once, in each direction. The tick is every few
+        // seconds and a silent speaker is worth exactly one line, not one per
+        // poll forever.
+        for (const [endpoint_id, Output_] of this._OUTPUTS) {
+            if (!Output_.alsa_device) continue;
+            const was = this._PRESENT === null ? true : this._PRESENT.has(Output_.alsa_device);
+            const now = present.has(Output_.alsa_device);
+            if (was === now) continue;
+            log(this.app, now ? 'INFO' : 'WARN', 'Local.outputs',
+                `Audio output ${now ? 'reappeared' : 'is no longer present'}: `
+                + `"${Output_.name}" (${Output_.alsa_device}, endpoint ${endpoint_id})`);
+        }
+
+        this._PRESENT = present;
+    }
+
+    /**
+     * Are ALL configured outputs present? The health subsystem's question.
+     *
+     * Refreshes first, so the pip and the service cards are reading one probe
+     * rather than two that can disagree.
+     *
+     * ★ ANY ONE MISSING TAKES IT DOWN. A house with one working speaker out of
+     * three has lost something it was relying on, and a pip that stayed green
+     * until the last one died would be green on exactly the nights it mattered.
+     *
+     * @returns {Promise<boolean|null>} null = no outputs configured at all,
+     *          which is a normal state and not a fault (see getNodeList)
+     */
+    async outputsPresent() {
+        // Config before probe: with nothing configured there is nothing to ask
+        // ALSA about, and this runs on every health tick — a shell-out per
+        // cycle, forever, on every headless box that never wanted audio.
+        this._loadOutputs();
+        if (this._OUTPUTS.size === 0) return null;
+
+        await this.refreshEndpointAvailability();
+
+        for (const endpoint_id of this._OUTPUTS.keys()) {
+            if (!this.isEndpointAvailable(Local.NODE_ID, endpoint_id)) return false;
+        }
+        return true;
     }
 
     _buildNodeInfo() {

@@ -24,7 +24,7 @@
 
 import { EVENTS, ORIGIN } from '../../../shared/Shared.js';
 import { log, buildCid, markReported } from '../../../shared/Utils.js';
-import { ENTITY, parseId } from '../../../shared/cid.js';
+import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 
 // How long a verified command waits for the device's state-change echo before it
@@ -1538,6 +1538,86 @@ export class DeviceService {
         const { node_cid, endpoint_cid } = parseId(cid);
         if (this.getNode(node_cid)?.enabled === 0) return true;
         return this.isServiceDisabled(endpoint_cid);
+    }
+
+    // ── Reachability, per target ─────────────────────────────────────────────
+
+    /**
+     * Can this cid be reached RIGHT NOW? The single liveness rule for the whole
+     * product.
+     *
+     * Takes any cid at or below a node (node, endpoint, cluster, attribute), the
+     * same way isMuted does and for the same reason: every caller holds one of
+     * the deeper forms and none of them should have to know how to climb.
+     *
+     * ⚠ THIS IS REACHABILITY, NOT INTENT. A device the user has taken out of
+     * service is still perfectly reachable — that question is isMuted's, and
+     * folding the two together would report a deliberately-disabled speaker as a
+     * fault. `node.status` is protocol truth; `node.enabled` is the user's say.
+     *
+     * ★ ABSENT FROM THE INDEX MEANS "NOT KNOWN YET", NEVER "OFFLINE". The boot
+     * sync empties the index before rebuilding it, so anything asking during
+     * that window would otherwise see the whole house go dark and start
+     * reporting every routine as broken. Unknown resolves to AVAILABLE.
+     *
+     * ★ A GROUP CID RESOLVES TO NO NODE and is available by this rule. Callers
+     * that care must expand a group to its members FIRST and ask about each —
+     * see unavailableCids, which does exactly that so it can report the member
+     * that is down rather than the group that named it.
+     *
+     * This lived in two places — unavailableCids in client/command/_shared.js
+     * and Routine._targetUnavailable — spelled identically both times. One rule
+     * with two implementations is one rule waiting to drift, and this one
+     * decides whether a routine fires.
+     *
+     * ★ TWO LEVELS, AND THE NODE IS ASKED FIRST. A device can be dark while its
+     * services are individually fine, and a device can be perfectly reachable
+     * while ONE of its services is not — an unplugged USB speaker on a host that
+     * is, by definition, running. The endpoint answer may only ever subtract:
+     * it is never consulted for a node already offline, because resurrecting a
+     * dark device one service at a time is not a state that means anything.
+     *
+     * @param {string} cid - node_cid or deeper
+     * @returns {boolean} true when reachable, or not yet known
+     */
+    isTargetAvailable(cid) {
+        if (!cid) return true;
+
+        // nodeCidOf, not parseId: it is the shared resolver both sides already
+        // use for this exact question, and it returns null for a non-protocol
+        // cid rather than a half-parsed one.
+        const node_cid = nodeCidOf(cid);
+        if (!node_cid) return true;
+
+        const Node = this.getNode(node_cid);
+        if (!Node) return true;
+        if (Node.status !== 1) return false;
+
+        return this.isServiceAvailable(cid);
+    }
+
+    /**
+     * The per-ENDPOINT half of isTargetAvailable, asked of the owning adapter.
+     *
+     * Separate from the node half because it is also asked on its own: the
+     * device payload sends a service's reachability beside the device's, and the
+     * card needs to say which of the two went away.
+     *
+     * A cid that names no endpoint (a bare node_cid) is available — there is no
+     * service to be missing. An adapter that doesn't implement the hook inherits
+     * the base `true`, which is why nothing changes for Matter or YoLink.
+     *
+     * @param {string} cid - endpoint_cid or deeper
+     * @returns {boolean}
+     */
+    isServiceAvailable(cid) {
+        if (!cid) return true;
+        const { protocol, node_id, endpoint_id } = parseId(cid);
+        if (endpoint_id === undefined) return true;
+
+        const Adapter = this.app[protocol];
+        if (!Adapter?.isEndpointAvailable) return true;
+        return Adapter.isEndpointAvailable(node_id, endpoint_id) !== false;
     }
 
     /**

@@ -13,7 +13,7 @@
 //   service = { endpoint_cid, endpoint_type_id, endpoint_type_name, icon_name,
 //               name, sort, primary_attrs: [...] }
 
-import { deviceLabel, serviceLabel, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, locationPathFull, cardActivate } from '../utils/helpers.js';
+import { deviceLabel, serviceLabel, serviceOnline, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, locationPathFull, cardActivate } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.jsx';
@@ -147,7 +147,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                 primaryAttr={primaryAttr}
                 onOffAttr={onOffAttr}
                 levelAttr={levelAttr}
-                online={online}
+                online={serviceOnline(device, svc)}
                 send={send}
                 onOpen={onOpenService ? () => onOpenService(svc) : null}
                 favorite={onToggleFavorite ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite, exclusiveWith: [device.device_cid] } : null}
@@ -268,7 +268,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                 primaryAttr={primaryAttr}
                                 onOffAttr={onOffAttr}
                                 levelAttr={levelAttr}
-                                online={isMemberContainer ? (svc.status != null ? svc.status === 1 : online) : online}
+                                online={serviceOnline(device, svc)}
                                 send={send}
                                 onOpen={onOpenService ? () => onOpenService(svc) : null}
                                 favorite={(!isMemberContainer && onToggleFavorite) ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite, exclusiveWith: [device.device_cid] } : null}
@@ -319,7 +319,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                 primaryAttr={primaryAttr}
                 onOffAttr={onOffAttr}
                 levelAttr={levelAttr}
-                online={online}
+                online={serviceOnline(device, svc)}
                 send={send}
                 onOpen={
                     onOpenService ? () => onOpenService(svc)

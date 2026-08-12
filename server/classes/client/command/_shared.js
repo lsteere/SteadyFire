@@ -805,15 +805,15 @@ export async function unavailableCids(app, target_cids, ctx = null) {
     // Report the MEMBER that is down rather than the group that named it. A group
     // cid resolves to no node, so reporting it would cost the caller the device —
     // and with it the importance the record inherits, and the name to show.
+    // Reachability itself is DeviceService.isTargetAvailable — one rule, so this
+    // and Routine's pre-flight check can never disagree about whether a target is
+    // dark. The node_cid is still resolved here because the importance lookup
+    // below is keyed by it.
     const dark = [];
     for (const cid of concrete) {
         const node_cid = nodeCidOf(cid);
         if (!node_cid) continue;
-
-        // Absent from the index means "not known yet" (the boot sync empties and
-        // rebuilds it), never "offline" — see Routine._targetUnavailable.
-        const Node = app.DeviceService?.getNode(node_cid);
-        if (Node && Node.status !== 1) dark.push({ cid, node_cid });
+        if (app.DeviceService?.isTargetAvailable(cid) === false) dark.push({ cid, node_cid });
     }
     if (dark.length === 0) return [];
 

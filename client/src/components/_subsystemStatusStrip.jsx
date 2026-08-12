@@ -90,7 +90,7 @@ import { useNav }   from '../context/NavContext.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon, PauseIcon,
-    BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon,
+    BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon, AnnunciatorIcon,
     ICON_SIZE, ICON_SIZE_SM, ICON_SIZE_XS,
 } from '../utils/Icons.jsx';
 import SectionHeader from './_sectionHeader.jsx';
@@ -141,6 +141,7 @@ function SubsystemIcon({ subKey, detail }) {
         case 'matter':        return <ProtoBadge protocol="Matter" size={ICON_PX} />;
         case 'border_router': return <ThreadBadge isThread size={ICON_PX} />;
         case 'yolink':        return <ProtoBadge protocol="YoLink" size={ICON_PX} />;
+        case 'local_audio':   return <AnnunciatorIcon size={ICON_PX} />;
         case 'email':         return <MailIcon     size={ICON_PX} />;
         default:              return null;
     }
@@ -228,6 +229,7 @@ export default function SubsystemStatusStrip({
         matter:        { name: 'Matter',                     link: true },
         border_router: { name: t('serverconfig.sub_thread'), link: true },
         yolink:        { name: 'YoLink',                     link: true },
+        local_audio:   { name: t('serverconfig.sub_local_audio'), link: true },
         email:         { name: t('serverconfig.sub_email')              },
     };
 

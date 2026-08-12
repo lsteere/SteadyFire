@@ -509,6 +509,50 @@ unavailable. A security routine that silently cannot fire is worse than one that
 was never written, because it is believed in. Out of scope here; recorded because
 this design is where it became visible.
 
+**5.9 An annunciator that cannot sound still reads as online.** Two separate
+gaps, reported by the user 2026-08-11.
+
+*It is not in the system monitor.* `HealthMonitor.SUBSYSTEMS` lists seven keys —
+network, database, bluetooth, matter, border_router, yolink, email — and none of
+them is local audio. The status strip therefore has no dot for the one output
+this whole design rests on: the speaker that still sounds when the fiber is cut.
+Every cloud-bound thing beside it is monitored.
+
+*Liveness is a NODE fact, and an annunciator's availability is an OUTPUT fact.*
+`Local.pingNode()` returns true for the host by construction, and its comment is
+right about why — "a missing sound card is not an offline NODE; it is an output
+that fails when played, and marking the whole machine offline for it would hide
+the machine's other speakers along with it." But the second half of that sentence
+was never built. `_loadOutputs()` reads `config.audio_devices` and nothing else,
+so an endpoint exists because the config names it, not because the hardware
+answers. Unplug a USB speaker and its service card stays online, stays in the
+picker, and stays selectable for an intruder routine, until a config patch or a
+restart. `getNodeList()` already refuses to show a host with *no* audio devices
+on exactly this reasoning — "silence has to look like absence, not like
+readiness" — but that rule was only ever applied to a box configured with none,
+never to an output that vanished after boot.
+
+*The probe already exists.* `SYSTEM_APLAY_ENUMERATE` in
+`client/command/SystemConfig.js` parses `aplay -l` into `hw:N,M`, the same string
+`config.audio_devices[].alsa_device` holds. Presence is a membership test against
+that list. It lives in a client command handler, so it would need to move
+somewhere the adapter and HealthMonitor can both reach before either can use it.
+
+*The fork, which is the user's call.* A `local` subsystem dot is per-HOST, and a
+host can have three speakers — so a dot can only ever say "something is missing"
+and not which. Endpoint-level availability is the honest answer, but the system
+has no such concept today: `node.status` is the only liveness field there is, and
+`enabled` beside it is user intent, not reachability (see `shared/Broken.js`,
+which is the rule for how Offline / Broken / Disabled are told apart). Adding
+per-endpoint reachability is a core-model change that reaches well past
+annunciators, which is why it is recorded here rather than assumed.
+
+The SpeakerHub half is different and smaller: node-level liveness genuinely
+applies to it, and YoLink's `pingNode` works. What it lacks is a *prompt* — an
+online→offline transition is noticed at sync time or by the post-sync
+verification pass, so a hub that dies quietly between syncs reads online until
+the next one.
+
 ---
 
 ## 6. Follow-up: `priority`, `is_emergency` and severity are the same idea

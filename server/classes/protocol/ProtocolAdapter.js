@@ -652,4 +652,51 @@ export class ProtocolAdapter {
     async pingNode(node_id) {
         throw new Error(`${this.constructor.name}.pingNode() not implemented`);
     }
+
+    /**
+     * Is ONE endpoint of an otherwise-reachable node usable right now?
+     *
+     * ★ WHY THIS EXISTS AT ALL. For almost every device a service is reachable
+     * exactly when its device is, and this default says so — one answer for the
+     * whole node, which is what Matter and YoLink both want and why neither
+     * overrides it. But a node can own outputs that come and go independently of
+     * it: the Local adapter's node IS this process and can never be offline,
+     * while the USB speaker it presents as an endpoint can be unplugged at any
+     * moment. Without this hook the only ways to express that were to mark the
+     * whole machine offline — hiding its other speakers — or to delete the
+     * endpoint, which turns a transient unplug into a DANGLING reference and
+     * sends the user off to re-add a speaker sitting on the shelf. See
+     * shared/Broken.js on why those two must stay apart.
+     *
+     * ⚠ SYNCHRONOUS, AND IT HAS TO BE. This is asked on the command hot path and
+     * once per target when a record is read — the same places node status is
+     * already read from an in-memory index. An adapter that cannot answer
+     * without I/O caches in refreshEndpointAvailability and leaves this a map
+     * lookup.
+     *
+     * ⚠ IT MAY ONLY EVER TAKE AWAY. The node's own status is checked first and
+     * this cannot overturn it: returning true for an endpoint of an offline node
+     * would resurrect a dark device one service at a time.
+     *
+     * @param {number|string} node_id
+     * @param {number}        endpoint_id
+     * @returns {boolean}
+     */
+    isEndpointAvailable(node_id, endpoint_id) {
+        return true;
+    }
+
+    /**
+     * Re-probe whatever isEndpointAvailable reads, for adapters that cache it.
+     *
+     * Called on the HealthMonitor tick. The default does nothing, which is
+     * correct for every adapter whose endpoints live and die with their node.
+     *
+     * ★ MUST NOT THROW. It runs inside the health tick, and a probe that rejects
+     * would take down the poll that every subsystem dot depends on.
+     *
+     * @returns {Promise<void>}
+     */
+    async refreshEndpointAvailability() {
+    }
 }

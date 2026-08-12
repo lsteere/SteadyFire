@@ -17,15 +17,6 @@ import { promises as fsp } from 'fs';
 import path from 'path';
 
 export function systemConfigHandlers(app) {
-    function execAsync(cmd) {
-        return new Promise((resolve, reject) => {
-            exec(cmd, (err, stdout, stderr) => {
-                if (err) reject(new Error(stderr || err.message));
-                else resolve(stdout);
-            });
-        });
-    }
-
     return {
 
         [COMMANDS.SYSTEM_CONFIG_GET]: async (_params, user) => {
@@ -297,31 +288,12 @@ export function systemConfigHandlers(app) {
             }
         },
 
+        // ★ The enumeration itself belongs to AudioPlayer, which owns the host's
+        // sound hardware. It is the SAME list the Local adapter checks its
+        // configured outputs against, and two copies of the parse would mean the
+        // picker could offer a device the adapter then reads as unplugged.
         [COMMANDS.SYSTEM_APLAY_ENUMERATE]: async (_params, user) => {
-
-            let stdout;
-            try {
-                stdout = await execAsync('aplay -l 2>/dev/null');
-            } catch {
-                return { devices: [] };
-            }
-
-            // card N: shortname [Friendly Card Name], device M: shortname [Friendly Device Name]
-            const line_re = /^card\s+(\d+):\s+[^\[]*\[([^\]]+)\],\s+device\s+(\d+):/;
-            const devices = [];
-            for (const line of stdout.split('\n')) {
-                const m = line.match(line_re);
-                if (!m) continue;
-                const card_num   = parseInt(m[1], 10);
-                const name       = m[2].trim();
-                const device_num = parseInt(m[3], 10);
-                devices.push({
-                    card_num,
-                    device_num,
-                    name,
-                    alsa_device: `hw:${card_num},${device_num}`,
-                });
-            }
+            const devices = await app.Notification?.Audio?.listOutputs() ?? [];
             return { devices };
         },
 

@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies } from '../client/src/utils/helpers.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -266,4 +266,48 @@ test('a malformed rule never hides an argument', () => {
     assert.equal(argApplies({ applies_when: {} }, {}), true);
     assert.equal(argApplies({ applies_when: { arg: 'Urgency' } }, {}), true);
     assert.equal(argApplies(null, {}), true);
+});
+
+// ── serviceOnline — a service is not its device ────────────────────────────
+// The bug these exist for: a USB speaker unplugged from the Pi kept reading
+// "online" on its card, because the host node it hangs off IS the server
+// process and can never be offline. Nothing threw; the card just lied, and the
+// speaker stayed pickable for an intruder routine.
+
+test('a service on a live device is online only if the service is there too', () => {
+    const device = { status: 1 };
+    assert.equal(serviceOnline(device, { available: true }),  true);
+    assert.equal(serviceOnline(device, { available: false }), false);
+});
+
+test('a missing `available` means AVAILABLE, never missing', () => {
+    // ⚠ Every protocol but Local omits the field, and an older server omits it
+    // everywhere. Reading absence as "unavailable" darkens every card in the
+    // house — the loudest possible failure for the quietest possible cause.
+    assert.equal(serviceOnline({ status: 1 }, {}),                      true);
+    assert.equal(serviceOnline({ status: 1 }, { available: undefined }), true);
+    assert.equal(serviceOnline({ status: 1 }, { available: null }),      true);
+});
+
+test('an offline device takes its services with it, however available they claim to be', () => {
+    // The endpoint answer may only ever SUBTRACT. Letting it overturn the node
+    // would resurrect a dark device one service at a time.
+    assert.equal(serviceOnline({ status: 2 }, { available: true }), false);
+    assert.equal(serviceOnline({ status: 2 }, {}),                  false);
+});
+
+test('out of service is not the same question as unreachable', () => {
+    // `enabled: 0` is the user switching a service off on purpose. It is not a
+    // fault and must not read as one — the card says so its own way.
+    assert.equal(serviceOnline({ status: 1 }, { enabled: 0, available: true }), true);
+});
+
+test('a group/kit member carries its OWN device status, not the container\'s', () => {
+    // A container card is a rollup of several different devices, so the member
+    // brings its parent's status with it. Reading the container's would paint
+    // every member with one device's state.
+    const container = { status: 1 };
+    assert.equal(serviceOnline(container, { status: 2, available: true }),  false);
+    assert.equal(serviceOnline(container, { status: 1, available: false }), false);
+    assert.equal(serviceOnline(container, { status: 1, available: true }),  true);
 });

@@ -20,7 +20,7 @@ import path   from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { playPlan, playCount, playLevel, playParts, loopCount, preempts, outputEndpointId,
-         isSoundFile, soundLoops, soundLabel } from '../shared/Audio.js';
+         isSoundFile, soundLoops, soundLabel, parseAplayOutputs } from '../shared/Audio.js';
 import { LEVEL } from '../shared/Severity.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -304,4 +304,65 @@ test('no source names a sound where a sound KIND belongs', () => {
     }
 
     assert.deepEqual(offenders, [], 'sound_type is a kind; name the sound in sound_id, with its .wav');
+});
+
+// ── parseAplayOutputs — what ALSA says is plugged in ────────────────────────
+// This parse is the ONLY thing standing between a user and a service card that
+// reads ready while nothing is connected to it. Both callers (the Server Config
+// picker, and the Local adapter's presence check) match on `alsa_device`, so a
+// change of shape here does not throw — it just makes every configured speaker
+// read as unplugged, or every missing one read as present.
+
+test('an output is identified by hw:card,device — the exact string config stores', () => {
+    // Presence is a SET MEMBERSHIP TEST against config.audio_devices[].alsa_device.
+    // Any other spelling ("hw:1", "plughw:1,0", "1,0") matches nothing and marks
+    // a perfectly good speaker missing.
+    const out = parseAplayOutputs(
+        'card 1: Device [USB Audio Device], device 0: USB Audio [USB Audio]');
+    assert.equal(out.length, 1);
+    assert.equal(out[0].alsa_device, 'hw:1,0');
+    assert.equal(out[0].name, 'USB Audio Device');
+    assert.equal(out[0].card_num, 1);
+    assert.equal(out[0].device_num, 0);
+});
+
+test('every card/device pair is its own output, including two on one card', () => {
+    // The Pi's HDMI card exposes device 0 and device 1. Collapsing them to one
+    // entry per CARD would leave one of the two speakers permanently unavailable.
+    const out = parseAplayOutputs([
+        '**** List of PLAYBACK Hardware Devices ****',
+        'card 0: vc4hdmi0 [vc4-hdmi-0], device 0: MAI PCM i2s-hifi-0 [MAI PCM i2s-hifi-0]',
+        '  Subdevices: 1/1',
+        '  Subdevice #0: subdevice #0',
+        'card 0: vc4hdmi0 [vc4-hdmi-0], device 1: MAI PCM i2s-hifi-1 [MAI PCM i2s-hifi-1]',
+        'card 2: Headset [Logitech USB Headset], device 0: USB Audio [USB Audio]',
+    ].join('\n'));
+    assert.deepEqual(out.map(o => o.alsa_device), ['hw:0,0', 'hw:0,1', 'hw:2,0']);
+});
+
+test('non-device lines are skipped, never mistaken for an output', () => {
+    // ⚠ The banner and the indented Subdevice lines are the ones that must not
+    // match. A stray entry here is a phantom speaker that is always "present",
+    // which would mask a real one going missing.
+    const out = parseAplayOutputs([
+        '**** List of PLAYBACK Hardware Devices ****',
+        '  Subdevices: 1/1',
+        '  Subdevice #0: subdevice #0',
+        'aplay: device_list:274: no soundcards found...',
+        // A DECLARATION STARTS THE LINE. Without the ^ anchor this diagnostic
+        // would be read as a working speaker on hw:9,0 — a phantom that is
+        // always present, and therefore one that masks a real speaker going
+        // missing. Break-tested: dropping the anchor turns this red.
+        'aplay: device_list:280: cannot open card 9: Ghost [Ghost], device 0: x',
+    ].join('\n'));
+    assert.deepEqual(out, []);
+});
+
+test('no output at all is an empty list, not a throw', () => {
+    // A silent box, a missing aplay and an ALSA that has not come up yet all
+    // arrive here as nothing. The caller decides what that means — this only
+    // has to survive it, including on the null the exec path can hand back.
+    assert.deepEqual(parseAplayOutputs(''), []);
+    assert.deepEqual(parseAplayOutputs(null), []);
+    assert.deepEqual(parseAplayOutputs(undefined), []);
 });

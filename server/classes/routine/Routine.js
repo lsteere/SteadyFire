@@ -34,7 +34,7 @@
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
-import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
+import { ENTITY, parseId } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 import { ORIGIN } from '../../../shared/Shared.js';
 import { bindParams, bindCommand, marksCommand, markedKeys, referenceValue, runKey } from '../../../shared/RoutineParam.js';
@@ -810,27 +810,27 @@ export class Routine {
     /**
      * True when an action aims at a device that is currently OFFLINE.
      *
+     * Reachability itself belongs to DeviceService.isTargetAvailable — read its
+     * contract for why an unknown target counts as available and why a group cid
+     * does. This function is only the routine-shaped question ("should I skip
+     * this action?") asked of it.
+     *
      * Derived on the spot rather than read from a column. It is an O(1) lookup
      * against the in-memory node index, and the moment it was stored it became
      * something an unrelated node's recovery could clear (see migration 0015).
      *
-     * A node the index does not know is NOT treated as offline. The boot sync
-     * empties and rebuilds the index, so "absent" genuinely means "don't know
-     * yet" during that window, and guessing offline there would silently skip
-     * actions on a healthy house. A target that is absent because it was deleted
-     * is already caught by is_dangling. Group and routine targets return false:
-     * a group is partly reachable by nature, and a nested routine checks its own
-     * actions when it runs.
+     * A target that is absent because it was DELETED is a different fault and is
+     * already caught by is_dangling. A nested routine target returns false: it
+     * checks its own actions when it runs.
      *
      * @param {object} action - { target_cid? }
      * @returns {boolean}
      */
     _targetUnavailable(action) {
-        const node_cid = nodeCidOf(action.target_cid);
-        if (!node_cid) return false;
-
-        const Node = this.app.DeviceService?.getNode(node_cid);
-        return Node ? Node.status !== 1 : false;
+        // `=== false`, not `!`: with no DeviceService at all the optional call
+        // yields undefined, and negating that would skip every action in the
+        // house rather than none of them.
+        return this.app.DeviceService?.isTargetAvailable(action.target_cid) === false;
     }
 
     // ========================================================================

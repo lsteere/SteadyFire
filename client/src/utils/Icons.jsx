@@ -165,6 +165,7 @@ const _FILE_MAP = {
     CalendarClock:       'calendar-clock',
     Curve:               'spline',
     BellElectric:        'bell-electric',
+    BellRing:            'bell-ring',
     TriangleAlert:       'triangle-alert',
     MapPin:              'map-pin',
     RectangleHorizontal: 'rectangle-horizontal',
@@ -264,6 +265,11 @@ export const AlertIcon            = (props) => <Glyph d={_d('BellElectric')} {..
 // AlertIcon above is the Alert entity (a notification), which is a different
 // thing and must not be borrowed for this.
 export const IssueIcon            = (props) => <Glyph d={_d('TriangleAlert')} {...props} />;
+// A thing that MAKES A NOISE — the product's "annunciator". Distinct from
+// AlertIcon (bell-electric) directly above, which is the Alert entity: one is
+// the message, this is the hardware that sounds it. bell-ring was already
+// vendored from the same Lucide set, so nothing new is being credited.
+export const AnnunciatorIcon      = (props) => <Glyph d={_d('BellRing')} {...props} />;
 export const SettingsIcon         = (props) => <Glyph d={_d('Settings2')} {...props} />;
 export const InfoIcon             = (props) => <Glyph d={_d('Info')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;

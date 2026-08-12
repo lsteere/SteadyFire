@@ -273,6 +273,47 @@ export function outputEndpointId(output_id) {
 }
 
 /**
+ * The outputs ALSA reports, parsed out of `aplay -l`.
+ *
+ * Lives here rather than beside the exec that produces the text because the
+ * PARSE is the part that can be wrong, and shared/ is what the test suite can
+ * load. Two callers need the answer — the Server Config picker offering devices
+ * to add, and the Local adapter deciding which of the configured ones are still
+ * plugged in — and a second regex would be a second set of speakers.
+ *
+ * ⚠ THE `alsa_device` IT BUILDS IS AN IDENTITY, NOT A DESCRIPTION. `hw:N,M` is
+ * the exact string config.audio_devices entries carry, which is what makes
+ * presence a set membership test. Change the shape here and every configured
+ * device reads as unplugged.
+ *
+ * Lines that are not device declarations (the "**** List of PLAYBACK Hardware
+ * Devices ****" banner, the indented Subdevice lines) simply do not match and
+ * are skipped — the format has been stable for two decades, but an unparseable
+ * line must never become a missing speaker.
+ *
+ * @param {string} stdout - raw `aplay -l` output
+ * @returns {{card_num: number, device_num: number, name: string, alsa_device: string}[]}
+ */
+export function parseAplayOutputs(stdout) {
+    // card N: shortname [Friendly Card Name], device M: shortname [Friendly Device Name]
+    const line_re = /^card\s+(\d+):\s+[^[]*\[([^\]]+)\],\s+device\s+(\d+):/;
+    const devices = [];
+    for (const line of String(stdout ?? '').split('\n')) {
+        const m = line.match(line_re);
+        if (!m) continue;
+        const card_num   = parseInt(m[1], 10);
+        const device_num = parseInt(m[3], 10);
+        devices.push({
+            card_num,
+            device_num,
+            name:        m[2].trim(),
+            alsa_device: `hw:${card_num},${device_num}`,
+        });
+    }
+    return devices;
+}
+
+/**
  * May an arriving sound cut off the one already playing on this output?
  *
  * ⚠ ONLY AN EMERGENCY PREEMPTS, AND NEVER ANOTHER EMERGENCY. Two emergencies

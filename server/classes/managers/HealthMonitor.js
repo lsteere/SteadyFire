@@ -29,6 +29,15 @@
 //                    keeping the Thread-specific detail inside Matter.js.
 //   yolink         — YoLink cloud MQTT link (adapter isConnected; not_configured
 //                    when the adapter isn't enabled).
+//   local_audio    — the host's own speakers: is every configured audio output
+//                    still reported by ALSA? not_configured when none are
+//                    configured, which on most installs is the normal state.
+//                    ★ It is here BECAUSE it is local. Every other output in the
+//                    house is cloud- or radio-bound, so a cut fiber silences
+//                    them all at once and this speaker is the only one left that
+//                    can still say so — which makes it the one whose silence
+//                    nobody would otherwise discover until the night it was
+//                    needed.
 //   email          — SMTP delivery. not_configured until credentials exist,
 //                    which on a fresh install is the normal, correct state.
 //
@@ -85,6 +94,7 @@ export class HealthMonitor {
         { key: 'matter',        alerting: true  },
         { key: 'border_router', alerting: true  },
         { key: 'yolink',        alerting: true  },
+        { key: 'local_audio',   alerting: true  },
         { key: 'email',         alerting: false },
     ];
 
@@ -196,9 +206,40 @@ export class HealthMonitor {
                 return await this._isNetworkReachable();
             case 'database':
                 return this.App.Database ? this.App.Database.isConnected() : null;
+            case 'local_audio':
+                return this._areSpeakersPresent();
             default:
                 return null;
         }
+    }
+
+    /**
+     * Is every configured audio output still there?
+     *
+     * ⚠ THE PROBE IS ALSO THE REFRESH, and that is deliberate: the adapter
+     * caches its answer for the hot path, and a second independent read here
+     * would be two probes a few lines apart that can disagree — showing as a
+     * green pip beside a service card marked unavailable. One read, both
+     * surfaces.
+     *
+     * ★ AGGREGATE, BECAUSE A SUBSYSTEM IS PER-HOST. With three speakers this pip
+     * can only ever say "one of these is missing"; WHICH one is the service
+     * card's job. That is why per-endpoint availability exists alongside this
+     * and not instead of it.
+     *
+     * Everything it knows about audio it asks the Local adapter — which outputs
+     * exist and what "present" means are that adapter's business, and a copy of
+     * either here is a copy that drifts.
+     *
+     * @returns {Promise<boolean|null>} null = no outputs configured
+     */
+    async _areSpeakersPresent() {
+        if (!this.App.Local) return null;
+        return await this.App.Local.outputsPresent()
+            .catch(err => {
+                log(this.App, 'ERROR', 'HealthMonitor', 'Audio output probe failed', err);
+                return null;
+            });
     }
 
     // Apply debounce + fire transition alerts for one subsystem.

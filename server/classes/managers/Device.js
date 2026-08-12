@@ -707,6 +707,16 @@ export class Device {
             // the display shows it in parentheses so two identical services are
             // told apart by something meaningful instead of an ordinal.
             provided_name:          this.App[ep.protocol]?.getServiceName?.(ep.endpoint_cid) ?? null,
+            // Is THIS service reachable, independently of its device?
+            //
+            // ★ A THIRD, SEPARATE FLAG, and the same argument as `enabled` above:
+            // the device POJO's `status` says whether the DEVICE answers, this
+            // says whether the service does, and neither implies the other. A Pi
+            // speaker is the case that forced it — the host cannot be offline
+            // (it is the process asking) while the USB speaker it presents as a
+            // service is unplugged. Reachability, never intent: a service the
+            // user switched off is `enabled: 0` and still perfectly available.
+            available:              this.App.DeviceService.isServiceAvailable(ep.endpoint_cid),
             icon_name:              dict_type_name,  // canonical type key for CONTROL_REGISTRY/icon lookup
             primary_attrs:          this.buildPrimaryAttrs(ep, allClusters, attrDict),
             has_watch_attrs,

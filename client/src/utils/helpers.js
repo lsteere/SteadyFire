@@ -637,6 +637,35 @@ export function serviceLabel(svc) {
 }
 
 /**
+ * Is this SERVICE reachable right now?
+ *
+ * Two independent facts, and a service needs both: its device has to answer
+ * (`device.status`), and the service itself has to be there (`svc.available`).
+ * The second is what a Pi speaker needs — the host is the process serving this
+ * page and can never be offline, while the USB speaker it presents as a service
+ * can be unplugged, and before this the card cheerfully read "online" for a
+ * speaker with nothing connected to it.
+ *
+ * ⚠ ABSENT MEANS AVAILABLE. Every protocol but Local omits `available`, and an
+ * older server omits it entirely; `!== false` is what keeps those reading as
+ * online instead of silently darkening every card in the house.
+ *
+ * ⚠ NOT THE SAME QUESTION AS `enabled`. A service the user has taken out of
+ * service is not unreachable — it is switched off on purpose, and the card says
+ * so in its own way. Reachability only.
+ *
+ * @param {object} device - device POJO (needs status)
+ * @param {object} svc    - service POJO (needs available)
+ * @returns {boolean}
+ */
+export function serviceOnline(device, svc) {
+    // A container member carries its OWN device status, because the card is a
+    // rollup of several different devices rather than services of one.
+    const deviceOnline = svc?.status != null ? svc.status === 1 : device?.status === 1;
+    return deviceOnline && svc?.available !== false;
+}
+
+/**
  * Pick the primary state attribute from a service's primary_attrs.
  * Prefers the explicit is_primary flag (set when endpoint_type_dict has a
  * primary_cluster_id seeded for this endpoint type). Falls back to a non-utility
