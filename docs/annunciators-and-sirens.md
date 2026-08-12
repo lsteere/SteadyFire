@@ -36,6 +36,7 @@ Read from the live DB, the source, or YoLink's published API — not assumed.
 | `SpeakerHub.playAudio` takes `tone` (4 fixed), `message` (TTS), `volume`, `repeat` (0-10); **no stop** | cached API docs |
 | YoLink `repeat: 0` means *play once* | `SpeakerHub.playAudio` spec |
 | `alarm.wav` is loopable by construction (continuous phase, edge fades); `chime.wav` is a two-strike bell | `server/sounds/README.md` |
+| ↑ **no longer true of `chime.wav`** (2026-08-11): it was rebuilt as a single 2-second struck chime — one tap on a high bar and its ring. The two-strike bell it used to be was kept and is now `door_bell.wav`, which is what that sound always was | `server/sounds/synth.mjs` |
 | ↑ **no longer true of `alarm.wav`** (2026-08-09, migration 2019): it was rebuilt as a one-second rising klaxon sweep and `is_loopable` is now 0. Nothing in the shipped library loops, so §2.3's rule stands with an empty left-hand side — Duration is offered by nothing until a sound that can hold a note is added | `server/sounds/synth.mjs` |
 | `sound_library` has **zero rows**; the built-ins resolve by path, beside the library | live DB, `Notification.js:479` |
 | ↑ **the table is gone** (2026-08-10, migration 2020) — the sounds directory is the library, `is_loopable` rides in the filename as `_loop`, and `level` is deleted along with the urgency→file ladder. See §2.9 | migration 2020 |
