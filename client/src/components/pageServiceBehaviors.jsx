@@ -299,7 +299,7 @@ export default function ServiceBehaviorsPage({
     // itself an execution method — they take a 'manual' invoker so they gather
     // under the one heading rather than standing as bare tagged rows, and it is
     // listed only when it applies. Names are compared WITHOUT the auto marker —
-    // a leading "*" would sort every auto-named object ahead of the rest.
+    // the leading marker would sort every auto-named object ahead of the rest.
     const byName = (a, b) => stripAutoName(a.name).localeCompare(stripAutoName(b.name));
     const invokerByKey = new Map();   // invoker key → { kind, record?, schedule? }
     const runByKeyCtl  = new Map();   // run key → the routine as that link runs it

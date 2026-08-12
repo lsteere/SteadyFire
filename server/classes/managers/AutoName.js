@@ -8,11 +8,11 @@
 // from their own configuration — today watches and routines, by design more
 // later.
 //
-// The convention is defined in shared/Utils.js: a leading "*" means "the server
-// owns this text". There is no boolean column. A user hands a field to the
-// generator by typing a "*" in front of it or by clearing it, and takes it back
-// by deleting the "*". Because the generator owns the whole string, everything
-// after the "*" is discarded and rebuilt — an auto name cannot be hand-tweaked.
+// The convention is defined in shared/Utils.js: a leading "·" means "the server
+// owns this text". There is no boolean column. The client's Auto toggle puts the
+// marker there and takes it away — it is never typed — and while it is on the
+// field is read-only. Because the generator owns the whole string, everything
+// after the "·" is discarded and rebuilt — an auto name cannot be hand-tweaked.
 //
 // WHY THIS LIVES ON THE SERVER
 // Derivation used to happen in the client editors at save time. That made an
@@ -35,7 +35,7 @@
 
 import { COMMANDS }                     from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid }     from '../../../shared/cid.js';
-import { log, cidName, isAutoName, markAutoName, stripAutoName } from '../../../shared/Utils.js';
+import { log, cidName, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
@@ -96,7 +96,7 @@ export class AutoName {
 
     /**
      * What to STORE for a name/description field right now, before derivation
-     * has run. An auto field becomes a bare "*": it satisfies NOT NULL, it is
+     * has run. An auto field becomes a bare marker: it satisfies NOT NULL, it is
      * already correctly marked, and if derivation never runs the row still
      * reads as auto rather than as a name someone chose.
      *
@@ -104,7 +104,7 @@ export class AutoName {
      * discarding it is the point (see the file header).
      */
     static pending(text) {
-        return isAutoName(text) ? '*' : String(text).trim();
+        return isAutoName(text) ? AUTO_NAME_PREFIX : String(text).trim();
     }
 
     /**
@@ -176,11 +176,15 @@ export class AutoName {
     async refreshAll() {
         let changed = 0;
         for (const [entity, deriver] of Object.entries(this._DERIVERS)) {
-            // "*" is not a LIKE wildcard, so this matches the marker literally.
+            // The marker is BOUND, not embedded, so shared/Utils.js is the only
+            // place the character is written down. It is not a LIKE wildcard, so
+            // the pattern matches it literally with no ESCAPE clause.
+            const marked = `${AUTO_NAME_PREFIX}%`;
             const rows = await this.App.Database.all(
                 `SELECT ${deriver.key} AS cid FROM ${deriver.table}
-                 WHERE name LIKE '*%' OR name IS NULL
-                    OR description LIKE '*%' OR description IS NULL`
+                 WHERE name LIKE ? OR name IS NULL
+                    OR description LIKE ? OR description IS NULL`,
+                [marked, marked]
             );
             for (const row of rows) {
                 if ((await this._refreshRow(entity, row.cid))?.changed) changed++;

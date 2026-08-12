@@ -36,25 +36,35 @@ export function buildCid(type) {
 // ============================================================================
 // AUTO-GENERATED NAMES
 // ============================================================================
-// A leading "*" IS the flag. A name or description that starts with one is
-// server-generated, and the server owns its wording. There is no companion
-// boolean column: one visible marker, one source of truth, and "find everything
-// that is auto-named" is `WHERE name LIKE '*%'` on any table that has a name.
+// A leading "·" (U+00B7 MIDDLE DOT) IS the flag. A name or description that
+// starts with one is server-generated, and the server owns its wording. There
+// is no companion boolean column: one visible marker, one source of truth, and
+// "find everything that is auto-named" is `WHERE name LIKE '·%'` on any table
+// that has a name.
 //
-// A user hands a field to the generator by typing a "*" in front of it, or by
-// clearing the field; they take it back by deleting the "*". Because the
-// generator owns the WHOLE string, everything after the "*" is discarded on
-// save — an auto name cannot be hand-tweaked, only adopted or abandoned. That
-// is what keeps the marker honest: text carrying a "*" always reflects the
-// current configuration, because it was rebuilt from it.
+// The marker is WRITTEN BY THE UI, NEVER TYPED. An auto-named field carries an
+// Auto toggle (client _autoNameFields.jsx): turning it on discards whatever was
+// in the field and makes it read-only, turning it off hands the text back. A
+// blank field still means auto, because a record nobody has named yet has no
+// text to mark. Because the generator owns the WHOLE string, everything after
+// the marker is discarded on save — an auto name cannot be hand-tweaked, only
+// adopted or abandoned. That is what keeps the marker honest: text carrying a
+// "·" always reflects the current configuration, because it was rebuilt from it.
 //
-// "*" is therefore reserved — a custom name cannot begin with one. Deliberate:
-// the whole value of the convention is that the rule is obvious on sight.
+// "·" is therefore reserved — a custom name cannot begin with one. That costs a
+// user nothing now that nobody types it, and the glyph is quiet enough to sit in
+// front of a name without competing with it.
+//
+// ⚠ Chosen for its properties, not its looks. Latin-1, so every font has it —
+// no tofu, and no colour-emoji variant of the kind ✳ (U+2733) renders as on
+// Android. Not a LIKE wildcard either, so the sweep matches it literally with
+// no ESCAPE clause. A marker that needs escaping in SQL would have to be
+// escaped identically at four call sites; this one needs it at none.
 // ============================================================================
 
-export const AUTO_NAME_PREFIX = '*';
+export const AUTO_NAME_PREFIX = '·';
 
-/** True when the server owns this text — blank (never named) or "*"-marked. */
+/** True when the server owns this text — blank (never named) or "·"-marked. */
 export function isAutoName(text) {
     if (text == null) return true;
     const trimmed = String(text).trim();
@@ -62,7 +72,7 @@ export function isAutoName(text) {
 }
 
 /**
- * The text without its auto marker — for sorting and for anywhere the "*" would
+ * The text without its auto marker — for sorting and for anywhere the marker would
  * be noise. Safe on custom and blank values, which pass through unchanged.
  */
 export function stripAutoName(text) {

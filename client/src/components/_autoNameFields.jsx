@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// _autoNameFields.jsx — the Name + Description pair for a self-describing record
+// ============================================================================
+// Watches and routines can describe themselves from their own configuration, so
+// their name and description are either written by the user or written by the
+// server. This is the control that decides which, and the ONE place the choice
+// is drawn — both editors rendered a byte-identical copy of this block before.
+//
+// THE MARKER IS NOT TYPED. A leading "·" in the stored text means the server
+// owns it (shared/Utils.js AUTO_NAME_PREFIX). The Auto toggle here is what puts
+// it there and takes it away; the character never has to be entered by hand,
+// which is why it can be one a keyboard cannot produce.
+//
+// The button ADDS AND REMOVES THE MARKER AND LEAVES THE TEXT ALONE — see
+// _autoNameFields.js for why that is safe. Turning Auto ON also makes the field
+// read-only, because the generator owns the whole string and rebuilds it on
+// every save; read-only is that rule made visible rather than letting somebody
+// type into text that is about to be replaced.
+//
+// ⚠ AUTO IS DERIVED FROM THE VALUE, NOT STORED ALONGSIDE IT. `isAutoName(value)`
+// is the same test the server applies, so there is no second flag to drift out
+// of step — which matters because these editors load their record ASYNCHRONOUSLY
+// and set the value after mount. A boolean captured at mount would decide from
+// the empty string and then wrongly hold a freshly-loaded custom name read-only.
+//
+// `claimed` is the ONE thing state is needed for: the instant after Auto is
+// turned off, the field can legitimately be blank, and blank reads as auto. It
+// says "the user has taken this field back in this editing session" and nothing
+// more. Note the consequence — take a field back, type nothing, save, and the
+// server names it anyway, because a blank field means auto on the wire. That is
+// the load-bearing rule (a record nobody has named has no text to mark), not an
+// oversight here.
+
+import { useState } from 'react';
+import { isAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
+import { toggleAuto } from './_autoNameFields.js';
+import { useT }    from '../context/I18nContext.jsx';
+import NameInput   from './_nameInput.jsx';
+import AutoTextarea from './_autoTextarea.jsx';
+
+/** One auto-namable field: label, Auto toggle, and the input itself. */
+function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline }) {
+    const { t } = useT();
+    const [claimed, setClaimed] = useState(false);
+
+    const auto = !claimed && isAutoName(value);
+
+    function toggle() {
+        const next = toggleAuto({ auto, value });
+        setClaimed(!next.auto);   // the transition decides; `auto` re-derives to match
+        onChange(next.value);
+    }
+
+    const Input = multiline ? AutoTextarea : NameInput;
+    const inputProps = multiline
+        ? { value, onChange: e => onChange(e.target.value), readOnly: auto }
+        : { value, onChange, readOnly: auto };
+
+    return (
+        <div className="field">
+            <label className="font-sm dim">{label}</label>
+            {/* The button sits inline to the LEFT of the input, showing the marker
+                alone. Its glyph is the one that appears in the name itself, which
+                is what ties the control to the "·" a user sees on a card — a word
+                on the button would explain it once, the glyph explains it every
+                time. State reads as filled-vs-outline, never a colour swap. */}
+            <div className="row">
+                <button
+                    type="button"
+                    className={`btn btn-icon btn-icon--small font-lg shrink-0 ${auto ? 'btn-primary' : 'btn-secondary'}`}
+                    aria-pressed={auto}
+                    aria-label={t('common.auto_name_toggle')}
+                    title={t(auto ? 'common.auto_name_on' : 'common.auto_name_off')}
+                    onClick={toggle}
+                >
+                    {AUTO_NAME_PREFIX}
+                </button>
+                {/* Wrapper rather than a className override on the input: both the
+                    input and the textarea are already width:100%, so flex-1 here
+                    fills the row for either without NameInput losing its own
+                    styling contract. */}
+                <div className="flex-1">
+                    <Input placeholder={auto ? autoPlaceholder : placeholder} {...inputProps} />
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export default function AutoNameFields({ name, description, onNameChange, onDescriptionChange }) {
+    const { t } = useT();
+    return (
+        <div className="separator-line">
+            <AutoField
+                label={t('common.name')}
+                value={name}
+                onChange={onNameChange}
+                placeholder={t('common.name_placeholder')}
+                autoPlaceholder={t('common.name_auto_placeholder')}
+            />
+            <AutoField
+                label={t('common.description_optional')}
+                value={description}
+                onChange={onDescriptionChange}
+                placeholder={t('common.description_placeholder')}
+                autoPlaceholder={t('common.description_auto_placeholder')}
+                multiline
+            />
+        </div>
+    );
+}

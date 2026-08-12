@@ -42,13 +42,28 @@ test('a RETIRED prefix can never be minted again', () => {
     }
 });
 
-test('a leading "*" IS the flag — there is no companion boolean', () => {
-    assert.equal(isAutoName('*Kitchen Lamp — On'), true);
+test('the leading marker IS the flag — there is no companion boolean', () => {
+    assert.equal(isAutoName(`${AUTO_NAME_PREFIX}Kitchen Lamp — On`), true);
     assert.equal(isAutoName(''), true);        // never named yet
     assert.equal(isAutoName('   '), true);
     assert.equal(isAutoName(null), true);
     assert.equal(isAutoName(undefined), true);
     assert.equal(isAutoName('Kitchen Lamp'), false);
+});
+
+// The marker is a stored character, so SQL has to handle it as one. Two rules
+// the character itself must satisfy, both of which a plausible candidate breaks:
+//
+// - AutoName.refreshAll binds `marker + '%'` into a LIKE with no ESCAPE clause,
+//   so a marker that IS a wildcard ("_" was a real candidate — quiet, typable,
+//   never leads a name) would silently match EVERY row and rewrite hand-written
+//   names as auto ones.
+// - Migration 2027 rewrites the old marker with `substr(name, 2)`, and the sort
+//   sites trim it with `LTRIM(name, ?)`. Both assume exactly one character.
+test('the marker is one character and not a LIKE wildcard', () => {
+    assert.equal([...AUTO_NAME_PREFIX].length, 1);
+    assert.equal(AUTO_NAME_PREFIX.length, 1);          // one UTF-16 unit too: slice() counts these
+    assert.equal('%_'.includes(AUTO_NAME_PREFIX), false);
 });
 
 test('the marker round-trips, and stripping is safe on every value', () => {

@@ -17,14 +17,18 @@
 //   autoFocus
 //   onCommit        — called on Enter (omit when a Save button commits)
 //   onCancel        — called on Escape
+//   readOnly        — display-only; used by the Auto toggle on auto-named
+//                     fields, where the server owns the wording and anything
+//                     typed would be discarded on save (_autoNameFields.jsx)
 
-export default function NameInput({ value, onChange, placeholder, size = 'lg', className, autoFocus = false, onCommit, onCancel }) {
+export default function NameInput({ value, onChange, placeholder, size = 'lg', className, autoFocus = false, onCommit, onCancel, readOnly = false }) {
     return (
         <input
             className={className ?? `name-edit font-${size}`}
             value={value}
             placeholder={placeholder}
             autoFocus={autoFocus}
+            readOnly={readOnly}
             autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false}
             onChange={e => onChange(e.target.value)}
             onKeyDown={e => {

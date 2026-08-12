@@ -5,7 +5,7 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueO
 import { hasParam } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
-import { buildCid } from '../../../../shared/Utils.js';
+import { buildCid, AUTO_NAME_PREFIX } from '../../../../shared/Utils.js';
 import { cidExists } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
@@ -120,12 +120,14 @@ export function routineHandlers(app) {
         // ----------------------------------------------------------------
 
         [COMMANDS.ROUTINE_GET_ALL]: async (_params, _user) => {
-            // Sorted on the name WITHOUT its auto marker: a leading "*" sorts
-            // ahead of every letter, so ordering on the raw column would clump
-            // every auto-named routine at the top. The marker labels, it does
-            // not rank.
+            // Sorted on the name WITHOUT its auto marker: the marker sorts ahead
+            // of every letter, so ordering on the raw column would clump every
+            // auto-named routine at the top. The marker labels, it does not rank.
+            // Bound rather than embedded so the character lives in exactly one
+            // place (shared/Utils.js) — changing it must not need a sweep of SQL.
             const routines = await app.Database.all(
-                `SELECT * FROM routine ORDER BY LTRIM(name, '*')`
+                `SELECT * FROM routine ORDER BY LTRIM(name, ?)`,
+                [AUTO_NAME_PREFIX]
             );
 
             for (const routine of routines) {
@@ -420,7 +422,7 @@ export function routineHandlers(app) {
 
         // Create a routine. Optional actions array saved in the same transaction.
         [COMMANDS.ROUTINE_CREATE]: async (params, user) => {
-            // No required name: an absent, blank or "*"-marked name means the
+            // No required name: an absent, blank or marked name means the
             // server derives it (shared/Utils.js AUTO_NAME_PREFIX).
 
             const routine_cid = buildCid(ENTITY.ROUTINE);

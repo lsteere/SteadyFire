@@ -29,8 +29,7 @@ import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey,
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
-import NameInput    from './_nameInput.jsx';
-import AutoTextarea from './_autoTextarea.jsx';
+import AutoNameFields from './_autoNameFields.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
@@ -347,8 +346,8 @@ export default function RoutineEditPage({
 
     async function saveEditor() {
         const currentActions = actionForm ? saveActionForm() : editActions;
-        // Name and description go up exactly as typed. A blank field, or one
-        // starting with "*", hands the wording to the server, which derives it
+        // Name and description go up exactly as shown. A blank field, or one
+        // the Auto toggle has marked, hands the wording to the server, which derives it
         // from the actions just saved and returns what it stored — so an edited
         // routine can never keep a stale auto name. See shared/Utils.js
         // (AUTO_NAME_PREFIX) and server AutoName.js.
@@ -1451,23 +1450,14 @@ export default function RoutineEditPage({
                         the sentence alone. */}
                     <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
 
-                    {/* Name + description. Label = the field noun followed by the
-                        "*" convention, since a field already holding a "*"-marked
-                        name shows no placeholder to explain it. Placeholder keeps
-                        the blank-field instruction, which is correct when there is
-                        no name yet. The shared pattern for every auto-named field. */}
-                    <div className="separator-line">
-                        <div className="field">
-                            <label className="font-sm dim">{t('common.name')} {t('common.name_auto_hint')}</label>
-                            <NameInput value={nameValue} onChange={onNameChange} placeholder={t('common.name_auto_placeholder')} />
-                        </div>
-                        <div className="field">
-                            <label className="font-sm dim">{t('common.description_optional')} {t('common.description_auto_hint')}</label>
-                            <AutoTextarea value={descValue}
-                                onChange={e => onDescChange(e.target.value)}
-                                placeholder={t('common.description_auto_placeholder')} />
-                        </div>
-                    </div>
+                    {/* Name + description, with the Auto toggle that hands each
+                        field to the server or takes it back. Shared with the
+                        watch editor — the two rendered identical copies of this
+                        block, and any record that gains a deriver gets it free. */}
+                    <AutoNameFields
+                        name={nameValue}        onNameChange={onNameChange}
+                        description={descValue} onDescriptionChange={onDescChange}
+                    />
 
                         {/* Editor section — header always shown when open */}
                         <div className="separator-line">

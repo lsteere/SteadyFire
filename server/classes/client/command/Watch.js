@@ -5,7 +5,7 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, _buildWatchAttrs
          resolveSourceDisplayValue } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
-import { buildCid } from '../../../../shared/Utils.js';
+import { buildCid, AUTO_NAME_PREFIX } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
 
@@ -247,7 +247,8 @@ export function watchHandlers(app) {
                             OR a.owner_cid IN (SELECT source_cid FROM watch_source
                                                WHERE watch_cid = t.watch_cid))) AS enabled_routine_count
                  FROM watch t
-                 ORDER BY t.is_dangling ASC, LTRIM(t.name, '*') ASC`
+                 ORDER BY t.is_dangling ASC, LTRIM(t.name, ?) ASC`,
+                [AUTO_NAME_PREFIX]
             );
 
             const allModes = app.Mode ? await app.Mode.getAllModes() : [];
@@ -440,7 +441,7 @@ export function watchHandlers(app) {
         // Create a watch. watch_cid is a server-assigned UUIDv7.
         // Optional sources array: [{ target_cid, internal_value }] — all saved in the same transaction.
         [COMMANDS.WATCH_CREATE]: async (params, user) => {
-            // No required name: an absent, blank or "*"-marked name means the
+            // No required name: an absent, blank or marked name means the
             // server derives it (shared/Utils.js AUTO_NAME_PREFIX).
 
             const now         = new Date().toISOString();
