@@ -153,3 +153,52 @@ test('a v4 uuid is a valid uuid but NOT a valid uuidv7', () => {
     assert.equal(isValidUuid('nope'), false);
     assert.equal(isValidUuidv7('nope'), false);
 });
+
+// ── cidName names WHICH one ─────────────────────────────────────────────────
+
+// The two Pi speakers, as DeviceService indexes them: same type, same (absent)
+// location, told apart only by the name the user gave each in the audio devices
+// card. `getServiceName` is the adapter hook that reads it.
+function twoSpeakers(provided = true) {
+    const ep = (cid) => ({ endpoint_cid: cid, protocol: 'Local', endpoint_type_name: 'Annunciator' });
+    const NAMES = {
+        'Local.host.server.7232': 'USB Audio Device',
+        'Local.host.server.2910': 'Monitor HDMI Audio',
+    };
+    return {
+        DeviceService: {
+            getEndpoint: (cid) => NAMES[cid] ? ep(cid) : undefined,
+            getNode:     () => ({ node_cid: 'Local.host.server' }),
+        },
+        Local: provided ? { getServiceName: (cid) => NAMES[cid] ?? null } : {},
+    };
+}
+
+test('★ two services of one type resolve to DIFFERENT names', async () => {
+    // The bug: the System Monitor listed "Annunciator" as offline and left the
+    // user to guess which speaker. Every cid naming either resolved to the same
+    // three words, because the type was the whole identity.
+    const app = twoSpeakers();
+    const a = await cidName(app, 'Local.host.server.7232');
+    const b = await cidName(app, 'Local.host.server.2910');
+    assert.equal(a, 'Annunciator (USB Audio Device)');
+    assert.equal(b, 'Annunciator (Monitor HDMI Audio)');
+    assert.notEqual(a, b);
+});
+
+test('an adapter that provides no name still resolves to the type', async () => {
+    // Every protocol but Local implements no getServiceName, and a service with
+    // no borrowed name must read exactly as it always did.
+    assert.equal(await cidName(twoSpeakers(false), 'Local.host.server.7232'), 'Annunciator');
+});
+
+test('the provided name is read LIVE, never stored', async () => {
+    // ⚠ It is the name the user typed on the audio devices card, not
+    // device_service.name — that column is theirs and stays NULL until they fill
+    // it in. Renaming the speaker there must change this the next time it is
+    // asked, with nothing to migrate.
+    const app = twoSpeakers();
+    assert.equal(await cidName(app, 'Local.host.server.7232'), 'Annunciator (USB Audio Device)');
+    app.Local.getServiceName = () => 'Kitchen';
+    assert.equal(await cidName(app, 'Local.host.server.7232'), 'Annunciator (Kitchen)');
+});

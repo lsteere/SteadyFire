@@ -255,8 +255,16 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
 
         // ── Picklist ────────────────────────────────────────────────────────────
         if (isPicklist(arg)) {
-            const current  = value === undefined || value === null ? '' : String(value);
-            const selected = arg.options.find(o => String(o.value) === current);
+            // ⚠ "NO VALUE" AND "THE EMPTY VALUE" ARE DIFFERENT ANSWERS, and this
+            // used to spell both as ''. It cost nothing while every option was a
+            // non-empty enum, and became wrong the moment a list offered an empty
+            // one: Sound's "None" would have matched an UNTOUCHED field, so a
+            // Play that meant "whatever the server plays" would read back as
+            // "play nothing" — the opposite instruction, shown as if the user
+            // had given it. null is the absence; '' is a choice.
+            const unset    = value === undefined || value === null;
+            const current  = unset ? null : String(value);
+            const selected = unset ? null : arg.options.find(o => String(o.value) === current);
             // A command option arrives as a bare name because the word for it is
             // i18n and the server has none; every other kind arrives labelled.
             const optionLabel = (o) =>
@@ -284,12 +292,19 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
                         open={sheetOpen}
                         title={formatPascalCase(arg.name)}
                         options={arg.options.map(o => ({ value: String(o.value), label: optionLabel(o) }))}
+                        // null, never '' — the sheet compares with ===, so an
+                        // untouched field must not light up an empty-valued row.
                         value={current}
                         onSelect={v => {
                             // The option's own value, not the sheet's string — this
                             // is what keeps an integer enum an integer and a mapped
                             // attribute value a string.
                             const picked = arg.options.find(o => String(o.value) === v);
+                            // `picked.value` even when it is '' — an explicit
+                            // empty choice must not collapse to undefined, which
+                            // would put the field straight back to "unset" and
+                            // silently restore the default it was chosen to
+                            // avoid.
                             onChange(picked ? picked.value : undefined);
                             setSheetOpen(false);
                         }}
@@ -348,6 +363,18 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // percent100ths keeps the box: its two decimals are the point of it.
         const wheel   = isP100 ? null : wheelBounds(dispMin, dispMax);
 
+        // ★ A PERCENT IS A MAGNITUDE, AND A MAGNITUDE WANTS A SLIDER. Volume and
+        // brightness are set by feel — "a bit louder" — and nobody reaches for
+        // 73 exactly; a wheel makes the user spin a hundred rows to say
+        // something a thumb says in one move. It is also the control the alert
+        // editor has always used for the very same volume, so a routine and an
+        // alert now ask the question the same way.
+        //
+        // Deliberately NOT extended to every bounded integer: a Repeat of 0–10
+        // or a setpoint are exact quantities, where naming the number is the
+        // point and a slider fights the user for the last unit.
+        const slider = isP && Number.isFinite(dispMin) && Number.isFinite(dispMax);
+
         // Where the wheel opens with nothing chosen yet. The descriptor answers
         // (`default_value` in cluster_command_arg_dict) because only the argument
         // knows: a Volume opens mid-scale, a Repeat opens on 0. Falling back to
@@ -361,11 +388,44 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         const dispDef = isTemp ? toDisplayTemp(arg.default, settings) : arg.default;
         const wheelStart = !wheel ? 0
             : Math.min(wheel.hi, Math.max(wheel.lo, Math.round(dispDef ?? wheel.lo)));
+        // Where a slider rests — the same "what would happen anyway" promise the
+        // wheel and the picklist placeholder both make, mid-scale being the
+        // honest answer for a percent whose descriptor names no default.
+        const sliderValue = typeof dispVal === 'number' ? dispVal
+            : (dispDef ?? Math.round(((dispMin ?? 0) + (dispMax ?? 100)) / 2));
 
         return (
             <>
                 {!nulled && (
-                    wheel
+                    slider
+                        // A slider needs its number beside it — the handle's
+                        // position is an estimate, and the label above carries
+                        // the unit rather than the value. Dimmed while the value
+                        // is still unset, so "resting here" is visibly not the
+                        // same as "set to this".
+                        ? <span className="row">
+                            <input
+                                type="range"
+                                min={dispMin}
+                                max={dispMax}
+                                step={1}
+                                aria-label={arg.name}
+                                // ⚠ PARKING IS NOT CHOOSING, and a slider has no
+                                // way to show "untouched" — it must rest
+                                // somewhere. It rests on what the argument would
+                                // ACTUALLY do if left alone (its default, else
+                                // mid-scale), and the value stays unset until the
+                                // user moves it, so an untouched Volume is still
+                                // absent from the params object and the server's
+                                // own default governs.
+                                value={sliderValue}
+                                onChange={e => onChange(Number(e.target.value))}
+                            />
+                            <span className={typeof dispVal === 'number' ? '' : 'dim'}>
+                                {sliderValue}
+                            </span>
+                          </span>
+                    : wheel
                         ? <ValueWheel
                             value={typeof dispVal === 'number' ? dispVal : wheelStart}
                             min={wheel.lo}

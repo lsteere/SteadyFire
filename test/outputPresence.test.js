@@ -214,3 +214,49 @@ test('★ vendor_name and product_name are JOINED, so they must read as a phrase
     };
     assert.equal(deviceLabel(device), 'RapidFyer Server');
 });
+
+// ── The Sound picklist's "None" ─────────────────────────────────────────────
+
+test('★ None is offered, and it is the EMPTY value', () => {
+    // The empty string, not a word: playParts already reads an empty sound as
+    // "no sound", and a sentinel like 'none' would be a name the sounds
+    // directory could one day actually contain.
+    const { Adapter } = localAdapter(TWO, []);
+    Adapter.app.Notification.SOUNDS = new Map([
+        ['chime.wav', { sound_id: 'chime.wav', name: 'Chime', is_loopable: 0 }],
+        ['siren_loop.wav', { sound_id: 'siren_loop.wav', name: 'Siren', is_loopable: 1 }],
+    ]);
+    const options = Adapter.getArgOptions(6, 'Sound');
+    assert.equal(options[0].value, '', 'None must be the empty value');
+    assert.match(options[0].label, /none/i);
+    // ...and it does not displace the real sounds.
+    assert.deepEqual(options.slice(1).map(o => o.value), ['chime.wav', 'siren_loop.wav']);
+});
+
+test('Sound options are only offered for the Sound argument of cluster 6', () => {
+    const { Adapter } = localAdapter(TWO, []);
+    assert.equal(Adapter.getArgOptions(6, 'Volume'), null);
+    assert.equal(Adapter.getArgOptions(8, 'Sound'),  null);
+});
+
+test('★ choosing None keeps Repeat and drops Duration', () => {
+    // Repeat counts the ANNOUNCEMENT — sound and words as one thing said once —
+    // so a Play that only speaks can still be asked to say it twice. Duration
+    // has nothing to sustain. Before this, None matched neither rule and BOTH
+    // fields vanished, leaving no way to repeat a spoken message and nothing on
+    // screen to say why.
+    const { Adapter } = localAdapter(TWO, []);
+    Adapter.app.Notification.SOUNDS = new Map([
+        ['chime.wav', { sound_id: 'chime.wav', name: 'Chime', is_loopable: 0 }],
+        ['siren_loop.wav', { sound_id: 'siren_loop.wav', name: 'Siren', is_loopable: 1 }],
+    ]);
+    Adapter.app.Notification.defaultSound = () => 'chime.wav';
+
+    const repeat   = Adapter.getArgApplies(6, 'Repeat');
+    const duration = Adapter.getArgApplies(6, 'Duration');
+    assert.ok(repeat.values.includes(''),    'Repeat must apply when Sound is None');
+    assert.ok(!duration.values.includes(''), 'Duration must NOT apply when Sound is None');
+    // The looping split itself is unchanged.
+    assert.ok(duration.values.includes('siren_loop.wav'));
+    assert.ok(repeat.values.includes('chime.wav'));
+});

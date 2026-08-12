@@ -49,6 +49,14 @@ export class Local extends ProtocolAdapter {
     static FABRIC_ID = 'host';
     static NODE_ID   = 'server';
 
+    // The Sound picklist's "no sound at all" entry. The EMPTY STRING rather than
+    // a word, so it needs no special case anywhere downstream: playParts already
+    // reads an empty sound as "no sound", `_resolveSound` never sees it, and a
+    // stored '' round-trips through JSON params like any other value. A sentinel
+    // such as 'none' would be a filename the sounds directory could one day
+    // actually contain.
+    static SOUND_NONE = '';
+
     static ANNUNCIATOR_TYPE_ID = 61009;
     static ONOFF_CLUSTER_ID    = 6;
     static ONOFF_ATTRIBUTE_ID  = 0;
@@ -513,6 +521,18 @@ export class Local extends ProtocolAdapter {
         const Default_ = this.app.Notification.SOUNDS.get(this._defaultSound());
         if (!!Default_?.is_loopable === loops) values.push(null);
 
+        // ★ "None" KEEPS Repeat AND LOSES Duration, and it is the only value for
+        // which that split is not about looping. Repeat counts the ANNOUNCEMENT
+        // — sound and words as one thing said once (see _buildJobs) — so a Play
+        // that only speaks can still be asked to say it twice. Duration is
+        // meaningless with no sound to sustain, and offering it would be a field
+        // whose value could change nothing.
+        //
+        // Without this line, choosing None matched neither side and BOTH fields
+        // vanished: the message could only ever be said once, with nothing on
+        // screen to say why.
+        if (!loops) values.push(Local.SOUND_NONE);
+
         return { arg: 'Sound', values };
     }
 
@@ -580,8 +600,27 @@ export class Local extends ProtocolAdapter {
      */
     getArgOptions(cluster_id, arg_name) {
         if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID || arg_name !== 'Sound') return null;
-        return [...this.app.Notification.SOUNDS.values()]
-            .map(Sound_ => ({ value: Sound_.sound_id, label: Sound_.name }));
+        return [
+            // ★ "None" IS AN ANSWER, AND LEAVING THE FIELD ALONE IS NOT THE SAME
+            // ONE. An untouched Sound means "whatever the server would play" and
+            // the picker says so by parking on chime — so a user who wanted words
+            // and no chime had no way to say it, only a way to say nothing and
+            // hope. This is the way to say it.
+            //
+            // The BEHAVIOUR needed no change: playParts has always read an empty
+            // sound beside a message as speech-only. What was missing was a
+            // spelling for the empty one.
+            //
+            // ⚠ NONE WITH NO MESSAGE STILL SOUNDS. `sound: has_sound ||
+            // !has_message` — a Play that neither plays nor speaks is a command
+            // that does nothing, and silently doing nothing is the one outcome an
+            // annunciator must never have. Asking for silence and getting the
+            // default chime is recoverable; asking for an alarm and getting
+            // silence is not.
+            { value: Local.SOUND_NONE, label: 'None (message only)' },
+            ...[...this.app.Notification.SOUNDS.values()]
+                .map(Sound_ => ({ value: Sound_.sound_id, label: Sound_.name })),
+        ];
     }
 
     /**

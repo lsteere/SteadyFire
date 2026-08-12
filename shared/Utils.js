@@ -134,6 +134,36 @@ function _endpointTypeLabel(Endpoint) {
     return (Endpoint?.endpoint_type_name && formatPascalCase(Endpoint.endpoint_type_name)) || 'Service';
 }
 
+/**
+ * An endpoint's identity, including the name the PROTOCOL gives it.
+ *
+ * ★ THE TYPE ALONE IS NOT AN IDENTITY WHEN A DEVICE HAS TWO OF THEM. Two Pi
+ * speakers are both "Annunciator" in the same (absent) location, so every cid
+ * naming either of them resolved to the same three words — the System Monitor
+ * listed "Annunciator" as offline and left the user to guess which one, and an
+ * alert naming a speaker had the same blindness.
+ *
+ * The client solved this for CARDS and only for cards: `serviceLabel` renders
+ * `Type (Provided)` from the adapter's getServiceName(). This is that same rule
+ * on the server side of the wire, so the Monitor row and the card read
+ * identically rather than describing one speaker two ways.
+ *
+ * ⚠ READ LIVE FROM THE ADAPTER, never from device_service.name — that column is
+ * the user's and stays NULL until they type in it. This is a name they already
+ * gave the same hardware somewhere else (the audio devices card).
+ *
+ * A provided name is parenthesised AFTER the type rather than replacing it, for
+ * the reason the card does the same: it is borrowed, and the type is what says
+ * what the thing IS. When a location follows, the two nest — "Annunciator (USB
+ * Audio Device) (Kitchen)" — which is verbose but unambiguous, and only reachable
+ * for a service whose device has both.
+ */
+function _endpointIdentity(app, Endpoint) {
+    const type = _endpointTypeLabel(Endpoint);
+    const provided = app?.[Endpoint?.protocol]?.getServiceName?.(Endpoint.endpoint_cid);
+    return provided ? `${type} (${provided})` : type;
+}
+
 // Entity CIDs are the OTHER cid namespace: "Prefix.uuidv7" minted by buildCid
 // (Curve.019f…, Rout.…, Mode.…). Unlike device cids they name a first-class
 // record with its own name, so each prefix delegates to the manager that owns
@@ -191,7 +221,7 @@ export async function cidName(app, cid) {
     if (depth >= 4) {
         const Endpoint = DS?.getEndpoint?.(endpoint_cid);
         if (!Endpoint) return cid;                       // not ours — leave untouched
-        identity = _endpointTypeLabel(Endpoint);
+        identity = _endpointIdentity(app, Endpoint);
     } else if (depth === 3) {
         if (!DS?.getNode?.(node_cid)) return cid;
         // A node self-labels from its first REPRESENTATIVE service's type —
