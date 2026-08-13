@@ -23,6 +23,14 @@ import { log } from '../../../../shared/Utils.js';
 // Only display/behaviour columns are editable; identity/key columns (name,
 // ids, class) are read-only here and change only via migrations, because code
 // resolves clusters/types/attributes BY name.
+//
+// HOT POLARITY (cluster_adapter_dict.hot_value) is the third editable slice.
+// It is scoped to a type's PRIMARY attribute — the one driving the card image
+// and state text — and only when that attribute has exactly two mapped values,
+// which is the only shape a single "which state is hot" picker can describe
+// honestly (bitmaps aggregate hot_value across active bits, so they are out).
+// Edits always land as a per-TYPE override row, never on the generic
+// (endpoint_type_id=0) row a dozen other types inherit — see _writeHotState.
 
 // The attribute_dict flag columns this editor owns. All booleans.
 const _ATTR_FLAGS = [
@@ -35,6 +43,39 @@ const _ATTR_FLAGS = [
 const _IMAGE_RE = /^[A-Za-z0-9 _-]+$/;
 
 export function catalogHandlers(app) {
+
+    /**
+     * The two values a type's primary attribute can take, with their polarity —
+     * or null when the type has no primary cluster, or the attribute is not
+     * two-valued.
+     *
+     * Reads through Dictionaries.adapterValues(), the ONE place the generic ⇢
+     * override fallback is spelled out, so the editor shows exactly the rows the
+     * resolver would use. Sorted inbound_value descending so the truthy state
+     * ('true' > 'false', '1' > '0') reads first.
+     */
+    function hotStateOf(Type_) {
+        if (Type_.primary_cluster_id == null) return null;
+        const attribute_id = Type_.primary_attribute_id ?? 0;
+        const Rows_ = Object.values(app.Dictionaries.adapterValues(
+            Type_.protocol, Type_.primary_cluster_id, attribute_id, Type_.endpoint_type_id));
+        if (Rows_.length !== 2) return null;
+        Rows_.sort((a, b) => String(b.inbound_value).localeCompare(String(a.inbound_value)));
+        return {
+            protocol:      Type_.protocol,
+            endpoint_type_id: Type_.endpoint_type_id,
+            cluster_id:    Type_.primary_cluster_id,
+            attribute_id,
+            // Whether this type already carries its own rows, or is reading the
+            // generic ones — drives the "inherited / overridden" hint.
+            is_override:   Rows_.some(r => r.endpoint_type_id) ? 1 : 0,
+            values: Rows_.map(r => ({
+                inbound_value:  r.inbound_value,
+                internal_value: r.internal_value,
+                hot_value:      r.hot_value ?? null,
+            })),
+        };
+    }
 
     // Snapshot the editable catalog (shared by get and update's return value).
     async function readCatalog() {
@@ -58,7 +99,11 @@ export function catalogHandlers(app) {
         const cluster_type_counts = await app.Database.all(
             `SELECT protocol, cluster_id, COUNT(DISTINCT endpoint_type_id) AS type_count
                FROM endpoint_type_cluster_dict GROUP BY protocol, cluster_id`);
-        return { endpoint_types, type_clusters, attributes, cluster_names, cluster_type_counts };
+        // Polarity comes from the in-memory dicts, not a query — the merge of
+        // generic and override rows only exists there.
+        const hot_states = endpoint_types.map(hotStateOf).filter(Boolean);
+        return { endpoint_types, type_clusters, attributes, cluster_names,
+                 cluster_type_counts, hot_states };
     }
 
     return {
@@ -70,11 +115,12 @@ export function catalogHandlers(app) {
         [COMMANDS.CATALOG_UPDATE]: async (params, user) => {
             requireParams(params, ['endpoint_types', 'attributes']);
             const { endpoint_types, attributes } = params;
+            const hot_states = params.hot_states ?? [];
             const fail  = (msg) => { throw new CommandError(ERRORS.INVALID_REQUEST, msg); };
             const b01   = (v) => (v ? 1 : 0);
 
-            if (![endpoint_types, attributes].every(Array.isArray)) {
-                fail('endpoint_types and attributes must be arrays');
+            if (![endpoint_types, attributes, hot_states].every(Array.isArray)) {
+                fail('endpoint_types, attributes and hot_states must be arrays');
             }
 
             const ETD  = app.Dictionaries?.ENDPOINT_TYPE_DICT ?? {};
@@ -110,6 +156,26 @@ export function catalogHandlers(app) {
                     fail(`Unknown attribute ${a?.protocol}/${a?.cluster_id}/${a?.attribute_id}`);
                 }
             }
+            // Polarity: the target must be a real type (never endpoint_type_id 0
+            // — an override is by definition type-scoped), a real attribute, and
+            // two-valued, with the nominated hot state among those two values.
+            for (const hs of hot_states) {
+                if (!hs?.endpoint_type_id || !ETD?.[hs?.protocol]?.[hs.endpoint_type_id]) {
+                    fail(`Unknown endpoint type ${hs?.protocol}/${hs?.endpoint_type_id} in hot_states`);
+                }
+                if (!ATTR?.[hs.protocol]?.[hs.cluster_id]?.[hs.attribute_id]) {
+                    fail(`Unknown attribute ${hs.protocol}/${hs.cluster_id}/${hs.attribute_id} in hot_states`);
+                }
+                const Rows_ = Object.values(app.Dictionaries.adapterValues(
+                    hs.protocol, hs.cluster_id, hs.attribute_id, hs.endpoint_type_id));
+                if (Rows_.length !== 2) {
+                    fail(`${hs.protocol}/${hs.cluster_id}/${hs.attribute_id} is not a two-valued attribute`);
+                }
+                if (!Rows_.some(r => r.inbound_value === hs.hot_inbound_value)) {
+                    fail(`hot_inbound_value "${hs.hot_inbound_value}" is not a value of `
+                       + `${hs.protocol}/${hs.cluster_id}/${hs.attribute_id}`);
+                }
+            }
 
             // ── Transactional replace of the changed rows ─────────────────────
             // Use the transaction's own tx handle for every write (calling
@@ -134,6 +200,55 @@ export function catalogHandlers(app) {
                         [..._ATTR_FLAGS.map(f => b01(a[f])),
                          a.protocol, a.cluster_id, a.attribute_id]);
                 }
+                // ── Hot polarity — rewrite this type's override rows ──────────
+                // Replace rather than UPDATE: the type may have no override rows
+                // yet (it was inheriting the generic pair), and a full 2-row
+                // replace covers mint and edit with one path.
+                //
+                // ⚠ internal_value is CARRIED OVER from the row currently in
+                // effect, never regenerated. An override exists for two
+                // independent reasons — custom value NAMES (Valve's Open/Closed
+                // vs the generic On/Off) and polarity — and rewriting polarity
+                // must not silently rename a type's states back to the generic.
+                // It is also the stored state (`new_value`) that watches compare
+                // against, so changing it here would strand live rows.
+                for (const hs of hot_states) {
+                    const Rows_ = Object.values(app.Dictionaries.adapterValues(
+                        hs.protocol, hs.cluster_id, hs.attribute_id, hs.endpoint_type_id));
+                    const Generic_ = app.Dictionaries.adapterValues(
+                        hs.protocol, hs.cluster_id, hs.attribute_id, 0);
+                    const hotOf = (r) => (r.inbound_value === hs.hot_inbound_value ? 1 : 0);
+
+                    // An override that would say exactly what the generic rows
+                    // already say is deleted instead of stored — that is both
+                    // "revert to default" and the reason this table doesn't silt
+                    // up with redundant rows. BOTH columns must match: matching
+                    // polarity alone would drop a type's custom value names.
+                    const redundant = Rows_.every(r => {
+                        const G_ = Generic_[r.inbound_value];
+                        return G_ && (G_.hot_value ?? 0) === hotOf(r)
+                                  && G_.internal_value === r.internal_value;
+                    });
+
+                    // Scoped to this type — the generic rows are never touched.
+                    await tx.run(
+                        `DELETE FROM cluster_adapter_dict
+                          WHERE protocol = ? AND cluster_id = ? AND attribute_id = ?
+                            AND endpoint_type_id = ?`,
+                        [hs.protocol, hs.cluster_id, hs.attribute_id, hs.endpoint_type_id]);
+
+                    if (redundant) continue;
+                    const type_name = ETD[hs.protocol][hs.endpoint_type_id].name ?? null;
+                    for (const R_ of Rows_) {
+                        await tx.run(
+                            `INSERT INTO cluster_adapter_dict
+                                (protocol, cluster_id, attribute_id, internal_value,
+                                 inbound_value, endpoint_type_id, endpoint_type_name, hot_value)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                            [hs.protocol, hs.cluster_id, hs.attribute_id, R_.internal_value,
+                             R_.inbound_value, hs.endpoint_type_id, type_name, hotOf(R_)]);
+                    }
+                }
             });
 
             // ── Live re-load of the affected in-memory dictionaries ───────────
@@ -147,6 +262,11 @@ export function catalogHandlers(app) {
                 await app.Dictionaries.loadDictionary('attribute_dict',
                     ['protocol', 'cluster_id', 'attribute_id']);
             }
+            // Its own loader — the generic/override split and the merge cache
+            // are built there, not by the generic loadDictionary path.
+            if (hot_states.length) {
+                await app.Dictionaries.loadClusterAdapterDict();
+            }
 
             // Every client refetches DEVICE_GET_ALL / ENDPOINT_GET_ALL on this
             // event, so icons, images, and flag-derived UI refresh with no restart.
@@ -154,7 +274,8 @@ export function catalogHandlers(app) {
 
             log(app, 'INFO', 'Catalog',
                 `Device catalog updated by ${user.email || user.user_id}`,
-                { endpoint_types: endpoint_types.length, attributes: attributes.length });
+                { endpoint_types: endpoint_types.length, attributes: attributes.length,
+                  hot_states: hot_states.length });
 
             return await readCatalog();
         },

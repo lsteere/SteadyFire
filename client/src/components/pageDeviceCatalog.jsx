@@ -101,23 +101,25 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     const [meta,      setMeta]      = useState(null);   // { typeClusters, clusterName, clusterCount, attrsByCluster, types }
     const [etState,   setEtState]   = useState({});     // key → { protocol, endpoint_type_id, service_image, icon_always_hot }
     const [attrState, setAttrState] = useState({});     // key → { protocol, cluster_id, attribute_id, ...flags }
+    const [hotState,  setHotState]  = useState({});     // et key → { ...server hot_state, hot_inbound_value }
     const [loaded,    setLoaded]    = useState(false);
     const [loadError, setLoadError] = useState(false);
     const [saving,    setSaving]    = useState(false);
     const [filter,    setFilter]    = useState('');
 
     const loadedSig = useRef('');
-    const baseline  = useRef({ et: {}, attr: {} });   // as-loaded values, for change diffing
+    const baseline  = useRef({ et: {}, attr: {}, hot: {} });   // as-loaded values, for change diffing
 
-    const sigOf = (et, attr) => JSON.stringify({
+    const sigOf = (et, attr, hot) => JSON.stringify({
         et: Object.entries(et).map(([k, v]) => [k, v.service_image ?? null, v.icon_always_hot ? 1 : 0,
             v.primary_attribute_id ?? 0, v.identity_attribute_id ?? 0]).sort(),
         attr: Object.entries(attr).map(([k, v]) => [k, ..._ATTR_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
+        hot: Object.entries(hot).map(([k, v]) => [k, v.hot_inbound_value ?? '']).sort(),
     });
 
     // Fold a catalog.get / catalog.update payload into the buffers + baseline.
     function ingest(cat) {
-        const et = {}, attr = {};
+        const et = {}, attr = {}, hot = {};
         for (const r of (cat.endpoint_types || [])) {
             et[etKey(r.protocol, r.endpoint_type_id)] = {
                 protocol: r.protocol, endpoint_type_id: r.endpoint_type_id,
@@ -132,6 +134,15 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             const v = { protocol: r.protocol, cluster_id: r.cluster_id, attribute_id: r.attribute_id };
             for (const f of _ATTR_FLAGS) v[f] = r[f] ? 1 : 0;
             attr[attrKey(r.protocol, r.cluster_id, r.attribute_id)] = v;
+        }
+        // Polarity is carried as "which value is hot", not a flag per value —
+        // a two-valued attribute has exactly one hot state (or none yet, when
+        // neither row was ever given a hot_value).
+        for (const r of (cat.hot_states || [])) {
+            hot[etKey(r.protocol, r.endpoint_type_id)] = {
+                ...r,
+                hot_inbound_value: r.values.find(v => v.hot_value === 1)?.inbound_value ?? '',
+            };
         }
 
         // Structure used only for rendering the type→cluster→attribute tree.
@@ -153,9 +164,13 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
         }
 
         setMeta({ clusterName, clusterCount, attrsByCluster, typeClusters, commonClusters, types: cat.endpoint_types || [] });
-        setEtState(et); setAttrState(attr);
-        baseline.current = { et: JSON.parse(JSON.stringify(et)), attr: JSON.parse(JSON.stringify(attr)) };
-        loadedSig.current = sigOf(et, attr);
+        setEtState(et); setAttrState(attr); setHotState(hot);
+        baseline.current = {
+            et:   JSON.parse(JSON.stringify(et)),
+            attr: JSON.parse(JSON.stringify(attr)),
+            hot:  JSON.parse(JSON.stringify(hot)),
+        };
+        loadedSig.current = sigOf(et, attr, hot);
     }
 
     useEffect(() => {
@@ -202,10 +217,22 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 return row;
             });
 
+        // Only types whose hot state actually moved — an unchanged type must not
+        // be sent, or the server would mint an override row for a type that is
+        // perfectly happy inheriting the generic one.
+        const changedHot = Object.entries(hotState)
+            .filter(([k, v]) => v.hot_inbound_value
+                && v.hot_inbound_value !== (base.hot[k]?.hot_inbound_value ?? ''))
+            .map(([, v]) => ({
+                protocol: v.protocol, endpoint_type_id: v.endpoint_type_id,
+                cluster_id: v.cluster_id, attribute_id: v.attribute_id,
+                hot_inbound_value: v.hot_inbound_value,
+            }));
+
         setSaving(true);
         try {
             const result = await send(COMMANDS.CATALOG_UPDATE, {
-                endpoint_types: changedET, attributes: changedAttr,
+                endpoint_types: changedET, attributes: changedAttr, hot_states: changedHot,
             });
             ingest(result);
             showToast?.(t('devicecatalog.saved'));
@@ -215,7 +242,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     }
 
     // ── Dirty tracking + unsaved-changes guard (shared editor pattern) ────────
-    const isDirty = open && loaded && sigOf(etState, attrState) !== loadedSig.current;
+    const isDirty = open && loaded && sigOf(etState, attrState, hotState) !== loadedSig.current;
 
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
@@ -229,6 +256,8 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     // ── Edit helpers ──────────────────────────────────────────────────────────
     const patchET   = (k, patch) => setEtState(prev => ({ ...prev, [k]: { ...prev[k], ...patch } }));
     const toggleAttr = (k, flag) => setAttrState(prev => ({ ...prev, [k]: { ...prev[k], [flag]: prev[k][flag] ? 0 : 1 } }));
+    const setHot    = (k, inbound_value) =>
+        setHotState(prev => ({ ...prev, [k]: { ...prev[k], hot_inbound_value: inbound_value } }));
 
     const [imageSheetKey, setImageSheetKey] = useState(null);   // et key whose image picker is open
 
@@ -359,6 +388,45 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                         <div className="drawer-item"><span className="dim font-sm">
                                             {t('devicecatalog.icon_always_hot_hint')}
                                         </span></div>
+
+                                        {/* ── Hot state (cluster_adapter_dict.hot_value) ──
+                                            Which of the primary attribute's two values shows the
+                                            hot image and the bright state text. Sits here rather
+                                            than on the attribute row because it is scoped to THIS
+                                            type — and because a type's primary cluster is often
+                                            is_common (YoLink On/Off is), so the attribute rows
+                                            below wouldn't carry it. Purely visual: is_active, not
+                                            this, decides what "on" means. */}
+                                        {(() => {
+                                            const hs = hotState[k];
+                                            if (!hs) return null;
+                                            return <>
+                                                <label className="drawer-item drawer-item--stack">
+                                                    <span className="dim">{t('devicecatalog.hot_state')}</span>
+                                                    <select value={hs.hot_inbound_value || ''}
+                                                        style={{ alignSelf: 'stretch' }}
+                                                        onChange={e => setHot(k, e.target.value)}>
+                                                        {/* Only when no value is hot yet — picking
+                                                            a real state replaces it and it never
+                                                            returns, because polarity is not nullable
+                                                            once set. */}
+                                                        {!hs.hot_inbound_value && (
+                                                            <option value="">{t('devicecatalog.hot_state_none')}</option>
+                                                        )}
+                                                        {hs.values.map(v => (
+                                                            <option key={v.inbound_value} value={v.inbound_value}>
+                                                                {v.internal_value}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </label>
+                                                <div className="drawer-item"><span className="dim font-sm">
+                                                    {t(hs.is_override
+                                                        ? 'devicecatalog.hot_state_hint_override'
+                                                        : 'devicecatalog.hot_state_hint')}
+                                                </span></div>
+                                            </>;
+                                        })()}
 
                                         {/* ── Identity/headline pointers ──
                                             Which attribute of the primary cluster supplies the
