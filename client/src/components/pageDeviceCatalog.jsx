@@ -351,6 +351,14 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                                 <span className="toggle-slider" />
                                             </span>
                                         </label>
+                                        {/* The name says half of it: offline ALWAYS reads cold
+                                            (iconVariantSuffixes short-circuits), so this pair is
+                                            really "hot while reachable, cold while not". Spelled
+                                            out because the toggle was read as unrelated to
+                                            online/offline and the capability looked missing. */}
+                                        <div className="drawer-item"><span className="dim font-sm">
+                                            {t('devicecatalog.icon_always_hot_hint')}
+                                        </span></div>
 
                                         {/* ── Identity/headline pointers ──
                                             Which attribute of the primary cluster supplies the
