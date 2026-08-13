@@ -1879,6 +1879,58 @@ header h1 {
 }
 .card-flow--member[data-severity] { border-color: var(--severity-color, transparent); }
 
+/* ── Device card service rows ──────────────────────────────────────────────
+   One row per service under the card's device header.
+
+   ★ THE PADDING IS SYMMETRIC BECAUSE THE DIVIDER IS BETWEEN ROWS. A divider sits
+   OUTSIDE these wrappers (see cardDevice.jsx), so equal padding above and below
+   is what keeps the line centred between two services rather than crowded
+   against one of them.
+
+   ⚠ THE TWO EDGES ARE NOT THE SAME CASE.
+
+   The FIRST row's top padding is kept and is now the ONLY gap between the header
+   and the services. It used to be the third of three: the header's own
+   padding-bottom and the list wrapper's margin-top stacked on top of it, and the
+   card read as a header floating above unrelated content. Those two are gone;
+   this one stays, because a header butted straight against the first row is the
+   opposite complaint.
+
+   The LAST row's bottom padding is dropped, because the card's own padding is
+   already below it and two gaps there is simply dead space at the foot of every
+   card.
+
+   ⚠ THE EDGE IS A MODIFIER, NOT :last-child. SwipeRow renders an extra wrapper
+   around its className once gestures are live, so the row is not reliably its
+   parent's last child — a positional selector would work on an ungestured card
+   and quietly stop working on a gestured one.
+
+   ★ A MEMBER ROW PADS ITSELF, so this must not pad it too. A group's or kit's
+   rows are full-bleed .card-flow--member bands that carry their own vertical
+   padding, because the padding is INSIDE the tinted band and part of how it
+   looks. Adding this row's padding on top gave every group and kit card double
+   the gap a device card has — the same excess, arrived at from the other
+   direction. One box, one rule that pads it. */
+.service-row         { padding: var(--space-sm) 0; }
+.service-row--last   { padding-bottom: 0; }
+.service-row--member { padding: 0; }
+
+/* ★ THE LAST BAND REACHES THE CARD'S BOTTOM EDGE, exactly as every band already
+   reaches its left and right ones. .card-flow--member cancels --card-pad on the
+   inline axis to bleed sideways; this cancels it on the block axis so the run of
+   bands ends where the card ends.
+
+   Without it a group or kit card is asymmetric in a way a device card is not:
+   the gap under the header is the first band's own padding (space-sm), while the
+   gap under the last band is that padding PLUS the card's (space-sm + space-md).
+   The band supplies the spacing at both ends now, so the two read the same.
+
+   Two classes, so this beats the single-class padding rules above on specificity
+   rather than on source order. */
+.service-row--member.service-row--last {
+    margin-bottom: calc(-1 * var(--card-pad, 0px));
+}
+
 /* ── Endpoint icon (device cards) ── */
 .endpoint-icon-wrap {
     position: relative;

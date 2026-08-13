@@ -509,6 +509,56 @@ export default function App() {
         return () => notificationListenersRef.current.delete(fn);
     }, []);
 
+    // ---- Authoritative single-device refresh -------------------------------
+
+    /**
+     * Re-fetch ONE device and drop it into the list, replacing whatever the
+     * optimistic patch guessed.
+     *
+     * ★ THE PATCHES ARE A GUESS AND THIS IS THE ANSWER. A broadcast carries the
+     * fields that changed, so applying it means re-deriving, on this side, what
+     * the server's projection would have said — for every field, forever. That
+     * is the same one-truth-in-N-places disease the naming work just finished
+     * unpicking, and it had already produced a bug: a device rename painted its
+     * name onto the first service, because the handler still believed the two
+     * were one thing. Patch for the instant feel, then ask.
+     *
+     * ⚠ EDIT PATHS ONLY — never protocol traffic. `status`, `enabled` and
+     * cluster state fire per device on every boot sync and every offline flap;
+     * a refetch on those would be a request storm for data the in-place patch
+     * already handles correctly. What earns a refetch is a person having just
+     * saved something, which is rare, deliberate, and exactly when a stale card
+     * is most visible.
+     *
+     * Failure is silent by design: the optimistic patch is already on screen and
+     * is right in the ordinary case, so a dropped refresh costs the derived
+     * wording until the next one, not a broken view.
+     */
+    const refreshDevice = useCallback((device_cid) => {
+        if (!device_cid) return;
+        send(COMMANDS.DEVICE_GET, { device_cid })
+            .then(result => {
+                const fresh = result?.device;
+                if (!fresh?.device_cid) return;
+                // ⚠ MERGED, NOT REPLACED. DEVICE_GET and DEVICE_GET_ALL are two
+                // projections of one row and they are NOT key-for-key identical:
+                // the list adds `is_new` and `date_commissioned`, which the
+                // single-device shape has never carried. Assigning `fresh` over
+                // the row would drop them — a freshly-commissioned device would
+                // silently leave the home page's "Newly Commissioned" section
+                // the first time anybody renamed it.
+                //
+                // The merge is the right shape even if the two were identical
+                // today: the fields this refresh is authoritative about are
+                // exactly the ones it sends, and a key it does not send is a key
+                // it has no opinion on.
+                setDevices(prev => prev.map(d =>
+                    d.device_cid === fresh.device_cid ? { ...d, ...fresh } : d
+                ));
+            })
+            .catch(() => {});
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
     // ---- Remove device ---------------------------------------------------------
 
     // ---- Toast -------------------------------------------------------------
@@ -668,9 +718,19 @@ export default function App() {
                     return;
                 }
 
-                // User-facing fields updated (name, location_id, importance, service-level updates).
-                // Only overwrite keys actually present in the broadcast — partial
-                // updates must not clobber other fields.
+                // User-facing fields updated (name, location_id, importance,
+                // service-level updates). Patched in place so the change shows
+                // instantly; refreshDevice below then lands the AUTHORITATIVE
+                // row behind it. Only overwrite keys actually present in the
+                // broadcast — partial updates must not clobber other fields.
+                //
+                // ⚠ A DEVICE RENAME TOUCHES THE DEVICE AND NOTHING ELSE. This
+                // used to copy the new name onto the lowest-sort service too,
+                // back when renaming a single-service device really did rename
+                // its one service. It was the fifth copy of that rule, and the
+                // last to be found: the server stored only the device's name, so
+                // the card showed a service wearing its device's name until the
+                // next refresh threw the invention away.
                 setDevices(prev => prev.map(d => {
                     if (d.device_cid !== data.device_cid) return d;
                     const patch = {};
@@ -678,18 +738,16 @@ export default function App() {
                     if (data.location_id  !== undefined) patch.location_id  = data.location_id;
                     if (data.importance !== undefined) patch.importance = data.importance;
 
-                    // A rename targets the representative (lowest-sort) service; a
-                    // reorder restamps sort. Rebuild the services array so it stays
-                    // the single source of truth for the label and order.
-                    const repCid      = d.primary_endpoint_cid;
+                    // A reorder restamps sort; per-service settings ride on
+                    // endpoint_cid. Rebuild the services array so it stays the
+                    // single source of truth for order.
                     const orderUpdate = Array.isArray(data.service_order) ? data.service_order : null;
-                    if (orderUpdate || data.name !== undefined || data.endpoint_cid) {
+                    if (orderUpdate || data.endpoint_cid) {
                         const orderIdx = orderUpdate ? new Map(orderUpdate.map((cid, i) => [cid, i])) : null;
                         patch.services = [...(d.services || [])]
                             .map(s => {
                                 let ns = s;
                                 if (orderIdx?.has(s.endpoint_cid)) ns = { ...ns, sort: orderIdx.get(s.endpoint_cid) };
-                                if (data.name !== undefined && s.endpoint_cid === repCid) ns = { ...ns, name: data.name };
                                 // Per-service updates (service_image, level_curve_cid, user_override_seconds, etc.)
                                 if (data.endpoint_cid === s.endpoint_cid) {
                                     const servicePatch = {};
@@ -706,6 +764,9 @@ export default function App() {
                     }
                     return { ...d, ...patch };
                 }));
+
+                // …and then ask the server what the row actually says.
+                refreshDevice(data.device_cid);
             }
         } else if (event === EVENTS.MODE_CHANGED) {
             const mode = data.mode;

@@ -210,9 +210,20 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // THE ONE SHAPE: a compact device header + one tappable ServiceCard per
     // service. Every device renders this — one service, six, a bridge with none.
 
-    // Every card's services get the same breathing room above/below — a device
-    // reads exactly like a kit's member list.
-    const servicePad = { padding: 'var(--space-sm) 0' };
+    // Service rows carry their spacing in .service-row (index.css), which also
+    // owns the rule that the FIRST row's top and the LAST row's bottom are
+    // dropped — there is no divider to centre at the card's edges, only the
+    // card's own padding.
+    // A member container's rows are self-padding full-bleed bands (see
+    // .service-row--member), so the wrapper adds no padding of its own. Both
+    // kinds still mark their last row: a device's drops its trailing padding,
+    // a member's cancels the card's so the band reaches the bottom edge.
+    const rowClass = (i) => {
+        const last = i === services.length - 1;
+        return 'service-row'
+            + (isMemberContainer ? ' service-row--member' : '')
+            + (last ? ' service-row--last' : '');
+    };
     return (
             // The DEVICE gesture: grabbed by the header, but it is the WHOLE
             // card that slides — header and every service row together, because
@@ -240,8 +251,13 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     later lines run the full width of the header, rather than
                     stopping at the badges. A container header has no artwork of
                     its own, so it is a flow card whose icon column is absent. */}
+                {/* No padding-bottom here, and no margin on the list below: the
+                    first service row's own top padding is the single gap
+                    between the header and the services. Three stacked gaps
+                    (pb-sm + mt-xs + the row's own) is what made the card read as
+                    a header floating above unrelated content. See .service-row. */}
                 <div data-device-handle=""
-                     className="card-header--sticky card-flow pb-sm"
+                     className="card-header--sticky card-flow"
                      style={{ cursor: onControl ? 'pointer' : 'default' }}
                      onClick={cardActivate(onControl ? e => { e.stopPropagation(); onControl(); } : null)}>
                     <div className="card-flow-text">
@@ -284,7 +300,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     DEVICE is native to its services, so those stay embedded
                     leaves (and carry per-service stars once there is more than
                     one service for a star to distinguish). */}
-                <div className="mt-xs">
+                <div>
                     {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => {
                       const rowSwipe = showRowSwipe ? serviceSwipe(svc) : null;
                       return (
@@ -297,7 +313,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                 Sibling of the header gesture above, never nested
                                 inside it. No onDelete: a service can be muted but
                                 not removed; removal is the device's to offer. */}
-                            <SwipeRow style={servicePad}
+                            <SwipeRow className={rowClass(i)}
                                 disabled={!rowSwipe}
                                 onDisable={rowSwipe?.onDisable}
                                 onEnable={rowSwipe?.onEnable}

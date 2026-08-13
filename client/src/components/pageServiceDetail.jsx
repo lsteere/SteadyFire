@@ -478,6 +478,32 @@ export default function ServiceDetailPage({
             .finally(() => setLoading(false));
     }, [open, node_cid, ep_filter, device_cid, newGroup, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    /**
+     * Re-read THIS device from the server, keeping the page mounted.
+     *
+     * ★ CALLED AFTER EVERY SAVE ON THIS PAGE. The page holds its own copy of the
+     * device and patches it optimistically with whatever the user typed, which
+     * is right for the instant it takes the write to land and wrong the moment
+     * the server has an opinion of its own — and it always does: a name handed
+     * back to the generator is stored as a bare marker and DERIVED, so the text
+     * that lands is never the text that was sent. Without this, saving "Auto"
+     * left the field showing the marked wording the user was replacing until the
+     * page was reopened.
+     *
+     * Deliberately not a broadcast subscription. The page already knows the
+     * exact moment it changed something, and a save is rare and deliberate;
+     * subscribing would mean re-deriving here which broadcasts are ours.
+     */
+    function reloadDevice() {
+        if (!connected) return;
+        const getParams = device_cid
+            ? { device_cid }
+            : { node_cid, ...(ep_filter ? { ep_filter } : {}) };
+        send(COMMANDS.DEVICE_GET, getParams)
+            .then(res => { if (res?.device) setDevice(res.device); })
+            .catch(() => {});   // the optimistic patch stands; next save retries
+    }
+
     // Live cluster state patch — exposed via ref so App.jsx can call it.
     // Only updates the live state on the page (icon, value); does not touch
     // the events list, which is on-demand via the "Show events" button.
@@ -528,7 +554,13 @@ export default function ServiceDetailPage({
         try {
             await send(COMMANDS.DEVICE_UPDATE, { device_cid: device.device_cid, name });
         } catch {
-            // DEVICE_UPDATED broadcast will reconcile
+            // Swallowed: reloadDevice below re-reads whatever actually landed,
+            // so a failed write corrects itself rather than rejecting into a
+            // click handler with nothing to catch it.
+        } finally {
+            // The stored name is derived when the field was handed back, so what
+            // landed is not what was sent — read it rather than assume it.
+            reloadDevice();
         }
     }
 
@@ -551,7 +583,9 @@ export default function ServiceDetailPage({
         try {
             await send(COMMANDS.ENDPOINT_RENAME, { endpoint_cid, name });
         } catch {
-            // SERVICE_UPDATED broadcast will reconcile
+            // See confirmEditName — the reload is what corrects a failed write.
+        } finally {
+            reloadDevice();   // same reason as the hero's rename above
         }
     }
 
@@ -1187,7 +1221,11 @@ export default function ServiceDetailPage({
                     `auto` keeps that true whether or not the star renders, where
                     space-between would drag the group across the row the moment
                     the star was absent. */}
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-sm) var(--space-md)', flexShrink: 0 }}>
+                {/* No padding-bottom: the bars stack below opens with its own
+                    p-md, and the two stacked put a space-sm and a space-md
+                    between this row and the service strip. One gap is the
+                    stack's; this row only owns the one above it. */}
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-sm) var(--space-md) 0', flexShrink: 0 }}>
                     {!isGroup && targetService && onToggleFavorite && (
                         <span style={{ marginRight: 'auto' }}>
                             <FavoriteButton
