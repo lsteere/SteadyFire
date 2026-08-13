@@ -15,6 +15,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, canRun, userCan, CAP } from '../../../shared/Shared.js';
+import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from './_page.jsx';
 import BottomSheet             from './_bottomSheet.jsx';
@@ -685,14 +686,25 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     async function saveAudio() {
         setAudioSaving(true); setAudioError('');
         try {
+            // ⚠ A NUMBER FIELD HANDS BACK A STRING, and this array is written
+            // straight into config.json — a file a human also edits by hand, so
+            // it must not accumulate "500" where every other value is 500.
+            // Cleared, negative and unparseable all mean no pad. Written back to
+            // state as well as sent: leaving the string in the draft would leave
+            // the card permanently dirty against the numbers it just saved.
+            const Devices_ = audioDevices.map(d => ({
+                ...d,
+                start_silence_ms: Math.max(0, Math.round(Number(d.start_silence_ms)) || 0),
+            }));
             await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: {
-                audio_devices:        audioDevices,
+                audio_devices:        Devices_,
                 default_audio_device: defaultDeviceId,
                 default_volume:       volume,
             }});
+            setAudioDevices(Devices_);
             setConfigRef(prev => ({
                 ...prev,
-                audio_devices:        JSON.parse(JSON.stringify(audioDevices)),
+                audio_devices:        JSON.parse(JSON.stringify(Devices_)),
                 default_audio_device: defaultDeviceId,
                 default_volume:       volume,
             }));
@@ -951,10 +963,13 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         const found = scanResults.find(d => d.alsa_device === alsa_device);
         if (!found) return;
         setAudioDevices(prev => [...prev, {
-            id:          alsa_device,
-            name:        found.name,
-            user_name:   found.name,
-            alsa_device: found.alsa_device,
+            id:               alsa_device,
+            name:             found.name,
+            user_name:        found.name,
+            alsa_device:      found.alsa_device,
+            // Padded from the start rather than at 0 — see DEFAULT_START_SILENCE_MS.
+            // The row below it is where the admin tunes it by ear.
+            start_silence_ms: DEFAULT_START_SILENCE_MS,
         }]);
         setScanSheetOpen(false);
     }
@@ -1505,6 +1520,33 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                     ) : (
                                         <span className="font-sm dim">{device.alsa_device}</span>
                                     )}
+                                    {/* ★ TUNED PER SPEAKER BECAUSE IT IS A FACT ABOUT THE
+                                        SPEAKER. How long a sink takes to wake — an HDMI
+                                        display negotiating its signal path, a USB amp
+                                        coming out of idle — differs per device and can
+                                        only be found by ear, which is why it sits beside
+                                        that device's Test button rather than under one
+                                        global figure. Left bare it reads 0 and the
+                                        opening of every sound is clipped. */}
+                                    {/* wrap: the label carries a unit and an ⓘ, and this
+                                        column is already narrowed by the radio, Test and
+                                        Remove beside it — on a phone the field drops to
+                                        its own line rather than off the right edge. */}
+                                    <span className="row wrap">
+                                        <FieldInfo labelKey="serverconfig.start_silence"
+                                            descKey="serverconfig.help_start_silence" />
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            max={3000}
+                                            step={50}
+                                            value={device.start_silence_ms ?? 0}
+                                            onChange={e => setAudioDevices(prev => prev.map((d, i) =>
+                                                i === idx ? { ...d, start_silence_ms: e.target.value } : d
+                                            ))}
+                                            style={{ width: '5rem', textAlign: 'right' }}
+                                        />
+                                    </span>
                                 </span>
                                 {/* ⚠ THIS ROW CANNOT BE SWIPED, so Remove is a BUTTON.
                                     A swipe only arms on a press that does NOT land on a

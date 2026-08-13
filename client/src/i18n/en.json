@@ -1042,6 +1042,8 @@
   "serverconfig.set_default": "Set as default",
   "serverconfig.test": "Test",
   "serverconfig.remove_device": "Remove this speaker",
+  "serverconfig.start_silence": "Warm-up silence (ms)",
+  "serverconfig.help_start_silence": "Speakers are not ready the instant they are handed audio — an HDMI display negotiates its signal path, and a USB speaker's amplifier has to come out of idle. Anything sent during that moment is simply lost, so the first sound after a quiet spell starts part-way in. This plays that much silence first, spending the delay on nothing. If the beginning of a sound is still clipped, raise it; if sounds feel sluggish to start, lower it. Use the Test button beside each speaker to judge it by ear.",
   "serverconfig.scanning": "Scanning…",
   "serverconfig.scan": "Scan for Devices",
   "serverconfig.default_volume": "Default Volume",

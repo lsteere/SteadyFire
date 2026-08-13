@@ -340,6 +340,21 @@ export function parseAplayOutputs(stdout) {
  * @returns {{bytes: number, fill: number}} whole frames of silence, and the byte
  *          value that means silence in this format
  */
+/**
+ * The pad a newly added output starts with, in ms.
+ *
+ * ★ A NEW SPEAKER STARTS PADDED, NOT BARE. Zero is what every scanned device
+ * used to get, and zero is silently wrong on real hardware — the failure is a
+ * clipped opening that a person has to notice, diagnose and then find a setting
+ * for. The failure in the other direction is a sound that starts a beat late,
+ * which is visible, harmless, and one field away from being tuned down. Both
+ * outputs on the machine this was measured on wanted about this much.
+ *
+ * It is only a STARTING point: the Audio Devices card edits it per device, and
+ * an entry that already carries a value is never overwritten by it.
+ */
+export const DEFAULT_START_SILENCE_MS = 500;
+
 export function silenceSpec({ sample_rate, channels = 1, bit_depth = 16, ms } = {}) {
     const fill = Number(bit_depth) === 8 ? 0x80 : 0x00;
     const rate = Number(sample_rate);
