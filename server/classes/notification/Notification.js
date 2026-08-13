@@ -537,8 +537,14 @@ export class Notification {
         }
 
         if (channel_type === 'audio') {
-            const { sound_type = 'file', text, sound_id, alsa_device = null, piper_model = null, volume: vol = null, start_silence_ms = 0 } = options;
+            const { sound_type = 'file', text, sound_id, alsa_device = null, piper_model = null, volume: vol = null } = options;
             const volume = vol ?? this.App.config?.default_volume ?? 80;
+            // ⚠ RESOLVED HERE, NOT SENT BY THE CLIENT. A test names a DEVICE; how
+            // long that device takes to wake is a fact about it that config.json
+            // already holds. Taking it from the caller meant the speaker-test
+            // button — the one place a person listens for exactly this — was the
+            // only play in the system with no lead-in pad at all.
+            const start_silence_ms = this._outputSilenceMs(alsa_device);
 
             if (sound_type === 'tts') {
                 const message = (text || '').trim() || 'Rapidfyer test notification';
@@ -555,7 +561,7 @@ export class Notification {
             const Sound_    = this._lookupSound(sound_id);
             const file_path = this._soundPath(Sound_);
             log(this.App, 'INFO', 'Notification', `Audio test: playing "${Sound_.name}" (${file_path})`);
-            await this.Audio.playFile(file_path, volume, alsa_device);
+            await this.Audio.playFile(file_path, volume, alsa_device, start_silence_ms);
             return {};
         }
 
@@ -912,7 +918,7 @@ export class Notification {
                 device_type:      'local',
                 alsa_device:      action.alsa_override,
                 piper_model:      null,
-                start_silence_ms: 0,
+                start_silence_ms: this._outputSilenceMs(action.alsa_override),
             }];
         } else if (action.audio_device_id) {
             const device = config_devices.find(d => d.audio_device_id === action.audio_device_id);
@@ -1153,6 +1159,21 @@ export class Notification {
     }
 
     /**
+     * How long an output needs to wake, looked up by its ALSA name.
+     *
+     * The pad is a property of the speaker (see silenceSpec), so it is answered
+     * from config.audio_devices wherever a caller has only a device string —
+     * a raw override, a test button. An unconfigured name legitimately gets 0:
+     * we know nothing about a device the user has not described.
+     */
+    _outputSilenceMs(alsa_device) {
+        if (!alsa_device) return 0;
+        const Device_ = (this.App.config?.audio_devices ?? [])
+            .find(d => d.alsa_device === alsa_device);
+        return Device_?.start_silence_ms ?? 0;
+    }
+
+    /**
      * Route audio to the correct device based on device_type.
      * Merges the device's ALSA/piper settings into the payload before dispatching.
      */
@@ -1190,7 +1211,8 @@ export class Notification {
         }
 
         const Sound_ = this._lookupSound(sound_id);
-        await this.Audio.playFile(this._soundPath(Sound_), volume, alsa_device ?? null);
+        await this.Audio.playFile(this._soundPath(Sound_), volume, alsa_device ?? null,
+            start_silence_ms ?? 0);
     }
 
     /**

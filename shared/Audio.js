@@ -314,6 +314,50 @@ export function parseAplayOutputs(stdout) {
 }
 
 /**
+ * The lead-in pad an output needs before its first real sample, as raw PCM.
+ *
+ * ★ SOUND HARDWARE IS NOT READY WHEN ALSA ACCEPTS THE FIRST BYTE. An HDMI sink
+ * negotiates its signal path and a USB speaker's amplifier un-mutes itself out
+ * of idle; both take a fraction of a second, during which the samples handed to
+ * them are simply lost. So the opening of the first sound after a device has
+ * been quiet gets eaten — a chime that starts mid-tone, a sentence missing its
+ * first syllable. Writing silence first spends that latency on nothing.
+ *
+ * ⚠ IT IS A PROPERTY OF THE OUTPUT, NOT OF THE SOUND — hence `start_silence_ms`
+ * on the config's audio_devices entry, and hence this being asked at the moment
+ * the device is opened rather than by whoever chose the file. Every path that
+ * opens an output must ask, or the pad protects speech and not chimes, which is
+ * exactly the state this function was extracted to end.
+ *
+ * ⚠ SILENCE IS NOT ALWAYS ZERO. WAV 8-bit PCM is UNSIGNED, so its silence is the
+ * midpoint 0x80; a zero fill there is full-scale negative and the pad meant to
+ * protect the sound becomes a click in front of it. Everything wider is signed
+ * and silent at 0.
+ *
+ * Returns a spec rather than a buffer because this file is loaded by the client
+ * too, where there is no Buffer. The caller allocates.
+ *
+ * @returns {{bytes: number, fill: number}} whole frames of silence, and the byte
+ *          value that means silence in this format
+ */
+export function silenceSpec({ sample_rate, channels = 1, bit_depth = 16, ms } = {}) {
+    const fill = Number(bit_depth) === 8 ? 0x80 : 0x00;
+    const rate = Number(sample_rate);
+    const chan = Number(channels);
+    const bits = Number(bit_depth);
+    const pad  = Number(ms);
+    if (![rate, chan, bits, pad].every(Number.isFinite)
+        || pad <= 0 || rate <= 0 || chan <= 0 || bits <= 0) {
+        return { bytes: 0, fill };
+    }
+    // Rounded up to a whole FRAME: a partial frame would shift every sample that
+    // follows it across the channels, which is the same one-byte skew that makes
+    // gained speech come out as static.
+    const frames = Math.ceil(rate * pad / 1000);
+    return { bytes: frames * chan * Math.ceil(bits / 8), fill };
+}
+
+/**
  * May an arriving sound cut off the one already playing on this output?
  *
  * ⚠ ONLY AN EMERGENCY PREEMPTS, AND NEVER ANOTHER EMERGENCY. Two emergencies

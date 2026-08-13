@@ -37,7 +37,7 @@ import { Transform }   from 'stream';
 import fs              from 'fs';
 import { log }         from '../../../shared/Utils.js';
 import { LEVEL }       from '../../../shared/Severity.js';
-import { playPlan, loopCount, preempts, parseAplayOutputs } from '../../../shared/Audio.js';
+import { playPlan, loopCount, preempts, parseAplayOutputs, silenceSpec } from '../../../shared/Audio.js';
 
 const execAsync = promisify(exec);
 
@@ -256,7 +256,7 @@ export class AudioPlayer {
             : Plan_.count;
         const deadline = Plan_.mode === 'until' ? Date.now() + Plan_.duration_ms : null;
         const pcm      = Wav_.bitDepth === 16 ? this._applyGain(Wav_.pcm, Job_.volume) : Wav_.pcm;
-        const Stream_  = this._spawnAplay(Wav_, Job_.alsa_device);
+        const Stream_  = this._spawnAplay(Wav_, Job_.alsa_device, Job_.start_silence_ms);
         Queued_.Proc_  = Stream_.Proc_;
 
         try {
@@ -287,7 +287,7 @@ export class AudioPlayer {
      * is what makes "play until a deadline" cost one clip of memory rather than
      * the whole duration.
      */
-    _spawnAplay(Wav_, alsa_device) {
+    _spawnAplay(Wav_, alsa_device, start_silence_ms = 0) {
         // Gain is the CALLER's job — it applies it once to the clip and then
         // writes that clip as many times as the plan says. Doing it here would
         // re-gain the same PCM on every loop of a siren, so a ten-minute alarm
@@ -303,6 +303,12 @@ export class AudioPlayer {
         let stderr = '';
         Proc_.stderr.on('data', chunk => { stderr += chunk.toString(); });
         Proc_.stdin.on('error', () => {});   // suppress EPIPE
+
+        this._padSilence(Proc_, {
+            sample_rate: Wav_.sampleRate,
+            channels:    Wav_.channels,
+            bit_depth:   Wav_.bitDepth,
+        }, start_silence_ms);
 
         let closed = false;
         const done = new Promise((resolve, reject) => {
@@ -338,6 +344,25 @@ export class AudioPlayer {
                 });
             },
         };
+    }
+
+    /**
+     * Write an output's lead-in silence into a freshly spawned aplay.
+     *
+     * ★ EVERY PATH THAT OPENS A SOUND DEVICE COMES THROUGH HERE. The pad used to
+     * live inside playTts alone, so speech was protected and a chime was not:
+     * the first half-second of the first WAV after an idle output was clipped on
+     * HDMI *and* on USB, while the identical `start_silence_ms` the config had
+     * already been carrying all the way down onto every Job_ was dropped on the
+     * floor by the file path. One rule, one place, both spawn sites.
+     *
+     * Unbuffered on purpose — this is a few tens of KB going into a device that
+     * has not started consuming yet, and it must be in the pipe BEFORE the first
+     * real sample, which is what the backpressure-aware writer cannot promise.
+     */
+    _padSilence(Proc_, Fmt_, start_silence_ms) {
+        const { bytes, fill } = silenceSpec({ ...Fmt_, ms: start_silence_ms });
+        if (bytes > 0) Proc_.stdin.write(Buffer.alloc(bytes, fill));
     }
 
     /** How long a parsed clip runs, in ms — bytes over the byte rate. */
@@ -384,9 +409,9 @@ export class AudioPlayer {
      * Play a WAV file via aplay, reading format from the header and applying JS gain.
      * Unqueued single shot — the behaviour Notification has always had.
      */
-    async playFile(file_path, volume, alsa_device = null, Queued_ = null) {
+    async playFile(file_path, volume, alsa_device = null, start_silence_ms = 0, Queued_ = null) {
         const Wav_    = await this._readWav(file_path);
-        const Stream_ = this._spawnAplay(Wav_, alsa_device);
+        const Stream_ = this._spawnAplay(Wav_, alsa_device, start_silence_ms);
         if (Queued_) Queued_.Proc_ = Stream_.Proc_;
         await Stream_.write(Wav_.bitDepth === 16 ? this._applyGain(Wav_.pcm, volume) : Wav_.pcm);
         Stream_.end();
@@ -456,16 +481,11 @@ export class AudioPlayer {
             ]);
             if (Queued_) Queued_.Proc_ = aplay;
 
-            // Some audio hardware (notably HDMI) needs a moment to initialize
-            // its signal path before it can play audio. Without this pad the
-            // first syllable of TTS gets clipped. Write silent PCM frames first
-            // so the hardware is ready by the time speech arrives.
-            // Configure per-device via start_silence_ms in config.json.
-            if (start_silence_ms > 0) {
-                const silence_samples = Math.ceil(sample_rate * start_silence_ms / 1000);
-                const silence = Buffer.alloc(silence_samples * 2, 0); // S16_LE = 2 bytes/sample
-                aplay.stdin.write(silence);
-            }
+            // The pad goes in before piper is piped through, so the device has
+            // spent its wake-up latency on silence by the time the first
+            // syllable arrives. Piper's output is always S16_LE mono.
+            this._padSilence(aplay, { sample_rate, channels: 1, bit_depth: 16 },
+                start_silence_ms);
 
             piper.stdout.pipe(gainTransform).pipe(aplay.stdin);
 
