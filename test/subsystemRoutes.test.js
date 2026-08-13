@@ -76,6 +76,44 @@ test('a route into Server Config names the section to scroll to', () => {
     }
 });
 
+// ★ Same shape as the route assertion above, for the same reason. `group` is
+// which of the Monitor's two icon cards a subsystem draws on, and the Monitor
+// renders what arrives — so a subsystem added without one silently lands on the
+// host card, which is the "looked fine and was wrong" failure this file exists
+// for. The client's fallback keeps an OLDER SERVER working; it is not a licence
+// for this server to omit it.
+test('every subsystem declares which Monitor card it belongs on', () => {
+    for (const { key, group } of HealthMonitor.SUBSYSTEMS) {
+        assert.ok(HealthMonitor.GROUPS.includes(group),
+            `subsystem "${key}" has group ${JSON.stringify(group)}, not one of ${HealthMonitor.GROUPS.join('/')}`);
+    }
+    // Both cards must actually have something on them — a heading over nothing
+    // is the state the Protocol card is conditionally rendered to avoid, and if
+    // a group empties out the split itself has stopped being worth drawing.
+    for (const group of HealthMonitor.GROUPS) {
+        assert.ok(HealthMonitor.SUBSYSTEMS.some(S_ => S_.group === group),
+            `no subsystem is in group "${group}"`);
+    }
+});
+
+// The group has to survive the trip to the client, or the Monitor falls back to
+// drawing every icon as a host resource and the split silently disappears.
+test('getStatus ships the group with each row', () => {
+    const Rows_ = HealthMonitor.prototype.getStatus.call({
+        _status: Object.fromEntries(HealthMonitor.SUBSYSTEMS.map(S_ =>
+            [S_.key, { configured: true, down: false, failures: 0 }])),
+        _Gaps: {},
+        _Network_Link: null,
+    });
+    assert.equal(Rows_.length, HealthMonitor.SUBSYSTEMS.length);
+    for (const Row_ of Rows_) {
+        assert.ok(HealthMonitor.GROUPS.includes(Row_.group),
+            `row "${Row_.key}" reached the client with group ${JSON.stringify(Row_.group)}`);
+    }
+    assert.equal(Rows_.find(R_ => R_.key === 'matter').group, 'protocol');
+    assert.equal(Rows_.find(R_ => R_.key === 'network').group, 'host');
+});
+
 test('an unroutable subsystem is inert, and an unknown key does not throw', () => {
     for (const key of _NO_ROUTE) {
         assert.equal(hasSubsystemRoute(key), false);

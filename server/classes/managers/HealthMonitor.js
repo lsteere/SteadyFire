@@ -92,17 +92,29 @@ export class HealthMonitor {
     // behind them raised an alert per failed attempt through the logger — the
     // debounced path muted and the raw one loud. One confirmed transition
     // replaces both.
+    // ★ `group` IS WHICH CARD THE ICON DRAWS ON, and it is declared here for the
+    // same reason the order is: the Monitor renders what arrives. The split it
+    // makes — this box's own resources, then the protocols it speaks — is the
+    // one the comment above has always described in prose, now said in data.
+    // A client-side list of "the protocol ones" would be a second copy of it,
+    // free to put a newly added protocol on the wrong card with nothing to
+    // notice; that is precisely the shape subsystemRoutes.js exists to prevent.
+    static GROUPS = ['host', 'protocol'];
+
     static SUBSYSTEMS = [
         // ⚠ THIS ORDER IS THE ORDER ON SCREEN — the Monitor renders what arrives,
         // unsorted, so moving a row here moves an icon. The two radios lead.
-        { key: 'network',       alerting: true  },
-        { key: 'bluetooth',     alerting: false },
-        { key: 'database',      alerting: false },
-        { key: 'matter',        alerting: true  },
-        { key: 'border_router', alerting: true  },
-        { key: 'yolink',        alerting: true  },
-        { key: 'local_audio',   alerting: true  },
-        { key: 'email',         alerting: false },
+        { key: 'network',       alerting: true,  group: 'host'     },
+        { key: 'bluetooth',     alerting: false, group: 'host'     },
+        { key: 'database',      alerting: false, group: 'host'     },
+        { key: 'matter',        alerting: true,  group: 'protocol' },
+        // Thread is a protocol, and this is the border router that carries it.
+        // It sits with Matter because that is what it serves, and because the
+        // detail behind it is delegated to Matter.js.
+        { key: 'border_router', alerting: true,  group: 'protocol' },
+        { key: 'yolink',        alerting: true,  group: 'protocol' },
+        { key: 'local_audio',   alerting: true,  group: 'host'     },
+        { key: 'email',         alerting: false, group: 'host'     },
     ];
 
 
@@ -304,7 +316,7 @@ export class HealthMonitor {
     // `detail` is optional per-subsystem identity the UI needs to draw the
     // subsystem honestly — today only network carries it.
     getStatus() {
-        return HealthMonitor.SUBSYSTEMS.map(({ key }) => {
+        return HealthMonitor.SUBSYSTEMS.map(({ key, group }) => {
             const s = this._status[key];
             let state;
             let situation = null;
@@ -325,7 +337,7 @@ export class HealthMonitor {
                 situation = SITUATIONS.SUBSYSTEM_DEGRADED;
             }
 
-            const Row = { key, state, situations: situation ? [situation] : [] };
+            const Row = { key, group, state, situations: situation ? [situation] : [] };
             if (key === 'network' && this._Network_Link) Row.detail = this._Network_Link;
             // Reasons ride on `detail` alongside network's medium/RSSI — the
             // same channel, meaning "what this subsystem needs the UI to know".

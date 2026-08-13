@@ -406,7 +406,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
     // TTS test
     const [ttsTestText,   setTtsTestText]   = useState(() =>
-        localStorage.getItem('tts_test_phrase') ?? 'Rapidfyer notification system is working.'
+        localStorage.getItem('tts_test_phrase') ?? 'RapidFyer notification system is working.'
     );
     const [ttsTestStatus, setTtsTestStatus] = useState(null); // null | 'sending' | 'ok' | 'error'
     const [ttsTestError,  setTtsTestError]  = useState(null);
@@ -1397,6 +1397,184 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     </div>
                 </CollapseCard>
 
+                {/* ── Audio Devices ────────────────────────────────────────── */}
+                <CollapseCard
+                    title={t('serverconfig.audio_devices')}
+                    persistKey="serverconfig.audio"
+                    focus={focusTokenFor('audio')}
+                >
+
+                    {audioDevices.length === 0 && (
+                        <div className="drawer-item font-md dim">
+                            {t('serverconfig.no_devices')}
+                        </div>
+                    )}
+
+                    {audioDevices.map((device, idx) => {
+                        const is_default = defaultDeviceId === device.id;
+                        return (
+                            /* ★ THE FOUR CONTROLS SHARE ONE LINE; the detail sits
+                               under it. Radio, name, Test and Remove are the things
+                               a person DOES to a speaker, and they read as a set
+                               only if they sit on one baseline — with the name in a
+                               column of its own the buttons centred against the
+                               whole stack instead, drifting further off the name
+                               with every line added below it. stretch (not the
+                               --stack default of flex-start) is what lets that
+                               inner row span the card so Test and Remove stay at
+                               the right edge. */
+                            <SwipeRow key={device.id ?? idx} className="drawer-item drawer-item--stack"
+                                style={{ gap: 'var(--space-xs)', alignItems: 'stretch' }}
+                                onDelete={() => removeAudioDevice(idx)}>
+
+                                {/* .row centres its children on each other — the one
+                                    rule this line needs, and it already exists. */}
+                                <span className="row">
+                                    {/* Default radio */}
+                                    <button
+                                        title={is_default ? t('serverconfig.default_device') : t('serverconfig.set_default')}
+                                        onClick={() => setDefaultDeviceId(prev => prev === device.id ? null : device.id)}
+                                        style={{
+                                            width: 18, height: 18, borderRadius: 'var(--radius-round)', flexShrink: 0,
+                                            border: `2px solid ${is_default ? 'var(--primary-value)' : 'var(--border)'}`,
+                                            background: is_default ? 'var(--primary-value)' : 'transparent',
+                                            cursor: 'pointer', padding: 0,
+                                        }}
+                                    />
+                                    <input
+                                        type="text"
+                                        value={device.user_name ?? device.name ?? ''}
+                                        onChange={e => setAudioDevices(prev => prev.map((d, i) =>
+                                            i === idx ? { ...d, user_name: e.target.value } : d
+                                        ))}
+                                        className="grow"
+                                    />
+                                    {/* ⚠ THIS ROW CANNOT BE SWIPED, so Remove is a BUTTON.
+                                        A swipe only arms on a press that does NOT land on a
+                                        control (isControlTarget), and this row is a radio, a
+                                        text input spanning the width, and a Test button —
+                                        every pixel of it is a control, so the gesture had
+                                        nowhere to start and the only way to delete a speaker
+                                        was unreachable. The name here has to stay a real
+                                        <input> (it is edited in place), so the usual fix of
+                                        keeping the wide element plain content is not open to
+                                        this row. Same resolution the location rows reached
+                                        from the other direction: when a row cannot carry the
+                                        gesture, the action becomes a button.
+                                        onDelete stays on the SwipeRow — it costs nothing and
+                                        still works from the thin strip below the input. */}
+                                    <button
+                                        className="btn font-md py-xs px-md shrink-0"
+                                        onClick={() => handleAudioDeviceTest(device.alsa_device)}
+                                        disabled={!!audioTestingId}
+                                    >
+                                        {audioTestingId === device.alsa_device ? '…' : t('serverconfig.test')}
+                                    </button>
+                                    <button
+                                        className="btn btn-icon shrink-0"
+                                        title={t('serverconfig.remove_device')}
+                                        aria-label={t('serverconfig.remove_device')}
+                                        onClick={() => removeAudioDevice(idx)}
+                                    >
+                                        <DeleteIcon />
+                                    </button>
+                                </span>
+
+                                {/* ★ The device id, or — when the speaker has
+                                    gone — what happened to it. One line, not
+                                    two: the alsa id is diagnostic detail and
+                                    "this is not plugged in" outranks it.
+                                    Stated in WORDS with the ⚠ mark, never by
+                                    colour alone. */}
+                                {outputPresent[device.id] === false ? (
+                                    <span className="font-sm text-amber">
+                                        ⚠ {t('serverconfig.output_missing')} · {device.alsa_device}
+                                    </span>
+                                ) : (
+                                    <span className="font-sm dim">{device.alsa_device}</span>
+                                )}
+
+                                {/* ★ TUNED PER SPEAKER BECAUSE IT IS A FACT ABOUT THE
+                                    SPEAKER. How long a sink takes to wake — an HDMI
+                                    display negotiating its signal path, a USB amp
+                                    coming out of idle — differs per device and can
+                                    only be found by ear, which is why it sits under
+                                    that device's own Test button rather than being
+                                    one global figure. Left bare it reads 0 and the
+                                    opening of every sound is clipped.
+
+                                    wrap: the label carries a unit and an ⓘ, so on a
+                                    narrow phone the field drops to its own line
+                                    rather than off the right edge. */}
+                                <span className="row wrap">
+                                    <FieldInfo labelKey="serverconfig.start_silence"
+                                        descKey="serverconfig.help_start_silence" />
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={3000}
+                                        step={50}
+                                        value={device.start_silence_ms ?? 0}
+                                        onChange={e => setAudioDevices(prev => prev.map((d, i) =>
+                                            i === idx ? { ...d, start_silence_ms: e.target.value } : d
+                                        ))}
+                                        style={{ width: '5rem', textAlign: 'right' }}
+                                    />
+                                </span>
+                            </SwipeRow>
+                        );
+                    })}
+
+                    {audioTestError && (
+                        <div className="font-md text-danger pt-0 px-lg pb-sm">
+                            {audioTestError}
+                        </div>
+                    )}
+
+                    <div className="drawer-item">
+                        <button
+                            className="btn btn-secondary"
+                            onClick={handleScan}
+                            disabled={scanning}
+                        >
+                            {scanning ? t('serverconfig.scanning') : t('serverconfig.scan')}
+                        </button>
+                    </div>
+
+                    <div className="drawer-divider" />
+
+                    <div className="drawer-item drawer-item--stack">
+                        <span className="dim font-sm">{t('serverconfig.default_volume')}</span>
+                        <span className="row gap-md w-full">
+                            <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                step={1}
+                                value={volume}
+                                onChange={e => setVolume(Number(e.target.value))}
+                                className="flex-1"
+                            />
+                            <span style={{ minWidth: 28, textAlign: 'right', fontSize: 'var(--font-size-md)' }}>{volume}</span>
+                        </span>
+                        <button
+                            className="btn btn-secondary font-md py-xs px-md"
+                            disabled={!!audioTestingId}
+                            onClick={() => {
+                                const defaultDevice = audioDevices.find(d => d.id === defaultDeviceId);
+                                handleAudioDeviceTest(defaultDevice?.alsa_device ?? null);
+                            }}
+                        >
+                            {audioTestingId ? '…' : t('serverconfig.test')}
+                        </button>
+                    </div>
+
+                    <div className="pt-0 px-lg pb-md">
+                        <SectionError msg={audioError} />
+                        <SaveRow dirty={audioDirty} saving={audioSaving} onSave={saveAudio} />
+                    </div>
+                </CollapseCard>
+
                 {/* ── Voice / TTS ──────────────────────────────────────────── */}
                 <CollapseCard title={t('serverconfig.voice_tts')} persistKey="serverconfig.tts">
 
@@ -1465,171 +1643,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                             )}
                             {ttsTestStatus === 'error' && <InlineTestError msg={ttsTestError} />}
                         </div>
-                    </div>
-                </CollapseCard>
-
-                {/* ── Audio Devices ────────────────────────────────────────── */}
-                <CollapseCard
-                    title={t('serverconfig.audio_devices')}
-                    persistKey="serverconfig.audio"
-                    focus={focusTokenFor('audio')}
-                >
-
-                    {audioDevices.length === 0 && (
-                        <div className="drawer-item font-md dim">
-                            {t('serverconfig.no_devices')}
-                        </div>
-                    )}
-
-                    {audioDevices.map((device, idx) => {
-                        const is_default = defaultDeviceId === device.id;
-                        return (
-                            <SwipeRow key={device.id ?? idx} className="drawer-item" style={{ gap: 'var(--space-sm)', alignItems: 'center' }}
-                                onDelete={() => removeAudioDevice(idx)}>
-                                {/* Default radio */}
-                                <button
-                                    title={is_default ? t('serverconfig.default_device') : t('serverconfig.set_default')}
-                                    onClick={() => setDefaultDeviceId(prev => prev === device.id ? null : device.id)}
-                                    style={{
-                                        width: 18, height: 18, borderRadius: 'var(--radius-round)', flexShrink: 0,
-                                        border: `2px solid ${is_default ? 'var(--primary-value)' : 'var(--border)'}`,
-                                        background: is_default ? 'var(--primary-value)' : 'transparent',
-                                        cursor: 'pointer', padding: 0,
-                                    }}
-                                />
-                                {/* Name input + alsa id */}
-                                <span className="col gap-xs grow">
-                                    <input
-                                        type="text"
-                                        value={device.user_name ?? device.name ?? ''}
-                                        onChange={e => setAudioDevices(prev => prev.map((d, i) =>
-                                            i === idx ? { ...d, user_name: e.target.value } : d
-                                        ))}
-                                        className="w-full"
-                                    />
-                                    {/* ★ The device id, or — when the speaker has
-                                        gone — what happened to it. One line, not
-                                        two: the alsa id is diagnostic detail and
-                                        "this is not plugged in" outranks it.
-                                        Stated in WORDS with the ⚠ mark, never by
-                                        colour alone. */}
-                                    {outputPresent[device.id] === false ? (
-                                        <span className="font-sm text-amber">
-                                            ⚠ {t('serverconfig.output_missing')} · {device.alsa_device}
-                                        </span>
-                                    ) : (
-                                        <span className="font-sm dim">{device.alsa_device}</span>
-                                    )}
-                                    {/* ★ TUNED PER SPEAKER BECAUSE IT IS A FACT ABOUT THE
-                                        SPEAKER. How long a sink takes to wake — an HDMI
-                                        display negotiating its signal path, a USB amp
-                                        coming out of idle — differs per device and can
-                                        only be found by ear, which is why it sits beside
-                                        that device's Test button rather than under one
-                                        global figure. Left bare it reads 0 and the
-                                        opening of every sound is clipped. */}
-                                    {/* wrap: the label carries a unit and an ⓘ, and this
-                                        column is already narrowed by the radio, Test and
-                                        Remove beside it — on a phone the field drops to
-                                        its own line rather than off the right edge. */}
-                                    <span className="row wrap">
-                                        <FieldInfo labelKey="serverconfig.start_silence"
-                                            descKey="serverconfig.help_start_silence" />
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            max={3000}
-                                            step={50}
-                                            value={device.start_silence_ms ?? 0}
-                                            onChange={e => setAudioDevices(prev => prev.map((d, i) =>
-                                                i === idx ? { ...d, start_silence_ms: e.target.value } : d
-                                            ))}
-                                            style={{ width: '5rem', textAlign: 'right' }}
-                                        />
-                                    </span>
-                                </span>
-                                {/* ⚠ THIS ROW CANNOT BE SWIPED, so Remove is a BUTTON.
-                                    A swipe only arms on a press that does NOT land on a
-                                    control (isControlTarget), and this row is a radio, a
-                                    text input spanning the width, and a Test button —
-                                    every pixel of it is a control, so the gesture had
-                                    nowhere to start and the only way to delete a speaker
-                                    was unreachable. The name here has to stay a real
-                                    <input> (it is edited in place), so the usual fix of
-                                    keeping the wide element plain content is not open to
-                                    this row. Same resolution the location rows reached
-                                    from the other direction: when a row cannot carry the
-                                    gesture, the action becomes a button.
-                                    onDelete stays on the SwipeRow — it costs nothing and
-                                    still works from the thin strip below the input. */}
-                                <span style={{ display: 'flex', gap: 'var(--space-sm)', flexShrink: 0 }}>
-                                    <button
-                                        className="btn font-md py-xs px-md"
-                                        onClick={() => handleAudioDeviceTest(device.alsa_device)}
-                                        disabled={!!audioTestingId}
-                                    >
-                                        {audioTestingId === device.alsa_device ? '…' : t('serverconfig.test')}
-                                    </button>
-                                    <button
-                                        className="btn btn-icon"
-                                        title={t('serverconfig.remove_device')}
-                                        aria-label={t('serverconfig.remove_device')}
-                                        onClick={() => removeAudioDevice(idx)}
-                                    >
-                                        <DeleteIcon />
-                                    </button>
-                                </span>
-                            </SwipeRow>
-                        );
-                    })}
-
-                    {audioTestError && (
-                        <div className="font-md text-danger pt-0 px-lg pb-sm">
-                            {audioTestError}
-                        </div>
-                    )}
-
-                    <div className="drawer-item">
-                        <button
-                            className="btn btn-secondary"
-                            onClick={handleScan}
-                            disabled={scanning}
-                        >
-                            {scanning ? t('serverconfig.scanning') : t('serverconfig.scan')}
-                        </button>
-                    </div>
-
-                    <div className="drawer-divider" />
-
-                    <div className="drawer-item drawer-item--stack">
-                        <span className="dim font-sm">{t('serverconfig.default_volume')}</span>
-                        <span className="row gap-md w-full">
-                            <input
-                                type="range"
-                                min={0}
-                                max={100}
-                                step={1}
-                                value={volume}
-                                onChange={e => setVolume(Number(e.target.value))}
-                                className="flex-1"
-                            />
-                            <span style={{ minWidth: 28, textAlign: 'right', fontSize: 'var(--font-size-md)' }}>{volume}</span>
-                        </span>
-                        <button
-                            className="btn btn-secondary font-md py-xs px-md"
-                            disabled={!!audioTestingId}
-                            onClick={() => {
-                                const defaultDevice = audioDevices.find(d => d.id === defaultDeviceId);
-                                handleAudioDeviceTest(defaultDevice?.alsa_device ?? null);
-                            }}
-                        >
-                            {audioTestingId ? '…' : t('serverconfig.test')}
-                        </button>
-                    </div>
-
-                    <div className="pt-0 px-lg pb-md">
-                        <SectionError msg={audioError} />
-                        <SaveRow dirty={audioDirty} saving={audioSaving} onSave={saveAudio} />
                     </div>
                 </CollapseCard>
 

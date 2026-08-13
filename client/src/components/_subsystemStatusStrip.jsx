@@ -5,20 +5,28 @@
 // _subsystemStatusStrip.jsx
 // ============================================================================
 // The System Monitor, shown on the Server Config page and — per-user, opt-in —
-// on Home. TWO CARDS, from one response:
+// on Home. THREE CARDS, from one response:
 //
-//   • SUBSYSTEM STATUS — one icon per connectivity subsystem (Network, Database,
-//     Bluetooth, Matter, Thread border router, YoLink), each with a corner
-//     status pip, plus a line of words under any pip that is not green. Display
-//     order is the server's: HealthMonitor.SUBSYSTEMS is the ordered registry
-//     and we render what arrives, unsorted.
+//   • SUBSYSTEM STATUS — one icon per HOST resource (Network, Bluetooth,
+//     Database, Speakers, Email), each with a corner status pip, plus a line of
+//     words under any pip that is not green.
+//   • PROTOCOL STATUS — the same rendering for the protocols (Matter, Thread
+//     border router, YoLink).
 //   • SERVICE STATUS — an expandable card summarised by three readings
 //     ("Offline 3  Broken 2  Disabled 7") over three sections, each row linking
 //     to the record's page.
 //
+// ⚠ WHICH ICON GOES ON WHICH OF THE FIRST TWO IS THE SERVER'S CALL, not a list
+// kept here: `group` on HealthMonitor.SUBSYSTEMS, the same registry whose ORDER
+// is already the display order. We render what arrives, unsorted and ungrouped.
+// A subsystem arriving without a group is drawn as host, which is what keeps an
+// older server rendering as it always did instead of dropping icons.
+//
 // They ship together because they arrive in one poll, and they are read apart:
-// one answers "is the plumbing up", the other "is anything wrong with what I
-// own". A single card made the second look like a footnote to the first.
+// the first two answer "is the plumbing up" and "can we still reach the
+// devices" — a distinction that was carried by nothing but the reader knowing
+// which logos were brand marks — and the third "is anything wrong with what I
+// own". One card made the later ones look like footnotes to the first.
 //
 // The three sections are the three standing conditions nobody is being alarmed
 // about: what is dark, what cannot do what it says, and what was deliberately
@@ -258,9 +266,76 @@ export default function SubsystemStatusStrip({
     // The reasons behind any non-green pip, one per subsystem. The server sends
     // gaps in fix order, so [0] is the thing to do first — and the only one worth
     // putting on a strip whose job is to be read at a glance.
-    const gapRows = (subsystems ?? [])
+    const gapRowsFor = Rows_ => Rows_
         .filter(Row => Row.detail?.gaps?.length)
         .map(Row => ({ key: Row.key, gap: Row.detail.gaps[0], name: nameOf(Row.key, Row.detail) }));
+
+    // ⚠ `group` COMES FROM THE SERVER, and an absent one means host. The
+    // registry that orders these icons is the same one that says which card
+    // each belongs on (HealthMonitor.SUBSYSTEMS), so a protocol added there
+    // lands on the right card with no client edit. The fallback is what keeps
+    // an older server rendering exactly as it did — everything on one card —
+    // rather than dropping subsystems it never labelled.
+    const inGroup = g => (subsystems ?? []).filter(Row => (Row.group ?? 'host') === g);
+    const Host_     = inGroup('host');
+    const Protocol_ = inGroup('protocol');
+
+    // One card of icons, rendered once per group. Everything a group needs to
+    // draw itself is here, so the two cards cannot drift into two different
+    // renderings of the same pip.
+    const iconCard = (title, Rows_, { loading = false } = {}) => (
+        <div className="card">
+            <SectionHeader title={title} />
+
+            <div className="subsystem-icons" aria-label={title}>
+                {loading && <span className="dim font-sm">{t('common.loading')}</span>}
+                {Rows_.map(Row => <SubsystemPip
+                    key={Row.key}
+                    Row_={Row}
+                    name={nameOf(Row.key, Row.detail)}
+                    onOpenSubsystem={onOpenSubsystem}
+                    t={t}
+                />)}
+            </div>
+
+            {/* ── Why ────────────────────────────────────────────────────────
+                A pip that is not green has to say what is wrong, in words, on
+                the screen. This is the whole point of the change that added it:
+                Bluetooth and Matter both showed green ticks on a server that
+                could not commission a single device, and when they finally went
+                red a bare red dot would only have moved the mystery.
+
+                ONE line per affected subsystem — the FIRST gap, which is the
+                most fundamental one because the server sends them in fix order.
+                The rest live on the subsystem's own page, with the commands that
+                fix them. A monitor that dumps five simultaneous complaints is
+                read as one blob and actioned as none.
+
+                ★ The reasons stay with THEIR OWN card. A Matter gap explained
+                under a heading that says Subsystem Status names the wrong owner,
+                which is the same confusion the Bluetooth/Matter split was made
+                to end.
+
+                Each line is the same button the inventory rows are, so tapping
+                the reason goes to the place that fixes it. Nothing renders when
+                every subsystem is clean, so a healthy system stays silent. */}
+            {gapRowsFor(Rows_).length > 0 && (
+                <div className="col gap-xs pt-sm">
+                    {gapRowsFor(Rows_).map(({ key, gap, name }) => (
+                        <button
+                            key={`${key}-${gap}`}
+                            type="button"
+                            className="monitor-inventory-item text-warning font-sm"
+                            onClick={hasSubsystemRoute(key) && onOpenSubsystem ? () => onOpenSubsystem(key) : undefined}
+                            disabled={!hasSubsystemRoute(key) || !onOpenSubsystem}
+                        >
+                            {`⚠ ${name} — ${t(`monitor.gap_${gap}`)}`}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
 
     return (
         <>
@@ -273,119 +348,24 @@ export default function SubsystemStatusStrip({
             </div>
 
             {/* ── Subsystem Status ───────────────────────────────────────────
-                The connectivity half, on its own card. It answers a different
-                question from the card below — "is the plumbing up" rather than
-                "is anything wrong with what I own" — and the two were sharing a
-                heading only because they arrive in one response. A card each is
-                what lets either be read without the other. */}
-            <div className="card">
-                <SectionHeader title={t('monitor.subsystem_status')} />
+                This box's own resources — its radios, its disk, its speakers,
+                its mail. It answers a different question from either card below:
+                "is the plumbing up" rather than "can we still talk to the
+                devices" or "is anything wrong with what I own". */}
+            {iconCard(t('monitor.subsystem_status'), Host_, { loading: subsystems === null })}
 
-                <div className="subsystem-icons" aria-label={t('monitor.subsystem_status')}>
-                    {subsystems === null && (
-                        <span className="dim font-sm">{t('common.loading')}</span>
-                    )}
+            {/* ── Protocol Status ────────────────────────────────────────────
+                ★ The protocols on their own card, because a protocol being down
+                means something categorically different from a host resource
+                being down: the box is fine and a whole population of devices has
+                just gone unreachable. Mixed into one row of eight icons that
+                distinction was carried by nothing but the reader knowing which
+                logos were brand marks.
 
-                    {subsystems?.map(({ key, state, detail }) => {
-                        const name = nameOf(key, detail);
-                        const s    = STATES[state] ?? STATES.not_configured;
-                        const clickable = hasSubsystemRoute(key) && typeof onOpenSubsystem === 'function';
-                        const openIt = () => onOpenSubsystem(key);
-                        // Matter carries the BLE gaps now — see CommissionReadiness.
-                        const bleTrouble = key === 'matter' && (detail?.gaps ?? []).some(isBleGap);
-                        return (
-                            <span
-                                key={key}
-                                role={clickable ? 'button' : undefined}
-                                tabIndex={clickable ? 0 : undefined}
-                                onClick={clickable ? openIt : undefined}
-                                onKeyDown={clickable ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openIt(); } }) : undefined}
-                                aria-label={`${name}: ${t(`serverconfig.state_${state}`)}`}
-                                title={`${name} — ${t(`serverconfig.state_${state}`)}`}
-                                style={{
-                                    position: 'relative',
-                                    display: 'inline-flex',
-                                    width: ICON_PX + 4, height: ICON_PX + 4,
-                                    alignItems: 'center', justifyContent: 'center',
-                                    cursor: clickable ? 'pointer' : 'default',
-                                }}
-                            >
-                                <SubsystemIcon subKey={key} detail={detail} />
-
-                                {/* ★ Matter's use of Bluetooth is a DIFFERENT THING
-                                    from the Pi having a working radio, and it used
-                                    to be reported as the same thing — so a healthy
-                                    controller showed a fault under a heading that
-                                    named the wrong owner. The Bluetooth icon now
-                                    answers only for the host; this pip answers for
-                                    Matter's ability to pair over it.
-
-                                    Shown only when there is something to say: a
-                                    clean system stays silent, the same rule the gap
-                                    rows below follow. Identity is the BLUETOOTH
-                                    GLYPH and the corner it sits in, never hue —
-                                    the owner is red/green colour impaired, and this
-                                    disc would otherwise be one more amber dot. */}
-                                {bleTrouble && (
-                                    <span
-                                        className="status-pip status-pip--secondary"
-                                        title={`${name} — Bluetooth: ${t('serverconfig.state_degraded')}`}
-                                        aria-label={`${name} Bluetooth: ${t('serverconfig.state_degraded')}`}
-                                        style={{ '--pip-bg': STATES.degraded.color, '--icon-color': STATES.degraded.ink }}
-                                    >
-                                        <BluetoothIcon size={ICON_SIZE_XS} strokeWidth={2.5} />
-                                    </span>
-                                )}
-
-                                <span
-                                    aria-hidden="true"
-                                    className="status-pip"
-                                    // Geometry lives in .status-pip (shared with the
-                                    // Thread repeater badge); only the per-state
-                                    // colours are set here. The ring defaults to the
-                                    // page background, so the pip reads as a cutout
-                                    // over the icon on any theme.
-                                    style={{ '--pip-bg': s.color, color: s.ink }}
-                                >
-                                    {s.glyph}
-                                </span>
-                            </span>
-                        );
-                    })}
-                </div>
-
-                {/* ── Why ────────────────────────────────────────────────────────
-                    A pip that is not green has to say what is wrong, in words, on
-                    the screen. This is the whole point of the change that added it:
-                    Bluetooth and Matter both showed green ticks on a server that
-                    could not commission a single device, and when they finally went
-                    red a bare red dot would only have moved the mystery.
-
-                    ONE line per affected subsystem — the FIRST gap, which is the
-                    most fundamental one because the server sends them in fix order.
-                    The rest live on the subsystem's own page, with the commands that
-                    fix them. A monitor that dumps five simultaneous complaints is
-                    read as one blob and actioned as none.
-
-                    Each line is the same button the inventory rows are, so tapping
-                    the reason goes to the place that fixes it. Nothing renders when
-                    every subsystem is clean, so a healthy system stays silent. */}
-                {gapRows.length > 0 && (
-                    <div className="col gap-xs pt-sm">
-                        {gapRows.map(({ key, gap, name }) => (
-                            <button
-                                key={`${key}-${gap}`}
-                                type="button"
-                                className="monitor-inventory-item text-warning font-sm"
-                                onClick={hasSubsystemRoute(key) && onOpenSubsystem ? () => onOpenSubsystem(key) : undefined}
-                                disabled={!hasSubsystemRoute(key) || !onOpenSubsystem}
-                            >
-                                {`⚠ ${name} — ${t(`monitor.gap_${gap}`)}`}
-                            </button>
-                        ))}
-                    </div>
-                )}
-            </div>
+                Rendered only when the server labelled some — an older server
+                sends no `group` at all, and an empty card under a heading is
+                worse than no card. */}
+            {Protocol_.length > 0 && iconCard(t('monitor.protocol_status'), Protocol_)}
 
             {/* ── Service Status ─────────────────────────────────────────────
                 The three standing conditions nobody is being alarmed about, on
@@ -448,6 +428,74 @@ export default function SubsystemStatusStrip({
                 </CollapseCard>
             )}
         </>
+    );
+}
+
+// One subsystem: its identity icon, its state pip, and the tap that goes to
+// whatever configures it. Lifted out of the card so both cards draw a pip the
+// same way — two copies of this markup is two places for the accessibility
+// rules below to be half-applied.
+function SubsystemPip({ Row_, name, onOpenSubsystem, t }) {
+    const { key, state, detail } = Row_;
+    const s = STATES[state] ?? STATES.not_configured;
+    const clickable = hasSubsystemRoute(key) && typeof onOpenSubsystem === 'function';
+    const openIt = () => onOpenSubsystem(key);
+    // Matter carries the BLE gaps now — see CommissionReadiness.
+    const bleTrouble = key === 'matter' && (detail?.gaps ?? []).some(isBleGap);
+
+    return (
+        <span
+            role={clickable ? 'button' : undefined}
+            tabIndex={clickable ? 0 : undefined}
+            onClick={clickable ? openIt : undefined}
+            onKeyDown={clickable ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openIt(); } }) : undefined}
+            aria-label={`${name}: ${t(`serverconfig.state_${state}`)}`}
+            title={`${name} — ${t(`serverconfig.state_${state}`)}`}
+            style={{
+                position: 'relative',
+                display: 'inline-flex',
+                width: ICON_PX + 4, height: ICON_PX + 4,
+                alignItems: 'center', justifyContent: 'center',
+                cursor: clickable ? 'pointer' : 'default',
+            }}
+        >
+            <SubsystemIcon subKey={key} detail={detail} />
+
+            {/* ★ Matter's use of Bluetooth is a DIFFERENT THING from the Pi
+                having a working radio, and it used to be reported as the same
+                thing — so a healthy controller showed a fault under a heading
+                that named the wrong owner. The Bluetooth icon now answers only
+                for the host; this pip answers for Matter's ability to pair over
+                it. (That split is also why the two now sit on different cards.)
+
+                Shown only when there is something to say: a clean system stays
+                silent, the same rule the gap rows follow. Identity is the
+                BLUETOOTH GLYPH and the corner it sits in, never hue — the owner
+                is red/green colour impaired, and this disc would otherwise be
+                one more amber dot. */}
+            {bleTrouble && (
+                <span
+                    className="status-pip status-pip--secondary"
+                    title={`${name} — Bluetooth: ${t('serverconfig.state_degraded')}`}
+                    aria-label={`${name} Bluetooth: ${t('serverconfig.state_degraded')}`}
+                    style={{ '--pip-bg': STATES.degraded.color, '--icon-color': STATES.degraded.ink }}
+                >
+                    <BluetoothIcon size={ICON_SIZE_XS} strokeWidth={2.5} />
+                </span>
+            )}
+
+            <span
+                aria-hidden="true"
+                className="status-pip"
+                // Geometry lives in .status-pip (shared with the Thread repeater
+                // badge); only the per-state colours are set here. The ring
+                // defaults to the page background, so the pip reads as a cutout
+                // over the icon on any theme.
+                style={{ '--pip-bg': s.color, color: s.ink }}
+            >
+                {s.glyph}
+            </span>
+        </span>
     );
 }
 

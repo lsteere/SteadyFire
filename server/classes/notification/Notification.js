@@ -528,8 +528,8 @@ export class Notification {
             await this._emailTransporter.sendMail({
                 from:    cfg.from || cfg.user,
                 to:      recipient,
-                subject: 'Rapidfyer Test Notification',
-                text:    'This is a test notification from your Rapidfyer home automation system.',
+                subject: 'RapidFyer Test Notification',
+                text:    'This is a test notification from your RapidFyer home automation system.',
             });
 
             log(this.App, 'INFO', 'Notification', `Test email sent to ${recipient}`);
@@ -547,7 +547,7 @@ export class Notification {
             const start_silence_ms = this._outputSilenceMs(alsa_device);
 
             if (sound_type === 'tts') {
-                const message = (text || '').trim() || 'Rapidfyer test notification';
+                const message = (text || '').trim() || 'RapidFyer test notification';
                 log(this.App, 'INFO', 'Notification', `Audio test: TTS "${message}"`);
                 await this.Audio.playTts(message, volume, alsa_device, piper_model, start_silence_ms);
                 return {};

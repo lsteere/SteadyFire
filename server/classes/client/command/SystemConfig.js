@@ -156,7 +156,7 @@ export function systemConfigHandlers(app) {
             await app.Notification._emailTransporter.sendMail({
                 from:    cfg.from || cfg.user,
                 to:      cfg.user,
-                subject: 'Rapidfyer SMTP Test',
+                subject: 'RapidFyer SMTP Test',
                 text:    'SMTP configuration is working correctly.',
             });
             return { sent_to: cfg.user };
