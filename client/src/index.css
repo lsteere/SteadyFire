@@ -2295,6 +2295,14 @@ header h1 {
     margin-bottom: var(--space-xs);
 }
 .section-header .drawer-section-title { margin-bottom: 0; }
+/* ⚠ A CARD ALREADY SPACES ITS OWN CHILDREN. .card is a flex column with
+   gap: var(--space-sm), so a header carrying a bottom margin on top of that is
+   spaced twice — and the margin above exists only for the contexts that have no
+   gap to inherit (.separator-line sections, which is every other user). Stated
+   as a rule about cards rather than pushed onto each header, because the next
+   header dropped into a card would arrive with the same double gap and nothing
+   to say so. */
+.card > .section-header { margin-bottom: 0; }
 
 /* ── Form field (label + input stacked) ── */
 .field { display: flex; flex-direction: column; gap: var(--space-xs); }
