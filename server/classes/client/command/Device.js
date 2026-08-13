@@ -5,7 +5,7 @@ import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
 import { log } from '../../../../shared/Utils.js';
-import { RESPONSE, DEFAULT_RESPONSE } from '../../../../shared/Severity.js';
+import { RESPONSE } from '../../../../shared/Severity.js';
 
 // ============================================================================
 // DEVICE HANDLERS — user-facing device list (one card per device)
@@ -42,15 +42,14 @@ export function deviceHandlers(app) {
         // offline_since is the timestamp of the last offline transition,
         // read from the node_status event log (last_seen is not reliable).
         const node_row    = await app.Database.get(
-            `SELECT importance, date_commissioned, offline_acked_since FROM node WHERE node_cid = ?`, [dev.node_cid]);
+            `SELECT importance, date_commissioned, offline_acked_since, commission_acked_at
+               FROM node WHERE node_cid = ?`, [dev.node_cid]);
         const offline_since = (node?.status !== 1)
             ? (await app.Database.get(
                 `SELECT MAX(timestamp) AS ts FROM event_log
                   WHERE event_type = 'node_status' AND new_value = 'offline' AND target_cid = ?`,
                 [dev.node_cid]))?.ts ?? null
             : null;
-        // Acked iff the stored ack matches this offline episode (see migration 0007).
-        const offline_acked = offline_since != null && node_row?.offline_acked_since === offline_since;
 
         // Shared builder — keeps this single-device shape identical to Device.getAll().
         const services = ordered_rows.map(s => app.Device.buildServicePojo(s, allClusters, attrDict));
@@ -67,43 +66,14 @@ export function deviceHandlers(app) {
             app.Device.stampPrimaryAttrTimestamps(svc.primary_attrs, byAttr);
         }
 
-        return {
-            device_cid:           dev.device_cid,
-            // A device's name is its OWN row, at every service count — the same
-            // rule Device.getAll() projects. This is the path the DETAIL PAGE
-            // loads through, so a fork left here shows up as the page hero
-            // reading the service's name while the card beside it reads the
-            // device's.
-            name:                 dev.name ?? null,
-            serial_number:        dev.serial_number ?? null,
-            location_id:          dev.location_id,
-            node_cid:             dev.node_cid,
-            bridge_cid:           dev.bridge_cid,
-            vendor_name:          node?.vendor_name  ?? null,
-            product_name:         node?.product_name ?? null,
-            primary_endpoint_cid: primary?.endpoint_cid ?? null,
-            protocol:             node?.protocol   ?? null,
-            status:               node?.status     ?? 2,
-            // See Device.getAll() — user intent, deliberately not folded into
-            // `status`. Kept in both projections so the single-device and
-            // all-devices shapes stay identical.
-            enabled:              node?.enabled    ?? 1,
-            last_seen:            node?.last_seen  ?? null,
-            is_bridge:            (node?.is_bridge && dev.bridge_cid == null) ? 1 : 0,
-            can_remove:           app.Device.canRemove(node?.protocol ?? null),
-            // One of the two operands of severity (the other is `status`, just
-            // above, from which situations are derived). Both go out as FACTS —
-            // the server never stamps a level, so a policy edit or a mode change
-            // costs a client re-render rather than a rebroadcast of every device.
-            importance:           node_row?.importance ?? DEFAULT_RESPONSE,
-            offline_since,
-            offline_acked,
-            wifi_rssi:            node ? app.DeviceService.getWifiRssi(dev.node_cid, node?.protocol) : null,
-            is_thread:            node ? app.DeviceService.isThread(dev.node_cid, node?.protocol) : false,
-            repeater_role:        node ? app.DeviceService.threadRepeaterRole(dev.node_cid, node?.protocol) : null,
-            battery:             node ? app.DeviceService.getBatteryLevel(dev.node_cid, node?.protocol) : null,
-            services,
-        };
+        // ★ ONE SHAPE, TWO GATHERERS. Everything above this line is the part that
+        // legitimately differs from Device.getAll() — this path queries for one
+        // device where the list batches over every row. The SHAPE is not ours to
+        // decide, and it used to be: six fields drifted between the two, and the
+        // one that bit was a single-device refresh dropping is_new, which took a
+        // freshly-commissioned device out of the home page's setup queue the
+        // first time anybody renamed it.
+        return app.Device.buildDevicePojo({ dev, node, node_row, services, primary, offline_since });
     }
 
     return {
@@ -163,7 +133,7 @@ export function deviceHandlers(app) {
             }
 
             const dev = await app.Database.get(
-                `SELECT device_cid, name, serial_number, location_id, node_cid, bridge_cid FROM device WHERE device_cid = ?`,
+                `SELECT device_cid, name, serial_number, location_id, node_cid, bridge_cid, is_bridge FROM device WHERE device_cid = ?`,
                 [device_cid]
             );
             if (!dev) throw new CommandError(ERRORS.NOT_FOUND, `Device not found: ${device_cid}`);
@@ -464,7 +434,7 @@ export function deviceHandlers(app) {
             }
 
             const updated = await app.Database.get(
-                `SELECT device_cid, name, serial_number, location_id, node_cid, bridge_cid FROM device WHERE device_cid = ?`,
+                `SELECT device_cid, name, serial_number, location_id, node_cid, bridge_cid, is_bridge FROM device WHERE device_cid = ?`,
                 [params.device_cid]
             );
 

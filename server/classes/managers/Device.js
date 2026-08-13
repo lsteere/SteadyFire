@@ -28,7 +28,7 @@ import { log, buildCid, stripAutoName } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
-import { inheritResponse } from '../../../shared/Severity.js';
+import { inheritResponse, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 
 // Matter global metadata attributes (FeatureMap, AttributeList, …) live at the
@@ -785,6 +785,104 @@ export class Device {
     }
 
     /**
+     * ★★ THE DEVICE POJO — the one shape every client-facing device projection
+     * returns, and the only place it is written down.
+     *
+     * There are two ways a device reaches a client: the LIST (getAll, batched
+     * over every row) and the SINGLE fetch (DEVICE_GET/_assembleDevice, one
+     * device with its own queries). Those two gather their inputs completely
+     * differently and always will — batching is the whole point of one and
+     * pointless in the other — but the SHAPE they hand back has to be identical,
+     * so the shape lives here and the gathering stays with the callers.
+     *
+     * ⚠ THEY HAD DRIFTED IN SIX PLACES, and every one was invisible until
+     * something read the wrong copy:
+     *
+     *   is_new, date_commissioned   list only — a single-device refresh dropped
+     *                               them, so a renamed device silently left the
+     *                               home page's "Newly Commissioned" queue
+     *   last_seen                   single only
+     *   is_bridge                   the list read the stored column; the single
+     *                               fetch derived a substitute from the node,
+     *                               because its SELECT never asked for the
+     *                               column. That is the whole reason the second
+     *                               derivation exists. (Both answers agreed on
+     *                               every live row — checked before collapsing
+     *                               them — so this is a consolidation, not a
+     *                               behaviour change.)
+     *   repeater_role               guarded on is_thread in one, on node in the
+     *                               other
+     *   importance fallback         a hardcoded 'notify' in one, DEFAULT_RESPONSE
+     *                               in the other
+     *
+     * `offline_since` is a PARAMETER rather than something looked up here: the
+     * list resolves it for every offline node in one grouped query and the
+     * single fetch runs one query for itself. That is the gathering difference
+     * the split exists for, and it is the only field it reaches.
+     *
+     * @param {object}  dev          - `device` row, INCLUDING is_bridge
+     * @param {?object} node         - live DeviceService Node, or null if unindexed
+     * @param {?object} node_row     - `node` row: importance, date_commissioned,
+     *                                 offline_acked_since, commission_acked_at
+     * @param {object[]} services    - already-built service POJOs
+     * @param {?object} primary      - the primary service row
+     * @param {?string} offline_since
+     */
+    buildDevicePojo({ dev, node, node_row, services, primary, offline_since = null }) {
+        const protocol  = node?.protocol ?? null;
+        const is_thread = node ? this.App.DeviceService.isThread(dev.node_cid, protocol) : false;
+
+        return {
+            device_cid:           dev.device_cid,
+            // A device's name is its OWN row, at every service count. This used
+            // to hand back the sole service's name instead — one of five copies
+            // of that fork, and the one that mattered most because it is what
+            // the client receives.
+            name:                 dev.name ?? null,
+            serial_number:        dev.serial_number ?? null,
+            location_id:          dev.location_id,
+            node_cid:             dev.node_cid,
+            bridge_cid:           dev.bridge_cid,
+            // Product/vendor identity → what an unnamed device falls back to,
+            // and what AutoName derives its stored name from.
+            vendor_name:          node?.vendor_name  ?? null,
+            product_name:         node?.product_name ?? null,
+            primary_endpoint_cid: primary?.endpoint_cid ?? null,
+            protocol,
+            status:               node?.status ?? 2,
+            // Whether the user has this device in service. Ships alongside
+            // `status` rather than folded into it because the client has to tell
+            // "dark because I switched it off" from "dark because it died" —
+            // situationsForNode reads both, and only this one silences the
+            // offline situation.
+            enabled:              node?.enabled ?? 1,
+            last_seen:            node?.last_seen ?? null,
+            is_bridge:            dev.is_bridge ? 1 : 0,
+            can_remove:           this.canRemove(protocol),
+            // One of the two operands of severity (the other is `status`). Both
+            // go out as FACTS — the server never stamps a level, so a policy
+            // edit costs a client re-render rather than a rebroadcast.
+            importance:           node_row?.importance ?? DEFAULT_RESPONSE,
+            // Newly-commissioned-and-not-yet-acknowledged (migration 0010):
+            // drives the home page's setup queue. NULL = new; stamped on ack.
+            is_new:               node_row?.commission_acked_at == null,
+            // "First known to the system" — the fallback timestamp a card shows
+            // ("Added <date>") when its primary attribute has no recorded change.
+            date_commissioned:    node_row?.date_commissioned ?? null,
+            offline_since,
+            // Acknowledged iff the stored ack matches THIS episode's
+            // offline_since (migration 0007), so a re-offline always re-surfaces.
+            offline_acked:        offline_since != null
+                                  && node_row?.offline_acked_since === offline_since,
+            wifi_rssi:            node ? this.App.DeviceService.getWifiRssi(dev.node_cid, protocol) : null,
+            is_thread,
+            repeater_role:        is_thread ? this.App.DeviceService.threadRepeaterRole(dev.node_cid, protocol) : null,
+            battery:              node ? this.App.DeviceService.getBatteryLevel(dev.node_cid, protocol) : null,
+            services,
+        };
+    }
+
+    /**
      * Return every device with its services and all per-service fields the
      * home-screen card needs (no further server calls required from the client).
      *
@@ -813,17 +911,13 @@ export class Device {
         // in-memory node is built from protocol data, which carries no commission
         // date for protocols whose nodes simply appear (YoLink). Batch-loaded so
         // the list stays one query, not one per node.
+        // ONE map of the whole row, not four of its columns. buildDevicePojo
+        // reads the fields it wants; splitting them out here meant every field
+        // it gained needed a fifth map, and the single-device path — which has
+        // the row in hand — silently answered differently for the two nobody
+        // remembered to add.
         const node_rows      = await this.App.Database.all(`SELECT node_cid, importance, date_commissioned, offline_acked_since, commission_acked_at FROM node`);
-        const importanceByNode     = new Map(node_rows.map(r => [r.node_cid, r.importance ?? 'notify']));
-        const firstSeenByNode = new Map(node_rows.map(r => [r.node_cid, r.date_commissioned ?? null]));
-        // The offline_since a user acknowledged (see migration 0007). An issue is
-        // "acked" only while this equals the live offline_since, so a fresh outage
-        // (new offline_since) re-surfaces on its own.
-        const ackedSinceByNode = new Map(node_rows.map(r => [r.node_cid, r.offline_acked_since ?? null]));
-        // Newly-commissioned-and-not-yet-acknowledged (see migration 0010): drives
-        // the home page's "Newly Commissioned Devices" setup queue. NULL = new;
-        // stamped once the user acks. Existing nodes were backfilled non-null.
-        const isNewByNode    = new Map(node_rows.map(r => [r.node_cid, r.commission_acked_at == null]));
+        const nodeRowByCid   = new Map(node_rows.map(r => [r.node_cid, r]));
 
         const servicesByDevice = new Map();
         for (const r of service_rows) {
@@ -834,85 +928,14 @@ export class Device {
         const allClusters = this.App.DeviceService.getAllClusters();
         const attrDict    = this.App.Dictionaries?.ATTRIBUTE_DICT;
 
-        const devices = [];
-        for (const dev of device_rows) {
-            const node = this.App.DeviceService.getNode(dev.node_cid);
-
-            // Status / connectivity comes from the underlying node.
-            const status    = node?.status    ?? 2;
-            const protocol  = node?.protocol  ?? null;
-            const wifi_rssi = node ? this.App.DeviceService.getWifiRssi(dev.node_cid, protocol) : null;
-            const is_thread = node ? this.App.DeviceService.isThread(dev.node_cid, protocol)   : false;
-            const repeater_role = is_thread ? this.App.DeviceService.threadRepeaterRole(dev.node_cid, protocol) : null;
-            const battery   = node ? this.App.DeviceService.getBatteryLevel(dev.node_cid, protocol) : null;
-
-            const is_bridge = dev.is_bridge;
-
-            const { services: rawServices, primary } =
-                this.orderServicesPrimaryFirst(servicesByDevice.get(dev.device_cid));
-
-            const services = rawServices.map(s => this.buildServicePojo(s, allClusters, attrDict));
-
-            devices.push({
-                device_cid:           dev.device_cid,
-                // A device's name is its OWN row, at every service count. This
-                // used to hand back the sole service's name instead — the third
-                // copy of one fork (with deviceLabel and setName), and the one
-                // that mattered most, because it is what the client receives:
-                // fixing the other two while this still projected the service's
-                // name would have left the hero and the service strip showing
-                // the same string.
-                name:                 dev.name ?? null,
-                serial_number:        dev.serial_number,
-                location_id:          dev.location_id,
-                node_cid:             dev.node_cid,
-                bridge_cid:           dev.bridge_cid,
-                // Product/vendor identity → what an unnamed device falls back to,
-                // and what AutoName derives its stored name from.
-                vendor_name:          node?.vendor_name  ?? null,
-                product_name:         node?.product_name ?? null,
-                primary_endpoint_cid: primary?.endpoint_cid ?? null,
-                protocol,
-                status,
-                // Whether the user has this device in service. Ships alongside
-                // `status` rather than folded into it because the client has to
-                // tell "dark because I switched it off" from "dark because it
-                // died" — situationsForNode reads both, and only this one
-                // silences the offline situation.
-                enabled:            node?.enabled ?? 1,
-                is_bridge,
-                can_remove:         this.canRemove(protocol),
-                importance:         importanceByNode.get(dev.node_cid) ?? 'notify',
-                is_new:               isNewByNode.get(dev.node_cid) ?? false,
-                date_commissioned:    firstSeenByNode.get(dev.node_cid) ?? null,
-                wifi_rssi,
-                is_thread,
-                repeater_role,
-                battery,
-                services,
-            });
-        }
-
-        // Attach the most recent attribute_change timestamp to each service.
-        const allEpCids = devices.flatMap(d =>
-            d.services.filter(s => s.endpoint_id > 0 && s.endpoint_cid).map(s => s.endpoint_cid)
-        );
-        const { byEndpoint, byAttr } = await this.getLastChangedMap(allEpCids);
-        for (const dev of devices) {
-            const first_seen = firstSeenByNode.get(dev.node_cid) ?? null;
-            for (const svc of dev.services) {
-                svc.last_changed = byEndpoint.get(svc.endpoint_cid) ?? null;
-                // Node-level first-seen, denormalised onto every service so the
-                // card can fall back to it ("Added <date>") with no prop plumbing;
-                // group/kit members reuse these service objects and inherit it.
-                svc.date_commissioned = first_seen;
-                this.stampPrimaryAttrTimestamps(svc.primary_attrs, byAttr);
-            }
-        }
-
-        // Time-offline for currently-offline devices, from the node_status event
-        // log (last_seen is unreliable). Online devices carry null.
-        const offlineNodeCids = [...new Set(devices.filter(d => d.status !== 1).map(d => d.node_cid))];
+        // offline_since is resolved BEFORE the POJOs are built, because the
+        // shape now takes it as an input rather than having it stamped on
+        // afterwards. Still one grouped query for every offline node — the
+        // batching this path exists for is untouched; only where its answer is
+        // handed over has moved.
+        const offlineNodeCids = [...new Set(device_rows
+            .map(d => d.node_cid)
+            .filter(nc => (this.App.DeviceService.getNode(nc)?.status ?? 2) !== 1))];
         const sinceByNode = new Map();
         if (offlineNodeCids.length > 0) {
             const placeholders = offlineNodeCids.map(() => '?').join(',');
@@ -925,13 +948,42 @@ export class Device {
             );
             for (const r of rows) sinceByNode.set(r.target_cid, r.ts);
         }
+
+        const devices = [];
+        for (const dev of device_rows) {
+            const node = this.App.DeviceService.getNode(dev.node_cid);
+
+            const { services: rawServices, primary } =
+                this.orderServicesPrimaryFirst(servicesByDevice.get(dev.device_cid));
+            const services = rawServices.map(s => this.buildServicePojo(s, allClusters, attrDict));
+
+            devices.push(this.buildDevicePojo({
+                dev,
+                node,
+                node_row: nodeRowByCid.get(dev.node_cid) ?? null,
+                services,
+                primary,
+                offline_since: (node?.status ?? 2) !== 1
+                    ? (sinceByNode.get(dev.node_cid) ?? null)
+                    : null,
+            }));
+        }
+
+        // Attach the most recent attribute_change timestamp to each service.
+        const allEpCids = devices.flatMap(d =>
+            d.services.filter(s => s.endpoint_id > 0 && s.endpoint_cid).map(s => s.endpoint_cid)
+        );
+        const { byEndpoint, byAttr } = await this.getLastChangedMap(allEpCids);
         for (const dev of devices) {
-            dev.offline_since = dev.status !== 1 ? (sinceByNode.get(dev.node_cid) ?? null) : null;
-            // Acknowledged iff the stored ack matches THIS episode's offline_since.
-            // Online devices, and offline ones whose ack predates the current
-            // outage, are not acked — so a re-offline always re-surfaces.
-            dev.offline_acked = dev.offline_since != null
-                && ackedSinceByNode.get(dev.node_cid) === dev.offline_since;
+            for (const svc of dev.services) {
+                svc.last_changed = byEndpoint.get(svc.endpoint_cid) ?? null;
+                // Node-level first-seen, denormalised onto every service so the
+                // card can fall back to it ("Added <date>") with no prop plumbing;
+                // group/kit members reuse these service objects and inherit it.
+                // Read back off the POJO, which is where buildDevicePojo put it.
+                svc.date_commissioned = dev.date_commissioned ?? null;
+                this.stampPrimaryAttrTimestamps(svc.primary_attrs, byAttr);
+            }
         }
 
         return devices;
