@@ -8,7 +8,7 @@
    version="1.1"
    id="svg1"
    inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
-   sodipodi:docname="Door-locked.svg"
+   sodipodi:docname="DoorLock-hot.svg"
    xml:space="preserve"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
@@ -31,7 +31,7 @@
      inkscape:window-x="0"
      inkscape:window-y="0"
      inkscape:window-maximized="0"
-     inkscape:current-layer="g2"
+     inkscape:current-layer="layer2"
      showgrid="true"><inkscape:grid
        id="grid1"
        units="mm"
@@ -77,7 +77,7 @@
          id="path1-7"
          sodipodi:nodetypes="ccccc" /><path
          d="m 114.39405,163.15552 19.45744,0.0676 -0.0721,-10.81174 -19.37413,0.0157 z"
-         style="fill:#b3f9ce;fill-opacity:1;stroke:#5dc6b2;stroke-width:0.51382083;stroke-opacity:1;stroke-dasharray:none"
+         style="fill:#b3f9ce;fill-opacity:0;stroke:#5dc6b2;stroke-width:0.51382083;stroke-opacity:1;stroke-dasharray:none"
          id="path1-9"
          sodipodi:nodetypes="ccccc" /></g><g
        style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"
