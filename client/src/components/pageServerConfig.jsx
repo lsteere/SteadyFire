@@ -1081,6 +1081,23 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     onOpenCid={onOpenCid}
                 />
 
+                {/* ── Server Settings ──────────────────────────────────────
+                    Names the run of cards from here down, the way System
+                    Monitor names its two. Everything above it REPORTS — what
+                    this machine is, what it can be told to do, how its
+                    subsystems and services are faring — and everything below it
+                    is a setting somebody edits and saves. That break had no
+                    word on it, so the page read as one long undivided list.
+
+                    Deliberately NOT tied to the Developer card below it, which
+                    is capability-gated: this heads every card down to Advanced,
+                    all of which an admin without dev tools still sees. Same
+                    element and classes as the Monitor's own header — one
+                    grammar for "a section of this page starts here". */}
+                <div className="grid-section-header font-lg">
+                    {t('serverconfig.settings_section')}
+                </div>
+
                 {/* ── Developer ─────────────────────────────────────────────
                     ★ Gated on the CAPABILITY, not on whether two particular
                     commands happen to be runnable. The old test —
