@@ -38,8 +38,10 @@ import { EVENTS, ORIGIN }    from '../../../shared/Shared.js';
 import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY } from '../../../shared/Severity.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
 
-// Alert/pref priority ladder for min_priority comparisons in _isSuppressed().
-const _PRIORITY_RANK = { low: 0, normal: 1, high: 2, urgent: 3 };
+// The priority ladder that used to live here — { low, normal, high, urgent } —
+// is gone with migration 2030. It existed only to turn two words back into
+// numbers so they could be compared, and LEVEL is already numeric: that is the
+// stated reason it is numeric. `level >= min_level` is the whole comparison now.
 
 // Placeholder names retired by the trigger→watch rename, mapped to their current
 // context keys. Alert templates are authored by users and may still carry the old
@@ -324,7 +326,7 @@ export class Notification {
      */
     _isRepeatSuppressed(alert, context) {
         if (context.event_type !== 'system') return false;
-        if (alert.is_emergency || context.bypass_suppression) return false;
+        if (alert.level >= LEVEL.EMERGENCY || context.bypass_suppression) return false;
 
         const window_ms = (this.App.config?.notification_defaults?.repeat_suppress_seconds ?? 300) * 1000;
         if (window_ms <= 0) return false;
@@ -585,7 +587,7 @@ export class Notification {
             event_type:   'alert',
             title:        title ?? alert.name,
             message,
-            priority:     alert.priority,
+            level:        alert.level,
             status,
             error_msg,
         });
@@ -610,7 +612,7 @@ export class Notification {
 
     /**
      * Route a single action to its sender. Applies suppression checks unless
-     * the alert is marked is_emergency. Logs every outcome.
+     * the alert sits at EMERGENCY. Logs every outcome.
      */
     async _dispatch(action, alert, context) {
         // ★ A CHANNEL THAT WAS NEVER SET UP HAS NOT FAILED. Email is optional —
@@ -802,13 +804,18 @@ export class Notification {
      * what makes one play (see playParts) — so reaching for a default here would
      * put a siren in front of "Network restored".
      *
-     * The consequence, stated rather than hidden: NOTHING an alert sends
-     * arbitrates above the default rung, so an emergency will not preempt a
-     * lesser sound already playing. That was true of a spoken alert before and
-     * is now true of every alert, because urgency stopped being something the
-     * request carries. Fixing it means giving an alert a real urgency from what
-     * it already knows — the `priority` / `is_emergency` / LEVEL cleanup in §6 of
-     * the design record — not a guess made here.
+     * ★ THE ALERT'S OWN LEVEL IS THE URGENCY, and that is what closes §6. It
+     * used to be that nothing an alert sent could arbitrate above the default
+     * rung — urgency had stopped being something the request carries, so an
+     * emergency would not preempt a lesser sound already playing. The fix was
+     * never to invent an urgency here but to stop storing the one the alert
+     * already had in a private vocabulary: migration 2030 made alert_.level a
+     * LEVEL, so it can simply be sent.
+     *
+     * Sent for a SPOKEN alert too, unlike Sound. That asymmetry is the point —
+     * a sound in front of "Network restored" would wake a house, but an
+     * emergency that only speaks must still interrupt, and the rung is what
+     * says so (see playParts: urgency and message are independent).
      */
     async _sendViaAnnunciator(Cluster_Cids, action, alert, context) {
         let message = null;
@@ -834,6 +841,7 @@ export class Notification {
                 Params_.Sound = this._lookupSound(action.sound_id).sound_id;
             }
             if (action.volume != null) Params_.Volume = action.volume;
+            Params_.Urgency = alert.level;
 
             // ★ EVERY TARGET IS SOUNDED, AND ONE THAT FAILS DOES NOT SILENCE THE
             // REST. A group of annunciators is sent to in parallel so the house
@@ -1330,16 +1338,16 @@ export class Notification {
      *   - An EXPLICIT context.bypass_suppression (true OR false) wins outright.
      *     The offline-tier policy sets it both ways, so the admin's
      *     bypass_quiet_hours toggle controls delivery even when the alert row
-     *     itself is flagged is_emergency.
+     *     itself sits at EMERGENCY.
      *   - Otherwise emergency alerts are never suppressed.
      *   - Audio is a house annunciator with no per-user binding, so it is not
      *     suppressed here (emergency-bypass only, by design).
      *   - For per-user channels (email): opt-out model — deliver unless the user
-     *     explicitly turned this event_type+channel off, set a min_priority
-     *     above this alert's priority, or is in quiet hours.
+     *     explicitly turned this event_type+channel off, set a min_level above
+     *     this alert's level, or is in quiet hours.
      *
      * @param {string} channel_type  'email' | 'audio'
-     * @param {object} alert         alert row (uses is_emergency, priority)
+     * @param {object} alert         alert row (uses level)
      * @param {string} user_id       recipient (per-user channels only)
      * @param {object} [context]     may carry event_type and bypass_suppression
      */
@@ -1347,8 +1355,8 @@ export class Notification {
         if (context.bypass_suppression !== undefined) {
             if (context.bypass_suppression) return false;
             // explicit false → fall through to the normal per-user checks,
-            // even for an is_emergency alert row
-        } else if (alert?.is_emergency) {
+            // even for an EMERGENCY alert row
+        } else if (alert?.level >= LEVEL.EMERGENCY) {
             return false;
         }
         if (channel_type !== 'email') return false;
@@ -1361,9 +1369,9 @@ export class Notification {
             if (!pref.is_active) return true;            // explicitly turned off
             // Only enforced when the user configured a pref row — users with no
             // row stay on the opt-out default of "deliver everything".
-            const min = _PRIORITY_RANK[pref.min_priority] ?? _PRIORITY_RANK.normal;
-            const pri = _PRIORITY_RANK[alert?.priority]   ?? _PRIORITY_RANK.normal;
-            if (pri < min) return true;                  // below user's floor
+            const min   = pref.min_level ?? LEVEL.SERIOUS;
+            const level = alert?.level   ?? LEVEL.SERIOUS;
+            if (level < min) return true;                // below user's floor
         }
 
         if (this._isQuietHours(user_id)) return true;    // quiet hours
@@ -1386,7 +1394,7 @@ export class Notification {
             await this.App.Database.run(
                 `INSERT INTO notification_log
                     (log_id, user_id, alert_id, channel_type, event_type,
-                     title, message, priority, status, error_msg, sent_at, target_cid)
+                     title, message, level, status, error_msg, sent_at, target_cid)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     log_id,
@@ -1396,7 +1404,7 @@ export class Notification {
                     log_entry.event_type,
                     log_entry.title     ?? null,
                     log_entry.message   ?? null,
-                    log_entry.priority  ?? null,
+                    log_entry.level     ?? null,
                     log_entry.status,
                     log_entry.error_msg ?? null,
                     sent_at,
@@ -1426,7 +1434,7 @@ export class Notification {
         await this.postAppNotification({
             title:      await this._renderText(alert.name || '', context),
             message,
-            priority:   alert.priority,
+            level:      alert.level,
             event_type: context.event_type ?? 'alert',
             alert_id:   alert.alert_id ?? null,
             user_id:    action?.user_id ?? null,
@@ -1461,7 +1469,7 @@ export class Notification {
      * Persist an in-app notification and broadcast it to connected clients.
      * Reusable by both the channel sender and routine "app notification" actions.
      */
-    async postAppNotification({ title, message, priority = 'normal', event_type = 'alert', alert_id = null, user_id = null, target_cid = null }) {
+    async postAppNotification({ title, message, level = LEVEL.SERIOUS, event_type = 'alert', alert_id = null, user_id = null, target_cid = null }) {
         const log_id = await this._log({
             user_id,
             alert_id,
@@ -1469,14 +1477,14 @@ export class Notification {
             event_type,
             title:        title || 'Notification',
             message,
-            priority,
+            level,
             status:       'delivered',
             target_cid,
         });
         if (!log_id) return null;
 
         this.App.broadcastEvent(EVENTS.NOTIFICATION_POSTED, {
-            log_id, title, message, priority, event_type, target_cid,
+            log_id, title, message, level, event_type, target_cid,
         });
         return log_id;
     }
@@ -1487,7 +1495,7 @@ export class Notification {
     async getInbox(user) {
         const isAdmin = this._userHasRole(user?.user_id, 'admin');
         return this.App.Database.all(
-            `SELECT log_id, alert_id, event_type, title, message, priority, sent_at, target_cid
+            `SELECT log_id, alert_id, event_type, title, message, level, sent_at, target_cid
              FROM notification_log
              WHERE channel_type = 'app_notification' AND acked_at IS NULL
                ${isAdmin ? '' : "AND event_type <> 'system'"}

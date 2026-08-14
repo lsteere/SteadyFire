@@ -5,6 +5,7 @@ import { CommandError, requireParams, requireSelfOrAdmin } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { buildCid, cidName } from '../../../../shared/Utils.js';
 import { ENTITY, parseId } from '../../../../shared/cid.js';
+import { LEVEL } from '../../../../shared/Severity.js';
 
 // ============================================================================
 // NOTIFICATION HANDLERS
@@ -145,14 +146,17 @@ export function notificationHandlers(app) {
         [COMMANDS.NOTIFICATION_PREF_SET]: async (params, user) => {
             requireParams(params, ['user_id', 'event_type', 'channel_type']);
             requireSelfOrAdmin(params.user_id, user);
-            const min_priority = params.min_priority ?? 'normal';
-            const is_active    = params.is_active ?? 1;
+            // SERIOUS is the floor that passes every alert, since an alert is
+            // only ever SERIOUS or EMERGENCY — the opt-out default this table has
+            // always had, said in LEVEL rather than in 'normal' (migration 2030).
+            const min_level = params.min_level ?? LEVEL.SERIOUS;
+            const is_active = params.is_active ?? 1;
             await app.Database.run(
-                `INSERT INTO notification_pref (user_id, event_type, channel_type, min_priority, is_active)
+                `INSERT INTO notification_pref (user_id, event_type, channel_type, min_level, is_active)
                  VALUES (?, ?, ?, ?, ?)
                  ON CONFLICT (user_id, event_type, channel_type)
-                 DO UPDATE SET min_priority = EXCLUDED.min_priority, is_active = EXCLUDED.is_active`,
-                [params.user_id, params.event_type, params.channel_type, min_priority, is_active]
+                 DO UPDATE SET min_level = EXCLUDED.min_level, is_active = EXCLUDED.is_active`,
+                [params.user_id, params.event_type, params.channel_type, min_level, is_active]
             );
             await app.Notification._loadPrefs();
             return {};
@@ -190,16 +194,15 @@ export function notificationHandlers(app) {
             const alert_id        = buildCid(ENTITY.ALERT);
             const name            = params.name;
             const description     = params.description    ?? null;
-            const priority        = params.priority       ?? 'normal';
-            const is_emergency    = params.is_emergency   ?? 0;
+            const level           = params.level          ?? LEVEL.SERIOUS;
             const message_template = params.message_template ?? null;
             const actions         = params.actions        ?? [];
 
             await app.Database.transaction(async (db) => {
                 await db.run(
-                    `INSERT INTO alert_ (alert_id, name, description, priority, is_emergency, message_template, enabled)
-                     VALUES (?, ?, ?, ?, ?, ?, 1)`,
-                    [alert_id, name, description, priority, is_emergency, message_template]
+                    `INSERT INTO alert_ (alert_id, name, description, level, message_template, enabled)
+                     VALUES (?, ?, ?, ?, ?, 1)`,
+                    [alert_id, name, description, level, message_template]
                 );
                 for (const action of actions) {
                     const action_id = buildCid(ENTITY.ACTION);
@@ -261,8 +264,7 @@ export function notificationHandlers(app) {
 
             if (params.name             !== undefined) { fields.push(`name = ?`);             values.push(params.name); }
             if (params.description      !== undefined) { fields.push(`description = ?`);      values.push(params.description); }
-            if (params.priority         !== undefined) { fields.push(`priority = ?`);         values.push(params.priority); }
-            if (params.is_emergency     !== undefined) { fields.push(`is_emergency = ?`);     values.push(params.is_emergency); }
+            if (params.level            !== undefined) { fields.push(`level = ?`);            values.push(params.level); }
             if (params.enabled          !== undefined) { fields.push(`enabled = ?`);          values.push(params.enabled); }
             if (params.message_template !== undefined) { fields.push(`message_template = ?`); values.push(params.message_template); }
 

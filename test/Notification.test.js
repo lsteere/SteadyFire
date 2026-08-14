@@ -139,3 +139,45 @@ test('an emptied group falls back rather than sounding nothing', () => {
         ['Local.host.server.7232.6'],
     );
 });
+
+// ── suppression reads ONE ladder ────────────────────────────────────────────
+// The bug this pins is not a crash, it is a disagreement. An alert used to
+// carry BOTH `priority` ('normal' | 'urgent') and `is_emergency` (0 | 1), and
+// on the live database one row had drifted: "Speaker Unavailable" read urgent
+// in the list while is_emergency 0 meant it never bypassed anything. Only one
+// of the two was ever consulted, so the other was free to lie.
+//
+// Migration 2030 left one column, and these are the two facts that column has
+// to keep true.
+
+function suppressor({ min_level = null, quiet = false } = {}) {
+    const N = Object.create(Notification.prototype);
+    N.PREFS = new Map([['u1', min_level == null ? [] : [
+        { event_type: 'system', channel_type: 'email', is_active: 1, min_level },
+    ]]]);
+    N._isQuietHours = () => quiet;
+    return N;
+}
+
+test('an EMERGENCY alert is delivered through a floor that would stop it', () => {
+    // Level 3 is the whole meaning of the rung: it overrides the user's prefs
+    // and quiet hours. A floor above it must not win.
+    const N = suppressor({ min_level: 3, quiet: true });
+    assert.equal(N._isSuppressed('email', { level: 3 }, 'u1', { event_type: 'system' }), false);
+});
+
+test('a SERIOUS alert is held back by an emergencies-only floor', () => {
+    const N = suppressor({ min_level: 3 });
+    assert.equal(N._isSuppressed('email', { level: 2 }, 'u1', { event_type: 'system' }), true);
+    // ...and passes the floor that admits everything an alert can be.
+    assert.equal(suppressor({ min_level: 2 })
+        ._isSuppressed('email', { level: 2 }, 'u1', { event_type: 'system' }), false);
+});
+
+test('an alert with no level readable is treated as SERIOUS, never as silent', () => {
+    // Losing a value must make the system noisier, not darker — the same rule
+    // DEFAULT_RESPONSE follows. Defaulting to 0 would put every unreadable
+    // alert below every floor.
+    const N = suppressor({ min_level: 2 });
+    assert.equal(N._isSuppressed('email', {}, 'u1', { event_type: 'system' }), false);
+});

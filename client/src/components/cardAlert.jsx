@@ -10,11 +10,11 @@
 //
 // Built on <EditableCard>, which owns swipe-to-delete + status indicator +
 // card menu + duplicate-confirm modal; this card supplies the summary content
-// (priority/system badges, action count), the Test button, and the async
+// (level/system badges, action count), the Test button, and the async
 // toggle/duplicate bodies.
 //
 // Props:
-//   alert        — alert summary (alert_id, name, enabled, is_emergency, …)
+//   alert        — alert summary (alert_id, name, enabled, level, …)
 //
 // A SYSTEM alert passes no onToggle and no swipe: it can be neither disabled
 // nor deleted, only edited. Those are stated as two separate props on purpose —
@@ -33,16 +33,17 @@
 import { useState } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { RunIcon, LockIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
-import { PRIORITY_STYLE } from '../utils/priority.js';
+import { ALERT_LEVEL_STYLE, alertLevel, alertLevelKey } from '../utils/alertLevel.js';
+import { LEVEL } from '../../../shared/Severity.js';
 import EditableCard from './_editableCard.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-function PriorityBadge({ priority }) {
+function LevelBadge({ level }) {
     const { t } = useT();
-    const s = PRIORITY_STYLE[priority] || PRIORITY_STYLE.normal;
+    const s = ALERT_LEVEL_STYLE[level] || ALERT_LEVEL_STYLE[LEVEL.SERIOUS];
     return (
         <span style={{ ...s, fontSize: 'var(--font-size-sm)', fontWeight: 'var(--font-weight-semibold)', padding: 'var(--space-xs) var(--space-sm)', borderRadius: 'var(--radius)' }}>
-            {t('priority.' + priority)}
+            {t(alertLevelKey(level))}
         </span>
     );
 }
@@ -71,8 +72,7 @@ export default function CardAlert({ alert, send, onOpenEdit, onDelete, onUpdate,
         const result = await send(COMMANDS.ALERT_CREATE, {
             name: t('common.copy_of', { name: alert.name }),
             description:      alert.description      ?? null,
-            priority:         alert.is_emergency ? 'urgent' : (alert.priority ?? 'normal'),
-            is_emergency:     alert.is_emergency     ?? 0,
+            level:            alertLevel(alert),
             message_template: alert.message_template ?? null,
         });
         for (const action of (alert.actions ?? [])) {
@@ -83,7 +83,7 @@ export default function CardAlert({ alert, send, onOpenEdit, onDelete, onUpdate,
         onDuplicate?.({
             alert_id: result.alert_id, _local_key: `dup-${result.alert_id}`,
             name: t('common.copy_of', { name: alert.name }), description: alert.description ?? null,
-            priority: alert.priority ?? 'normal', is_emergency: alert.is_emergency ?? 0,
+            level: alertLevel(alert),
             enabled: 1, is_system: 0, actions,
         });
     }
@@ -95,7 +95,7 @@ export default function CardAlert({ alert, send, onOpenEdit, onDelete, onUpdate,
             name={alert.name}
             nameAccessories={<>
                 {!!alert.is_system && <LockIcon size={ICON_SIZE_SM} />}
-                {!!alert.is_emergency && <PriorityBadge priority="emergency" />}
+                {alertLevel(alert) >= LEVEL.EMERGENCY && <LevelBadge level={LEVEL.EMERGENCY} />}
                 {!!alert.is_system && (
                     <span style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--font-weight-semibold)', padding: 'var(--space-xs) var(--space-sm)', borderRadius: 'var(--radius)', background: 'var(--surface2)', color: 'var(--text-muted)' }}>{t('cardalert.system')}</span>
                 )}

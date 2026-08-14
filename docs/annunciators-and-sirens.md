@@ -304,8 +304,21 @@ stick ON. Attributes marked `inferred` in a definition are skipped by
 `_emitState` and `readEndpointState`, so a device report carrying no such field
 cannot cancel a play we are still counting down.
 
-**Phase 5 — UI.** Minimal card: sounding / silent, with Stop while it sounds. No
-routine editor changes. New strings in `en.json` only.
+**Phase 5 — UI. CLOSED 2026-08-13. There is no annunciator card, and that is
+the answer.** The generic service card already renders sounding / silent and the
+derived state buttons; every defect below was it telling the truth badly, not a
+missing card. A purpose-built card was considered and declined — it would have
+re-expressed what the generic one says, for one device type.
+
+The last defect was the fifth of the same family, and it is worth reading as
+one: **the button was disabled in the state it produces.** True for a lock,
+false for a speaker — Play at a sounding speaker is another sound, which the
+catalog already knew (`is_repeatable`, migration 2016, added when
+`processClusterCommand` was dropping exactly that command as `already_in_state`).
+The control never asked. So the SpeakerHub — one state, no Stop — greyed out its
+only button the moment it sounded, and the one device that cannot be given a
+Stop could not be re-sounded either. `getStateCommandsByAttribute` now carries
+`is_repeatable` and `stateCommandPressable` states the rule once.
 
 **Started early, because the hub going live exposed four defects rather than
 missing features.** The first three are the same shape: a control was derived
@@ -403,10 +416,14 @@ only a local output. The acceptance test also remains — the intruder routine i
 still five steps with three alert actions (two of them the same alert twice), and
 collapsing it is the user's edit to make, not a rewrite of their data.
 
-**Phase 7 — Device settings.** `SpeakerHub.setOption` (volume / mute /
-enableBeep) is the first *documented* customer for an adapter-owned settings
-surface. The Siren's `soundLevel` / `alarmDuation` join only if a probe finds a
-setter.
+**Phase 7 — Device settings. CLOSED 2026-08-13, not built — the question was
+already answered.** Volume was the whole content of this phase, and volume
+already had two spellings that work: a per-Play `Volume` argument (percent,
+rendered as a slider) and `config.default_volume` beneath it. A routine that
+wants a quiet 3am announcement sets the argument; nothing needed a second way
+to say it, and a LevelControl attribute would have been a third. The
+`SpeakerHub.setOption` half went with the §5 probes below — YoLink stays at
+basic functionality by the user's call.
 
 ---
 
@@ -423,6 +440,18 @@ setter.
 ---
 
 ## 5. Open questions
+
+> **✖ CLOSED 2026-08-13 — 5.1, 5.2, 5.3 and 5.4 are DECLINED, not pending.**
+> The user's call: "basic functionality is fine for now for YoLink." So the
+> Siren keeps On/Off/Toggle and gains no setter probe (5.1); the SpeakerHub
+> keeps `ANN` only and **permanently has no Stop** (5.3) — which is now a
+> designed-for end state rather than a placeholder; custom audio on the hub is
+> dead because it requires uploading the file to YoLink's server first (5.2);
+> and D2D verification leaves this design (5.4). The Siren/hub `Play` fork is
+> declined with them, and carries two accepted consequences: the Siren never
+> appears in the alert speaker picker, and a mixed Group of siren + Pi speakers
+> cannot be sounded by one action. Read the rest of this section as history.
+
 
 **5.1 Does the Siren accept undocumented settings?** The docs show no setter for
 `soundLevel` / `alarmDuation`, but nine ad-hoc setter names exist across other
@@ -566,6 +595,29 @@ stored urgency notions, which then shadow the derived `LEVEL` ladder of four.
 Given that, storing an authored urgency in `routine_action.params` breaks no rule
 that is currently held. **Decision: use the `LEVEL` words.**
 
-The real cleanup — collapsing `priority` and `is_emergency` onto the `LEVEL`
-vocabulary so the system has one word for one idea — is a separate piece of work
-touching notification routing, and is deliberately not attempted here.
+**DONE 2026-08-13 — migration 2030.** `alert_.priority` and
+`alert_.is_emergency` are one `alert_.level` holding a LEVEL;
+`notification_pref.min_priority` and `notification_log.priority` came with it,
+because the first was compared against the alert's priority through a private
+rank table (`_PRIORITY_RANK`, now deleted — LEVEL is numeric precisely so that
+comparison can be `level >= min_level`) and the second stamped the same idea on
+what was sent.
+
+The drift was not hypothetical: on the live database "Speaker Unavailable"
+(`local_audio.unreachable`) carried `priority: 'urgent'` with `is_emergency: 0`,
+so it read urgent in the list and bypassed nothing. `is_emergency` was the fact
+delivery actually read, so it is the one that survived the migration — behaviour
+is unchanged for all 17 rows and only that alert's WORD moved, to the one that
+was always true of it.
+
+Two rungs are offered, which is what the editor always offered: SERIOUS (2)
+respects quiet hours and prefs, EMERGENCY (3) overrides them.
+
+★ **And this is what un-froze arbitration.** §2.7 promised that EMERGENCY
+preempts, and since migration 2020 nothing could reach that rung — urgency had
+stopped being a Play argument, so everything queued at SERIOUS. The seam left
+for it (`playParts({level})`) is now fed by the alert's own level:
+`_sendViaAnnunciator` sends `Urgency`, and `Local._buildJobs` passes it through.
+It is sent for a SPOKEN alert too, unlike Sound — a sound in front of "Network
+restored" would wake a house, but an emergency that only speaks must still
+interrupt. Urgency remains what it became in 2020: not a thing a user types.

@@ -24,7 +24,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { CancelIcon, SaveIcon, AddIcon } from '../utils/Icons.jsx';
-import { PRIORITY_OPTIONS, priorityToDb, priorityFromAlert } from '../utils/priority.js';
+import { ALERT_LEVEL_OPTIONS, alertLevel, alertLevelKey } from '../utils/alertLevel.js';
 import { newKey }   from '../utils/helpers.js';
 import Page         from './_page.jsx';
 import NameInput    from './_nameInput.jsx';
@@ -129,7 +129,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     const [nameValue,       setNameValue]       = useState(initialAlert?.name ?? '');
     const [descValue,       setDescValue]       = useState(initialAlert?.description ?? '');
     const [messageTemplate, setMessageTemplate] = useState(initialAlert?.message_template ?? '');
-    const [priority,        setPriority]        = useState(initialAlert ? priorityFromAlert(initialAlert) : 'normal');
+    const [level,           setLevel]           = useState(alertLevel(initialAlert));
     const [editActions,     setEditActions]     = useState([...(initialAlert?.actions ?? [])]);
     const [saving,          setSaving]          = useState(false);
     // Held locally because the in-editor toggle writes through immediately, so
@@ -141,7 +141,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     const [closingActionIndex,   setClosingActionIndex]   = useState(null);
     const [pendingDeleteIdx,     setPendingDeleteIdx]     = useState(null);
     const [actionTypeSheetOpen,  setActionTypeSheetOpen]  = useState(false);
-    const [prioritySheetOpen,    setPrioritySheetOpen]    = useState(false);
+    const [levelSheetOpen,       setLevelSheetOpen]       = useState(false);
     const [targetSheetOpen,      setTargetSheetOpen]      = useState(false);
     const [audioDeviceSheetOpen, setAudioDeviceSheetOpen] = useState(false);
     const [annunciatorSheetOpen, setAnnunciatorSheetOpen] = useState(false);
@@ -174,10 +174,10 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
             setNameValue(initialAlert?.name ?? '');
             setDescValue(initialAlert?.description ?? '');
             setMessageTemplate(initialAlert?.message_template ?? '');
-            setPriority(initialAlert ? priorityFromAlert(initialAlert) : 'normal');
+            setLevel(alertLevel(initialAlert));
             setEditActions(keyed);
             setActionForm(null);
-            loadedSig.current = `${(initialAlert?.name ?? '').trim()}|${(initialAlert?.description ?? '').trim()}|${(initialAlert?.message_template ?? '').trim()}|${priorityFromAlert(initialAlert ?? {})}|${actionsSig(keyed)}`;
+            loadedSig.current = `${(initialAlert?.name ?? '').trim()}|${(initialAlert?.description ?? '').trim()}|${(initialAlert?.message_template ?? '').trim()}|${alertLevel(initialAlert ?? {})}|${actionsSig(keyed)}`;
         })();
         return () => { cancelled = true; };
     }, [open, initialAlert?.alert_id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -226,22 +226,21 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
         setSaving(true);
         try {
             const msg = messageTemplate.trim() || null;
-            const { priority: db_priority, is_emergency } = priorityToDb(priority);
             let saved;
             if (isNew) {
                 const result = await send(COMMANDS.ALERT_CREATE, {
                     name, description: descValue.trim() || null,
-                    priority: db_priority, is_emergency, message_template: msg,
+                    level, message_template: msg,
                 });
                 for (const action of editActions) {
                     await send(COMMANDS.ALERT_ACTION_UPSERT, { alert_id: result.alert_id, ...action });
                 }
                 const { actions } = await send(COMMANDS.ALERT_GET, { alert_id: result.alert_id });
-                saved = { ...initialAlert, alert_id: result.alert_id, name, description: descValue.trim() || null, priority: db_priority, is_emergency, message_template: msg, enabled: 1, is_system: 0, actions };
+                saved = { ...initialAlert, alert_id: result.alert_id, name, description: descValue.trim() || null, level, message_template: msg, enabled: 1, is_system: 0, actions };
             } else {
                 await send(COMMANDS.ALERT_UPDATE, {
                     alert_id: initialAlert.alert_id, name,
-                    description: descValue.trim() || null, priority: db_priority, is_emergency, message_template: msg,
+                    description: descValue.trim() || null, level, message_template: msg,
                 });
                 // Delete actions removed during editing
                 const origIds = new Set((initialAlert.actions ?? []).map(a => a.action_id).filter(Boolean));
@@ -254,7 +253,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                     const result = await send(COMMANDS.ALERT_ACTION_UPSERT, { alert_id: initialAlert.alert_id, ...action });
                     savedActions.push(result.action);
                 }
-                saved = { ...initialAlert, name, description: descValue.trim() || null, priority: db_priority, is_emergency, message_template: msg, enabled: isEnabled ? 1 : 0, actions: savedActions };
+                saved = { ...initialAlert, name, description: descValue.trim() || null, level, message_template: msg, enabled: isEnabled ? 1 : 0, actions: savedActions };
             }
             onSaved?.(saved);
         } catch {}
@@ -432,7 +431,7 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
     }
 
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
-    const currentSig = `${nameValue.trim()}|${descValue.trim()}|${messageTemplate.trim()}|${priority}|${actionsSig(editActions)}`;
+    const currentSig = `${nameValue.trim()}|${descValue.trim()}|${messageTemplate.trim()}|${level}|${actionsSig(editActions)}`;
     const isDirty = open && (currentSig !== loadedSig.current || !!actionForm);
 
     // Holds the navigation continuation (`proceed`) while the discard modal is
@@ -484,12 +483,12 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
                         </div>
                     </div>
 
-                    {/* Priority */}
+                    {/* Level */}
                     <div className="separator-line">
                         <div className="field">
-                            <label className="dim">{t('alertedit.priority')}</label>
-                            <button className="sheet-trigger" onClick={() => setPrioritySheetOpen(true)}>
-                                <span>{t('priority.' + priority)}</span>
+                            <label className="dim">{t('alertedit.level')}</label>
+                            <button className="sheet-trigger" onClick={() => setLevelSheetOpen(true)}>
+                                <span>{t(alertLevelKey(level))}</span>
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
                         </div>
@@ -615,12 +614,12 @@ export default function AlertEditPage({ open, initialAlert, send, onSaved, onClo
 
             {/* Bottom sheets */}
             <BottomSheet
-                open={prioritySheetOpen}
-                title={t('alertedit.priority')}
-                options={PRIORITY_OPTIONS}
-                value={priority}
-                onSelect={v => { setPriority(v); setPrioritySheetOpen(false); }}
-                onClose={() => setPrioritySheetOpen(false)}
+                open={levelSheetOpen}
+                title={t('alertedit.level')}
+                options={ALERT_LEVEL_OPTIONS}
+                value={level}
+                onSelect={v => { setLevel(v); setLevelSheetOpen(false); }}
+                onClose={() => setLevelSheetOpen(false)}
                 showCancel
             />
             <BottomSheet

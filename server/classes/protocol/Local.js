@@ -397,7 +397,13 @@ export class Local extends ProtocolAdapter {
     _buildJobs(Output_, Args_) {
         const message = Args_.Message ?? Args_.message;
         const sound   = Args_.Sound   ?? Args_.sound;
-        const Parts_  = playParts({ sound, message });
+        // ★ Urgency is NOT a user-facing argument on a Local annunciator and must
+        // not become one — naming a file said everything a rung used to say, which
+        // is why migration 2020 retired the ladder. It is here because the ALERT
+        // path supplies it (Notification._sendViaAnnunciator sends the alert's own
+        // LEVEL), and arbitration needs it: without a level reaching playParts,
+        // every sound queues at SERIOUS and an emergency can never preempt.
+        const Parts_  = playParts({ sound, message, level: Args_.Urgency ?? Args_.urgency });
         const volume  = Args_.Volume  ?? Args_.volume ?? this._defaultVolume();
         const repeat  = Args_.Repeat  ?? Args_.repeat ?? null;
         const seconds = Args_.Duration ?? Args_.duration;

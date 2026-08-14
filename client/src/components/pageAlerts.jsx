@@ -14,6 +14,7 @@ import { COMMANDS }              from '../../../shared/Shared.js';
 import Page                      from './_page.jsx';
 import CardAlert                 from './cardAlert.jsx';
 import ModalConfirm              from './_modalConfirm.jsx';
+import { LEVEL } from '../../../shared/Severity.js';
 import { useT }                  from '../context/I18nContext.jsx';
 
 export default function AlertsPage({ open, active = true, send, onClose, onOpenEdit }) {
@@ -59,8 +60,8 @@ export default function AlertsPage({ open, active = true, send, onClose, onOpenE
     function handleCreate() {
         onOpenEdit({
             alert_id: null,
-            name: '', description: null, priority: 'normal',
-            is_emergency: 0, enabled: 1, is_system: 0, actions: [],
+            name: '', description: null, level: LEVEL.SERIOUS,
+            enabled: 1, is_system: 0, actions: [],
         });
     }
 
