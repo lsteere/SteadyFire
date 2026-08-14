@@ -64,7 +64,11 @@ test('an annunciator offers Play alone — one button per state, the specific on
     // The hub has no stop, so True is the only state it can reach. On and Play
     // both land there; the button says what the service does, not what a light
     // would do. Two buttons doing the identical thing is the bug this pins.
-    assert.deepEqual(service(['ANN']), [{ command_name: 'Play', state_value: 'True' }]);
+    // is_repeatable comes straight off the catalog row: Play is the command
+    // whose whole point is to sound again, so the button stays live while it
+    // sounds (stateCommandPressable).
+    assert.deepEqual(service(['ANN']),
+        [{ command_name: 'Play', state_value: 'True', is_repeatable: true }]);
 });
 
 test('the type-specific command wins even when it sorts first', () => {
@@ -78,7 +82,21 @@ test('the type-specific command wins even when it sorts first', () => {
     const Svc_ = new DeviceService({ Dictionaries: dictionaries(dict) });
     assert.deepEqual(
         Svc_.getStateCommandsByAttribute('Fake.fab.node.1.6', ['ANN'])[0],
-        [{ command_name: 'Sound', state_value: 'True' }],
+        [{ command_name: 'Sound', state_value: 'True', is_repeatable: false }],
+    );
+});
+
+test('a repeatable command says so to the control that draws its button', () => {
+    // The hub's Play is the one button it has, and its state is the state the
+    // button produces — so the control needs the catalog's is_repeatable to know
+    // the button is not spent. Dropping this field greys out a sounding speaker.
+    const dict = { Fake: { 6: {
+        64: { command_id: 64, name: 'Play', direction: 'client', result_type: 'static', result_value: 'True', result_attribute_id: 0, required_feature: 'ANN', is_repeatable: 1 },
+    } } };
+    const Svc_ = new DeviceService({ Dictionaries: dictionaries(dict) });
+    assert.deepEqual(
+        Svc_.getStateCommandsByAttribute('Fake.fab.node.1.6', ['ANN'])[0],
+        [{ command_name: 'Play', state_value: 'True', is_repeatable: true }],
     );
 });
 
@@ -137,9 +155,13 @@ test('a type with no override of its own still expects the generic state', () =>
 test('the state button is labelled by the command and selected by the renamed state', () => {
     // What the client compares against the attribute's live value. 'On' here
     // would leave a garage door with neither button showing as current.
+    // is_repeatable rides along for the control to read (see
+    // stateCommandPressable). A garage door's commands are ordinary, so both are
+    // false — pressing "Open" on an open door is nothing to do.
     assert.deepEqual(
         garageService(61006).getStateCommandsByAttribute('YoLink.fab.node.1.6', ['SW'])[0],
-        [{ command_name: 'Off', state_value: 'Closed' }, { command_name: 'On', state_value: 'Open' }],
+        [{ command_name: 'Off', state_value: 'Closed', is_repeatable: false },
+         { command_name: 'On',  state_value: 'Open',   is_repeatable: false }],
     );
 });
 

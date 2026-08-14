@@ -909,6 +909,30 @@ export function pickStateCommandAttr(primary_attrs) {
 }
 
 /**
+ * Is a state button still pressable when the service ALREADY reads the state
+ * that button produces?
+ *
+ * Normally no: "Lock" on a locked door has nothing left to do, and
+ * processClusterCommand would short-circuit it as already_in_state anyway. A
+ * REPEATABLE command is the exception, and its whole meaning is do-it-again —
+ * Play at a sounding speaker is a second sound, which is why
+ * cluster_command_dict.is_repeatable exists (migration 2016) and why the server
+ * stopped short-circuiting on it.
+ *
+ * ★ The control has to ask the same question the command path asks, or the two
+ * disagree in the user's favour exactly never. A SpeakerHub has ONE state and
+ * no Stop, so while it sounded, its only button was disabled: the one device
+ * the design cannot give a Stop could not be re-sounded either.
+ *
+ * @param {{is_repeatable?:boolean}} State_Command_ - a state_commands entry
+ * @param {boolean} is_current - the service already reads this command's state
+ * @returns {boolean}
+ */
+export function stateCommandPressable(State_Command_, is_current) {
+    return !is_current || !!State_Command_?.is_repeatable;
+}
+
+/**
  * The word for a protocol command — "Lock", not 'LockDoor'.
  *
  * A command name is an identifier. It is not a phrase to show a person in any

@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, removeBlockReason, argApplies, compareLabels } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, stateCommandPressable, removeBlockReason, argApplies, compareLabels } from '../client/src/utils/helpers.js';
 import { AUTO_NAME_PREFIX, markAutoName, stripAutoName, productIdentity } from '../shared/Utils.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
@@ -256,6 +256,25 @@ test('a service with one reachable state still gets its button', () => {
         state_commands: [{ command_name: 'Play', state_value: 'True' }] };
     assert.equal(pickToggleAttr([hub]), null);          // no stop — no switch
     assert.equal(pickStateCommandAttr([hub]), hub);     // but Play is still offered
+});
+
+// ── stateCommandPressable ───────────────────────────────────────────────────
+// The sequel to the bug above, and the same shape: having WON its button, the
+// hub then had it disabled. A state button is spent once its state is current —
+// true for a lock, false for a speaker, and the catalog already said so with
+// is_repeatable (migration 2016, the fix for a Play being dropped as
+// already_in_state). The control simply never asked.
+
+test('a repeatable command stays pressable in the state it produces', () => {
+    const Play_ = { command_name: 'Play', state_value: 'True', is_repeatable: true };
+    assert.equal(stateCommandPressable(Play_, true),  true);   // sounding — sound it again
+    assert.equal(stateCommandPressable(Play_, false), true);
+});
+
+test('an ordinary state command is spent once its state is current', () => {
+    const Lock_ = { command_name: 'LockDoor', state_value: 'Locked' };
+    assert.equal(stateCommandPressable(Lock_, true),  false);  // already locked
+    assert.equal(stateCommandPressable(Lock_, false), true);
 });
 
 test('an empty command list is the only thing that means no control', () => {

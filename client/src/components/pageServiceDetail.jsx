@@ -24,6 +24,7 @@ import {
     pickToggleAttr,
     pickLevelAttr,
     pickStateCommandAttr,
+    stateCommandPressable,
     commandLabel,
     infoBadgeAttrs,
     primaryAttrText,
@@ -308,15 +309,17 @@ function StateCommandControl({ stateAttr, online, send }) {
 
     return (
         <div className="row gap-xs">
-            {stateAttr.state_commands.map(({ command_name, state_value }) => {
+            {stateAttr.state_commands.map((State_Command_) => {
+                const { command_name, state_value } = State_Command_;
                 const active = current === String(state_value);
                 return (
                     <button
                         key={command_name}
                         className={`btn ${active ? 'btn-primary' : 'btn-secondary'} font-sm py-xs px-sm`}
-                        // A state already reached needs no command; offline, none
-                        // of them can be reached at all.
-                        disabled={!online || active}
+                        // A state already reached needs no command — unless the
+                        // command repeats (Play at a sounding speaker is another
+                        // sound). Offline, none of them can be reached at all.
+                        disabled={!online || !stateCommandPressable(State_Command_, active)}
                         onClick={() => send(COMMANDS.CLUSTER_TOGGLE, {
                             cluster_cid: stateAttr.cluster_cid,
                             command:     command_name,

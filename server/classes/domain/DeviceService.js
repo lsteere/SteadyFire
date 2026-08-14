@@ -680,7 +680,16 @@ export class DeviceService {
 
         const byAttribute = {};
         for (const { cmd, attribute_id, state_value } of Winner_.values()) {
-            (byAttribute[attribute_id] ??= []).push({ command_name: cmd.name, state_value });
+            // is_repeatable rides along because the CONTROL needs it as much as
+            // the command path does: a button whose state is already current is
+            // normally spent, but a repeatable command means "do it again". A
+            // SpeakerHub has one state and no Stop, so without this its only
+            // button greys out the moment it sounds. See isRepeatableCommand.
+            (byAttribute[attribute_id] ??= []).push({
+                command_name:  cmd.name,
+                state_value,
+                is_repeatable: !!cmd.is_repeatable,
+            });
         }
         return byAttribute;
     }
