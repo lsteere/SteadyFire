@@ -51,10 +51,15 @@ const Defs_ = readdirSync(TYPES)
 //
 // Manipulator.battery meets that bar: CONFIRMED 2026-08-13 — the water main
 // valve's card shows a live battery reading, so the value arrives and it is
-// only YoLink's published table that omits it. (Neither the event_log nor the
-// journal could answer this: battery is not a logged attribute and debug
-// logging is off. The card was the evidence, which is worth remembering as the
-// cheapest place to check whether a reading is real.)
+// only YoLink's published table that omits it.
+//
+// ★ Worth knowing where that evidence had to come from, because it is not where
+// you would look first. Neither event_log nor the journal can answer "does this
+// device send field X": event_log stores attribute CHANGES, and battery is not
+// among them; and DEBUG logs OUTBOUND commands — an inbound report from a known
+// device goes straight to _emitState and is never printed, so the raw blob
+// appears nowhere at any log level. The CARD is the cheapest proof a reading is
+// real, and short of adding a line to _handleReport it is the only one.
 const UNDOCUMENTED_BUT_REAL = new Set(['Manipulator.battery']);
 
 let checked = 0;
