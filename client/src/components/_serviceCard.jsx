@@ -104,7 +104,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     const hasPower = online && !!onOffAttr;
 
     return (
-        <div className={`card-flow${sa?.member ? ' card-flow--member' : ''}`} data-severity={sevLevel || undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
+        <div className={`card-flow card-flow--device${sa?.member ? ' card-flow--member' : ''}`} data-severity={sevLevel || undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
 
             {/* Icon column. A plain endpoint icon is just artwork, so it opens
                 the card like the rest of the row; only a live CustomControl

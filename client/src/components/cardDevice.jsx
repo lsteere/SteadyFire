@@ -252,7 +252,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     (pb-sm + mt-xs + the row's own) is what made the card read as
                     a header floating above unrelated content. See .service-row. */}
                 <div data-device-handle=""
-                     className="card-header--sticky card-flow"
+                     className="card-header--sticky card-flow card-flow--device"
                      style={{ cursor: onControl ? 'pointer' : 'default' }}
                      onClick={cardActivate(onControl ? e => { e.stopPropagation(); onControl(); } : null)}>
                     <div className="card-flow-text">

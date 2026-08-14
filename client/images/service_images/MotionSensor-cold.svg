@@ -5,7 +5,7 @@
    height="135.62637"
    version="1.1"
    id="svg10"
-   sodipodi:docname="OccupancySensor-cold.svg"
+   sodipodi:docname="MotionSensor-cold.svg"
    inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
@@ -133,7 +133,7 @@
      stroke-linejoin="round"
      id="g5"
      transform="matrix(1.3696074,0,0,1.4408042,-95.890486,-139.43802)"
-     style="fill:#5dc6b2;fill-opacity:1">
+     style="fill:#5dc6b2;fill-opacity:0">
     <rect
        x="186"
        y="148"
@@ -141,14 +141,14 @@
        height="10"
        rx="4"
        id="rect5"
-       style="fill:#5dc6b2;fill-opacity:1" />
+       style="fill:#5dc6b2;fill-opacity:0" />
     <line
        x1="200"
        y1="148"
        x2="200"
        y2="152"
        id="line5"
-       style="fill:#5dc6b2;fill-opacity:1" />
+       style="fill:#5dc6b2;fill-opacity:0" />
   </g>
   <g
      stroke="#ef5a4a"

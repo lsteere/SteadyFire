@@ -33,6 +33,19 @@
            id="feMergeNode2-1" />
       </feMerge>
     </filter>
+    <filter
+       inkscape:collect="always"
+       style="color-interpolation-filters:sRGB"
+       id="filter1"
+       x="-0.12217499"
+       y="-0.026954585"
+       width="1.24435"
+       height="1.0541067">
+      <feGaussianBlur
+         inkscape:collect="always"
+         stdDeviation="0.18105965"
+         id="feGaussianBlur1" />
+    </filter>
   </defs>
   <sodipodi:namedview
      id="namedview1"
@@ -115,7 +128,7 @@
        style="display:inline">
       <path
          id="path13"
-         style="display:inline;opacity:0.953;fill:#ee5949;fill-opacity:1;stroke-width:0.557971;stroke-dasharray:none"
+         style="display:inline;opacity:0.953;fill:#ee5949;fill-opacity:1;stroke-width:0.557971;stroke-dasharray:none;filter:url(#filter1)"
          d="m 96.195188,151.1057 1.074332,1.53938 -0.05445,5.52991 h 1.2978 l 0.05445,-5.52953 0.984874,-1.64882 c 0.490336,-6.95344 0.542296,-6.92257 1.231866,-17.88452 -2.8791,-2.71803 -5.840212,-0.0307 -5.840212,-0.0307 0,0 0.713518,11.14084 1.25134,18.02418 z"
          sodipodi:nodetypes="cccccccccc" />
       <g

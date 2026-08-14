@@ -63,6 +63,11 @@
 //                    group/kit marker on a picklist option.
 //   • ICON_SIZE    — the default: standalone/tappable icons, identity-row
 //                    badges (protocol / thread / wifi / battery), buttons.
+//                    ★ The device family (device / group / kit card) renders
+//                    these one rung DOWN — see .card-flow--device in index.css.
+//                    That is a context picking a lower rung, not a size of its
+//                    own, so the ladder here is unchanged and the defaults
+//                    above still describe every other surface.
 //   • ICON_SIZE_SM — icons sitting inline with text: count pills, corner
 //                    badges (e.g. subsystem status pips), disclosure carets,
 //                    dense event-log glyphs.
@@ -161,7 +166,7 @@ const _FILE_MAP = {
     Settings2:           'settings-2',
     ServerCog:           'server-cog',
     Share2:              'share-2',
-    Group:               'group',
+    Group:               'toolbox',
     LayoutGrid:          'layout-grid',
     Clapperboard:        'clapperboard',
     CalendarClock:       'calendar-clock',

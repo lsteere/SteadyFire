@@ -24,7 +24,7 @@
      inkscape:deskcolor="#d1d1d1"
      showgrid="true"
      inkscape:zoom="2.4180204"
-     inkscape:cx="234.07578"
+     inkscape:cx="219.39434"
      inkscape:cy="143.50582"
      inkscape:window-width="2560"
      inkscape:window-height="1026"
@@ -66,6 +66,26 @@
        apply_with_radius="true"
        only_selected="false"
        hide_knots="false" />
+    <filter
+       id="glow-5"
+       x="-1.240515"
+       y="-1.1615456"
+       width="3.4810301"
+       height="3.3230912">
+      <feGaussianBlur
+         stdDeviation="10.767984"
+         result="b"
+         id="feGaussianBlur1-0" />
+      <feMerge
+         id="feMerge2-3">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1-6" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2-1" />
+      </feMerge>
+    </filter>
   </defs>
   <path
      fill="currentColor"
@@ -73,4 +93,21 @@
      id="path1"
      style="fill:#ee5949;fill-opacity:1;stroke:#b3f9ce;stroke-width:0.363887;stroke-linecap:square;stroke-linejoin:miter;stroke-dasharray:none;stroke-opacity:1"
      sodipodi:nodetypes="cscccccccccccccccccccccccccccc" />
+  <path
+     fill="#ef5a4a"
+     filter="url(#glow)"
+     id="circle11-3"
+     transform="matrix(0.11080599,0,0,0.09865257,-11.185096,-10.739397)"
+     style="display:inline;mix-blend-mode:normal;stroke:#ee5949;stroke-width:0;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;filter:url(#glow-5)"
+     inkscape:transform-center-y="0.058849365"
+     sodipodi:type="arc"
+     sodipodi:cx="211.54329"
+     sodipodi:cy="178.06877"
+     sodipodi:rx="10.416304"
+     sodipodi:ry="11.124472"
+     sodipodi:start="0"
+     sodipodi:end="6.2455979"
+     sodipodi:arc-type="slice"
+     d="m 221.95959,178.06877 a 10.416304,11.124472 0 0 1 -10.31842,11.12398 10.416304,11.124472 0 0 1 -10.51234,-10.91492 10.416304,11.124472 0 0 1 10.12086,-11.32911 10.416304,11.124472 0 0 1 10.70255,10.70201 l -10.40895,0.41804 z"
+     inkscape:transform-center-x="-2.8767728e-06" />
 </svg>

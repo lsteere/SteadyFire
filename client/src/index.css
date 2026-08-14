@@ -1849,6 +1849,45 @@ header h1 {
     clear: right;
 }
 
+/* ── Device-family icon rung ───────────────────────────────────────────────
+   A device / group / kit card carries more glyphs than any other card in the
+   app — protocol, Thread, signal, battery, favorite, drag handle, the
+   container marker beside the name — all crowded around a name that has to
+   stay the loudest thing on the row. So the whole family runs ONE RUNG DOWN
+   the ladder in Icons.jsx: ICON_SIZE → ICON_SIZE_SM. The LADDER is untouched,
+   and so is every other surface; this is a context choosing a lower rung, not
+   a new size.
+
+   ★ THE ON/OFF TOGGLE IS THE EXEMPTION. It is the only glyph on these cards
+   that is a CONTROL rather than a label — everything else describes the
+   device, that one commands it — so it keeps the default rung and stays the
+   larger touch target it has to be.
+
+   This lives in CSS, not in a `size` prop, because Glyph emits the rung as an
+   SVG width/height ATTRIBUTE, which a stylesheet overrides. One rule therefore
+   moves every glyph on the card — including the drag handles each page builds
+   itself — instead of threading a size through DeviceBadges, FavoriteButton
+   and every caller.
+
+   The Thread repeater pip keeps its size: its glyph already sits on the bottom
+   rung (ICON_SIZE_XS) with nothing below it, and the disc it fills is geometry
+   shared with the subsystem strip (see .status-pip). */
+.card-flow--device .icon {
+    width:  var(--icon-size-sm);
+    height: var(--icon-size-sm);
+}
+/* The unknown-protocol TEXT badge follows the glyphs it lines up with; its
+   width is auto either way. */
+.card-flow--device .card-icon { height: var(--icon-size-sm); }
+.card-flow--device .status-pip .icon {
+    width:  var(--icon-size-xs);
+    height: var(--icon-size-xs);
+}
+.card-flow--device .card-flow-power .icon {
+    width:  var(--icon-size);
+    height: var(--icon-size);
+}
+
 /* A GROUP or KIT member paints its own severity edge (set by
    standalone.member in _serviceCard).
 
