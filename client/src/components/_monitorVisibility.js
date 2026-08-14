@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// _monitorVisibility.js
+// ============================================================================
+// Which System Monitor cards belong on Home, given the user's setting.
+//
+// The setting is three-way — Always / Never / Only When Needed — and the third
+// one is the only one that needs a rule: it shows whichever of the monitor's
+// three cards is currently surfacing something, and nothing when the house is
+// clean. A pure module because that rule is read from two directions (the card
+// that renders and the test that pins it), and because "what counts as needing
+// attention" is a product decision that has already been answered differently
+// by different screens once — see the Ignore-device drift recorded in
+// Inventory.js.
+//
+// ⚠ THE RULE IS NOT "the pip isn't green". Two states are deliberately NOT
+// attention:
+//
+//   • NOT CONFIGURED (the gray "–") is not a fault. Email with no SMTP set is
+//     the normal state of most installs, and counting it would leave Subsystem
+//     Status permanently on — which quietly turns "Only When Needed" into
+//     "Always" and makes the setting a lie.
+//
+// …and one state that is NOT a fault IS attention:
+//
+//   • DISABLED counts, even though nothing is wrong. Something the user
+//     switched off is exactly what a monitor exists to keep reminding them
+//     about — a routine silenced three months ago is indistinguishable from a
+//     routine that never worked, and the difference is a sentence on a card
+//     nobody sees if the card hides itself. This is why the inventory rule is
+//     "any non-zero count" rather than "anything broken".
+//
+// ★ GAPS COUNT REGARDLESS OF STATE. A subsystem can report `up` and still carry
+// gaps — that is the exact shape of the bug the reason lines were built for
+// (Bluetooth and Matter both green on a server that could not commission a
+// single device). Keying off the pip alone would rebuild it: the card would hide
+// itself while holding the sentence that explains the failure.
+
+// The stored value of the `system_monitor_on_home` user setting.
+//
+// Persisted, so these strings are a data contract — migration 2029 wrote them
+// over the old 1/0 boolean and nothing may write a fourth.
+export const MONITOR_ON_HOME = {
+    ALWAYS:      'always',
+    NEVER:       'never',
+    WHEN_NEEDED: 'when_needed',
+};
+
+// Fallback for a row written before the setting existed. Never inline this:
+// the server's defaultSettings() answers for NEW accounts and this answers for
+// old ones, and the two disagreeing is how a user ends up with a Home that
+// contradicts their own settings page.
+export const MONITOR_ON_HOME_DEFAULT = MONITOR_ON_HOME.NEVER;
+
+/**
+ * Does a card of subsystem pips have something to say?
+ *
+ * @param {Array<{state?: string, detail?: {gaps?: string[]}}>} Rows_
+ * @returns {boolean}
+ */
+export function subsystemsNeedAttention(Rows_) {
+    return (Rows_ ?? []).some(Row =>
+        Row?.state === 'down' ||
+        Row?.state === 'degraded' ||
+        (Row?.detail?.gaps?.length ?? 0) > 0
+    );
+}
+
+/**
+ * Does the Service Status card have something to say? Any non-zero count —
+ * offline, broken OR disabled (see the header for why switched-off things are
+ * worth surfacing).
+ *
+ * @param {{offline?: {count?: number}, broken?: {count?: number}, disabled?: {count?: number}}} inventory
+ * @returns {boolean}
+ */
+export function inventoryNeedsAttention(inventory) {
+    if (!inventory) return false;
+    return (inventory.offline?.count  ?? 0) > 0
+        || (inventory.broken?.count   ?? 0) > 0
+        || (inventory.disabled?.count ?? 0) > 0;
+}

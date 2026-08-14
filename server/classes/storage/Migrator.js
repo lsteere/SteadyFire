@@ -97,6 +97,49 @@ const SUPERSEDES_RE = /^--\s*@supersedes\s+(\d+)\s*$/m;
 // How many pre-migration SQLite backups to retain (newest kept, older pruned).
 const BACKUP_KEEP = 3;
 
+/**
+ * The migration stream as ONE ordered file per version, chosen for a dialect.
+ *
+ * ⚠ EXPORTED BECAUSE IT HAS A SECOND CALLER, and the second caller getting it
+ * wrong is what put it here: the schema fixtures in test/ built their database
+ * by exec'ing every *.sql in the directory, which is right up until any version
+ * ships a dialect variant — then SQLite is handed PostgreSQL's file and the
+ * suite fails on a syntax error in SQL it was never meant to run. "The live
+ * schema, built the only way it is ever built" has to mean this function, or it
+ * is just a comment.
+ *
+ * A version with only the OTHER dialect's override is skipped, not an error:
+ * that is what "PostgreSQL-only variant" means. `onSkip(version, name, dialect)`
+ * reports those; the runner logs them and the fixtures ignore them.
+ *
+ * @param {string} dir     migrations directory
+ * @param {string} dialect 'sqlite' | 'postgres'
+ * @param {(version: number, name: string, dialect: string) => void} [onSkip]
+ * @returns {Array<{version: number, name: string, file: string}>} ascending by version
+ */
+export function resolveMigrationFiles(dir, dialect, onSkip = null) {
+    const byVersion = new Map();   // version -> { version, name, generic?, sqlite?, postgres? }
+
+    for (const fname of fs.readdirSync(dir)) {
+        const m = fname.match(/^(\d+)_(.+?)(?:\.(sqlite|postgres))?\.sql$/);
+        if (!m) continue;
+
+        const version = parseInt(m[1], 10);
+        const variant = m[3] || 'generic';
+        const entry   = byVersion.get(version) || { version, name: m[2] };
+        entry[variant] = fname;
+        byVersion.set(version, entry);
+    }
+
+    const files = [];
+    for (const entry of [...byVersion.values()].sort((a, b) => a.version - b.version)) {
+        const file = entry[dialect] || entry.generic;
+        if (!file) { onSkip?.(entry.version, entry.name, dialect); continue; }
+        files.push({ version: entry.version, name: entry.name, file });
+    }
+    return files;
+}
+
 export class Migrator {
     constructor(app, db, options = {}) {
         this.app = app;
@@ -290,35 +333,16 @@ export class Migrator {
     _discoverMigrations() {
         if (!fs.existsSync(this.dir)) return [];
 
-        const dialect   = this.db.dialect;
-        const byVersion = new Map();   // version -> { version, name, generic?, sqlite?, postgres? }
-
-        for (const fname of fs.readdirSync(this.dir)) {
-            const m = fname.match(/^(\d+)_(.+?)(?:\.(sqlite|postgres))?\.sql$/);
-            if (!m) continue;
-
-            const version = parseInt(m[1], 10);
-            const variant = m[3] || 'generic';
-            const entry   = byVersion.get(version) || { version, name: m[2] };
-            entry[variant] = fname;
-            byVersion.set(version, entry);
-        }
-
         const resolved = [];
-        for (const entry of [...byVersion.values()].sort((a, b) => a.version - b.version)) {
-            const fname = entry[dialect] || entry.generic;
-            if (!fname) {
-                // Only the other dialect's override exists — not applicable here.
-                log(this.app, 'DEBUG', 'Migrator',
-                    `Skipping v${entry.version} (${entry.name}) — no ${dialect} or generic variant`);
-                continue;
-            }
+        for (const { version, name, file: fname } of resolveMigrationFiles(this.dir, this.db.dialect,
+            (v, n, d) => log(this.app, 'DEBUG', 'Migrator',
+                `Skipping v${v} (${n}) — no ${d} or generic variant`))) {
             const sql        = fs.readFileSync(path.join(this.dir, fname), 'utf8');
             const checksum   = crypto.createHash('sha256').update(sql).digest('hex');
             const supersedes = SUPERSEDES_RE.exec(sql);
             resolved.push({
-                version:    entry.version,
-                name:       entry.name,
+                version,
+                name,
                 file:       fname,
                 sql,
                 checksum,

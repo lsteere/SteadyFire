@@ -25,10 +25,12 @@
 //   quiet_end            null
 //   developer_mode       0
 //   show_quick_note_fab  0
-//   show_subsystem_monitor 1   (on by default — a new user should not have to
-//                               find a setting to learn their system is healthy;
+//   system_monitor_on_home "always"  (a new user should not have to find a
+//                               setting to learn their system is healthy;
 //                               NEW accounts only, existing ones keep their
-//                               stored choice)
+//                               stored choice — migration 2029 wrote it.
+//                               "never" | "when_needed" are the other two;
+//                               the client enum is _monitorVisibility.js)
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
@@ -45,7 +47,7 @@ function defaultSettings() {
         quiet_end:            null,
         developer_mode:       0,
         show_quick_note_fab:  0,
-        show_subsystem_monitor: 1,
+        system_monitor_on_home: 'always',
     };
 }
 

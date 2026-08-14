@@ -9,7 +9,7 @@
 //
 // Controls:
 //   Theme                toggle  Dark / Light
-//   Subsystem Monitor    toggle  show the health monitor on Home too
+//   System Monitor       select  Always / Only When Needed / Never  (BottomSheet)
 //   Temperature          toggle  Celsius / Fahrenheit
 //   Time Format          toggle  12h / 24h
 //   Date Format          select  MDY / DMY / YMD  (BottomSheet)
@@ -34,6 +34,7 @@ import { useUser }     from '../context/UserContext.js';
 import { userCan, CAP } from '../../../shared/Shared.js';
 import Header          from './_header.jsx';
 import BottomSheet     from './_bottomSheet.jsx';
+import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from './_monitorVisibility.js';
 import CollapseCard    from './_collapseCard.jsx';
 import NotificationEmail        from './_notificationEmail.jsx';
 import NotificationPrefsCard    from './cardNotificationPrefs.jsx';
@@ -54,8 +55,9 @@ export default function UserSettingsPage({ open, send, onClose }) {
     const { user, settings, updateSetting } = useUser();
     const { t } = useT();
 
-    const [datePickerOpen, setDatePickerOpen] = useState(false);
-    const [tzPickerOpen,   setTzPickerOpen]   = useState(false);
+    const [datePickerOpen,    setDatePickerOpen]    = useState(false);
+    const [tzPickerOpen,      setTzPickerOpen]      = useState(false);
+    const [monitorPickerOpen, setMonitorPickerOpen] = useState(false);
 
     if (!open) return null;
 
@@ -65,8 +67,23 @@ export default function UserSettingsPage({ open, send, onClose }) {
         { value: 'YMD', label: t('settings.date_ymd') },
     ];
 
+    // Ordered most-visible to least, so the list reads as a dial rather than
+    // three unrelated words. The values come from the shared enum — the same
+    // one the strip reads and migration 2029 wrote — never typed here.
+    const MONITOR_OPTIONS = [
+        { value: MONITOR_ON_HOME.ALWAYS,      label: t('settings.monitor_always')      },
+        { value: MONITOR_ON_HOME.WHEN_NEEDED, label: t('settings.monitor_when_needed') },
+        { value: MONITOR_ON_HOME.NEVER,       label: t('settings.monitor_never')       },
+    ];
+
     const s = settings ?? {};
     const quietHoursOn = s.quiet_hours_active === 1;
+    // The row shows the CHOICE, not a checkmark, so the setting reads as an
+    // answer to a question. Falls back to the shared default rather than a
+    // literal — a settings page that shows a different default from the page it
+    // governs is the one thing this row must never do.
+    const monitorValue = s.system_monitor_on_home ?? MONITOR_ON_HOME_DEFAULT;
+    const monitorLabel = MONITOR_OPTIONS.find(o => o.value === monitorValue)?.label ?? monitorValue;
 
     return (
         <div className="drawer-container--fullscreen">
@@ -113,18 +130,19 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                     {/* The monitor always lives on Server Config; this puts a
                         copy on Home. Admin-only content, so the Gate inside the
-                        strip still decides whether it renders. */}
-                    <label className="drawer-item drawer-item--spread">
+                        strip still decides whether it renders.
+
+                        Three-way rather than a switch: "Only When Needed" shows
+                        just the cards that are surfacing something, which is a
+                        different answer from both on and off and could not be
+                        said with a toggle. */}
+                    <div className="drawer-item drawer-item--spread" onClick={() => setMonitorPickerOpen(true)}>
                         <span>{t('settings.subsystem_monitor')}</span>
-                        <span className="toggle-switch">
-                            <input
-                                type="checkbox"
-                                checked={s.show_subsystem_monitor === 1}
-                                onChange={e => updateSetting('show_subsystem_monitor', e.target.checked ? 1 : 0)}
-                            />
-                            <span className="toggle-slider" />
+                        <span className="row gap-sm">
+                            <span className="dim font-sm">{monitorLabel}</span>
+                            <span className="dim">›</span>
                         </span>
-                    </label>
+                    </div>
 
                     <div className="drawer-divider" />
 
@@ -281,6 +299,16 @@ export default function UserSettingsPage({ open, send, onClose }) {
                 value={s.date_format || 'MDY'}
                 onSelect={v => updateSetting('date_format', v)}
                 onClose={() => setDatePickerOpen(false)}
+                showCancel
+            />
+
+            <BottomSheet
+                open={monitorPickerOpen}
+                title={t('settings.subsystem_monitor')}
+                options={MONITOR_OPTIONS}
+                value={monitorValue}
+                onSelect={v => updateSetting('system_monitor_on_home', v)}
+                onClose={() => setMonitorPickerOpen(false)}
                 showCancel
             />
 

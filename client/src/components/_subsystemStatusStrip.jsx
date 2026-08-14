@@ -68,6 +68,14 @@
 //
 // Props:
 //   open            — whether the parent page is visible (gates polling)
+//   mode            — MONITOR_ON_HOME.*, the user's "System Monitor on Home"
+//                     setting. Only WHEN_NEEDED does anything: each card then
+//                     renders only if it is surfacing something, and the whole
+//                     block (header included) disappears when none are. Home
+//                     passes the setting; Server Config passes nothing and gets
+//                     ALWAYS, because the monitor's own page is not a place it
+//                     can hide. The FILTERING IS HERE, not in the caller — see
+//                     the note above the flags.
 //   send            — WebSocket send function
 //   onOpenSubsystem — (key) => void; omit to render the icons inert
 //   subsystems      — optional pre-fetched rows. Home already polls SYSTEM_STATUS
@@ -96,6 +104,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { SITUATIONS, severityOf, levelOfResponse } from '../../../shared/Severity.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
 import { brokenRowPresentation } from './_inventoryRow.js';
+import { MONITOR_ON_HOME, subsystemsNeedAttention, inventoryNeedsAttention } from './_monitorVisibility.js';
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useNav }   from '../context/NavContext.js';
@@ -162,6 +171,7 @@ function SubsystemIcon({ subKey, detail }) {
 export default function SubsystemStatusStrip({
     open, send, onOpenSubsystem, subsystems: provided = null,
     inventory: providedInventory = null, onOpenCid = null,
+    mode = MONITOR_ON_HOME.ALWAYS,
 }) {
     const { t } = useT();
     // Where a row goes when its repair is a SERVER SETTING rather than an edit to
@@ -337,6 +347,31 @@ export default function SubsystemStatusStrip({
         </div>
     );
 
+    // ── Which cards render ──────────────────────────────────────────────────
+    // Only "Only When Needed" filters, and it asks each card the question the
+    // card is there to answer — the rule itself lives in _monitorVisibility.js,
+    // which is also where the two decisions that look like oversights (a
+    // not-configured pip does NOT surface a card, a switched-off record DOES)
+    // are written down.
+    //
+    // ★ A card that filters ITSELF is the whole reason the mode arrives here
+    // rather than on Home. The header below belongs to the set, the Server
+    // Config copy renders the same three cards from the same file, and a caller
+    // that picked cards for us would own half of a composition it cannot see.
+    //
+    // While `subsystems` is still null the arrays are empty, so nothing needs
+    // attention and nothing renders — which is what keeps a when-needed Home
+    // from flashing an empty card on every load before the first poll answers.
+    const needed     = mode === MONITOR_ON_HOME.WHEN_NEEDED;
+    const showHost   = !needed || subsystemsNeedAttention(Host_);
+    const showProto  = Protocol_.length > 0 && (!needed || subsystemsNeedAttention(Protocol_));
+    const showInv    = !!inventory && (!needed || inventoryNeedsAttention(inventory));
+
+    // Nothing to show means nothing at all — the section header included. A
+    // heading standing alone over empty space reads as a card that failed to
+    // load, which is the opposite of the reassurance a quiet Home is for.
+    if (!showHost && !showProto && !showInv) return null;
+
     return (
         <>
             {/* The System Monitor's own name, over both of its cards. It is the
@@ -352,7 +387,7 @@ export default function SubsystemStatusStrip({
                 its mail. It answers a different question from either card below:
                 "is the plumbing up" rather than "can we still talk to the
                 devices" or "is anything wrong with what I own". */}
-            {iconCard(t('monitor.subsystem_status'), Host_, { loading: subsystems === null })}
+            {showHost && iconCard(t('monitor.subsystem_status'), Host_, { loading: subsystems === null })}
 
             {/* ── Protocol Status ────────────────────────────────────────────
                 ★ The protocols on their own card, because a protocol being down
@@ -365,7 +400,7 @@ export default function SubsystemStatusStrip({
                 Rendered only when the server labelled some — an older server
                 sends no `group` at all, and an empty card under a heading is
                 worse than no card. */}
-            {Protocol_.length > 0 && iconCard(t('monitor.protocol_status'), Protocol_)}
+            {showProto && iconCard(t('monitor.protocol_status'), Protocol_)}
 
             {/* ── Service Status ─────────────────────────────────────────────
                 The three standing conditions nobody is being alarmed about, on
@@ -383,7 +418,7 @@ export default function SubsystemStatusStrip({
                 and goes quiet when acknowledged; this is the INVENTORY and stays
                 until the thing is actually fixed. Ack-filter it and it becomes a
                 second ack, and the two will drift. */}
-            {inventory && (
+            {showInv && (
                 <CollapseCard
                     title={t('monitor.service_status')}
                     expanded={expanded}

@@ -26,8 +26,9 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync }              from 'node:fs';
 import { DatabaseSync }              from 'node:sqlite';
+import { resolveMigrationFiles } from '../server/classes/storage/Migrator.js';
 import { dirname, join }             from 'node:path';
 import { fileURLToPath }             from 'node:url';
 
@@ -36,12 +37,14 @@ import { DISABLEABLE, auditDisableCoverage, nestDisabled, listDisabled, FUNCTION
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), '../server/data/migrations');
 
-// The live schema, built the only way it is ever built. `.sqlite.sql` and plain
-// `.sql` both apply here because SQLite is the dialect under test — the runner's
-// per-dialect file selection is Migrator's job and is tested there.
+// The live schema, built the only way it is ever built — literally the runner's
+// own file selection, not a second copy of it. ⚠ This used to exec every *.sql
+// in the directory on the reasoning that per-dialect selection was Migrator's
+// business; the first migration to ship a `.postgres.sql` variant then handed
+// PostgreSQL's syntax to SQLite and took the suite down with it.
 function schema() {
     const db = new DatabaseSync(':memory:');
-    for (const file of readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql')).sort()) {
+    for (const { file } of resolveMigrationFiles(MIGRATIONS, 'sqlite')) {
         db.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
     }
     return db;

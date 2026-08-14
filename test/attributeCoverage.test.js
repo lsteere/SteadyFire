@@ -28,6 +28,7 @@ import assert from 'node:assert/strict';
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync }              from 'node:sqlite';
+import { resolveMigrationFiles } from '../server/classes/storage/Migrator.js';
 import { dirname, join }             from 'node:path';
 import { fileURLToPath }             from 'node:url';
 
@@ -40,10 +41,13 @@ const YOLINK     = join(ROOT, 'server/data/yolink/types');
 const FEATURE_MAP     = 65532;
 const ONOFF_CLUSTER   = 6;
 
-// The live schema, built the only way it is ever built.
+// The live schema, built the only way it is ever built — literally the runner's
+// own file selection, not a second copy of it. ⚠ This used to exec every *.sql
+// in the directory; the first migration to ship a `.postgres.sql` variant then
+// handed PostgreSQL's syntax to SQLite and took the suite down with it.
 function schema() {
     const db = new DatabaseSync(':memory:');
-    for (const file of readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql')).sort()) {
+    for (const { file } of resolveMigrationFiles(MIGRATIONS, 'sqlite')) {
         db.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
     }
     return db;

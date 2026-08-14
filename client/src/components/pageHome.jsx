@@ -23,6 +23,7 @@ import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
 import { useDoubleTap } from '../hooks/useDoubleTap.js';
 import ModeBar from './_modeBar.jsx';
 import SubsystemStatusStrip from './_subsystemStatusStrip.jsx';
+import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from './_monitorVisibility.js';
 import Gate    from './_gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns } from './_activeTimerCard.jsx';
@@ -172,7 +173,11 @@ export default function HomePage({
     const { t } = useT();
     const { forDevice, forRecord, rollup, of: severityOf } = useSeverity();
     const hideModes  = settings?.hide_modes === 1;
-    const showHealth = settings?.show_subsystem_monitor === 1;
+    // Three-way, not a flag: Always / Never / Only When Needed. Home only
+    // decides whether to mount the strip at all — WHICH of its three cards
+    // survive in when-needed mode is the strip's own call, since it owns the
+    // section header they sit under and renders the same three on Server Config.
+    const monitorMode = settings?.system_monitor_on_home ?? MONITOR_ON_HOME_DEFAULT;
 
     // ── Active timers ─────────────────────────────────────────────────────────
 
@@ -594,10 +599,11 @@ export default function HomePage({
         return () => { alive = false; clearInterval(id); };
     }, [connected, send]);
 
-    const healthStrip = !showHealth ? null : (
+    const healthStrip = monitorMode === MONITOR_ON_HOME.NEVER ? null : (
         <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
             <SubsystemStatusStrip open={connected} send={send} onOpenSubsystem={onOpenSubsystem}
-                subsystems={subsystems} inventory={inventory} onOpenCid={onNavigateToCid} />
+                subsystems={subsystems} inventory={inventory} onOpenCid={onNavigateToCid}
+                mode={monitorMode} />
         </Gate>
     );
 
