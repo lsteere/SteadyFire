@@ -25,7 +25,7 @@
 //   - How routines are executed (delegates to this.app.Routine)
 // ============================================================================
 
-import { log, buildCid }        from '../../../shared/Utils.js';
+import { log, buildCid, cidName } from '../../../shared/Utils.js';
 import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, ENTITY } from '../../../shared/cid.js';
 import { formatDurationHMS, ORIGIN } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
@@ -231,11 +231,22 @@ export class Watch {
         // attribute_cid: protocol.fabricId.nodeId.endpointId.clusterId.attributeId
         const { cluster_cid, endpoint_cid, attribute_id } = parseId(attribute_cid);
 
-        // Resolve the owning device's name via the centralized Device API.
+        // The name that goes into every alert, email, spoken line and push
+        // notification, via {source_device_name}. cidName, NOT Device.getName:
+        // getName returns the bare `device_service.name` column, and a name
+        // reaching a PERSON has to carry its location.
+        //
+        // ⚠ THIS WAS RIGHT BY ACCIDENT UNTIL SERVICES STARTED NAMING THEMSELVES.
+        // The column was NULL by design, so the `|| endpoint_cid` fallback fired
+        // and _renderText's scrubCids resolved the cid to "Door Sensor (Back
+        // Door)". Auto-naming filled the column, the fallback stopped firing, and
+        // the location silently left every alert in the house — which is only
+        // visible if you know five services here are called "Door Sensor".
+        // Resolving it here means the message never depends on that fallback.
         let source_device_name = endpoint_cid;
         try {
-            source_device_name = (await this.app.Device.getName({ endpoint_cid })) || endpoint_cid;
-        } catch { /* leave fallback */ }
+            source_device_name = await cidName(this.app, endpoint_cid);
+        } catch { /* leave fallback — scrubCids resolves it downstream */ }
 
         // Resolve group name from in-memory index (no DB query needed).
         const source_group_name = source_group_cid

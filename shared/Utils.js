@@ -238,9 +238,16 @@ export function productIdentity(vendor_name, product_name) {
 // Keyed by ENTITY so a prefix change can never leave this map pointing at a
 // spelling the database no longer uses — the failure that made watch cids
 // render as raw ids in logs.
+//
+// ⚠ AN ENTITY KIND MISSING FROM HERE IS A RAW CID ON SOMEBODY'S SCREEN. It fails
+// silently — the cid simply survives the scrub — so the gap is only ever found by
+// reading output. Measured on a live system_log: 835 of 20,000 lines carried one,
+// and every single one was a kind this map did not list (Device, Wsrc, User).
+// When a new entity prefix is minted, it belongs here in the same commit.
 const _ENTITY_SOURCES = {
     [ENTITY.CURVE]:    (app, cid)       => app?.Curve?.CURVES?.[cid]?.name,
     [ENTITY.GROUP]:    (app, cid)       => app?.Group?.GROUPS?.[cid]?.name,
+    [ENTITY.KIT]:      (app, cid)       => app?.Kit?.getKit?.(cid)?.name,
     // Mode's accessor is getModeById, not getById — the optional call made the
     // mismatch silent, so every mode cid fell through to the raw-cid fallback.
     [ENTITY.MODE]:     async (app, cid) => (await app?.Mode?.getModeById?.(cid))?.name,
@@ -248,7 +255,59 @@ const _ENTITY_SOURCES = {
     [ENTITY.LOCATION]: async (app, cid) => (await app?.Location?.getById?.(cid))?.name,
     [ENTITY.ROUTINE]:  async (app, cid) => (await app?.Routine?.getById?.(cid))?.name,
     [ENTITY.WATCH]:    async (app, cid) => (await app?.Watch?.getById?.(cid))?.name,
+    // A DEVICE is a device: qualified by location like every other one, through
+    // the same chokepoint the protocol cids use.
+    [ENTITY.DEVICE]:   async (app, cid) => await app?.Device?.labelForDevice?.(cid),
+    // A user is named to other people by their display name, never their email —
+    // an address is a credential, and log lines get read aloud and pasted around.
+    [ENTITY.USER]:     async (app, cid) => (await app?.UserService?.getById?.(cid))?.display_name,
+    // ★ A WATCH SOURCE HAS NO NAME OF ITS OWN. The name a person recognises is
+    // the watch that owns it — the same answer Disableable reaches for its
+    // inventory rows via watchCidOfOwner, stated here so every other caller gets
+    // it too rather than each one rediscovering that a source is nameless.
+    [ENTITY.WATCH_SOURCE]: async (app, cid) => await _watchSourceName(app, cid),
+    [ENTITY.ALERT]:    (app, cid)       => app?.Notification?.ALERTS?.get?.(cid)?.name,
 };
+
+/**
+ * Entity kinds with NO name to resolve, declared rather than merely absent.
+ *
+ * The gap this closes: a prefix missing from _ENTITY_SOURCES is indistinguishable
+ * from one that has nothing to say, so the map could quietly fall behind ENTITY
+ * for months and the only symptom was a cid on someone's screen. Every prefix is
+ * now either resolvable or listed here with the reason, and a test holds the two
+ * lists together — so minting a new entity kind forces the decision at that time.
+ *
+ * ⚠ Listing something here is a claim that its cid NEVER reaches a person's eyes.
+ * If one shows up in a log line or an alert, the fix is a resolver above, not
+ * another entry here.
+ */
+export const NAMELESS_ENTITIES = Object.freeze({
+    [ENTITY.ACTION]:    'a step inside an alert, named by the alert that holds it',
+    [ENTITY.EVENT]:     'an event-log row — a correlation handle, never prose',
+    [ENTITY.HOLIDAY]:   'a date row; the SET is what carries a name',
+    [ENTITY.INVITE]:    'a single-use token, deliberately opaque',
+    [ENTITY.ITEM]:      'a line inside a note — the item IS its own text',
+    [ENTITY.MESSAGE]:   'a chat message — the message IS its own text',
+    [ENTITY.NOTE]:      'reached through its own UI, which already has the title',
+    [ENTITY.NOTIF_LOG]: 'a delivery record — a correlation handle, never prose',
+    [ENTITY.SEGMENT]:   'a span inside an Allow schedule, named by that schedule',
+    [ENTITY.TIMER]:     'a running countdown, named by the watch that started it',
+    [ENTITY.TOKEN]:     'a credential — must never be rendered at all',
+});
+
+/** True when this entity prefix can be turned into a human name. */
+export function hasNameResolver(prefix) {
+    return Object.hasOwn(_ENTITY_SOURCES, prefix);
+}
+
+/** The owning watch's name for a source cid — see WATCH_SOURCE above. */
+async function _watchSourceName(app, source_cid) {
+    const row = await app?.Database?.get?.(
+        `SELECT watch_cid FROM watch_source WHERE source_cid = ? LIMIT 1`, [source_cid]);
+    if (!row?.watch_cid) return null;
+    return (await app?.Watch?.getById?.(row.watch_cid))?.name;
+}
 
 // "Prefix.uuidv7" — the entity-cid shape. UUIDv7 is specific enough (version
 // nibble 7, variant nibble 8–b) that this rarely false-matches free text.
@@ -270,7 +329,11 @@ export async function cidName(app, cid) {
         if (!resolver) return cid;
         try {
             const name = await resolver(app, cid);
-            return name || cid;
+            // ⚠ STRIPPED HERE, ONCE. The "·" says the SERVER wrote this text; it
+            // is not part of the name, and a log line reading "Hold countdown
+            // cleared for ·All Door Sensors" shows the bookkeeping to the person.
+            // Every resolver above would otherwise have to remember to do it.
+            return stripAutoName(name) || cid;
         } catch {
             return cid;
         }
@@ -282,12 +345,20 @@ export async function cidName(app, cid) {
 
     const segments = [];
     let identity;   // the device's own name, qualified with its location below
+    let location;   // resolved alongside identity — see the note below
 
     // --- Identity segment: service type (endpoint) or node/fabric label ---
     if (depth >= 4) {
         const Endpoint = DS?.getEndpoint?.(endpoint_cid);
         if (!Endpoint) return cid;                       // not ours — leave untouched
-        identity = endpointIdentity(app, Endpoint);
+        // A NAME A PERSON WROTE OUTRANKS ONE WE DERIVED. The card shows the
+        // custom name, so a message that quotes the type instead describes one
+        // service two ways — and the person reading the alert is looking at the
+        // card. identityForEndpoint returns only the custom name (null for a
+        // derived one), so the fallback below stays the normal path.
+        const Identity = await app?.Device?.identityForEndpoint?.(endpoint_cid) ?? {};
+        identity = Identity.service_name || endpointIdentity(app, Endpoint);
+        location = Identity.location;
     } else if (depth === 3) {
         if (!DS?.getNode?.(node_cid)) return cid;
         // A node self-labels from its first REPRESENTATIVE service's type —
@@ -299,8 +370,12 @@ export async function cidName(app, cid) {
         const Node = DS.getNode(node_cid);
         const Endpoint = DS.getEndpointsByNode?.(node_cid)
             ?.find(ep => dict?.isRepresentativeEndpointType?.(protocol, ep.endpoint_type_id));
-        identity =
-            (Endpoint && _endpointTypeLabel(Endpoint) !== 'Service' && _endpointTypeLabel(Endpoint))
+        // Same rule as the endpoint branch: a person's name first, then what we
+        // can derive. Only the location comes back for a derived one.
+        const Identity = await app?.Device?.identityForNode?.(node_cid) ?? {};
+        location = Identity.location;
+        identity = Identity.device_name
+            || (Endpoint && _endpointTypeLabel(Endpoint) !== 'Service' && _endpointTypeLabel(Endpoint))
             || Node.product_name || Node.vendor_name || protocol;
     } else if (depth === 2) {
         // Fabric-level: only resolve when a node actually lives under this fabric,
@@ -313,11 +388,16 @@ export async function cidName(app, cid) {
         return cid;
     }
 
-    // --- Location (node's representative device) — one async read ---
+    // --- Location — resolved WITH the identity above, in the same read ---
     // Parenthesized onto the device's own name rather than appended as another
     // " - " segment: "Motion Sensor (Kitchen)" is the system-wide standard for
     // naming a device, so a cid must resolve to the same text the UI shows.
-    const location = await app?.Location?.labelForNode?.(node_cid);
+    //
+    // ⚠ ALWAYS QUALIFIED, custom name or derived. A person names a service for
+    // what it is, not where it is — five services in this house are called
+    // "Door Sensor" — so the location is what makes the name identify one thing.
+    // "The Door Sensor has been left Open" was a real alert on a house with five
+    // of them.
     segments.push(qualifyLabel(identity, location));
 
     // --- Cluster segment (raw dictionary name) ---

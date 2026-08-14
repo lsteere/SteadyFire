@@ -169,8 +169,13 @@ export class AutoName {
             // page of red — one line per row, on a channel that can notify a
             // person. _label throws that case tagged, and the next sweep fixes
             // it; anything else is a real failure and still says so.
+            // ⚠ THE CID RIDES IN `data`, NOT IN THE SENTENCE. This branch fires
+            // precisely when nothing can name the record, so no resolver can
+            // rescue a cid written into the prose — scrubbing hands it straight
+            // back. 736 of one live log's 20,000 lines were this one message.
+            // The sentence says what happened; the handle stays a diagnostic.
             log(this.App, err.transient ? 'DEBUG' : 'ERROR', 'autoname',
-                `Could not derive ${entity} ${cid}: ${err.message}`);
+                `Could not derive a name for this ${entity}: ${err.message}`, { cid });
             return unchanged;
         }
 
@@ -293,8 +298,12 @@ export class AutoName {
         // there and only the naming is not ready yet. _refreshRow logs it
         // quietly for that reason; the write it refuses is the point, not a
         // failure worth waking anybody for.
-        const wait = new Error(`Nothing can name ${cid} yet`);
+        // No cid in the text — this message is logged, and the one thing known
+        // here is that the cid resolves to nothing, so printing it would put a
+        // raw one in front of a person. The caller carries it as data.
+        const wait = new Error('nothing can name it yet');
         wait.transient = true;
+        wait.cid = cid;
         throw wait;
     }
 

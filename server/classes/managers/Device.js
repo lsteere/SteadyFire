@@ -24,7 +24,7 @@
 //   - WebSocket transport
 // ============================================================================
 
-import { log, buildCid, stripAutoName } from '../../../shared/Utils.js';
+import { log, buildCid, customName, productIdentity, qualifyLabel } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
@@ -316,64 +316,112 @@ export class Device {
     // ========================================================================
     // NAME — centralized read/write
     // ========================================================================
-    // ALL code that needs a device or service name (server-side) MUST go
-    // through these functions — names live only in device_service, and a
-    // device's label is its primary service's name. One chokepoint = one fix.
+    // ★ A NAME FOR A PERSON IS cidName(). Not a read from here.
+    //
+    // A `getName({device_cid|endpoint_cid|node_cid})` and a `getServiceName()`
+    // stood here and returned the bare `device_service.name` column, under a
+    // header saying all server-side name reads MUST come through them. Both are
+    // gone, and the header is why: the column is only half a name. Five services
+    // in this house are called "Door Sensor", so a name without its location
+    // identifies nothing, and every caller that wanted a name wanted a location
+    // with it.
+    //
+    // The trap was that this read the code's own derived text back. It was right
+    // only while the column stayed NULL — the caller's `|| endpoint_cid` fallback
+    // fired and the cid got resolved properly downstream. Auto-naming filled the
+    // column, the fallback stopped firing, and every alert in the house quietly
+    // lost its location. A reader shaped like that will do it again, so it is not
+    // here to reach for.
+    //
+    // What remains are the two reads a RESOLVER needs — a name a person actually
+    // wrote, plus the location — feeding cidName, which is the one place a thing
+    // becomes text for a human. Writes stay here; they are unaffected.
 
     /**
-     * Read a device's display name (its primary service's name). Pass exactly one of:
-     *   { device_cid }
-     *   { endpoint_cid }   — resolves to the owning device (handles bridged children)
-     *   { node_cid }       — returns names of every device on the node (array)
+     * WHAT A PERSON CALLS THIS ENDPOINT — the name a human wrote (or none) plus
+     * the location that qualifies it. The one read behind cidName, and the only
+     * place the name→location join is spelled.
      *
-     * Returns the primary service's name, or null if not found.
-     * For { node_cid } the return is an array of strings (may be empty).
+     * ⚠ LOCATION IS A PROPERTY OF THE DEVICE, NOT THE NODE. This used to be
+     * answered by Location.labelForNode, which took the node's representative
+     * device (bridge_cid IS NULL) and gave its location to everything on that
+     * node. One bridge here hosts four devices across three rooms, so every
+     * bridged child was announced in the bridge's room — not a missing location,
+     * a confidently wrong one. Keyed by endpoint_cid, that cannot happen.
      *
-     * ⚠ READS STRIP THE AUTO MARKER, writes keep it. These return a name to be
-     * SHOWN — spoken in an alert, printed in a log line — and the "·" is a fact
-     * about who wrote the text, not part of it. Anything that needs to know
-     * whether a person chose the name asks customName() of the column instead.
+     * ⚠ customName, NOT the raw column. A service names itself now, and the
+     * derived name is the bare type ("Door Sensor") — the very thing cidName is
+     * about to work out for itself, only without the location. Reading it back
+     * would make the resolver quote its own output. A name a PERSON wrote is a
+     * fact the resolver cannot derive, so that one is worth reading, and it is
+     * the only one this returns. Same rule Disableable already applies to its
+     * inventory rows.
+     *
+     * @returns {Promise<{service_name: ?string, device_name: ?string, location: ?string}>}
      */
-    async getName({ device_cid, endpoint_cid, node_cid } = {}) {
-        if (device_cid) {
-            const row = await this.App.Database.get(
-                `SELECT name FROM device_service WHERE device_cid = ? ORDER BY sort ASC LIMIT 1`,
-                [device_cid]
-            );
-            return stripAutoName(row?.name) || null;
-        }
-        if (endpoint_cid) {
-            const row = await this.App.Database.get(
-                `SELECT name FROM device_service
-                 WHERE device_cid = (SELECT device_cid FROM device_service WHERE endpoint_cid = ? LIMIT 1)
-                 ORDER BY sort ASC LIMIT 1`,
-                [endpoint_cid]
-            );
-            return stripAutoName(row?.name) || null;
-        }
-        if (node_cid) {
-            const rows = await this.App.Database.all(
-                `SELECT ds.name FROM device_service ds
-                 JOIN device d ON d.device_cid = ds.device_cid
-                 WHERE d.node_cid = ?
-                   AND ds.sort = (SELECT MIN(x.sort) FROM device_service x WHERE x.device_cid = ds.device_cid)`,
-                [node_cid]
-            );
-            return rows.map(r => stripAutoName(r.name)).filter(Boolean);
-        }
-        return null;
+    async identityForEndpoint(endpoint_cid) {
+        const row = await this.App.Database.get(
+            `SELECT ds.name AS service_name, d.name AS device_name, l.name AS location
+               FROM device_service ds
+               JOIN device d        ON d.device_cid  = ds.device_cid
+               LEFT JOIN location l ON l.location_id = d.location_id
+              WHERE ds.endpoint_cid = ? LIMIT 1`,
+            [endpoint_cid]
+        );
+        return {
+            service_name: customName(row?.service_name),
+            device_name:  customName(row?.device_name),
+            location:     row?.location ?? null,
+        };
     }
 
     /**
-     * Read a service's display name (device_service.name) — the single source
-     * of truth for a given endpoint's label. Marker stripped; see getName.
+     * The same answer for a NODE, whose name is its representative device's
+     * (bridge_cid IS NULL — the device itself on a plain node, the bridge on a
+     * bridge node). A node cid names a piece of hardware, and that is the device
+     * a person sees when they look at it.
+     *
+     * @returns {Promise<{device_name: ?string, location: ?string}>}
      */
-    async getServiceName(endpoint_cid) {
+    async identityForNode(node_cid) {
         const row = await this.App.Database.get(
-            `SELECT name FROM device_service WHERE endpoint_cid = ? LIMIT 1`,
-            [endpoint_cid]
+            `SELECT d.name AS device_name, l.name AS location
+               FROM device d
+               LEFT JOIN location l ON l.location_id = d.location_id
+              WHERE d.node_cid = ? AND d.bridge_cid IS NULL LIMIT 1`,
+            [node_cid]
         );
-        return stripAutoName(row?.name) || null;
+        return {
+            device_name: customName(row?.device_name),
+            location:    row?.location ?? null,
+        };
+    }
+
+    /**
+     * A DEVICE cid's display name, qualified by location — what cidName answers
+     * with for "Device.019f…", so a device_cid in a log line or an alert reads
+     * like the card the person is looking at.
+     *
+     * The fallback is productIdentity, matching deviceLabel in the client and
+     * the device deriver in AutoName: the three have to agree, or one record
+     * gets described three ways. Null when nothing can name it — the caller
+     * decides what an unnameable device is called (cidName leaves the cid alone
+     * so scrubbing free text stays lossless; a NAME must say "(deleted)" or
+     * refuse — see AutoName._label).
+     */
+    async labelForDevice(device_cid) {
+        const row = await this.App.Database.get(
+            `SELECT d.name, d.node_cid, l.name AS location
+               FROM device d
+               LEFT JOIN location l ON l.location_id = d.location_id
+              WHERE d.device_cid = ? LIMIT 1`,
+            [device_cid]
+        );
+        if (!row) return null;
+        const Node  = this.App.DeviceService?.getNode?.(row.node_cid);
+        const label = customName(row.name)
+            || productIdentity(Node?.vendor_name, Node?.product_name);
+        return label ? qualifyLabel(label, row.location) : null;
     }
 
     /**

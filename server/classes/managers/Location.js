@@ -50,23 +50,13 @@ export class Location {
         );
     }
 
-    /**
-     * Resolve a node's location name — the location of the node's representative
-     * device (bridge_cid IS NULL: the device itself for a plain node, the bridge
-     * for a bridge node). Returns null when the node has no device or no location.
-     * Used by the centralized cid name resolver (see cidName in shared/Utils.js).
-     */
-    async labelForNode(node_cid) {
-        const row = await this.App.Database.get(
-            `SELECT l.name
-               FROM device d
-               JOIN location l ON l.location_id = d.location_id
-              WHERE d.node_cid = ? AND d.bridge_cid IS NULL
-              LIMIT 1`,
-            [node_cid]
-        );
-        return row?.name ?? null;
-    }
+    // A `labelForNode(node_cid)` lived here and answered cidName's location
+    // question. It is gone on purpose: it read the location off the node's
+    // representative device and handed it to everything on that node, so a
+    // bridge hosting devices in three rooms announced all of them in the
+    // bridge's room. Location belongs to the DEVICE, so the lookup is keyed by
+    // the thing being named — Device.identityForEndpoint / identityForNode,
+    // which fetch the name and its location in one read.
 
     // ========================================================================
     // CRUD

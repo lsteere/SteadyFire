@@ -23,7 +23,7 @@
 // ============================================================================
 
 import { EVENTS, ORIGIN } from '../../../shared/Shared.js';
-import { log, buildCid, markReported } from '../../../shared/Utils.js';
+import { log, buildCid, markReported, cidName } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 
@@ -488,12 +488,19 @@ export class DeviceService {
             const node_row = await this.app.Database.get(
                 `SELECT status FROM node WHERE node_cid = ?`, [node_cid]
             );
+            // ⚠ NAMED BY THE NODE, WHICH IS RESOLVABLE — the cluster is not, and
+            // that is what these two lines are reporting. A cluster_cid in the
+            // sentence comes back from scrubbing exactly as it went in, so it
+            // rides in `data` and the prose names the device instead.
+            const node_name = await cidName(this.app, node_cid);
             if (!node_row || node_row.status === 2 || is_restoring) {
                 log(this.app, 'DEBUG', 'DeviceService.processAttributeChange',
-                    `Cluster ${cluster_cid} not yet indexed — node offline or restoring, skipping`);
+                    `A cluster on ${node_name} is not yet indexed — node offline or restoring, skipping`,
+                    { cluster_cid });
             } else {
                 log(this.app, 'ERROR', 'DeviceService.processAttributeChange',
-                    `Cluster ${cluster_cid} not found in index — node is online, possible sync fault`);
+                    `A cluster on ${node_name} is not in the index — the node is online, possible sync fault`,
+                    { cluster_cid });
             }
             return false;
         }

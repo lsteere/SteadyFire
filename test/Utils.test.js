@@ -18,6 +18,7 @@ import {
     buildCid, AUTO_NAME_PREFIX, isAutoName, stripAutoName, markAutoName, customName,
     qualifyLabel, productIdentity, cidName, scrubCids, markReported, isReported,
     setDebug, isDebug, uuidv7, extractTimestamp, isValidUuid, isValidUuidv7,
+    hasNameResolver, NAMELESS_ENTITIES,
 } from '../shared/Utils.js';
 import { ENTITY, RETIRED_ENTITY_PREFIXES, isEntityPrefix, parseId } from '../shared/cid.js';
 
@@ -244,4 +245,91 @@ test('the provided name is read LIVE, never stored', async () => {
     assert.equal(await cidName(app, 'Local.host.server.7232'), 'Annunciator (USB Audio Device)');
     app.Local.getServiceName = () => 'Kitchen';
     assert.equal(await cidName(app, 'Local.host.server.7232'), 'Annunciator (Kitchen)');
+});
+
+// ── cidName says WHERE, every time ──────────────────────────────────────────
+
+// One YoLink door sensor, indexed and stored. `Device.identityForEndpoint` is
+// the one read behind the location: a name a PERSON wrote (null when the server
+// derived it) and the location of the DEVICE that owns the endpoint.
+function doorSensor({ service_name = null, location = 'Back Door' } = {}) {
+    return {
+        DeviceService: {
+            getEndpoint: () => ({
+                endpoint_cid: 'YoLink.fab.node.1', protocol: 'YoLink',
+                endpoint_type_name: 'DoorSensor',
+            }),
+            getNode: () => ({ node_cid: 'YoLink.fab.node' }),
+        },
+        Device: { identityForEndpoint: async () => ({ service_name, device_name: null, location }) },
+    };
+}
+
+test('★ a service that has a name of its own STILL says where it is', async () => {
+    // The regression, exactly. {source_device_name} resolved through
+    // Device.getName — the bare column — and was right only by accident while
+    // that column stayed NULL and the cid fallback got scrubbed instead. Once
+    // services named themselves the fallback stopped firing and the location
+    // left every alert in the house: "The Door Sensor has been left Open", on a
+    // house with five services called "Door Sensor".
+    assert.equal(await cidName(doorSensor(), 'YoLink.fab.node.1'), 'Door Sensor (Back Door)');
+    assert.equal(
+        await cidName(doorSensor({ service_name: 'Dog Flap' }), 'YoLink.fab.node.1'),
+        'Dog Flap (Back Door)');
+});
+
+test('a name a PERSON wrote outranks the type we derived', async () => {
+    // The card shows the custom name, and the person reading the alert is
+    // looking at the card. Deriving one anyway describes a service two ways.
+    assert.equal(
+        await cidName(doorSensor({ service_name: 'Dog Flap' }), 'YoLink.fab.node.1'),
+        'Dog Flap (Back Door)');
+});
+
+test('a device with no location gets no empty parens', async () => {
+    assert.equal(await cidName(doorSensor({ location: null }), 'YoLink.fab.node.1'), 'Door Sensor');
+});
+
+test('★ two devices on ONE node can be in DIFFERENT rooms', async () => {
+    // Location belongs to the DEVICE, not the node. The retired
+    // Location.labelForNode took the node's representative device (the BRIDGE)
+    // and gave its room to everything on that node, so a hub hosting devices in
+    // three rooms announced all of them in the hub's room — not a missing
+    // location, a confidently wrong one. One live node here has 4 devices in 3.
+    const ROOMS = { 'Matter.fab.16.3': 'Kitchen', 'Matter.fab.16.4': 'Garage' };
+    const app = {
+        DeviceService: {
+            getEndpoint: (cid) => ({ endpoint_cid: cid, protocol: 'Matter',
+                                     endpoint_type_name: 'ContactSensor' }),
+            getNode: () => ({ node_cid: 'Matter.fab.16' }),
+        },
+        Device: {
+            identityForEndpoint: async (cid) => ({ service_name: null, location: ROOMS[cid] }),
+        },
+    };
+    assert.equal(await cidName(app, 'Matter.fab.16.3'), 'Contact Sensor (Kitchen)');
+    assert.equal(await cidName(app, 'Matter.fab.16.4'), 'Contact Sensor (Garage)');
+});
+
+test('the auto marker never survives into a name a person reads', async () => {
+    // "·" says the SERVER wrote this text — bookkeeping, not part of the name.
+    // A live log line read "Hold countdown cleared for ·All Door Sensors".
+    const cid = buildCid(ENTITY.GROUP);
+    const app = { Group: { GROUPS: { [cid]: { name: markAutoName('All Door Sensors') } } } };
+    assert.equal(await cidName(app, cid), 'All Door Sensors');
+});
+
+test('★ every entity kind is either resolvable or DECLARED nameless', () => {
+    // A prefix missing from the resolver map is indistinguishable from one with
+    // nothing to say, so the map fell behind ENTITY silently — and the only
+    // symptom was a raw cid on someone's screen. Measured on a live system_log:
+    // 835 of 20,000 lines carried one, every one a kind the map did not list.
+    // Minting a new entity kind now has to answer this question at that time.
+    for (const prefix of Object.values(ENTITY)) {
+        const resolvable = hasNameResolver(prefix);
+        const declared   = Object.hasOwn(NAMELESS_ENTITIES, prefix);
+        assert.ok(resolvable !== declared,
+            `${prefix}: ${resolvable && declared ? 'both resolvable and declared nameless'
+                : 'neither resolvable nor declared nameless — it will print as a raw cid'}`);
+    }
 });
