@@ -14,6 +14,7 @@
 //               name, sort, primary_attrs: [...] }
 
 import { deviceLabel, serviceLabel, serviceOnline, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, locationPathFull, cardActivate } from '../utils/helpers.js';
+import { headerSwipeFor, rowsSlideWithin } from '../utils/deviceGestures.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.jsx';
 import { DeviceBadges }             from './_deviceComponents.jsx';
@@ -55,7 +56,14 @@ import { useT } from '../context/I18nContext.jsx';
 //   bridge itself           the node                      → device (+ children)
 //   group / kit             a VIEW over other cards'
 //                           services, not a thing that
-//                           can be out of service         → no gesture
+//                           can be out of service         → delete only
+//
+// ⚠ THE GROUP/KIT LINE IS ABOUT OUT OF SERVICE, NOT ABOUT DELETE. A container
+// has no collective on/off, so nothing inside it slides and its members keep
+// their flags on their own cards — but the container itself is still removable,
+// and its own header is the ONLY card that can offer it, because deleting a
+// member is not deleting the container. Reading this line as "no gesture" is
+// what silently disabled slide-to-delete on both tabs; see deviceGestures.js.
 //
 // The bridged-child line is the one that looks like an exception and isn't:
 // same rule, different referent. Sliding it at device level would take the
@@ -122,38 +130,25 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     const serviceEpCids = services.map(s => s.svc.endpoint_cid);
 
     // ── Gesture wiring (see the block above the component) ──────────────────
-    // A group/kit is a view, so it gets no gesture at any level — its members
-    // carry their own on their own cards.
-    const gestures     = (swipe && !isMemberContainer) ? swipe : null;
-    // A bridged child's node belongs to the BRIDGE, shared with every sibling,
-    // so its out-of-service flag lives on its service row rather than its
-    // header. The bridge's own card (is_bridge) is the node and keeps it.
+    // ⚠ ROWS ONLY — the header reads none of this. One `gestures` variable used
+    // to feed both, which is exactly how a group lost its delete: "members bring
+    // their own" is true of the rows and false of the header, and one name could
+    // only ever say one of them.
+    const rowGestures   = rowsSlideWithin(device) ? swipe : null;
     const isBridgeChild = !!device.bridge_cid && !device.is_bridge;
-
-    // Device level: delete + the node's own out-of-service flag.
-    const deviceSwipe = gestures ? {
-        onDelete:  gestures.onDelete,
-        onDisable: gestures.onToggleDevice && device.enabled !== 0 ? gestures.onToggleDevice : undefined,
-        onEnable:  gestures.onToggleDevice && device.enabled === 0 ? gestures.onToggleDevice : undefined,
-        open:      device.enabled === 0,
-    } : null;
 
     // Service level: no delete — a service isn't a thing you can remove, only
     // mute. Built per service because `open` reads that service's own flag.
-    const serviceSwipe = (svc) => (gestures?.onToggleService && svc?.endpoint_cid) ? {
-        onDisable: svc.enabled !== 0 ? () => gestures.onToggleService(svc) : undefined,
-        onEnable:  svc.enabled === 0 ? () => gestures.onToggleService(svc) : undefined,
+    const serviceSwipe = (svc) => (rowGestures?.onToggleService && svc?.endpoint_cid) ? {
+        onDisable: svc.enabled !== 0 ? () => rowGestures.onToggleService(svc) : undefined,
+        onEnable:  svc.enabled === 0 ? () => rowGestures.onToggleService(svc) : undefined,
         open:      svc.enabled === 0,
     } : null;
 
-    // A bridged child's node is the BRIDGE's, shared with every sibling, so its
-    // header must not offer an out-of-service slide — that flag belongs to its
-    // service row. Delete stays: it is already the blocked-with-an-explanation
-    // path for exactly this case.
-    const headerSwipe = !gestures ? null
-        : isBridgeChild
-            ? { onDelete: gestures.onDelete }
-            : deviceSwipe;
+    // Header level: delete, plus the node's own out-of-service flag when the
+    // header is the thing that HAS one. The two headers that don't — a bridged
+    // child and a member container — get delete alone. See deviceGestures.js.
+    const headerSwipe = headerSwipeFor(device, swipe);
 
     // With one service, the row-level star and slide are choices with no
     // consequence — see the ★ in the block above. A bridged child is the
