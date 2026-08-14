@@ -48,12 +48,13 @@ const Defs_ = readdirSync(TYPES)
 // ⚠ Only add a pair here once the device has been OBSERVED reporting it. An
 // undocumented field that is also never sent is exactly the silent null this
 // tool exists to catch, and an exemption would hide it forever.
-// ⚠ Manipulator.battery is the one entry that has NOT met that bar: it predates
-// this list and was inherited as a known false alarm. Searched 2026-08-13 —
-// no cluster-47 rows in event_log for the valve and nothing in the journal
-// (debug logging is off), so it is unconfirmed either way. If the valve's card
-// turns out to show no battery, the honest fix is deleting the attribute from
-// Manipulator.json and this entry with it, not keeping the exemption.
+//
+// Manipulator.battery meets that bar: CONFIRMED 2026-08-13 — the water main
+// valve's card shows a live battery reading, so the value arrives and it is
+// only YoLink's published table that omits it. (Neither the event_log nor the
+// journal could answer this: battery is not a logged attribute and debug
+// logging is off. The card was the evidence, which is worth remembering as the
+// cheapest place to check whether a reading is real.)
 const UNDOCUMENTED_BUT_REAL = new Set(['Manipulator.battery']);
 
 let checked = 0;
