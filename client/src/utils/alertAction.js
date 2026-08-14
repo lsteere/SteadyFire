@@ -31,9 +31,16 @@
  * `target_cid` (the annunciator an alert names, migration 2023) belongs to the
  * same set and for the same reason: an email has no speaker, so a speaker named
  * on one is a value nothing will ever read and everything will keep current.
+ *
+ * `audio_device_id` is the same field one generation older — the Pi output an
+ * alert used to name before it could name a service. It is on its way out
+ * entirely (the annunciator a row derives from it is now written to target_cid
+ * at boot), but while the column exists it must be stripped here too: it was
+ * the one speaker field this function missed, which is precisely how a decoy
+ * survives a cleanup.
  */
 export function stripUnusableFields(Draft_) {
     if (!Draft_) return Draft_;
     if (Draft_.action_type === 'audio') return Draft_;
-    return { ...Draft_, sound_type: null, sound_id: null, target_cid: null };
+    return { ...Draft_, sound_type: null, sound_id: null, target_cid: null, audio_device_id: null };
 }

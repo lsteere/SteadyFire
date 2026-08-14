@@ -34,11 +34,26 @@ test('a non-audio action is saved without a sound, however the draft was seeded'
     }
 });
 
+test('a non-audio action is saved without an audio device either', () => {
+    // The speaker field this function MISSED. `audio_device_id` is the same
+    // pointer one generation older — the Pi output an alert named before it
+    // could name a service — and it was left out when target_cid was added, so
+    // an email switched over from audio kept a speaker on it after all. Exactly
+    // the decoy the rest of the function exists to prevent, hiding behind the
+    // newer field's name.
+    for (const action_type of ['app_notification', 'email', 'sms']) {
+        const Saved_ = stripUnusableFields({
+            action_type, audio_device_id: 'hw:0,0', target_cid: null,
+        });
+        assert.equal(Saved_.audio_device_id, null, `${action_type} kept an audio device`);
+    }
+});
+
 test('switching an audio action to another type leaves no sound behind', () => {
     // The case the hidden controls hide: the fields were filled in legitimately
     // and then the action stopped being the kind that could use them.
     const Saved_ = stripUnusableFields({ action_type: 'email', sound_type: 'file', sound_id: 'alarm.wav', subject_template: 'Leak' });
-    assert.deepEqual(Saved_, { action_type: 'email', sound_type: null, sound_id: null, target_cid: null, subject_template: 'Leak' });
+    assert.deepEqual(Saved_, { action_type: 'email', sound_type: null, sound_id: null, target_cid: null, audio_device_id: null, subject_template: 'Leak' });
 });
 
 test('an audio action keeps every field, untouched', () => {

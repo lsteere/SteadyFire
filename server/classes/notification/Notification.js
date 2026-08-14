@@ -712,22 +712,83 @@ export class Notification {
     // ========================================================================
 
     /**
+     * Write down the annunciator each audio action was already being derived
+     * onto, so `audio_device_id` can stop being a thing a human ever sets.
+     *
+     * ★ WHY THIS IS CODE AND NOT A MIGRATION. The conversion is
+     * `annunciatorClusterCid(output_id)`, and how a config id becomes an
+     * endpoint is a JS hash inside the Local adapter (outputEndpointId). No SQL
+     * expression reproduces it, and writing one here would be the second copy
+     * of that arithmetic the adapter exists to prevent. Migrations also run
+     * long before any adapter is constructed, so the answer does not exist yet
+     * at migration time.
+     *
+     * ⚠ THIS CHANGES NO BEHAVIOUR, WHICH IS THE POINT. Every row it touches is
+     * already sounding on the annunciator it now names — `_annunciatorsFor`
+     * computes exactly this cid today. What it buys is that the row SAYS so,
+     * which is what lets the picker collapse to one field and the column go
+     * away in a later migration. Dropping the column without this would move
+     * an alert onto the default output without telling anyone.
+     *
+     * Runs on every boot and is idempotent: it only ever fills a NULL
+     * target_cid, so a hand-picked speaker is never overwritten, and an output
+     * that does not resolve (adapter down, entry removed from config) is left
+     * alone to keep deriving rather than being pointed at nothing.
+     */
+    async reconcileAudioTargets() {
+        let Rows_;
+        try {
+            Rows_ = await this.App.Database.all(
+                `SELECT action_id, audio_device_id FROM alert_action
+                  WHERE action_type = 'audio'
+                    AND audio_device_id IS NOT NULL
+                    AND target_cid IS NULL`);
+        } catch (error) {
+            // The column is gone (the later migration ran) — nothing to do, and
+            // this must never be the thing that stops a boot.
+            log(this.App, 'DEBUG', 'Notification',
+                `Audio target reconcile skipped: ${error.message}`);
+            return;
+        }
+        if (!Rows_?.length) return;
+
+        for (const Row_ of Rows_) {
+            const cluster_cid = this.App.Local?.annunciatorClusterCid(Row_.audio_device_id) ?? null;
+            if (!cluster_cid) {
+                log(this.App, 'WARN', 'Notification',
+                    `Alert action ${Row_.action_id} names output "${Row_.audio_device_id}", `
+                    + 'which has no annunciator service — leaving it to derive');
+                continue;
+            }
+            await this.App.Database.run(
+                `UPDATE alert_action SET target_cid = ? WHERE action_id = ?`,
+                [cluster_cid, Row_.action_id]);
+            log(this.App, 'INFO', 'Notification',
+                `Alert action ${Row_.action_id}: output "${Row_.audio_device_id}" `
+                + `now named as ${cluster_cid}`);
+        }
+    }
+
+    /**
      * The annunciator SERVICE that should carry this alert's audio, or null to
      * fall back to playing the hardware directly.
      *
-     * ★ DERIVED, NOT MIGRATED. An audio action already names the output it wants
-     * (`audio_device_id`, else the configured default), and the Local adapter
-     * derives each speaker's endpoint from that same id — so the annunciator for
-     * an existing action is a calculation, not a column to fill in and get
-     * wrong. Nothing was written to the database to make old alerts delegate.
+     * ★ THE DERIVATION IS NOW A FALLBACK, NOT THE ANSWER. It used to be that no
+     * row said which annunciator it meant and this worked it out from
+     * `audio_device_id` (else the configured default) every time. That column is
+     * on its way out — it could only ever name a Pi output, never a SpeakerHub
+     * and never a group — so `reconcileAudioTargets` writes the derived cid onto
+     * each row at boot and `target_cid` is what a human sets. The derivation
+     * below stays for the rows the reconcile could not resolve and for the
+     * config default, and it must keep working until the column is dropped.
      *
      * Returns null — and the direct path runs unchanged — whenever the answer is
-     * not a single, indexed service: no Local adapter, a raw ALSA override, an
-     * output with no default and no explicit choice, or an output that exists in
-     * config.json but has not been synced into a service yet. ⚠ EVERY ONE OF
-     * THOSE MUST STAY AUDIBLE. This phase is the one that can make a house go
-     * quiet without saying so, and a fallback that sounds is always better than
-     * a delegation that is tidier.
+     * not a single, indexed service: no Local adapter, an output with no default
+     * and no explicit choice, or an output that exists in config.json but has
+     * not been synced into a service yet. ⚠ EVERY ONE OF THOSE MUST STAY
+     * AUDIBLE. This phase is the one that can make a house go quiet without
+     * saying so, and a fallback that sounds is always better than a delegation
+     * that is tidier.
      */
     _annunciatorsFor(action) {
         // ★ A NAMED TARGET WINS, AND ONLY A HUMAN CAN NAME ONE. `target_cid` is

@@ -479,6 +479,11 @@ class AutoServer {
             });
             await this.Local.connectWithRetry();
 
+            // Record the annunciator each audio alert was already being derived
+            // onto. Must run AFTER the Local adapter, which owns the arithmetic
+            // turning a configured output into a service — see the method.
+            await this.Notification.reconcileAudioTargets();
+
             // Restore persisted user-override toggle holds now that the device
             // index is populated (the on/off cluster of each held service must be
             // resolvable). Runs before any client connects.
