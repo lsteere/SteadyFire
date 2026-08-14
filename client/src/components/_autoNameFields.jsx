@@ -15,10 +15,15 @@
 // which is why it can be one a keyboard cannot produce.
 //
 // The button ADDS AND REMOVES THE MARKER AND LEAVES THE TEXT ALONE — see
-// _autoNameFields.js for why that is safe. Turning Auto ON also makes the field
-// read-only, because the generator owns the whole string and rebuilds it on
-// every save; read-only is that rule made visible rather than letting somebody
-// type into text that is about to be replaced.
+// _autoNameFields.js for why that is safe.
+//
+// ★ TYPING INTO AN AUTO FIELD TAKES IT BACK, so the button is a shortcut and not
+// the only door. An auto field used to be READ-ONLY — the generator owning the
+// whole string, made visible — but on a phone a read-only input may not even
+// raise the keyboard, so the gesture that means "I want to rename this" produced
+// nothing at all and the glyph button had to be learned first. The marker in the
+// text and the filled toggle still say who owns the wording, and nothing is lost
+// by being wrong: press Auto again and the server re-derives the name on save.
 //
 // ⚠ AUTO IS DERIVED FROM THE VALUE, NOT STORED ALONGSIDE IT. `isAutoName(value)`
 // is the same test the server applies, so there is no second flag to drift out
@@ -36,7 +41,7 @@
 
 import { useState } from 'react';
 import { isAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
-import { toggleAuto } from './_autoNameFields.js';
+import { toggleAuto, editAutoName } from './_autoNameFields.js';
 import { useT }    from '../context/I18nContext.jsx';
 import NameInput   from './_nameInput.jsx';
 import AutoTextarea from './_autoTextarea.jsx';
@@ -87,6 +92,15 @@ export function useAutoName(value, onChange) {
             setClaimed(!next.auto);   // the transition decides; `auto` re-derives to match
             onChange(next.value);
         },
+        /* Every field that can be auto-named passes its edits through here, which
+           is what makes typing into one a way of taking it back. Wiring the input
+           straight to `onChange` instead leaves the marker sitting in front of
+           whatever was typed, and the server rewrites the lot on save. */
+        change(typed) {
+            const next = editAutoName({ auto, value: typed });
+            setClaimed(!next.auto);
+            onChange(next.value);
+        },
     };
 }
 
@@ -94,10 +108,10 @@ export function useAutoName(value, onChange) {
  * One auto-namable field: label, Auto toggle, and the input itself.
  *
  * Exported because a SERVICE is renamed from a sheet off its device page rather
- * than from an editor form, and it has to be this control — the Auto toggle, the
- * read-only-while-auto rule and the placeholder that says the server owns the
- * text are one behaviour, and a second copy drawn to match is a second copy to
- * keep matching.
+ * than from an editor form, and it has to be this control — the Auto toggle,
+ * typing-takes-it-back and the placeholder that says the server owns the text are
+ * one behaviour, and a second copy drawn to match is a second copy to keep
+ * matching.
  *
  * ★ MOUNT IT WITH THE EDIT SESSION. useAutoName holds one piece of state — "the
  * user has taken this field back" — and that claim belongs to a single edit; a
@@ -106,12 +120,12 @@ export function useAutoName(value, onChange) {
  * that for free (the hero splits HeroNameEditor out for the same reason).
  */
 export function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline }) {
-    const { auto, toggle } = useAutoName(value, onChange);
+    const { auto, toggle, change } = useAutoName(value, onChange);
 
     const Input = multiline ? AutoTextarea : NameInput;
     const inputProps = multiline
-        ? { value, onChange: e => onChange(e.target.value), readOnly: auto }
-        : { value, onChange, readOnly: auto };
+        ? { value, onChange: e => change(e.target.value) }
+        : { value, onChange: change };
 
     return (
         <div className="field">

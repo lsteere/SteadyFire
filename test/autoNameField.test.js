@@ -16,7 +16,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { toggleAuto } from '../client/src/components/_autoNameFields.js';
+import { toggleAuto, editAutoName } from '../client/src/components/_autoNameFields.js';
 import { isAutoName, stripAutoName, markAutoName, AUTO_NAME_PREFIX } from '../shared/Utils.js';
 
 // The whole point of the button: it moves the marker, it does not edit the text.
@@ -74,4 +74,55 @@ test('a never-named field marks to the bare marker and back to blank', () => {
     const off = toggleAuto({ auto: true, value: on.value });
     assert.equal(off.value, '');
     assert.equal(off.auto,  false);
+});
+
+// ============================================================================
+// editAutoName — typing into an auto-named field takes it back
+// ============================================================================
+
+// The marker must not survive into text the user is typing: a marked name is one
+// the server rewrites on save, so leaving it there loses the edit.
+test('typing into an auto field drops the marker and claims the field', () => {
+    const next = editAutoName({ auto: true, value: `${AUTO_NAME_PREFIX}Kitchen LampX` });
+
+    assert.equal(next.auto,  false);
+    assert.equal(next.value, 'Kitchen LampX');
+    assert.equal(isAutoName(next.value), false);
+});
+
+// ⚠ THE ASSERTION THAT CATCHES AN INVERTED BRANCH. A single keystroke passes
+// either way; it is the SECOND one — arriving with `auto` already false — that
+// has to leave the text alone. Typing where the caret sits in front of the
+// marker is what makes this reachable with a "·" still in the string.
+test('a second keystroke leaves the text exactly alone', () => {
+    const first  = editAutoName({ auto: true,       value: `${AUTO_NAME_PREFIX}Lamp` });
+    const second = editAutoName({ auto: first.auto, value: `${first.value}s` });
+
+    assert.equal(second.value, 'Lamps');
+    assert.equal(second.auto,  false);
+
+    const midName = editAutoName({ auto: false, value: `Volume ${AUTO_NAME_PREFIX} Loud` });
+    assert.equal(midName.value, `Volume ${AUTO_NAME_PREFIX} Loud`);
+});
+
+// Every caret position lands in the same place, which is why there is one strip
+// and not a case per gesture: in front of the marker it is no longer leading, and
+// backspacing it away removes it outright. Both are already unmarked and claimed.
+test('every caret position lands unmarked and claimed', () => {
+    for (const typed of [`X${AUTO_NAME_PREFIX}Lamp`, 'Lam', `${AUTO_NAME_PREFIX}Lamp!`]) {
+        const next = editAutoName({ auto: true, value: typed });
+        assert.equal(isAutoName(next.value), false, `left a leading marker on "${typed}"`);
+        assert.equal(next.auto, false);
+    }
+});
+
+// Pressing Auto ON and then typing is the ordinary way to adopt a derived name
+// and tweak it — the case the read-only field used to refuse outright.
+test('adopting a derived name and editing it needs no second button press', () => {
+    const adopted = toggleAuto({ auto: false, value: 'Motion Sensor (Kitchen)' });
+    assert.equal(adopted.auto, true);
+
+    const edited = editAutoName({ auto: adopted.auto, value: `${adopted.value} Ceiling` });
+    assert.equal(edited.auto,  false);
+    assert.equal(edited.value, 'Motion Sensor (Kitchen) Ceiling');
 });

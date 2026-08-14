@@ -41,12 +41,16 @@ import { useT } from '../context/I18nContext.jsx';
  */
 function HeroNameEditor({ value, onChange, onCommit, onCancel, showEditControls, autoName }) {
     const { t } = useT();
-    const { auto, toggle } = useAutoName(value, onChange);
+    const { auto, toggle, change } = useAutoName(value, onChange);
     return (
         <>
             {autoName && <AutoNameToggle auto={auto} onToggle={toggle} />}
-            <NameInput value={value} onChange={onChange} onCommit={onCommit} onCancel={onCancel}
-                       readOnly={autoName && auto} autoFocus size="xl" />
+            {/* Typing takes an auto-named thing back (_autoNameFields.js). Only
+                for something that CAN name itself — everything else has a plain
+                name, and routing it through the hook would strip a leading "·"
+                out of text the server never owned. */}
+            <NameInput value={value} onChange={autoName ? change : onChange} onCommit={onCommit} onCancel={onCancel}
+                       autoFocus size="xl" />
             {showEditControls && (<>
                 <button className="btn btn-icon" onClick={onCancel} title={t('common.cancel')}><CancelIcon /></button>
                 <button className="btn btn-icon" onClick={onCommit} title={t('common.save')}><SaveIcon /></button>
