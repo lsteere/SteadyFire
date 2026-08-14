@@ -829,9 +829,10 @@ export class Notification {
                 // that named another. The name goes over the wire now and the
                 // lookup is gone.
                 //
-                // A SpeakerHub target sees a Sound it cannot play, reads no
-                // Urgency, and sounds its default tone — the graceful case,
-                // unchanged and untouched by this.
+                // A SpeakerHub target cannot play a file and simply does not
+                // read this key. It sounds the tone for the Urgency below
+                // instead — the graceful case, and since migration 2030 the
+                // RIGHT tone rather than a fallback one. See _SPEAKER_TONES.
                 Params_.Sound = this._lookupSound(action.sound_id).sound_id;
             }
             if (action.volume != null) Params_.Volume = action.volume;

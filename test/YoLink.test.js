@@ -72,6 +72,33 @@ test('a message rides along only when there is one', () => {
     assert.equal('message' in speakerAudio({}),              false);
 });
 
+test('a group holding a hub and a Pi speaker sounds both, each its own way', () => {
+    // The mixed-group case, which is the whole reason "All Annunciators" can
+    // hold both kinds. The two Plays have DISJOINT vocabularies for what to
+    // play — Local takes a Sound (a filename, it owns a directory), YoLink
+    // takes an Urgency (a tone, it has four and no filesystem) — and one params
+    // object carries both. Each side reads its own and never sees the other's.
+    //
+    // ★ THE HUB GETS THE RIGHT TONE, NOT A FALLBACK. Before migration 2030 an
+    // alert's urgency was not something the request could carry, so a Sound
+    // arrived with no Urgency beside it and the hub landed on SERIOUS/Alert
+    // whatever the alert was. Urgency now rides on every alert Play, so an
+    // emergency sounds like one on the hub while the Pi plays the named file.
+    const Emergency_ = speakerAudio({ Sound: 'klaxon.wav', Volume: 80, Urgency: LEVEL.EMERGENCY });
+    assert.equal(Emergency_.tone, 'Emergency');
+    // A file it cannot play and a volume scale it does not document are DROPPED,
+    // not rejected: a hub that errored on a Sound would take the whole group
+    // down with it, and a partial delivery is still somebody hearing.
+    assert.equal('sound'  in Emergency_, false);
+    assert.equal('volume' in Emergency_, false);
+
+    // The spoken case, which is what every alert shipped today actually sends:
+    // Message is the one argument BOTH understand, so both speak.
+    const Spoken_ = speakerAudio({ Message: 'Water detected', Volume: 80, Urgency: LEVEL.SERIOUS });
+    assert.equal(Spoken_.message, 'Water detected');
+    assert.equal(Spoken_.tone,    'Alert');
+});
+
 test('volume is never sent, so the hub keeps its own', () => {
     // playAudio takes a volume with NO documented range (YoLink runs 0-3 and
     // 0-5 elsewhere), so sending a percent could ask for 50 and get maximum.

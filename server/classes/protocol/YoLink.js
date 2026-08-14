@@ -85,9 +85,17 @@ function _num(v) {
 // the Urgency enum while a Pi annunciator, which owns a directory, names the
 // file it wants instead.
 //
-// ★ A GROUP HOLDING BOTH STILL WORKS, with no rule written anywhere to make it:
-// one params object carrying a Sound has no Urgency in it, so playLevel hands
-// the hub SERIOUS and it sounds Alert while the Pi plays the named file.
+// ★ A GROUP HOLDING BOTH STILL WORKS, with no rule written anywhere to make it.
+// One params object carries a Sound AND an Urgency; each side reads its own key
+// and never sees the other's, so the Pi plays the named file while the hub
+// sounds the tone for that alert's level. A Sound and a Volume it cannot use are
+// DROPPED rather than refused — a hub that errored on them would take the whole
+// group down, and a partial delivery is still somebody hearing.
+//
+// This used to say the hub landed on SERIOUS because a Sound arrived with no
+// Urgency beside it. True until migration 2030 made an alert's level something
+// the request could carry; it now rides on every alert Play, so an emergency
+// sounds like one here too.
 //
 // LEVEL is the product's own ladder; the tone names are YoLink's, and they line
 // up almost exactly.
