@@ -21,8 +21,8 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="2.2166667"
-     inkscape:cx="48.721804"
-     inkscape:cy="101.05263"
+     inkscape:cx="48.49624"
+     inkscape:cy="100.6015"
      inkscape:window-width="1341"
      inkscape:window-height="1026"
      inkscape:window-x="0"
@@ -82,10 +82,10 @@
     </linearGradient>
     <filter
        id="glow"
-       x="-0.029211056"
-       y="-0.05110253"
-       width="1.0584221"
-       height="1.105725">
+       x="-0.010886076"
+       y="-0.020727165"
+       width="1.0217722"
+       height="1.0410833">
       <feGaussianBlur
          stdDeviation="3.4564048e-06"
          result="b"
@@ -158,20 +158,20 @@
      filter="url(#glow)"
      id="g6"
      transform="matrix(1.5132907,0,0,1.4859777,-98.924904,-135.79474)"
-     style="stroke:#5dc6b2;stroke-opacity:1;filter:url(#glow)">
+     style="stroke:#5dc6b2;stroke-opacity:1;filter:url(#glow);stroke-width:1.66714234;stroke-dasharray:none">
     <path
        d="m 182,170 q 18,12 36,0"
        id="path5"
-       style="stroke:#5dc6b2;stroke-width:4.11034;stroke-dasharray:none;stroke-opacity:1" />
+       style="stroke:#5dc6b2;stroke-width:1.66714234;stroke-dasharray:none;stroke-opacity:1" />
     <path
        d="m 172,186 c 21.40884,9.29494 35.50522,9.74578 56,0"
        id="path6"
-       style="stroke:#5dc6b2;stroke-width:4.11034;stroke-dasharray:none;stroke-opacity:1"
+       style="stroke:#5dc6b2;stroke-width:1.66714234;stroke-dasharray:none;stroke-opacity:1"
        sodipodi:nodetypes="cc" />
     <path
        d="m 162.25356,202.17152 c 27.90283,10.75712 50.37707,10.69682 76.573,0"
        id="path1"
-       style="stroke:#5dc6b2;stroke-width:4.47354;stroke-dasharray:none;stroke-opacity:1"
+       style="stroke:#5dc6b2;stroke-width:1.66714234;stroke-dasharray:none;stroke-opacity:1"
        sodipodi:nodetypes="cc" />
   </g>
 </svg>
