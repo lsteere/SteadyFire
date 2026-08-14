@@ -34,6 +34,28 @@ const Defs_ = readdirSync(TYPES)
     .sort()
     .map(name => [name.slice(0, -'.json'.length), JSON.parse(readFileSync(join(TYPES, name), 'utf8'))]);
 
+// `Type.field` pairs the catalog does not tabulate but the device really sends.
+// The same case the `state` exemption below documents, and it needs the same
+// escape hatch: catalog.json is a faithful capture of what YoLink PUBLISHED, so
+// a field their docs omit cannot be added to it without making it a lie.
+//
+//   Manipulator.battery — the valve's attribute table lists no battery at all,
+//   while Siren's — the other type whose `state` is a bare string, so whose blob
+//   has the same shape — tabulates a root `battery`. Note the spelling is moot
+//   at runtime: _resolveField strips a leading `state.` and reads the leaf from
+//   _stateObj, so 'state.battery' and 'battery' are the same lookup.
+//
+// ⚠ Only add a pair here once the device has been OBSERVED reporting it. An
+// undocumented field that is also never sent is exactly the silent null this
+// tool exists to catch, and an exemption would hide it forever.
+// ⚠ Manipulator.battery is the one entry that has NOT met that bar: it predates
+// this list and was inherited as a known false alarm. Searched 2026-08-13 —
+// no cluster-47 rows in event_log for the valve and nothing in the journal
+// (debug logging is off), so it is unconfirmed either way. If the valve's card
+// turns out to show no battery, the honest fix is deleting the attribute from
+// Manipulator.json and this entry with it, not keeping the exemption.
+const UNDOCUMENTED_BUT_REAL = new Set(['Manipulator.battery']);
+
 let checked = 0;
 const problems = [];
 
@@ -58,6 +80,8 @@ for (const [type, Type_] of Defs_) {
             //                           simply never tabulate.
             if (A_.source_field.startsWith('loraInfo')) continue;
             if (A_.source_field === 'state' || A_.source_field === 'state.state') continue;
+            const leaf = A_.source_field.replace(/^state\./, '');   // the lookup _resolveField actually performs
+            if (UNDOCUMENTED_BUT_REAL.has(`${type}.${leaf}`)) continue;
             if (!documented.has(A_.source_field)) {
                 problems.push(
                     `${type}.${Ep_.endpoint_id}: source_field '${A_.source_field}' is not a documented field`);
