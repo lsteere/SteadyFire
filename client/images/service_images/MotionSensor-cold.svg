@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   viewBox="122 72 105.03593 135.62637"
-   width="105.03593"
-   height="135.62637"
+   viewBox="122 72 152.95101 200"
+   width="152.951"
+   height="200"
    version="1.1"
    id="svg10"
    sodipodi:docname="MotionSensor-cold.svg"
@@ -22,7 +22,7 @@
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="2.2166667"
      inkscape:cx="48.721804"
-     inkscape:cy="46.917293"
+     inkscape:cy="101.05263"
      inkscape:window-width="1341"
      inkscape:window-height="1026"
      inkscape:window-x="0"
@@ -33,8 +33,8 @@
     <inkscape:grid
        id="grid1"
        units="px"
-       originx="-0.050071501"
-       originy="0.050973649"
+       originx="-0.0500715"
+       originy="0.05097365"
        spacingx="1.0000001"
        spacingy="1"
        empcolor="#0099e5"
@@ -124,7 +124,7 @@
      stroke-linecap="round"
      stroke-linejoin="round"
      id="g4"
-     transform="matrix(1.2115705,0,0,1.3859385,-70.824393,-133.46272)" />
+     transform="matrix(1.7643185,0,0,2.0182383,-158.79771,-224.69695)" />
   <g
      stroke="#5dc6b2"
      stroke-width="2.5"
@@ -132,7 +132,7 @@
      stroke-linecap="round"
      stroke-linejoin="round"
      id="g5"
-     transform="matrix(1.3696074,0,0,1.4408042,-95.890486,-139.43802)"
+     transform="matrix(1.9944556,0,0,2.0981351,-195.29956,-233.39833)"
      style="fill:#5dc6b2;fill-opacity:0">
     <rect
        x="186"
@@ -157,7 +157,7 @@
      stroke-linecap="round"
      filter="url(#glow)"
      id="g6"
-     transform="matrix(1.0391879,0,0,1.0204314,-29.709296,-72.412944)"
+     transform="matrix(1.5132907,0,0,1.4859777,-98.924904,-135.79474)"
      style="stroke:#5dc6b2;stroke-opacity:1;filter:url(#glow)">
     <path
        d="m 182,170 q 18,12 36,0"

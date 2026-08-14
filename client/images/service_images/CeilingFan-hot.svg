@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   viewBox="112 52 152 152.5"
-   width="152"
-   height="152.5"
+   viewBox="112 52 200 200.6579"
+   width="200"
+   height="200.6579"
    version="1.1"
    id="svg12"
    sodipodi:docname="CeilingFan-hot.svg"
@@ -22,8 +22,8 @@
      inkscape:deskcolor="#d1d1d1"
      showgrid="true"
      inkscape:zoom="4.6395349"
-     inkscape:cx="75.977444"
-     inkscape:cy="75.223058"
+     inkscape:cx="75.977443"
+     inkscape:cy="126.95238"
      inkscape:window-width="2560"
      inkscape:window-height="1026"
      inkscape:window-x="0"
@@ -75,7 +75,7 @@
        fx="200"
        fy="150"
        gradientUnits="userSpaceOnUse"
-       gradientTransform="translate(-12.000005,-22)">
+       gradientTransform="matrix(1.3157895,0,0,1.3157895,-51.157902,-45.368422)">
       <stop
          offset="0%"
          stop-color="#ef5a4a"
@@ -99,7 +99,7 @@
     </radialGradient>
     <filter
        id="filter13"
-       x="-0.060774994"
+       x="-0.060774993"
        y="-0.14244834"
        width="1.12155"
        height="1.2848967">
@@ -119,12 +119,12 @@
     </filter>
   </defs>
   <circle
-     cx="188"
-     cy="128"
+     cx="212"
+     cy="152"
      fill="url(#spinG)"
      id="circle5"
-     style="fill:url(#spinG)"
-     r="76" />
+     style="fill:url(#spinG);stroke-width:1.31579"
+     r="100" />
   <g
      fill="#b3f9ce"
      stroke="#5dc6b2"
@@ -132,7 +132,7 @@
      stroke-linejoin="round"
      stroke-linecap="round"
      id="g9"
-     transform="translate(-12.000005,-22)">
+     transform="matrix(1.3157895,0,0,1.3157895,-51.157901,-45.368421)">
     <path
        d="m 196,136 -5,-56 q 9,-9 18,0 l -5,56 q -4,6 -8,0 z"
        transform="rotate(36,200,150)"
@@ -162,6 +162,6 @@
      stroke="none"
      filter="url(#glow)"
      id="circle12"
-     transform="matrix(2.4999818,0,0,2.4999794,-282.18774,-191.82709)"
-     style="mix-blend-mode:normal;fill:#ef5a4a;fill-opacity:1;filter:url(#glow);stroke:#5dc6b2;stroke-opacity:1" />
+     transform="matrix(3.2894497,0,0,3.2894466,-406.66808,-268.82512)"
+     style="mix-blend-mode:normal;fill:#ef5a4a;fill-opacity:1;stroke:#5dc6b2;stroke-opacity:1;filter:url(#glow)" />
 </svg>

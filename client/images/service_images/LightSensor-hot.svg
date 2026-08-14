@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   viewBox="0 0 216 216"
-   width="216"
-   height="216"
+   viewBox="0 0 200 200"
+   width="200"
+   height="200"
    version="1.1"
    id="svg12"
    sodipodi:docname="LightSensor-hot.svg"
@@ -23,8 +23,8 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="3.0692308"
-     inkscape:cx="107.6817"
-     inkscape:cy="107.6817"
+     inkscape:cx="107.5188"
+     inkscape:cy="107.5188"
      inkscape:window-width="2560"
      inkscape:window-height="1026"
      inkscape:window-x="0"
@@ -35,67 +35,67 @@
      points="216,124 216,136 238,130 "
      fill="#f5a623"
      id="polygon1"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="207.48,167.8 201.48,178.2 223.53,184 "
      fill="#f5a623"
      id="polygon2"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="178.2,201.48 167.8,207.48 184,223.53 "
      fill="#f5a623"
      id="polygon3"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="136,216 124,216 130,238 "
      fill="#f5a623"
      id="polygon4"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="92.2,207.48 81.8,201.48 76,223.53 "
      fill="#f5a623"
      id="polygon5"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="58.52,178.2 52.52,167.8 36.47,184 "
      fill="#f5a623"
      id="polygon6"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="44,136 44,124 22,130 "
      fill="#f5a623"
      id="polygon7"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="52.52,92.2 58.52,81.8 36.47,76 "
      fill="#f5a623"
      id="polygon8"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="81.8,58.52 92.2,52.52 76,36.47 "
      fill="#f5a623"
      id="polygon9"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="124,44 136,44 130,22 "
      fill="#f5a623"
      id="polygon10"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="167.8,52.52 178.2,58.52 184,36.47 "
      fill="#f5a623"
      id="polygon11"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <polygon
      points="201.48,81.8 207.48,92.2 223.53,76 "
      fill="#f5a623"
      id="polygon12"
-     transform="translate(-22,-22)" />
+     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)" />
   <circle
-     cx="108"
-     cy="108"
-     r="78"
+     cx="100"
+     cy="100"
+     r="72.222221"
      fill="#f5a623"
      id="circle12"
-     style="fill:#b3f9ce;fill-opacity:1" />
+     style="fill:#b3f9ce;fill-opacity:1;stroke-width:0.925926" />
 </svg>

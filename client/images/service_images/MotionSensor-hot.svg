@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   viewBox="122 72 105.03593 135.62637"
-   width="105.03593"
-   height="135.62637"
+   viewBox="122 72 152.95101 199.99942"
+   width="152.951"
+   height="199.99942"
    version="1.1"
    id="svg10"
    sodipodi:docname="MotionSensor-hot.svg"
@@ -21,8 +21,8 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="2.2166667"
-     inkscape:cx="48.721804"
-     inkscape:cy="46.917293"
+     inkscape:cx="48.49624"
+     inkscape:cy="48.721804"
      inkscape:window-width="1341"
      inkscape:window-height="1026"
      inkscape:window-x="0"
@@ -33,8 +33,8 @@
     <inkscape:grid
        id="grid1"
        units="px"
-       originx="-0.050071501"
-       originy="0.050973649"
+       originx="-0.050075173"
+       originy="1.7700534"
        spacingx="1.0000001"
        spacingy="1"
        empcolor="#0099e5"
@@ -137,7 +137,7 @@
      stroke-linecap="round"
      stroke-linejoin="round"
      id="g4"
-     transform="matrix(1.2115705,0,0,1.3859385,-70.824393,-133.46272)" />
+     transform="matrix(1.7642674,0,0,2.018179,-158.78745,-224.68786)" />
   <g
      stroke="#5dc6b2"
      stroke-width="2.5"
@@ -145,7 +145,7 @@
      stroke-linecap="round"
      stroke-linejoin="round"
      id="g5"
-     transform="matrix(1.3696074,0,0,1.4408042,-95.890486,-139.43802)"
+     transform="matrix(1.9943979,0,0,2.0980734,-195.28825,-233.38898)"
      style="fill:#ee5949;fill-opacity:1;stroke:#7df5aa;stroke-opacity:1;filter:url(#filter1)">
     <rect
        x="186"
@@ -170,7 +170,7 @@
      stroke-linecap="round"
      filter="url(#glow)"
      id="g6"
-     transform="matrix(1.0391879,0,0,1.0204314,-29.709296,-72.412944)"
+     transform="matrix(1.5132469,0,0,1.485934,-98.91638,-135.78826)"
      style="stroke:#ef5a4a;stroke-opacity:1">
     <path
        d="m 182,170 q 18,12 36,0"
@@ -194,7 +194,7 @@
      stroke-linecap="round"
      stroke-linejoin="round"
      id="g10"
-     transform="matrix(1.8368728,0,0,1.5631069,-156.92962,-177.13198)"
+     transform="matrix(2.6748215,0,0,2.2761684,-284.17235,-288.27826)"
      style="display:inline;fill:#b3f9ce;fill-opacity:1;stroke:#ee5949;stroke-width:4.29947;stroke-dasharray:none;stroke-opacity:1">
     <ellipse
        cx="162.85466"

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   viewBox="40 55 300 250"
-   width="300"
-   height="250"
+   viewBox="40 55 200 150.60509"
+   width="200"
+   height="150.60509"
    version="1.1"
    id="svg22"
    sodipodi:docname="Garage-cold.svg"
@@ -24,19 +24,19 @@
      inkscape:deskcolor="#d1d1d1"
      showgrid="true"
      inkscape:zoom="3.192"
-     inkscape:cx="149.90602"
-     inkscape:cy="125"
+     inkscape:cx="147.55639"
+     inkscape:cy="116.22807"
      inkscape:window-width="2560"
      inkscape:window-height="1026"
      inkscape:window-x="0"
      inkscape:window-y="0"
      inkscape:window-maximized="1"
-     inkscape:current-layer="g13">
+     inkscape:current-layer="svg22">
     <inkscape:grid
        id="grid22"
        units="px"
-       originx="0"
-       originy="0"
+       originx="-2.5092689"
+       originy="-8.7849538"
        spacingx="1"
        spacingy="1"
        empcolor="#0099e5"
@@ -53,7 +53,8 @@
      stroke-width="2.4"
      stroke-linecap="round"
      stroke-linejoin="round"
-     id="g13">
+     id="g13"
+     transform="matrix(0.67585585,0,0,0.67585585,11.269862,11.890566)">
     <rect
        x="43.859814"
        y="65.135498"
@@ -74,7 +75,8 @@
      stroke-width="2.4"
      stroke-linecap="round"
      stroke-linejoin="round"
-     id="g15" />
+     id="g15"
+     transform="matrix(0.67585585,0,0,0.67585585,11.269862,11.890566)" />
   <g
      fill="none"
      stroke="#5dc6b2"
@@ -82,7 +84,7 @@
      stroke-linecap="round"
      stroke-linejoin="round"
      id="g22"
-     transform="matrix(1.0793848,0,0,1.4460404,-15.465589,-108.956)">
+     transform="matrix(0.72950853,0,0,0.97731486,0.81735321,-61.747984)">
     <rect
        x="78.931519"
        y="148.26178"

@@ -1,17 +1,105 @@
-<?xml version="1.0"?>
-<svg viewBox="122 72 156 156" width="156" height="156" version="1.1" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <filter id="glow" x="-0.3" y="-0.3" width="1.6" height="1.6">
-      <feGaussianBlur stdDeviation="2.6" result="b"></feGaussianBlur>
-      <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="122 72 200 200"
+   width="200"
+   height="200"
+   version="1.1"
+   id="svg5"
+   sodipodi:docname="AlternatingCurrent-hot.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview5"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="5.1153846"
+     inkscape:cx="67.932331"
+     inkscape:cy="68.030075"
+     inkscape:window-width="2560"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg5" />
+  <defs
+     id="defs4">
+    <filter
+       id="glow"
+       x="-0.10107143"
+       y="-0.28299999"
+       width="1.2021429"
+       height="1.566">
+      <feGaussianBlur
+         stdDeviation="2.6"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
     </filter>
-    <radialGradient id="acG" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0%" stop-color="#ef5a4a" stop-opacity="0.55"></stop>
-      <stop offset="60%" stop-color="#ef5a4a" stop-opacity="0.12"></stop>
-      <stop offset="100%" stop-color="#ef5a4a" stop-opacity="0"></stop>
+    <radialGradient
+       id="acG"
+       cx="200"
+       cy="150"
+       r="60"
+       fx="200"
+       fy="150"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="matrix(1.4705882,0,0,1.4705882,-72.117649,-48.588237)">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.55"
+         id="stop2" />
+      <stop
+         offset="60%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.12"
+         id="stop3" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop4" />
     </radialGradient>
   </defs>
-  <circle cx="200" cy="150" r="66" fill="#b3f9ce" stroke="#5dc6b2" stroke-width="4"></circle>
-  <circle cx="200" cy="150" r="60" fill="url(#acG)"></circle>
-  <path d="M 158 150 q 10.5 -30 21 0 q 10.5 30 21 0 q 10.5 -30 21 0 q 10.5 30 21 0" fill="none" stroke="#ef5a4a" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"></path>
+  <circle
+     cx="222"
+     cy="172"
+     r="97.058823"
+     fill="#b3f9ce"
+     stroke="#5dc6b2"
+     stroke-width="5.88235"
+     id="circle4" />
+  <circle
+     cx="222"
+     cy="172"
+     r="88.235291"
+     fill="url(#acG)"
+     id="circle5"
+     style="fill:url(#acG);stroke-width:1.47059" />
+  <path
+     d="m 158,150 q 10.5,-30 21,0 10.5,30 21,0 10.5,-30 21,0 10.5,30 21,0"
+     fill="none"
+     stroke="#ef5a4a"
+     stroke-width="4.5"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     filter="url(#glow)"
+     id="path5"
+     transform="matrix(1.4705882,0,0,1.4705882,-72.117649,-48.588237)" />
 </svg>

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   viewBox="40 55 300 250"
-   width="300"
-   height="250"
+   viewBox="40 55 200 150.60509"
+   width="200"
+   height="150.60509"
    version="1.1"
    id="svg22"
    sodipodi:docname="Garage-hot.svg"
@@ -24,8 +24,8 @@
      inkscape:deskcolor="#d1d1d1"
      showgrid="true"
      inkscape:zoom="3.192"
-     inkscape:cx="150.06266"
-     inkscape:cy="125"
+     inkscape:cx="147.71303"
+     inkscape:cy="116.22807"
      inkscape:window-width="2128"
      inkscape:window-height="1026"
      inkscape:window-x="0"
@@ -35,8 +35,8 @@
     <inkscape:grid
        id="grid22"
        units="px"
-       originx="0"
-       originy="0"
+       originx="-2.5092679"
+       originy="-8.7849486"
        spacingx="1"
        spacingy="1"
        empcolor="#0099e5"
@@ -54,21 +54,22 @@
      stroke-linecap="round"
      stroke-linejoin="round"
      id="g13"
-     style="fill:#b3f9ce;fill-opacity:1">
+     style="fill:#b3f9ce;fill-opacity:1"
+     transform="translate(-2.5092679,-8.7849484)">
     <rect
-       x="43.859814"
-       y="65.135498"
-       width="293.22"
-       height="220.13501"
+       x="43.422043"
+       y="64.697723"
+       width="198.17445"
+       height="148.77954"
        id="rect12"
-       style="stroke-width:2.70109;fill:#b3f9ce;fill-opacity:1" />
+       style="fill:#b3f9ce;fill-opacity:1;stroke-width:1.82555" />
     <rect
-       x="68"
-       y="104"
-       width="244"
-       height="180"
+       x="59.737328"
+       y="90.964531"
+       width="164.90883"
+       height="121.65405"
        id="rect13"
-       style="fill:#9e9e9e;fill-opacity:1;stroke:#ef5a4a;stroke-opacity:1;opacity:1" />
+       style="opacity:1;fill:#9e9e9e;fill-opacity:1;stroke:#ef5a4a;stroke-width:1.62205;stroke-opacity:1" />
   </g>
   <g
      fill="none"
@@ -76,7 +77,8 @@
      stroke-width="2.4"
      stroke-linecap="round"
      stroke-linejoin="round"
-     id="g15" />
+     id="g15"
+     transform="translate(-2.5092679,-8.7849484)" />
   <g
      fill="none"
      stroke="#5dc6b2"
@@ -84,7 +86,7 @@
      stroke-linecap="round"
      stroke-linejoin="round"
      id="g22"
-     transform="matrix(1.0637312,0,0,1.182363,-12.17359,-67.289087)"
+     transform="matrix(0.71892895,0,0,0.79910695,3.042271,-33.587151)"
      style="fill:#ef5a4a;fill-opacity:1;stroke:#5dc6b2;stroke-width:2.73948;stroke-dasharray:none;stroke-opacity:1">
     <rect
        x="78.159767"

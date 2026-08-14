@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   viewBox="232 78 110.5 160.5"
-   width="110.5"
-   height="160.5"
+   viewBox="232 78 137.6947 200"
+   width="137.6947"
+   height="200"
    version="1.1"
    id="svg12"
-   sodipodi:docname="257-hot.svg"
+   sodipodi:docname="DimmableLight-hot.svg"
    inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
@@ -22,8 +22,8 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="4.8072289"
-     inkscape:cx="55.229323"
-     inkscape:cy="55.229323"
+     inkscape:cx="55.333334"
+     inkscape:cy="55.125313"
      inkscape:window-width="2560"
      inkscape:window-height="1026"
      inkscape:window-x="0"
@@ -114,49 +114,49 @@
        inkscape:collect="always"
        xlink:href="#bulbG"
        id="radialGradient12"
-       cx="273.41462"
+       cx="273.41461"
        cy="159.09903"
-       r="50.911688"
-       gradientTransform="matrix(1.0606602,0,0,0.94280904,-2.75,-2.75)"
-       fx="273.41462"
+       r="50.91169"
+       gradientTransform="matrix(1.3216949,0,0,1.1748399,-60.523364,-22.623055)"
+       fx="273.41461"
        fy="159.09903"
        gradientUnits="userSpaceOnUse" />
     <radialGradient
        inkscape:collect="always"
        xlink:href="#bulbG"
        id="radialGradient13"
-       cx="273.41462"
+       cx="273.41461"
        cy="159.09903"
-       r="50.911688"
-       gradientTransform="matrix(1.0606602,0,0,0.94280904,-2.75,-2.75)"
-       fx="273.41462"
+       r="50.91169"
+       gradientTransform="matrix(1.3216949,0,0,1.1748399,-60.523364,-22.623055)"
+       fx="273.41461"
        fy="159.09903"
        gradientUnits="userSpaceOnUse" />
   </defs>
   <ellipse
-     cx="287.25"
-     cy="147.25"
-     rx="54"
-     ry="48"
+     cx="300.84735"
+     cy="164.29283"
+     rx="67.289719"
+     ry="59.813084"
      fill="url(#bulbG)"
      id="ellipse9"
-     style="fill:url(#radialGradient12)" />
+     style="fill:url(#radialGradient12);stroke-width:1.24611" />
   <path
-     d="m 287.25,79.25 c 32,0 54,24 54,56 0,22 -14,38 -24,48 v 16 h -60 v -16 c -10,-10 -24,-26 -24,-48 0,-32 22,-56 54,-56 z"
+     d="m 300.84735,79.55763 c 39.87539,0 67.28972,29.90654 67.28972,69.78193 0,27.41433 -17.44548,47.35203 -29.90654,59.81309 v 19.93769 h -74.76636 v -19.93769 c -12.46105,-12.46106 -29.90654,-32.39876 -29.90654,-59.81309 0,-39.87539 27.41433,-69.78193 67.28972,-69.78193 z"
      fill="none"
      stroke="#5dc6b2"
-     stroke-width="2.5"
+     stroke-width="3.11526"
      stroke-linejoin="round"
      id="path9"
      style="fill:#b3f9ce;fill-opacity:1" />
   <ellipse
-     cx="287.25"
-     cy="147.25"
-     rx="54"
-     ry="48"
+     cx="300.84735"
+     cy="164.29283"
+     rx="67.289719"
+     ry="59.813084"
      fill="url(#bulbG)"
      id="ellipse10"
-     style="fill:url(#radialGradient13)" />
+     style="fill:url(#radialGradient13);stroke-width:1.24611" />
   <g
      fill="none"
      stroke="#ef5a4a"
@@ -164,7 +164,7 @@
      stroke-linecap="round"
      filter="url(#glow)"
      id="g10"
-     transform="translate(-2.75,-2.75)">
+     transform="matrix(1.2461059,0,0,1.2461059,-60.523364,-22.623055)">
     <path
        d="m 270,160 q 20,-26 40,0"
        id="path10" />
@@ -182,7 +182,7 @@
      stroke-linecap="round"
      stroke-linejoin="round"
      id="g12"
-     transform="translate(-2.75,-2.75)">
+     transform="matrix(1.2461059,0,0,1.2461059,-60.523364,-22.623055)">
     <rect
        x="260"
        y="202"

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <svg
-   viewBox="232 78 116 166"
-   width="116"
-   height="166"
+   viewBox="232 78 137.6947 200"
+   width="137.6947"
+   height="200"
    version="1.1"
    id="svg12"
    sodipodi:docname="ColorLight-hot.svg"
@@ -22,10 +22,10 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="4.8072289"
-     inkscape:cx="58.037594"
-     inkscape:cy="83"
+     inkscape:cx="55.333334"
+     inkscape:cy="80.29574"
      inkscape:window-width="1341"
-     inkscape:window-height="1080"
+     inkscape:window-height="1026"
      inkscape:window-x="0"
      inkscape:window-y="0"
      inkscape:window-maximized="0"
@@ -35,8 +35,8 @@
     <mask
        id="bulbMask">
       <path
-         d="M 290 82 C 322 82,344 106,344 138 C 344 160,330 176,320 186 L 320 202 L 260 202 L 260 186 C 250 176,236 160,236 138 C 236 106,258 82,290 82 Z"
-         fill="white"
+         d="m 290,82 c 32,0 54,24 54,56 0,22 -14,38 -24,48 v 16 h -60 v -16 c -10,-10 -24,-26 -24,-48 0,-32 22,-56 54,-56 z"
+         fill="#ffffff"
          id="path1" />
     </mask>
     <radialGradient
@@ -108,7 +108,7 @@
        cx="273.41461"
        cy="159.09903"
        r="50.91169"
-       gradientTransform="matrix(1.0606602,0,0,0.94280904,-0.36842205,5.8320804)"
+       gradientTransform="matrix(1.3216949,0,0,1.1748399,-60.982457,-15.355665)"
        fx="273.41461"
        fy="159.09903"
        gradientUnits="userSpaceOnUse" />
@@ -142,10 +142,10 @@
     </mask>
   </defs>
   <path
-     d="m 290,82 c 32,0 54,24 54,56 0,22 -14,38 -24,48 v 16 h -60 v -16 c -10,-10 -24,-26 -24,-48 0,-1.52834 0.0502,-3.03843 0.14924,-4.52853 C 238.12428,103.76223 259.52834,82 290,82 Z"
+     d="m 300.84735,79.55763 c 39.87539,0 67.28972,29.90654 67.28972,69.78193 0,27.41433 -17.44548,47.35203 -29.90654,59.81309 v 19.93769 h -74.76636 v -19.93769 c -12.46105,-12.46106 -29.90654,-32.39876 -29.90654,-59.81309 0,-1.90447 0.0626,-3.7862 0.18597,-5.64302 2.46111,-37.02086 29.13284,-64.13891 67.10375,-64.13891 z"
      fill="none"
      stroke="#5dc6b2"
-     stroke-width="2.5"
+     stroke-width="3.11526"
      stroke-linejoin="round"
      id="path9"
      sodipodi:nodetypes="ssccccsss"
@@ -153,7 +153,7 @@
   <g
      mask="url(#bulbMask-6)"
      id="g8"
-     transform="translate(-0.23662995,0.341417)">
+     transform="matrix(1.2461059,0,0,1.2461059,-60.81823,-22.197613)">
     <path
        d="m 245,162 a 52,52 0 1 1 90,0"
        fill="none"
@@ -219,7 +219,7 @@
      stroke-linecap="round"
      filter="url(#glow)"
      id="g10-7"
-     transform="translate(0.5,-0.45989965)">
+     transform="matrix(1.2461059,0,0,1.2461059,-59.900312,-23.196139)">
     <path
        d="m 270,160 q 20,-26 40,0"
        id="path10-5"
@@ -238,7 +238,8 @@
      fill="none"
      stroke-linecap="round"
      stroke-linejoin="round"
-     id="g12">
+     id="g12"
+     transform="matrix(1.2461059,0,0,1.2461059,-60.523364,-22.623055)">
     <rect
        x="260"
        y="202"
@@ -261,15 +262,15 @@
        rx="1"
        id="rect12" />
     <path
-       d="M 272 228 L 308 228 L 300 240 L 280 240 Z"
+       d="m 272,228 h 36 l -8,12 h -20 z"
        id="path12" />
   </g>
   <ellipse
-     cx="289.63184"
-     cy="155.83209"
-     rx="54"
-     ry="48"
+     cx="300.38858"
+     cy="171.56024"
+     rx="67.289719"
+     ry="59.813084"
      fill="url(#bulbG)"
      id="ellipse10"
-     style="fill:url(#radialGradient13)" />
+     style="fill:url(#radialGradient13);stroke-width:1.24611" />
 </svg>

@@ -1,11 +1,71 @@
-<?xml version="1.0"?>
-<svg viewBox="122 72 156 156" width="156" height="156" version="1.1" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <filter id="glow" x="-0.2" y="-0.2" width="1.4" height="1.4">
-      <feGaussianBlur stdDeviation="2.2" result="b"></feGaussianBlur>
-      <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="122 72 200 200"
+   width="200"
+   height="200"
+   version="1.1"
+   id="svg2"
+   sodipodi:docname="AlternatingCurrent-cold.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview2"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="5.1153846"
+     inkscape:cx="67.932331"
+     inkscape:cy="114.94737"
+     inkscape:window-width="2560"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg2" />
+  <defs
+     id="defs2">
+    <filter
+       id="glow"
+       x="-0.2"
+       y="-0.2"
+       width="1.4"
+       height="1.4">
+      <feGaussianBlur
+         stdDeviation="2.2"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
     </filter>
   </defs>
-  <circle cx="200" cy="150" r="66" fill="none" stroke="#5dc6b2" stroke-width="4"></circle>
-  <path d="M 158 150 q 10.5 -30 21 0 q 10.5 30 21 0 q 10.5 -30 21 0 q 10.5 30 21 0" fill="none" stroke="#5dc6b2" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></path>
+  <circle
+     cx="222"
+     cy="172"
+     r="97.058823"
+     fill="none"
+     stroke="#5dc6b2"
+     stroke-width="5.88235"
+     id="circle2" />
+  <path
+     d="m 160.23529,172 q 15.44118,-44.11765 30.88236,0 15.44117,44.11765 30.88235,0 15.44118,-44.11765 30.88235,0 15.44118,44.11765 30.88236,0"
+     fill="none"
+     stroke="#5dc6b2"
+     stroke-width="5.88235"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     id="path2" />
 </svg>
