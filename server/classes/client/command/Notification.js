@@ -209,9 +209,9 @@ export function notificationHandlers(app) {
                     await db.run(
                         `INSERT INTO alert_action
                             (action_id, alert_id, action_type, user_id, target_users, target_role,
-                             subject_template, sound_type, sound_id, volume, audio_device_id,
+                             subject_template, sound_type, sound_id, volume,
                              target_cid, enabled)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
                         [
                             action_id,
                             alert_id,
@@ -223,7 +223,6 @@ export function notificationHandlers(app) {
                             action.sound_type      ?? null,
                             action.sound_id        ?? null,
                             action.volume          ?? null,
-                            action.audio_device_id ?? null,
                             action.target_cid      ?? null,
                         ]
                     );
@@ -330,7 +329,6 @@ export function notificationHandlers(app) {
                         target_users     = ?,
                         target_role      = ?,
                         user_id          = ?,
-                        audio_device_id  = ?,
                         sound_type       = ?,
                         sound_id         = ?,
                         subject_template = ?,
@@ -343,7 +341,6 @@ export function notificationHandlers(app) {
                         params.target_users     ?? 'specific',
                         params.target_role      ?? null,
                         params.user_id          ?? null,
-                        params.audio_device_id  ?? null,
                         params.sound_type       ?? null,
                         params.sound_id         ?? null,
                         params.subject_template ?? null,
@@ -357,9 +354,9 @@ export function notificationHandlers(app) {
                 await app.Database.run(
                     `INSERT INTO alert_action
                         (action_id, alert_id, action_type, target_users, target_role,
-                         user_id, audio_device_id, sound_type, sound_id, subject_template, volume,
+                         user_id, sound_type, sound_id, subject_template, volume,
                          target_cid, enabled)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                     [
                         action_id,
                         params.alert_id,
@@ -367,7 +364,6 @@ export function notificationHandlers(app) {
                         params.target_users     ?? 'specific',
                         params.target_role      ?? null,
                         params.user_id          ?? null,
-                        params.audio_device_id  ?? null,
                         params.sound_type       ?? null,
                         params.sound_id         ?? null,
                         params.subject_template ?? null,

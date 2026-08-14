@@ -712,93 +712,28 @@ export class Notification {
     // ========================================================================
 
     /**
-     * Write down the annunciator each audio action was already being derived
-     * onto, so `audio_device_id` can stop being a thing a human ever sets.
-     *
-     * ★ WHY THIS IS CODE AND NOT A MIGRATION. The conversion is
-     * `annunciatorClusterCid(output_id)`, and how a config id becomes an
-     * endpoint is a JS hash inside the Local adapter (outputEndpointId). No SQL
-     * expression reproduces it, and writing one here would be the second copy
-     * of that arithmetic the adapter exists to prevent. Migrations also run
-     * long before any adapter is constructed, so the answer does not exist yet
-     * at migration time.
-     *
-     * ⚠ THIS CHANGES NO BEHAVIOUR, WHICH IS THE POINT. Every row it touches is
-     * already sounding on the annunciator it now names — `_annunciatorsFor`
-     * computes exactly this cid today. What it buys is that the row SAYS so,
-     * which is what lets the picker collapse to one field and the column go
-     * away in a later migration. Dropping the column without this would move
-     * an alert onto the default output without telling anyone.
-     *
-     * Runs on every boot and is idempotent: it only ever fills a NULL
-     * target_cid, so a hand-picked speaker is never overwritten, and an output
-     * that does not resolve (adapter down, entry removed from config) is left
-     * alone to keep deriving rather than being pointed at nothing.
-     */
-    async reconcileAudioTargets() {
-        let Rows_;
-        try {
-            Rows_ = await this.App.Database.all(
-                `SELECT action_id, audio_device_id FROM alert_action
-                  WHERE action_type = 'audio'
-                    AND audio_device_id IS NOT NULL
-                    AND target_cid IS NULL`);
-        } catch (error) {
-            // The column is gone (the later migration ran) — nothing to do, and
-            // this must never be the thing that stops a boot.
-            log(this.App, 'DEBUG', 'Notification',
-                `Audio target reconcile skipped: ${error.message}`);
-            return;
-        }
-        if (!Rows_?.length) return;
-
-        for (const Row_ of Rows_) {
-            const cluster_cid = this.App.Local?.annunciatorClusterCid(Row_.audio_device_id) ?? null;
-            if (!cluster_cid) {
-                log(this.App, 'WARN', 'Notification',
-                    `Alert action ${Row_.action_id} names output "${Row_.audio_device_id}", `
-                    + 'which has no annunciator service — leaving it to derive');
-                continue;
-            }
-            await this.App.Database.run(
-                `UPDATE alert_action SET target_cid = ? WHERE action_id = ?`,
-                [cluster_cid, Row_.action_id]);
-            log(this.App, 'INFO', 'Notification',
-                `Alert action ${Row_.action_id}: output "${Row_.audio_device_id}" `
-                + `now named as ${cluster_cid}`);
-        }
-    }
-
-    /**
      * The annunciator SERVICE that should carry this alert's audio, or null to
      * fall back to playing the hardware directly.
      *
-     * ★ THE DERIVATION IS NOW A FALLBACK, NOT THE ANSWER. It used to be that no
-     * row said which annunciator it meant and this worked it out from
-     * `audio_device_id` (else the configured default) every time. That column is
-     * on its way out — it could only ever name a Pi output, never a SpeakerHub
-     * and never a group — so `reconcileAudioTargets` writes the derived cid onto
-     * each row at boot and `target_cid` is what a human sets. The derivation
-     * below stays for the rows the reconcile could not resolve and for the
-     * config default, and it must keep working until the column is dropped.
+     * ★ ONE FIELD NAMES THE SPEAKER, AND THE DEFAULT IS THE ONLY DERIVATION.
+     * `target_cid` (migration 2023) is what a human sets, and it reaches
+     * anything — a Pi output, a SpeakerHub, a group. When a row names nothing,
+     * the configured default output stands in. There used to be a third case
+     * between those two, `audio_device_id`, which could only name a Pi output
+     * and got there by computing this same cid; migration 2031 dropped it after
+     * the boot reconcile wrote its answer onto each row.
      *
      * Returns null — and the direct path runs unchanged — whenever the answer is
-     * not a single, indexed service: no Local adapter, an output with no default
-     * and no explicit choice, or an output that exists in config.json but has
-     * not been synced into a service yet. ⚠ EVERY ONE OF THOSE MUST STAY
-     * AUDIBLE. This phase is the one that can make a house go quiet without
-     * saying so, and a fallback that sounds is always better than a delegation
-     * that is tidier.
+     * not a single, indexed service: no Local adapter, no configured default, or
+     * an output that exists in config.json but has not been synced into a
+     * service yet. ⚠ EVERY ONE OF THOSE MUST STAY AUDIBLE. This phase is the one
+     * that can make a house go quiet without saying so, and a fallback that
+     * sounds is always better than a delegation that is tidier.
      */
     _annunciatorsFor(action) {
-        // ★ A NAMED TARGET WINS, AND ONLY A HUMAN CAN NAME ONE. `target_cid` is
-        // NULL on every row until somebody picks something (migration 2023), so
-        // the derivation below still answers for every alert that has not been
-        // told otherwise — which is all of them until the day it isn't.
-        //
-        // This is also the only way to reach an annunciator that is not a Pi
-        // output: a SpeakerHub has no entry in `config.audio_devices`, so no
-        // value of `audio_device_id` could ever resolve to it.
+        // ★ A NAMED TARGET WINS, AND ONLY A HUMAN CAN NAME ONE. A row that names
+        // nothing falls to the configured default output below — which is also
+        // the only reason that config value still matters here.
         if (action.target_cid) {
             const Named_ = this._resolveTarget(action.target_cid);
             if (Named_.length) return Named_;
@@ -811,9 +746,7 @@ export class Notification {
                 `Alert audio target ${action.target_cid} did not resolve — using the default output`);
         }
 
-        if (action.alsa_override) return [];
-
-        const output_id = action.audio_device_id ?? this.App.config?.default_audio_device ?? null;
+        const output_id = this.App.config?.default_audio_device ?? null;
         if (!output_id) return [];
 
         // The ADAPTER owns the mapping from a configured output to its service.
@@ -966,7 +899,10 @@ export class Notification {
         // Each entry: { id, name, user_name, alsa_device }
         // Normalise them into the shape _sendToDevice expects.
         const config_devices = (this.App.config?.audio_devices ?? []).map(d => ({
-            audio_device_id:  d.id,
+            // The adapter's word for a config entry's id. Was `audio_device_id`,
+            // which is now the name of nothing — the column went with 2031, and
+            // a key that shadows a dropped column is the next reader's wrong turn.
+            output_id:        d.id,
             name:             d.user_name ?? d.name ?? d.id,
             device_type:      'local',
             alsa_device:      d.alsa_device      ?? null,
@@ -974,31 +910,23 @@ export class Notification {
             start_silence_ms: d.start_silence_ms ?? 0,
         }));
 
-        // Determine target devices:
-        //   0. Raw ALSA override (set on the alert action)
-        //   1. Specific device selected on the action (most common case)
-        //   2. The configured default device
-        //   3. All configured devices
-        let target_devices;
-        if (action.alsa_override) {
-            target_devices = [{
-                audio_device_id:  null,
-                name:             action.alsa_override,
-                device_type:      'local',
-                alsa_device:      action.alsa_override,
-                piper_model:      null,
-                start_silence_ms: this._outputSilenceMs(action.alsa_override),
-            }];
-        } else if (action.audio_device_id) {
-            const device = config_devices.find(d => d.audio_device_id === action.audio_device_id);
-            target_devices = device ? [device] : [];
-        } else {
-            const default_id = this.App.config?.default_audio_device ?? null;
-            const default_device = default_id
-                ? config_devices.find(d => d.audio_device_id === default_id)
-                : null;
-            target_devices = default_device ? [default_device] : config_devices;
-        }
+        // Where this plays: the configured default output, or — with none set —
+        // every configured output, on the grounds that a house with no stated
+        // preference would rather be told twice than not at all.
+        //
+        // ⚠ THIS PATH IS ONLY REACHED WHEN NO ANNUNCIATOR RESOLVED, which is a
+        // narrower thing than it looks. If the output existed in config AND the
+        // adapter had indexed it, _annunciatorsFor would already have delegated.
+        // So what is left is the adapter being absent or the index not built
+        // yet, and there the ONLY thing that can still be believed is config.
+        // An action-level output used to be consulted first; it named a Pi
+        // output the annunciator path had by then already tried, so it could
+        // only ever repeat that answer or contradict it (migration 2031).
+        const default_id     = this.App.config?.default_audio_device ?? null;
+        const default_device = default_id
+            ? config_devices.find(d => d.output_id === default_id)
+            : null;
+        const target_devices = default_device ? [default_device] : config_devices;
 
         if (target_devices.length === 0) {
             log(this.App, 'WARN', 'Notification',

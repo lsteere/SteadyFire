@@ -379,6 +379,18 @@ a raw ALSA override, no resolvable output, or an output not yet synced into a
 service, and the direct path runs unchanged. **Every one of those must stay
 audible** — this is the phase that can quietly silence a house.
 
+> **⚠ SUPERSEDED 2026-08-14 (migration 2031) — `audio_device_id` is gone.**
+> Deriving beat migrating right up until migration 2023 gave an alert a second
+> way to say the same thing, and then the editor was showing two fields for one
+> question. `audio_device_id` could only ever name a Pi output — never a
+> SpeakerHub, never a group — and reached it by computing the very cid
+> `target_cid` now holds. A boot-time reconcile wrote that cid onto each row
+> (code, not SQL: the conversion is `outputEndpointId`, a hash inside the Local
+> adapter, and migrations run before any adapter exists), then 2031 dropped the
+> column. **One field names the speaker; the configured default is the only
+> derivation left.** The `alsa_override` limb of the fallback described above was
+> never real — it reads a column `alert_action` never had — and went with it.
+
 Three things the plan did not anticipate, all found by building it:
 
 **The Pi speaker could not speak.** Both protocols declare a `Message` argument

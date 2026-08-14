@@ -32,15 +32,14 @@
  * same set and for the same reason: an email has no speaker, so a speaker named
  * on one is a value nothing will ever read and everything will keep current.
  *
- * `audio_device_id` is the same field one generation older — the Pi output an
- * alert used to name before it could name a service. It is on its way out
- * entirely (the annunciator a row derives from it is now written to target_cid
- * at boot), but while the column exists it must be stripped here too: it was
- * the one speaker field this function missed, which is precisely how a decoy
- * survives a cleanup.
+ * There was a second speaker field, `audio_device_id` — the Pi output an alert
+ * named before it could name a service — and this function missed it when
+ * target_cid was added, which is how a decoy survives a cleanup. Migration 2031
+ * removed the column rather than the oversight: one field names the speaker
+ * now, so there is only one to strip.
  */
 export function stripUnusableFields(Draft_) {
     if (!Draft_) return Draft_;
     if (Draft_.action_type === 'audio') return Draft_;
-    return { ...Draft_, sound_type: null, sound_id: null, target_cid: null, audio_device_id: null };
+    return { ...Draft_, sound_type: null, sound_id: null, target_cid: null };
 }

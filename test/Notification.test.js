@@ -88,7 +88,7 @@ function speakers({ Named_ = null, indexed = ['Local.host.server.7232.6'], group
         Group:  { getGroup: (cid) => (group && group.cluster_group_cid === cid ? group : null) },
         DeviceService: { CLUSTERS: Object.fromEntries(indexed.map(cid => [cid, {}])) },
     };
-    return N._annunciatorsFor({ target_cid: Named_, audio_device_id: null });
+    return N._annunciatorsFor({ target_cid: Named_ });
 }
 
 test('an alert with no named speaker still sounds where it always did', () => {

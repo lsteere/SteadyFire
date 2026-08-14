@@ -78,7 +78,7 @@ function actionSummary(action, users, t, annunciators) {
 function actionsSig(list) {
     return JSON.stringify((list || []).map(a => [
         a.action_type, a.target_users ?? null, a.target_role ?? null, a.user_id ?? null,
-        a.audio_device_id ?? null, a.sound_type ?? null, a.subject_template ?? null,
+        a.sound_type ?? null, a.subject_template ?? null,
         a.sound_id ?? null, a.volume ?? null, a.target_cid ?? null,
         // Switching an action off is an edit like any other — leave it out and
         // the Save button never lights up for the one change the user made.
