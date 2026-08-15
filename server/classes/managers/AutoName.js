@@ -521,8 +521,19 @@ export class AutoName {
                 const name  = await this._routineName(action.target_routine_cid);
                 return `Run routine: ${routineDisplayName(name, value !== undefined, value)}`;
             }
-            case 'alert':
-                return await this._alertName(_tryParse(action.params).alert_id);
+            // ⚠ NAMES THE STEP, AND DELIBERATELY NOT ITS AUDIENCE OR CHANNELS.
+            // The editor's row says "Tell Everyone by App + Email", and that
+            // line has real rules behind it (an app-only step stores no audience
+            // because it has none). Re-deriving them here would be a second copy
+            // of reasoning that already exists in one place — and this is a
+            // NAME, which wants the step's identity, not its settings. Same
+            // shape as 'clear_mode' below.
+            //
+            // It was missing entirely until now: `notify` is a live action type
+            // with rows on the box, so a routine auto-named from one was called
+            // "notify" — the code word, leaked through `default` onto a screen.
+            case 'notify':
+                return 'Tell Someone';
             case 'set_mode':
                 return `Change mode: ${await this._modeName(_tryParse(action.params).mode_cid)}`;
             case 'clear_mode':
