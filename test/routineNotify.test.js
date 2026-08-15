@@ -86,8 +86,8 @@ test('the message is resolved ONCE and every channel says the same thing', async
     const H = harness(
         { message_template: '{source_device_name} has detected a water leak!' },
         [
-            notify({ channel: 'app_notification', target_users: 'all' }),
-            notify({ channel: 'email', target_users: 'all' }),
+            notify({ channels: ['app_notification'] }),
+            notify({ channels: ['email'], target_users: 'all' }),
             play({ params: JSON.stringify({ Message: '{message}' }) }),
         ],
     );
@@ -162,7 +162,7 @@ test('★ a notify is never handed a level below the delivery floor', async () =
     // twelve of them was being suppressed. SERIOUS is what the field's absence
     // has always meant everywhere else that reads it.
     const H = harness({ message_template: 'Leak!' },
-        [notify({ channel: 'email', target_users: 'all' })]);
+        [notify({ channels: ['email'], target_users: 'all' })]);
     try {
         await H.Rt_.executeRoutine('Rout.test',
             { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
@@ -174,7 +174,7 @@ test('★ a notify is never handed a level below the delivery floor', async () =
 
 test('★ a dry run never sends — an email cannot be recalled', async () => {
     const H = harness({ message_template: 'Leak!' },
-        [notify({ channel: 'email', target_users: 'all' })]);
+        [notify({ channels: ['email'], target_users: 'all' })]);
     try {
         await H.Rt_.executeRoutine('Rout.test',
             { routine_cid: 'Rout.test', depth: 0, run_by: 'test', dry_run: true });
@@ -184,7 +184,7 @@ test('★ a dry run never sends — an email cannot be recalled', async () => {
 
 test('a notify action carries the routine name, not a second query', async () => {
     const H = harness({ name: 'Water Leak', message_template: 'Leak in {source_device_name}' },
-        [notify({ channel: 'email', target_users: 'role', target_role: 'admin' })]);
+        [notify({ channels: ['email'], target_users: 'role', target_role: 'admin' })]);
     try {
         await H.Rt_.executeRoutine('Rout.test', {
             routine_cid: 'Rout.test', depth: 0, run_by: 'test', source_device_name: 'Basement',
@@ -195,6 +195,65 @@ test('a notify action carries the routine name, not a second query', async () =>
         assert.equal(n.action.channel, 'email');
         assert.equal(n.action.target_role, 'admin');
         assert.equal(n.context.message, 'Leak in Basement');
+    } finally { H.restore(); }
+});
+
+// ── one step, both channels ─────────────────────────────────────────────────
+// "Tell Someone" takes one or both channels. Telling somebody is a single
+// intent, and two rows that always moved together were two things to order.
+// Delivery stays per-channel one level down, because notify()'s repeat
+// suppression is keyed by channel — the app row must not silence the email.
+
+test('★★ one action reaches BOTH channels, each dispatched separately', async () => {
+    const H = harness({ name: 'Water Leak', message_template: 'Leak!' },
+        [notify({ channels: ['app_notification', 'email'], target_users: 'all' })]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
+        assert.equal(H.Notified_.length, 2, 'one action, two deliveries');
+        // Each call names ONE channel: notify() is the per-channel primitive and
+        // its suppression discriminator depends on that being singular.
+        assert.deepEqual(H.Notified_.map(n => n.action.channel).sort(),
+            ['app_notification', 'email']);
+        // Both say the same sentence — the whole point of the shared message.
+        for (const n of H.Notified_) assert.equal(n.context.message, 'Leak!');
+    } finally { H.restore(); }
+});
+
+test('★ an app-only step carries no audience, because it has none', async () => {
+    // The inbox is one shared board: getInbox filters by admin-vs-system and
+    // never by user_id. A stored target_role would read as a rule being applied
+    // while nothing consults it — the editor used to offer exactly that, and
+    // "By role" silently posted to the whole house.
+    const H = harness({ message_template: 'Leak!' },
+        [notify({ channels: ['app_notification'] })]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
+        assert.equal(H.Notified_.length, 1);
+        assert.equal(H.Notified_[0].action.channel, 'app_notification');
+        assert.equal(H.Notified_[0].action.target_users, undefined);
+        assert.equal(H.Notified_[0].action.target_role,  undefined);
+    } finally { H.restore(); }
+});
+
+test('a notify with no channel at all is an error, not a silent no-op', async () => {
+    // on_error defaults to 'continue', so the throw is logged and the run goes
+    // on — but it IS raised and NAMED. A step that says it tells somebody and
+    // tells nobody must not pass quietly.
+    //
+    // ⚠ Asserted on the LOG, not on a return value: executeRoutine returns
+    // nothing. The first draft of this test checked `r.actions_run` and went red
+    // against correct code — the same mistake this file already records once.
+    const H = harness({}, [notify({ channels: [] })]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
+        assert.equal(H.Notified_.length, 0, 'nothing may be delivered');
+        assert.ok(H.Lines_.some(l => l.includes('[ERROR]') && l.includes('at least one channel')),
+            'the failure must be logged, naming the action');
+        assert.ok(H.Lines_.some(l => l.includes('No actions succeeded')),
+            'and the run must not report itself as completed');
     } finally { H.restore(); }
 });
 
@@ -209,7 +268,7 @@ test('★ a notify action has no target, so the offline skip cannot reach it', a
     // tested nothing true: it asserted a contract the live function does not
     // have, and went red against correct code.
     const H = harness({ message_template: 'Leak!' }, [
-        notify({ channel: 'email', target_users: 'all' }),
+        notify({ channels: ['email'], target_users: 'all' }),
         play(),                                    // a real target, and it IS offline
     ]);
     H.Rt_.app.DeviceService.isTargetAvailable = (cid) => !cid;

@@ -1459,6 +1459,20 @@ export class Notification {
 
     /**
      * Channel sender: post a stored alert to the in-app inbox.
+     *
+     * ★★ AN APP NOTIFICATION GOES TO THE WHOLE HOUSE. This is the design, not a
+     * gap: the inbox is one shared board, `getInbox` filters by admin-vs-system
+     * and never by user_id, and `ack` clears the row for everybody. The one
+     * audience distinction that exists — system rows are admin-only — is carried
+     * by `event_type`, which is why "System Fault" is admin-only today while its
+     * `target_role='admin'` does nothing at all.
+     *
+     * ⚠ SO NO user_id IS WRITTEN, and that is deliberate. It used to pass
+     * `action.user_id` through to the log row, which read like per-user
+     * addressing to anyone grepping for it while no query has ever filtered on
+     * it. A column written but never read is worse than an absent one — it
+     * documents a rule the system does not have. If the inbox ever does become
+     * per-user, this line and `getInbox` change together.
      */
     async _sendAppNotification(action, alert, context) {
         const message = await this._renderText(alert.message_template || alert.name || '', context);
@@ -1468,7 +1482,6 @@ export class Notification {
             level:      alert.level,
             event_type: context.event_type ?? 'alert',
             alert_id:   alert.alert_id ?? null,
-            user_id:    action?.user_id ?? null,
             target_cid: this._targetCidFromContext(context),
         });
     }
@@ -1498,11 +1511,15 @@ export class Notification {
 
     /**
      * Persist an in-app notification and broadcast it to connected clients.
-     * Reusable by both the channel sender and routine "app notification" actions.
+     *
+     * ⚠ NO user_id PARAMETER, ON PURPOSE — see _sendAppNotification. The inbox
+     * is one shared board; the row belongs to the house, so `notification_log
+     * .user_id` stays NULL here. It is the EMAIL path that fills that column,
+     * because email is the channel that genuinely addresses one person.
      */
-    async postAppNotification({ title, message, level = LEVEL.SERIOUS, event_type = 'alert', alert_id = null, user_id = null, target_cid = null }) {
+    async postAppNotification({ title, message, level = LEVEL.SERIOUS, event_type = 'alert', alert_id = null, target_cid = null }) {
         const log_id = await this._log({
-            user_id,
+            user_id: null,
             alert_id,
             channel_type: 'app_notification',
             event_type,

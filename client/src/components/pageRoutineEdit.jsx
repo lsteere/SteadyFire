@@ -76,7 +76,10 @@ const ACTION_TYPE_OPTIONS = [
 // — one word, one meaning, all the way to the outcome row.
 const NOTIFY_CHANNELS = ['app_notification', 'email'];
 
-// Who a notify action reaches. 'specific' resolves to a single user_id.
+// Who the EMAIL reaches. 'specific' resolves to a single user_id.
+// ⚠ NOT the app notification, which goes to the whole house by design — the
+// inbox is one shared board and ack clears it for everyone. That is why this
+// picker only appears once 'email' is among the chosen channels.
 const NOTIFY_AUDIENCES = ['all', 'role', 'specific'];
 
 // Sentinel option values for the "＋ New …" rows in their pickers.
@@ -169,10 +172,15 @@ function actionSummary(action, devices, routines, groups, alerts, modes, { label
             // the routine, not to any one action, and repeating it on every
             // notify row would suggest each carries its own.
             const p = tryParse(action.params);
-            const channel  = t(`routineedit.channel_${p.channel}`, {}) || p.channel || '?';
-            const audience = p.target_users === 'role'
-                ? (p.target_role ?? '?')
-                : t(`routineedit.audience_${p.target_users || 'all'}`);
+            const list = p.channels ?? (p.channel ? [p.channel] : []);
+            const channel = list.map(c => t(`routineedit.channel_${c}`, {}) || c).join(' + ') || '?';
+            // An app-only step stores no audience because it has none — say
+            // "everyone" rather than printing a default nothing chose.
+            const audience = !list.includes('email')
+                ? t('routineedit.audience_all')
+                : p.target_users === 'role'
+                    ? (p.target_role ?? '?')
+                    : t(`routineedit.audience_${p.target_users || 'all'}`);
             return t('routineedit.summary_notify', { channel, audience });
         }
         case 'set_mode': {
@@ -622,6 +630,7 @@ export default function RoutineEditPage({
             run_params:           null,   // answer to a called routine's "?"
             alert_id:             '',
             mode_cid:             '',    // set_mode target; CLEAR_MODE sentinel = clear_mode
+            channels:             [],    // notify: one or both of NOTIFY_CHANNELS
         };
     }
 
@@ -665,11 +674,12 @@ export default function RoutineEditPage({
 
         if (a.action_type === 'notify') {
             const p = tryParse(a.params);
-            draft.channel          = p.channel          ?? '';
-            draft.target_users     = p.target_users     ?? 'all';
-            draft.target_role      = p.target_role      ?? '';
-            draft.user_id          = p.user_id          ?? '';
-            draft.subject_template = p.subject_template ?? '';
+            // `channel` is the pre-merge spelling; no stored row uses it, but a
+            // row written by a stale tab would otherwise open with no channel.
+            draft.channels     = p.channels ?? (p.channel ? [p.channel] : []);
+            draft.target_users = p.target_users ?? 'all';
+            draft.target_role  = p.target_role  ?? '';
+            draft.user_id      = p.user_id      ?? '';
         }
 
         if (a.action_type === 'alert') {
@@ -1090,16 +1100,21 @@ export default function RoutineEditPage({
                 action.params = JSON.stringify({ mode: 'package', alert_id: draft.alert_id });
                 break;
             case 'notify': {
-                // Only the fields this audience actually uses are stored. A
+                // Only the fields that are actually applied get stored. A
                 // target_role left behind from an earlier 'role' choice would
                 // otherwise ride along on an 'all' row and read as a rule that
                 // is not being applied — the same trap argApplies guards on the
                 // command side.
-                const p = { channel: draft.channel, target_users: draft.target_users || 'all' };
-                if (p.target_users === 'role')     p.target_role = draft.target_role || null;
-                if (p.target_users === 'specific') p.user_id     = draft.user_id     || null;
-                if (draft.channel === 'email' && draft.subject_template) {
-                    p.subject_template = draft.subject_template;
+                //
+                // ★ THE AUDIENCE IS THE EMAIL'S ALONE. An app notification goes
+                // to the whole house, so an app-only step stores no addressing
+                // at all rather than storing a "Who" nothing consults.
+                const channels = draft.channels || [];
+                const p = { channels };
+                if (channels.includes('email')) {
+                    p.target_users = draft.target_users || 'all';
+                    if (p.target_users === 'role')     p.target_role = draft.target_role || null;
+                    if (p.target_users === 'specific') p.user_id     = draft.user_id     || null;
                 }
                 action.params = JSON.stringify(p);
                 break;
@@ -1314,7 +1329,13 @@ export default function RoutineEditPage({
                 );
             }
 
-            case 'notify':
+            case 'notify': {
+                // One step, one or both channels — telling somebody is a single
+                // intent, and two rows that always moved together were two
+                // things to order and manage for no gain.
+                const channels = draft.channels || [];
+                const toggleChannel = (c) => updateDraft('channels',
+                    channels.includes(c) ? channels.filter(x => x !== c) : [...channels, c]);
                 return (
                     <>
                         <div className="field">
@@ -1322,48 +1343,50 @@ export default function RoutineEditPage({
                             <div className="row-inline gap-sm">
                                 {NOTIFY_CHANNELS.map(c => (
                                     <button key={c}
-                                        className={`btn ${draft.channel === c ? 'btn-primary' : 'btn-secondary'}`}
-                                        onClick={() => updateDraft('channel', c)}>
+                                        className={`btn ${channels.includes(c) ? 'btn-primary' : 'btn-secondary'}`}
+                                        onClick={() => toggleChannel(c)}>
                                         {t(`routineedit.channel_${c}`)}
                                     </button>
                                 ))}
                             </div>
                         </div>
-                        <div className="field">
-                            <label className="dim">{t('routineedit.audience')}</label>
-                            <div className="row-inline gap-sm">
-                                {NOTIFY_AUDIENCES.map(a => (
-                                    <button key={a}
-                                        className={`btn ${(draft.target_users || 'all') === a ? 'btn-primary' : 'btn-secondary'}`}
-                                        onClick={() => updateDraft('target_users', a)}>
-                                        {t(`routineedit.audience_${a}`)}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                        {draft.target_users === 'role' && (
+                        {/* ★ ONLY THE EMAIL HAS AN AUDIENCE. The app notification
+                            goes to the whole house — one shared inbox, and ack
+                            clears it for everyone — so offering a "Who" for an
+                            app-only step would promise targeting nothing
+                            performs. It used to, and "By role" silently posted
+                            to everybody. */}
+                        {channels.includes('email') && <>
                             <div className="field">
-                                <label className="dim">{t('routineedit.role')}</label>
-                                <input type="text" value={draft.target_role || ''}
-                                    onChange={e => updateDraft('target_role', e.target.value)} />
+                                <label className="dim">{t('routineedit.audience')}</label>
+                                <div className="row-inline gap-sm">
+                                    {NOTIFY_AUDIENCES.map(a => (
+                                        <button key={a}
+                                            className={`btn ${(draft.target_users || 'all') === a ? 'btn-primary' : 'btn-secondary'}`}
+                                            onClick={() => updateDraft('target_users', a)}>
+                                            {t(`routineedit.audience_${a}`)}
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
-                        )}
-                        {draft.channel === 'email' && (
-                            <div className="field">
-                                <label className="dim">{t('routineedit.subject')}</label>
-                                <input type="text" value={draft.subject_template || ''}
-                                    placeholder={t('routineedit.subject_default')}
-                                    onChange={e => updateDraft('subject_template', e.target.value)} />
-                            </div>
-                        )}
-                        {/* ★ THE MESSAGE IS NOT ASKED FOR HERE, and the note says
-                            why. It belongs to the routine so that the app
+                            {draft.target_users === 'role' && (
+                                <div className="field">
+                                    <label className="dim">{t('routineedit.role')}</label>
+                                    <input type="text" value={draft.target_role || ''}
+                                        onChange={e => updateDraft('target_role', e.target.value)} />
+                                </div>
+                            )}
+                        </>}
+                        {/* ★ NEITHER THE MESSAGE NOR THE SUBJECT IS ASKED FOR
+                            HERE. The message belongs to the routine so the app
                             notification, the email and anything spoken are one
-                            sentence — a box on each action is exactly the drift
-                            this design removes. */}
+                            sentence. The email's subject is the routine's NAME,
+                            for the same reason: a routine already says what it
+                            is about, twice was a chance to disagree. */}
                         <p className={styles.formNote}>{t('routineedit.notify_message_note')}</p>
                     </>
                 );
+            }
 
             case 'set_mode': {
                 const selectedMode = modes.find(m => m.mode_cid === draft.mode_cid);
@@ -1448,8 +1471,13 @@ export default function RoutineEditPage({
         }
         if (draft.action_type === 'run_routine') canSave = !!draft.target_routine_cid;
         if (draft.action_type === 'notify') {
-            canSave = !!draft.channel
-                && (draft.target_users !== 'role' || !!draft.target_role);
+            // A role is only required when the email is the thing being
+            // addressed — an app-only step never asks for one.
+            const channels = draft.channels || [];
+            canSave = channels.length > 0
+                && (!channels.includes('email')
+                    || draft.target_users !== 'role'
+                    || !!draft.target_role);
         }
         if (draft.action_type === 'alert') canSave = !!draft.alert_id;
         if (draft.action_type === 'set_mode') canSave = !!draft.mode_cid;

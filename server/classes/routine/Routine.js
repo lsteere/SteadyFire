@@ -968,9 +968,29 @@ export class Routine {
     /**
      * Tell a PERSON — the routine action that replaces an alert's channels.
      *
-     * params JSON: { channel, target_users, target_role, user_id, subject_template }
-     *   channel        'email' | 'app_notification'
-     *   target_users   'all' | 'role' | 'specific' | 'ids'
+     * params JSON: { channels, target_users, target_role, user_id }
+     *   channels       ['email'] | ['app_notification'] | both
+     *   target_users   'all' | 'role' | 'specific' | 'ids'   — EMAIL ONLY
+     *
+     * ★ NO subject_template. The email's subject is the ROUTINE'S NAME —
+     * _sendEmail already falls back to `alert.name`, which notify() fills with
+     * it, so removing the field left one path rather than adding one. A routine
+     * says what it is about in its name; a second box was only ever a chance for
+     * the two to disagree. (alert_action keeps its own subject column: a
+     * different editor, and it retires with the alert tables in Phase 5.)
+     *
+     * ★ ONE STEP CAN SAY IT ON BOTH CHANNELS. Telling somebody is one intent,
+     * and splitting it across two rows made the user order and manage two lines
+     * that always moved together. Delivery stays per-channel one level down:
+     * Notification.notify() is the primitive, and its repeat-suppression
+     * discriminator is keyed by channel so the app row cannot silence the email.
+     *
+     * ⚠ THE AUDIENCE IS THE EMAIL'S ALONE. An app notification goes to the whole
+     * house by design — getInbox filters by admin-vs-system and never by
+     * user_id — so the addressing fields are stored only when email is among the
+     * channels. The editor hides them otherwise. A stored target_role that
+     * nothing applies reads as a rule being followed; that is the same trap
+     * argApplies guards on the command side.
      *
      * ⚠ IT HAS NO target_cid, AND THAT IS LOAD-BEARING RATHER THAN INCIDENTAL.
      * The offline-target skip earlier in executeRoutine is keyed on target_cid,
@@ -982,23 +1002,33 @@ export class Routine {
      */
     async _executeNotify(action, context) {
         const params = this._parseParams(action, 'notify');
-        if (!params.channel) throw new Error(`notify action requires a channel in params`);
+        // A single `channel` is the pre-merge spelling. No stored row has ever
+        // used it — there were zero notify rows on the live database when this
+        // shipped — so this is here for a stale client mid-deploy, not for data.
+        const channels = params.channels ?? (params.channel ? [params.channel] : []);
+        if (channels.length === 0) throw new Error(`notify action requires at least one channel in params`);
 
         // ★ A DRY RUN MUST NOT SEND. This is the one action whose side effect
         // leaves the building — an email cannot be recalled after the fact —
         // so the guard sits before anything reaches Notification, not inside it.
         if (context.dry_run) {
             log(this.app, 'INFO', 'Routine',
-                `[DRY RUN] Would notify via ${params.channel}: "${context.message ?? ''}"`);
+                `[DRY RUN] Would notify via ${channels.join(' + ')}: "${context.message ?? ''}"`);
             return;
         }
 
-        await this.app.Notification.notify({
-            source_cid: context.routine_cid,
-            name:       context.routine_name ?? '',
-            action:     params,
-            context,
-        });
+        // Concurrent, because neither channel depends on the other and email can
+        // block for as long as an SMTP round-trip takes. The app notification is
+        // the delivery that always works; queueing it behind a hung mail server
+        // would be the one arrangement with nothing to recommend it.
+        await Promise.all(channels.map(channel =>
+            this.app.Notification.notify({
+                source_cid: context.routine_cid,
+                name:       context.routine_name ?? '',
+                action:     { ...params, channel },
+                context,
+            })
+        ));
     }
 
     /**
