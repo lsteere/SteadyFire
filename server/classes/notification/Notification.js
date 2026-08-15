@@ -4,8 +4,8 @@
 // ============================================================================
 // NOTIFICATION
 // ============================================================================
-// Single entry point for all alert output: push notifications, audio playback,
-// email, and future channels (SMS).
+// Single entry point for telling a person something: push notifications, audio
+// playback, email, and future channels (SMS).
 //
 // Mounted on App.Notification. Called by the Routine engine, and by whatever
 // needs to tell a person something.
@@ -70,9 +70,9 @@ export class Notification {
 
         // Sender dispatch table — keyed by action_type
         this._senders = {
-            email:            (action, alert, context) => this._sendEmail(action, alert, context),
-            sms:              (action, alert, context) => this._sendSms(action, alert, context),
-            app_notification: (action, alert, context) => this._sendAppNotification(action, alert, context),
+            email:            (action, Notice_, context) => this._sendEmail(action, Notice_, context),
+            sms:              (action, Notice_, context) => this._sendSms(action, Notice_, context),
+            app_notification: (action, Notice_, context) => this._sendAppNotification(action, Notice_, context),
         };
 
         this._emailTransporter = null;
@@ -82,14 +82,14 @@ export class Notification {
         // health monitor via emailHealthy(). See _initEmailTransporter.
         this._emailHealthy = null;
 
-        // The host's sound devices. This class decides WHICH sound an alert
+        // The host's sound devices. This class decides WHICH sound a notice
         // wants and who should hear it; the player knows how to make a given
         // sound come out of a given output, and owns the queue that keeps two
         // callers off one speaker. See AudioPlayer.js.
         this.Audio = new AudioPlayer(this.App);
 
-        // Repeat-suppression: dedup key → last-fired ms. See fire().
-        this._recentAlerts = new Map();
+        // Repeat-suppression: dedup key → last-fired ms. See _isRepeatSuppressed.
+        this._recentNotices = new Map();
     }
 
     // ========================================================================
@@ -118,7 +118,7 @@ export class Notification {
      * Shared loader: run a query and rebuild one memory map from the rows.
      * Never throws — a failed load logs and leaves the map cleared.
      *
-     * @param {string}   label    plural label for the log line ("alert(s)")
+     * @param {string}   label    plural label for the log line ("channel(s)")
      * @param {string}   sql
      * @param {Map}      map      target map (cleared then refilled)
      * @param {function} keyOf    row → map key
@@ -267,18 +267,21 @@ export class Notification {
      * had on the way to a person is in there and stays there: the channel
      * availability rule (an unconfigured SMTP is `skipped`, not `failed`),
      * per-user channel resolution, the per-user on/off switch, and the outcome
-     * row the ack inbox reads. None of it is about alerts — it is about telling
-     * a person something — so absorbing alerts means changing who PRODUCES the
-     * notice, not how it is delivered.
+     * row the ack inbox reads. None of it was ever about alerts — it is about
+     * telling a person something — so absorbing alerts meant changing who
+     * PRODUCES the notice, not how it is delivered.
      *
-     * ⚠ THE `alert` PARAMETER NAME THROUGHOUT THIS FILE IS NOW A FOSSIL. The
-     * notice is shaped like an alert row — the senders read four fields off one
-     * (alert_id, name, message_template, level) — and notify() is the only thing
-     * that builds one now that the tables are gone. Renaming the shape to
-     * `notice` is a real tidy-up and deliberately NOT bundled with the teardown:
-     * it touches every sender and the outcome logger, and mixing a rename into
-     * a deletion is how a deletion stops being reviewable. `notification_log
-     * .alert_id` is the same fossil and would move with it.
+     * ★★ THIS IS THE ONLY PLACE A NOTICE IS BUILT, which is what makes the shape
+     * below the contract for every sender and for _logOutcome: they read four
+     * fields off it — source_cid, name, message_template, level — plus an
+     * optional event_type. Nothing constructs one from a database row any more,
+     * so adding a field here is the whole of adding a field.
+     *
+     * The shape used to be an `alert` row, and carried that name (and an
+     * `alert_id`) through every sender for a release after the tables went. The
+     * rename to `Notice_`/`source_cid` — and `notification_log.alert_id` with it,
+     * migration 2038 — was kept OUT of the teardown commit on purpose: mixing a
+     * rename into a deletion is how a deletion stops being reviewable.
      *
      * ★★ A ROUTINE STATES NO LEVEL, AND MUST NOT BE GIVEN A QUIET ONE.
      * `routine.level` was removed in migration 2035 — read that file for why —
@@ -305,7 +308,7 @@ export class Notification {
         if (!channel) throw new Error('notify action requires a channel');
 
         const Notice_ = {
-            alert_id:         source_cid,
+            source_cid,
             name,
             // '{message}' rather than the routine's raw template: the resolution
             // already happened, and this is what hands it to every sender.
@@ -323,11 +326,11 @@ export class Notification {
     }
 
     /**
-     * Repeat-suppression gate for SYSTEM alerts (event_type 'system'): the same
-     * alert with the same resolved message within the cooldown window fires
+     * Repeat-suppression gate for SYSTEM notices (event_type 'system'): the same
+     * notice with the same resolved message within the cooldown window fires
      * once, then goes log-only. Stops error/flap storms (a failing component
      * logging ERROR every few seconds) from sending an email per occurrence.
-     * Routine-fired alerts are exempt — repeats there are intentional. So are
+     * Routine-fired notices are exempt — repeats there are intentional. So are
      * emergencies and explicit bypasses.
      *
      * Window: config notification_defaults.repeat_suppress_seconds (default 300).
@@ -343,30 +346,30 @@ export class Notification {
      * `discriminator` keeps two channels of the same routine from suppressing
      * each other (the app row would otherwise silence the email).
      *
-     * @param {object} alert         alert row, or the notice notify() builds
+     * @param {object} Notice_       the notice notify() builds
      * @param {object} context
      * @param {string} [discriminator] extra key material for per-action scoping
      */
-    _isRepeatSuppressed(alert, context, discriminator = '') {
+    _isRepeatSuppressed(Notice_, context, discriminator = '') {
         if (context.event_type !== 'system') return false;
-        if (alert.level >= LEVEL.EMERGENCY || context.bypass_suppression) return false;
+        if (Notice_.level >= LEVEL.EMERGENCY || context.bypass_suppression) return false;
 
         const window_ms = (this.App.config?.notification_defaults?.repeat_suppress_seconds ?? 300) * 1000;
         if (window_ms <= 0) return false;
 
         const now = Date.now();
-        const key = `${alert.alert_id}|${discriminator}|${this._resolveTts(alert.message_template || alert.name, context)}`;
-        const last = this._recentAlerts.get(key);
+        const key = `${Notice_.source_cid}|${discriminator}|${this._resolveTts(Notice_.message_template || Notice_.name, context)}`;
+        const last = this._recentNotices.get(key);
         if (last && now - last < window_ms) {
             log(this.App, 'INFO', 'Notification',
-                `Suppressed repeat of "${alert.name}" (${Math.round((now - last) / 1000)}s since last)`);
+                `Suppressed repeat of "${Notice_.name}" (${Math.round((now - last) / 1000)}s since last)`);
             return true;
         }
 
-        this._recentAlerts.set(key, now);
-        if (this._recentAlerts.size > 200) {
-            for (const [k, t] of this._recentAlerts) {
-                if (now - t >= window_ms) this._recentAlerts.delete(k);
+        this._recentNotices.set(key, now);
+        if (this._recentNotices.size > 200) {
+            for (const [k, t] of this._recentNotices) {
+                if (now - t >= window_ms) this._recentNotices.delete(k);
             }
         }
         return false;
@@ -621,22 +624,22 @@ export class Notification {
 
     /**
      * Write one delivery-outcome row to notification_log. Thin wrapper around
-     * _log() that fills the fields every channel sender repeats (alert id/name,
-     * priority, event_type) so call sites only state what differs.
+     * _log() that fills the fields every channel sender repeats (source/name,
+     * level, event_type) so call sites only state what differs.
      */
-    _logOutcome(alert, channel_type, status, { user_id = null, title = null, message = '', error_msg = null } = {}) {
+    _logOutcome(Notice_, channel_type, status, { user_id = null, title = null, message = '', error_msg = null } = {}) {
         return this._log({
             user_id,
-            alert_id:     alert.alert_id,
+            source_cid:   Notice_.source_cid,
             channel_type,
             // Was hardcoded 'alert', which disagreed with _sendAppNotification
             // (already `context.event_type ?? 'alert'`) the moment anything but
             // an alert produced a row. It matters: notification_pref is keyed by
             // event_type, and getInbox hides 'system' rows from non-admins.
-            event_type:   alert.event_type ?? 'alert',
-            title:        title ?? alert.name,
+            event_type:   Notice_.event_type ?? 'alert',
+            title:        title ?? Notice_.name,
             message,
-            level:        alert.level,
+            level:        Notice_.level,
             status,
             error_msg,
         });
@@ -661,9 +664,9 @@ export class Notification {
 
     /**
      * Route a single action to its sender. Applies suppression checks unless
-     * the alert sits at EMERGENCY. Logs every outcome.
+     * the notice sits at EMERGENCY. Logs every outcome.
      */
-    async _dispatch(action, alert, context) {
+    async _dispatch(action, Notice_, context) {
         // ★ A CHANNEL THAT WAS NEVER SET UP HAS NOT FAILED. Email is optional —
         // a fresh install has no SMTP credentials and that is a normal, complete
         // configuration. Dispatch used to hand the action to the sender anyway,
@@ -679,8 +682,8 @@ export class Notification {
         const unavailable = this.channelUnavailable(action.action_type);
         if (unavailable) {
             log(this.App, 'INFO', 'Notification',
-                `Skipped "${action.action_type}" for alert "${alert.name}": ${unavailable}`);
-            await this._logOutcome(alert, action.action_type, 'skipped', {
+                `Skipped "${action.action_type}" for "${Notice_.name}": ${unavailable}`);
+            await this._logOutcome(Notice_, action.action_type, 'skipped', {
                 user_id:   action.user_id ?? null,
                 error_msg: unavailable,
             });
@@ -690,8 +693,8 @@ export class Notification {
         const sender = this._senders[action.action_type];
         if (!sender) {
             log(this.App, 'WARN', 'Notification',
-                `Unknown action_type "${action.action_type}" for alert "${alert.name}" — skipping`);
-            await this._logOutcome(alert, action.action_type, 'skipped', {
+                `Unknown action_type "${action.action_type}" for "${Notice_.name}" — skipping`);
+            await this._logOutcome(Notice_, action.action_type, 'skipped', {
                 user_id:   action.user_id ?? null,
                 error_msg: `Unknown action_type: ${action.action_type}`,
             });
@@ -699,13 +702,13 @@ export class Notification {
         }
 
         try {
-            await sender(action, alert, context);
+            await sender(action, Notice_, context);
             log(this.App, 'INFO', 'Notification',
-                `Dispatched "${action.action_type}" for alert "${alert.name}"`);
+                `Dispatched "${action.action_type}" for "${Notice_.name}"`);
         } catch (error) {
             log(this.App, 'ERROR', 'Notification',
-                `Failed to dispatch "${action.action_type}" for alert "${alert.name}"`, error);
-            await this._logOutcome(alert, action.action_type, 'failed', {
+                `Failed to dispatch "${action.action_type}" for "${Notice_.name}"`, error);
+            await this._logOutcome(Notice_, action.action_type, 'failed', {
                 user_id:   action.user_id ?? null,
                 error_msg: error.message,
             });
@@ -818,7 +821,7 @@ export class Notification {
     }
 
     /**
-     * Send a single transactional email directly (not tied to an alert).
+     * Send a single transactional email directly (not tied to a notice).
      * Reuses the shared SMTP transporter and config.email "from". Used for
      * account invites and password-reset links.
      *
@@ -837,17 +840,17 @@ export class Notification {
         log(this.App, 'INFO', 'Notification', `Direct email sent to ${to}`);
     }
 
-    async _sendEmail(action, alert, context) {
+    async _sendEmail(action, Notice_, context) {
         if (!this._emailTransporter) {
             throw new Error('Email transporter not configured');
         }
 
         const cfg     = this.App.config.email;
         const from    = cfg.from || cfg.user;
-        const subject = await this._renderText(action.subject_template || alert.name, context);
-        let   body    = await this._renderText(alert.message_template  || alert.name, context);
+        const subject = await this._renderText(action.subject_template || Notice_.name, context);
+        let   body    = await this._renderText(Notice_.message_template  || Notice_.name, context);
 
-        // Every alert carries the time it fired, alongside the message.
+        // Every notice carries the time it fired, alongside the message.
         body += `\n\nTime: ${new Date().toLocaleString()}`;
 
         // Deep-link to the device page so the recipient can act (e.g. reclassify
@@ -864,7 +867,7 @@ export class Notification {
         } else if (target_users === 'role') {
             user_ids = this._getRoleEmailUsers(action.target_role);
         } else if (target_users === 'ids') {
-            // Explicit list of user_ids set on the alert action
+            // Explicit list of user_ids set on the notify action
             user_ids = action.user_ids || [];
         } else {
             user_ids = action.user_id ? [action.user_id] : [];
@@ -872,19 +875,19 @@ export class Notification {
 
         if (user_ids.length === 0) {
             log(this.App, 'WARN', 'Notification',
-                `Email for alert "${alert.name}": no eligible users found`);
+                `Email for "${Notice_.name}": no eligible users found`);
             return;
         }
 
         // Recipients are independent — send concurrently so one slow SMTP
         // round-trip doesn't serialize the rest.
         await Promise.allSettled(user_ids.map(async user_id => {
-            if (this._isSuppressed('email', alert, user_id, context)) {
-                await this._logOutcome(alert, 'email', 'suppressed', {
+            if (this._isSuppressed('email', Notice_, user_id, context)) {
+                await this._logOutcome(Notice_, 'email', 'suppressed', {
                     user_id, title: subject, message: body,
                 });
                 log(this.App, 'INFO', 'Notification',
-                    `Email suppressed for user ${user_id} (alert "${alert.name}")`);
+                    `Email suppressed for user ${user_id} ("${Notice_.name}")`);
                 return;
             }
 
@@ -900,16 +903,16 @@ export class Notification {
                     // cheaper and more truthful than any probe, because this is
                     // the actual thing we need email to do.
                     this._emailHealthy = true;
-                    await this._logOutcome(alert, 'email', 'sent', {
+                    await this._logOutcome(Notice_, 'email', 'sent', {
                         user_id, title: subject, message: body,
                     });
                     log(this.App, 'INFO', 'Notification',
-                        `Email sent to ${to} for alert "${alert.name}"`);
+                        `Email sent to ${to} for "${Notice_.name}"`);
                 } catch (error) {
                     this._emailHealthy = false;
                     log(this.App, 'ERROR', 'Notification',
                         `Email failed for ${to}: ${error.message}`);
-                    await this._logOutcome(alert, 'email', 'failed', {
+                    await this._logOutcome(Notice_, 'email', 'failed', {
                         user_id, title: subject, message: body, error_msg: error.message,
                     });
                 }
@@ -1113,16 +1116,16 @@ export class Notification {
      * check that a user can SEE the choice it reads.
      *
      * @param {string} channel_type  'email' | 'audio'
-     * @param {object} alert         alert row (uses level)
+     * @param {object} Notice_       the notice (uses level)
      * @param {string} user_id       recipient (per-user channels only)
      * @param {object} [context]     may carry event_type and bypass_suppression
      */
-    _isSuppressed(channel_type, alert, user_id, context = {}) {
+    _isSuppressed(channel_type, Notice_, user_id, context = {}) {
         if (context.bypass_suppression !== undefined) {
             if (context.bypass_suppression) return false;
             // explicit false → fall through to the normal per-user checks,
-            // even for an EMERGENCY alert row
-        } else if (alert?.level >= LEVEL.EMERGENCY) {
+            // even for an EMERGENCY notice
+        } else if (Notice_?.level >= LEVEL.EMERGENCY) {
             return false;
         }
         if (channel_type !== 'email') return false;
@@ -1152,13 +1155,13 @@ export class Notification {
         try {
             await this.App.Database.run(
                 `INSERT INTO notification_log
-                    (log_id, user_id, alert_id, channel_type, event_type,
+                    (log_id, user_id, source_cid, channel_type, event_type,
                      title, message, level, status, error_msg, sent_at, target_cid)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     log_id,
-                    log_entry.user_id   ?? null,
-                    log_entry.alert_id  ?? null,
+                    log_entry.user_id    ?? null,
+                    log_entry.source_cid ?? null,
                     log_entry.channel_type,
                     log_entry.event_type,
                     log_entry.title     ?? null,
@@ -1186,7 +1189,7 @@ export class Notification {
     // (event_type='system') are admin-only — filtered here, not in the card.
 
     /**
-     * Channel sender: post a stored alert to the in-app inbox.
+     * Channel sender: post a notice to the in-app inbox.
      *
      * ★★ AN APP NOTIFICATION GOES TO THE WHOLE HOUSE. This is the design, not a
      * gap: the inbox is one shared board, `getInbox` filters by admin-vs-system
@@ -1202,14 +1205,14 @@ export class Notification {
      * documents a rule the system does not have. If the inbox ever does become
      * per-user, this line and `getInbox` change together.
      */
-    async _sendAppNotification(action, alert, context) {
-        const message = await this._renderText(alert.message_template || alert.name || '', context);
+    async _sendAppNotification(action, Notice_, context) {
+        const message = await this._renderText(Notice_.message_template || Notice_.name || '', context);
         await this.postAppNotification({
-            title:      await this._renderText(alert.name || '', context),
+            title:      await this._renderText(Notice_.name || '', context),
             message,
-            level:      alert.level,
+            level:      Notice_.level,
             event_type: context.event_type ?? 'alert',
-            alert_id:   alert.alert_id ?? null,
+            source_cid: Notice_.source_cid ?? null,
             target_cid: this._targetCidFromContext(context),
         });
     }
@@ -1245,10 +1248,10 @@ export class Notification {
      * .user_id` stays NULL here. It is the EMAIL path that fills that column,
      * because email is the channel that genuinely addresses one person.
      */
-    async postAppNotification({ title, message, level = LEVEL.SERIOUS, event_type = 'alert', alert_id = null, target_cid = null }) {
+    async postAppNotification({ title, message, level = LEVEL.SERIOUS, event_type = 'alert', source_cid = null, target_cid = null }) {
         const log_id = await this._log({
             user_id: null,
-            alert_id,
+            source_cid,
             channel_type: 'app_notification',
             event_type,
             title:        title || 'Notification',
@@ -1271,7 +1274,7 @@ export class Notification {
     async getInbox(user) {
         const isAdmin = this._userHasRole(user?.user_id, 'admin');
         return this.App.Database.all(
-            `SELECT log_id, alert_id, event_type, title, message, level, sent_at, target_cid
+            `SELECT log_id, source_cid, event_type, title, message, level, sent_at, target_cid
              FROM notification_log
              WHERE channel_type = 'app_notification' AND acked_at IS NULL
                ${isAdmin ? '' : "AND event_type <> 'system'"}

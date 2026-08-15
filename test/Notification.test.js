@@ -94,6 +94,88 @@ test('a named sound resolves to itself', () => {
 // targets, and those two sentences are the shape it has to satisfy.
 
 
+// ── the notice shape reaches the column that stores it ──────────────────────
+// ⚠ THIS IS A SILENT-NULL TEST, NOT A CRASH TEST, which is the only reason it
+// earns its place. `_log` reads its entry by key and every read is `?? null`, so
+// a field the caller stopped writing under that name does not throw and does not
+// log — it binds NULL. node:sqlite does the same to a missing bind. The whole
+// failure is a history column that quietly stops naming anything.
+//
+// That is exactly the shape migration 2038's rename could have taken: `notify`
+// builds the notice, `_logOutcome` and `postAppNotification` copy fields out of
+// it, `_log` names the columns. Three places, one word, and nothing between them
+// checks that the word matches.
+//
+// The column list is read out of the INSERT rather than written down here, so
+// the test pins the RELATIONSHIP (the value arrives under the name the schema
+// uses) and not a column order it would only have to be updated for.
+function logCapture() {
+    const N = Object.create(Notification.prototype);
+    const Captured_ = {};
+    N.App = { Database: { run: async (sql, params) => {
+        Captured_.sql    = sql;
+        Captured_.params = params;
+    } } };
+    N.Captured_ = Captured_;
+    // The value bound under a given column name.
+    N.bound = (column) => {
+        const columns = Captured_.sql
+            .match(/\(([^)]*)\)\s*VALUES/i)[1]
+            .split(',').map(s => s.trim());
+        const i = columns.indexOf(column);
+        assert.notEqual(i, -1, `notification_log INSERT names no "${column}" column`);
+        return Captured_.params[i];
+    };
+    return N;
+}
+
+test('★ a notice reaches notification_log under the name the schema uses', async () => {
+    const N = logCapture();
+    await N._log({
+        source_cid:   'Rout.019eaa17-85da-773b-9b08-1be3aa48abc5',
+        channel_type: 'app_notification',
+        event_type:   'routine',
+        status:       'delivered',
+    });
+
+    // Not `alert_id`, and not NULL: the routine that PRODUCED the notice.
+    assert.equal(N.bound('source_cid'), 'Rout.019eaa17-85da-773b-9b08-1be3aa48abc5');
+
+    // Its twin still means the other thing — what the notice is ABOUT. The pair
+    // is why the column is `source_cid` and not `routine_cid`.
+    assert.equal(N.bound('target_cid'), null);
+});
+
+test('★★ notify() names the notice source with the cid it was handed', async () => {
+    // The producing half of the same contract. notify() is the ONLY builder of
+    // the notice shape, so if the field it writes and the field _log reads ever
+    // drift apart, this test and the one above go red together — which is what
+    // makes them worth having as a pair rather than one end of the chain.
+    const N = Object.create(Notification.prototype);
+    let Seen_;
+    N._dispatch = async (_action, Notice_) => { Seen_ = Notice_; };
+
+    await N.notify({
+        source_cid: 'Rout.4c6690c8-44cb-43c0-9e45-43a7af179330',
+        name:       'Water leak',
+        action:     { channel: 'app_notification' },
+    });
+
+    assert.equal(Seen_.source_cid, 'Rout.4c6690c8-44cb-43c0-9e45-43a7af179330');
+    assert.equal(Seen_.name, 'Water leak');
+    // ⚠ Not 0. A literal NOMINAL here is the bug migration 2035 deletes — the
+    // quietest rung, silently failing the delivery floor on every routine.
+    assert.ok(Seen_.level >= 2, 'a routine notice must not be given a quiet level');
+});
+
+test('a channel is required — notify refuses rather than dispatching nowhere', async () => {
+    const N = Object.create(Notification.prototype);
+    N._dispatch = async () => assert.fail('dispatched with no channel');
+    await assert.rejects(() => N.notify({ source_cid: 'Rout.x', name: 'n', action: {} }),
+        /requires a channel/);
+});
+
+
 // ── suppression reads ONE ladder ────────────────────────────────────────────
 // The bug this pins is not a crash, it is a disagreement. An alert used to
 // carry BOTH `priority` ('normal' | 'urgent') and `is_emergency` (0 | 1), and

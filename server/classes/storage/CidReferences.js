@@ -312,6 +312,7 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'telemetry',        column: 'target_cid', policy: 'keep', note: 'history' },
     { table: 'telemetry_rollup', column: 'target_cid', policy: 'keep', note: 'history' },
     { table: 'notification_log', column: 'target_cid', policy: 'keep', note: 'history' },
+    { table: 'notification_log', column: 'source_cid', policy: 'keep', note: 'history' },
 ]);
 
 // ============================================================================
