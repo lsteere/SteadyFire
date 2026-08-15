@@ -6,16 +6,24 @@
 // ============================================================================
 // Full-screen overlay for managing routines. Each card is a summary that opens
 // the full-screen editor page (pageRoutineEdit.jsx) via onOpenRoutineEdit.
+//
+// Two tabs: User Created / System. A system routine is one carrying a
+// system_key — the fourteen that migration 2036 converted from alerts and that
+// HealthMonitor, SyncService and the fault handler reach BY NAME. They are the
+// same set the server refuses to delete, for the same reason.
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import IssueCard from './_issueCard.jsx';
 import Page            from './_page.jsx';
 import styles          from './pageRoutines.module.css';
+// Shared tab-strip styles (same reuse as pageDevices / pageDeviceCatalog).
+import tabStyles       from './pageServiceDetail.module.css';
 import CardRoutine from './cardRoutine.jsx';
 import ModalConfirm    from './_modalConfirm.jsx';
 import { useRoutineRun } from './_routineValue.jsx';
 import { useT }        from '../context/I18nContext.jsx';
+import { isSystemRoutine } from '../utils/helpers.js';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -109,6 +117,14 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
     // modal that does the asking and is rendered below.
     const { runRoutine, prompt: runPrompt } = useRoutineRun(send, routines, doRun);
 
+    // ── User Created / System ────────────────────────────────────────────────
+    // Defaults to 'user': the list belongs to the person, and the fourteen
+    // system routines are reference material they can adjust, not their work.
+    const [tab, setTab] = useState('user');
+    const visibleRoutines = useMemo(
+        () => routines.filter(r => (tab === 'system') === isSystemRoutine(r)),
+        [routines, tab]);
+
     // ── Render ────────────────────────────────────────────────────────────────
 
     function renderList() {
@@ -124,11 +140,34 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
                     </div>
                 )}
 
-                {routines.length === 0 && (
-                    <p className="status-loading">{t('routines.none')}</p>
+                {/* ★ SYSTEM ROUTINES ARE NOT THINGS ANYONE HAND-AUTHORED. Migration
+                    2036 converted the eighteen alerts, so fourteen routines
+                    named by HealthMonitor and SyncService now sit in this list
+                    beside the ones the user wrote — a page that was twelve
+                    entries became thirty overnight. The tab is what keeps
+                    "the things I made" findable.
+
+                    system_key is the whole test, and it is the same field that
+                    makes them undeletable: what the server reaches by name is
+                    exactly what the user did not create. Reuses the shared tab
+                    strip, like pageDevices — no new classes. */}
+                <div className={tabStyles.tabBar} role="tablist">
+                    {['user', 'system'].map(k => (
+                        <button key={k} role="tab" aria-selected={tab === k}
+                            className={`${tabStyles.tab} ${tabStyles.tabLg} ${tab === k ? 'tab-active' : ''}`}
+                            onClick={() => setTab(k)}>
+                            {t(`routines.tab_${k}`)}
+                        </button>
+                    ))}
+                </div>
+
+                {visibleRoutines.length === 0 && (
+                    <p className="status-loading">
+                        {routines.length === 0 ? t('routines.none') : t(`routines.none_${tab}`)}
+                    </p>
                 )}
 
-                {routines.map((auto) => {
+                {visibleRoutines.map((auto) => {
                     const key = auto._local_key ?? auto.routine_cid;
                     return (
                         <IssueCard key={key} record={auto} devices={devices} routines={routines}>

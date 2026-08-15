@@ -1495,3 +1495,20 @@ export function applyClusterStateToEndpoints(endpoints, data, parsed) {
         };
     });
 }
+
+/**
+ * Is this routine one the SYSTEM reaches by name, rather than one a person
+ * wrote? Migration 2036 converted the eighteen alerts, so fourteen of these now
+ * sit in the routine list beside hand-authored ones.
+ *
+ * ★ system_key IS THE WHOLE TEST, and it is the same field the server refuses
+ * to delete on: what HealthMonitor, SyncService and the fault handler reach by
+ * name is exactly what the user did not create. One rule, both ends.
+ *
+ * ⚠ `!= null` deliberately, not `!== null` — the column arrives as NULL from
+ * the server and as undefined from a POJO that never carried it, and both mean
+ * "not a system routine".
+ */
+export function isSystemRoutine(routine) {
+    return routine?.system_key != null;
+}

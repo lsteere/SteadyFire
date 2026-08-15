@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, stateCommandPressable, removeBlockReason, argApplies, compareLabels, canRunInParallel } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, stateCommandPressable, removeBlockReason, argApplies, compareLabels, canRunInParallel, isSystemRoutine } from '../client/src/utils/helpers.js';
 import { AUTO_NAME_PREFIX, markAutoName, stripAutoName, productIdentity } from '../shared/Utils.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
@@ -571,4 +571,40 @@ test('★ an unresolvable target is ALLOWED, so a flag already set is not silent
     assert.equal(canRunInParallel({ action_type: 'command', target_cid: 'X' }, undefined), true);
     // No action type at all is not a row yet.
     assert.equal(canRunInParallel({}, DEVICES), false);
+});
+
+// ── User Created / System routine tabs ──────────────────────────────────────
+// Migration 2036 converted the eighteen alerts, so fourteen system routines now
+// sit in the routine list beside hand-authored ones — twelve entries became
+// thirty. The tabs are what keep "the things I made" findable.
+
+test('★ the two tabs PARTITION the list — nothing is shown twice or lost', () => {
+    // The property that matters, and the one a filter typo breaks silently: a
+    // routine missing from both tabs is invisible with no error anywhere.
+    const List_ = [
+        { routine_cid: 'Rout.a', system_key: null },
+        { routine_cid: 'Rout.b', system_key: 'node.offline' },
+        { routine_cid: 'Rout.c' },                              // never carried the field
+        { routine_cid: 'Rout.d', system_key: 'matter.unreachable' },
+    ];
+    const user   = List_.filter(r => !isSystemRoutine(r));
+    const system = List_.filter(r =>  isSystemRoutine(r));
+
+    assert.equal(user.length + system.length, List_.length, 'every routine lands somewhere');
+    assert.deepEqual(user.map(r => r.routine_cid),   ['Rout.a', 'Rout.c']);
+    assert.deepEqual(system.map(r => r.routine_cid), ['Rout.b', 'Rout.d']);
+});
+
+test('★ a routine that never carried system_key is USER, not system', () => {
+    // `!= null` not `!== null`. The column arrives as NULL from the server and
+    // as undefined from any POJO built before 2036 — both mean "not system".
+    // Tightening this to `!== null` would file every such routine under System,
+    // where it cannot be deleted.
+    assert.equal(isSystemRoutine({}), false);
+    assert.equal(isSystemRoutine({ system_key: null }), false);
+    assert.equal(isSystemRoutine({ system_key: undefined }), false);
+    assert.equal(isSystemRoutine({ system_key: 'node.offline' }), true);
+    // Not a crash on a missing record.
+    assert.equal(isSystemRoutine(null), false);
+    assert.equal(isSystemRoutine(undefined), false);
 });

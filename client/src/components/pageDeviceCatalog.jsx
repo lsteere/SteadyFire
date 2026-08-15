@@ -320,11 +320,16 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 {!loaded && !loadError && <p className="status-loading">{t('common.loading')}</p>}
 
                 {loaded && meta && <>
-                    {/* Protocol tabs (reuses the shared tab strip styles, like pageDevices) */}
+                    {/* Protocol tabs (reuses the shared tab strip styles, like pageDevices).
+                        ⚠ The active class is the GLOBAL .tab-active, not a module class —
+                        pageServiceDetail.module.css says so and defines no .tabActive. This
+                        read tabStyles.tabActive and rendered the literal string "undefined",
+                        so the active protocol tab never highlighted. pageDevices had it
+                        right all along; this now matches it. */}
                     <div className={tabStyles.tabBar} role="tablist">
                         {protocols.map(p => (
                             <button key={p} role="tab" aria-selected={p === activeProtocol}
-                                className={`${tabStyles.tab} ${tabStyles.tabLg} ${p === activeProtocol ? tabStyles.tabActive : ''}`}
+                                className={`${tabStyles.tab} ${tabStyles.tabLg} ${p === activeProtocol ? 'tab-active' : ''}`}
                                 onClick={() => setTab(p)}>
                                 {p}
                             </button>
