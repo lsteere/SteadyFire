@@ -41,6 +41,28 @@ async function _watchesRunningRoutine(app, routine_cid) {
 }
 
 /**
+ * Refuse an operation on a SYSTEM routine — one carrying a system_key.
+ *
+ * ★ THE REFERENCE IS A STRING IN CODE, NOT A CID IN A COLUMN, which is exactly
+ * why this guard has to exist rather than relying on dangling detection.
+ * HealthMonitor asks for 'matter.unreachable'; nothing links the two rows, so
+ * nothing can flag the break after the fact. The only place to catch it is
+ * before it happens.
+ *
+ * @param {string} verb  what is being refused, for the message ('deleted')
+ */
+async function _refuseSystemRoutine(app, routine_cid, verb) {
+    const row = await app.Database.get(
+        `SELECT name, system_key FROM routine WHERE routine_cid = ?`, [routine_cid]);
+    if (!row) throw new CommandError(ERRORS.NOT_FOUND, `Routine not found: ${routine_cid}`);
+    if (row.system_key !== null) {
+        throw new CommandError(ERRORS.INVALID_OPERATION,
+            `"${row.name}" is a system routine and cannot be ${verb} — ` +
+            `switch off the actions you don't want instead`);
+    }
+}
+
+/**
  * Work out whether an action DANGLES — i.e. whether what it aims at still
  * exists — for the row about to be written.
  *
@@ -503,6 +525,15 @@ export function routineHandlers(app) {
         [COMMANDS.ROUTINE_UPDATE]: async (params, user) => {
             requireParams(params, ['routine_cid']);
 
+            // Disabling a system routine is deleting it slowly — the key still
+            // resolves, executeRoutine skips it, and nothing says the house has
+            // stopped reporting the thing. Only the `enabled` field is guarded:
+            // a system routine's name, message and actions all stay editable,
+            // which is the point of it being a routine at all.
+            if (params.enabled !== undefined && !params.enabled) {
+                await _refuseSystemRoutine(app, params.routine_cid, 'switched off');
+            }
+
             await app.Database.transaction(async (tx) => {
                 // A field the caller left out keeps whatever it has — including
                 // its marker if it was auto. One the caller sent is normalized
@@ -563,6 +594,21 @@ export function routineHandlers(app) {
 
         [COMMANDS.ROUTINE_DELETE]: async (params, user) => {
             requireParams(params, ['routine_cid']);
+
+            // ★★ A SYSTEM ROUTINE CANNOT BE DELETED (migration 2036). It is not
+            // reached by a watch or a schedule — HealthMonitor, SyncService and
+            // the fault handler name a system_key, and fireSystem looks it up.
+            // Delete "Device Offline" and the house stops mentioning that a
+            // device went offline, with nothing anywhere saying why. There is no
+            // dangling flag for a missing key, because the reference is a string
+            // in code rather than a cid in a column.
+            //
+            // The lever that matters is untouched: every action on a system
+            // routine stays individually switchable, so "stop emailing me about
+            // the border router" is still one tap, while "stop noticing the
+            // border router is down" stays impossible. Same rule the alert path
+            // carried, and the same reason.
+            await _refuseSystemRoutine(app, params.routine_cid, 'deleted');
 
             const force = params.force ?? true;
 

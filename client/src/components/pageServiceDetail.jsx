@@ -349,7 +349,6 @@ export default function ServiceDetailPage({
     watches,
     routines,
     groups,
-    alerts,
     onGroupsChange,
     onWatchesChange,
     active,
@@ -1085,15 +1084,21 @@ export default function ServiceDetailPage({
                     open={offlineSheetOpen}
                     title={t('detail.when_offline')}
                     options={IMPORTANCE_LEVELS.map(tr => {
-                        // Notify me and Wake me each fire a specific, editable
-                        // alert, and the words alone do not say which — so the
-                        // description names it. Read from the live alert list
+                        // Notify me and Wake me each run a specific, editable
+                        // ROUTINE, and the words alone do not say which — so the
+                        // description names it. Read from the live routine list
                         // rather than written into the string, because the name
                         // is the user's to change; if they rename "Device
                         // Offline", this follows.
+                        //
+                        // ⚠ SAME KEYS, DIFFERENT TABLE (migration 2036).
+                        // OFFLINE_ALERT_KEY's values moved from alert_.system_key
+                        // to routine.system_key unchanged, so only the list being
+                        // searched changes here. That is also why fireOffline
+                        // needed no edit at all.
                         const alert_key  = OFFLINE_ALERT_KEY[tr.key];
                         const alert_name = alert_key
-                            ? alerts?.find(a => a.system_key === alert_key)?.name
+                            ? routines?.find(r => r.system_key === alert_key)?.name
                             : null;
                         return {
                             value: tr.key,

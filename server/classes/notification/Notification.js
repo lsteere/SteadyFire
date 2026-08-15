@@ -63,9 +63,10 @@ export class Notification {
         this.App = App;
 
         // In-memory maps — populated by initialize()
-        this.ALERTS        = new Map();
-        this.SYSTEM_ALERTS = new Map();   // key → alert_id
-        this.ALERT_ACTIONS = new Map();
+        this.ALERTS          = new Map();
+        this.SYSTEM_ALERTS   = new Map();   // key → alert_id    (retires in Phase 5)
+        this.SYSTEM_ROUTINES = new Map();   // key → routine_cid (what fireSystem reads)
+        this.ALERT_ACTIONS   = new Map();
         this.CHANNELS      = new Map();
         this.PREFS         = new Map();
         this.SOUNDS        = new Map();
@@ -105,6 +106,7 @@ export class Notification {
             await Promise.all([
                 this._loadAlerts(),
                 this._loadSystemAlerts(),
+                this._loadSystemRoutines(),
                 this._loadAlertActions(),
                 this._loadChannels(),
                 this._loadPrefs(),
@@ -161,6 +163,21 @@ export class Notification {
         return this._loadTable('system alert key(s)',
             `SELECT system_key, alert_id FROM alert_ WHERE system_key IS NOT NULL`,
             this.SYSTEM_ALERTS, r => r.system_key, { valOf: r => r.alert_id });
+    }
+
+    /**
+     * system_key → routine_cid. The twin of _loadSystemAlerts, and the one
+     * fireSystem now reads (migration 2036).
+     *
+     * ⚠ NOT filtered on `enabled`. A disabled system routine must still be
+     * FOUND, so fireSystem can say "it exists and is switched off" rather than
+     * "no such key" — those are different faults and only one of them is a bug.
+     * executeRoutine does the honouring; this map only answers "which routine".
+     */
+    _loadSystemRoutines() {
+        return this._loadTable('system routine key(s)',
+            `SELECT system_key, routine_cid FROM routine WHERE system_key IS NOT NULL`,
+            this.SYSTEM_ROUTINES, r => r.system_key, { valOf: r => r.routine_cid });
     }
 
     _loadAlertActions() {
@@ -426,19 +443,42 @@ export class Notification {
     }
 
     /**
-     * Watch a system alert by its stable key (e.g. 'node.offline').
-     * Keys live in alert_.system_key — decoupled from display names.
+     * Run the system ROUTINE registered under a stable key ('node.offline').
+     * Keys live in routine.system_key — decoupled from display names.
+     *
+     * ★★ THIS IS THE WHOLE RE-POINTING (migration 2036). Every system-fired
+     * situation in the codebase — HealthMonitor's subsystem transitions,
+     * SyncService's offline/online, Server's faults — arrives through
+     * fireOffline / fireSubsystem / fireFault, and all three funnel through
+     * HERE. So the alert subsystem stops being the thing the house tells its
+     * news to at exactly one function, and the four callers change not at all.
+     *
+     * ⚠ event_type STAYS 'system', and it is load-bearing three times over:
+     * notification_pref is keyed by it, getInbox hides system rows from
+     * non-admins, and _isRepeatSuppressed only engages for it — so a flapping
+     * subsystem still collapses into one email instead of a hundred.
+     *
+     * ⚠ THE CONTEXT SPREAD COMES LAST so a caller can override event_type; the
+     * old fire() did the same. Tokens the caller passes ({source_device_name},
+     * {category}) reach the routine's message_template unchanged, because the
+     * routine resolves its message from this very object.
      *
      * @param {string} key
      * @param {object} [context]
      */
     async fireSystem(key, context = {}) {
-        const alert_id = this.SYSTEM_ALERTS.get(key);
-        if (!alert_id) {
-            log(this.App, 'WARN', 'Notification', `System alert key not found: "${key}"`);
+        const routine_cid = this.SYSTEM_ROUTINES.get(key);
+        if (!routine_cid) {
+            log(this.App, 'WARN', 'Notification', `System routine key not found: "${key}"`);
             return;
         }
-        await this.fire(alert_id, { event_type: 'system', ...context });
+        await this.App.Routine.executeRoutine(routine_cid, {
+            routine_cid,
+            depth:      0,
+            run_by:     'system',
+            event_type: 'system',
+            ...context,
+        });
     }
 
     /**

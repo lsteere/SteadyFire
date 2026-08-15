@@ -1321,7 +1321,7 @@
   "response.notify_desc": "Raises an alert.",
   "response.wake_label": "Wake me",
   "response.wake_desc": "Raises a more urgent alert.",
-  "response.fires_alert": "Fires your “{alert}” alert — edit it to change what happens.",
+  "response.fires_alert": "Runs your “{alert}” routine — edit it to change what happens.",
   "system.network": "Internet connection lost",
   "system.network.desc": "The house has no route out. Email cannot be delivered while this is true, which is why speaking out loud is worth having here.",
   "system.border_router": "Thread border router down",
