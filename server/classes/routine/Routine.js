@@ -542,17 +542,34 @@ export class Routine {
     // ========================================================================
 
     /**
-     * Resolve an action's effective target_cid, expanding the '@watch'
-     * sentinel to the device that fired this execution.
+     * Resolve an action's effective target_cid, expanding a SENTINEL target to
+     * the device it names at execution time.
      *
-     * '@watch' lets a single routine act on "the device that fired" rather
-     * than a fixed device — e.g. a hold watch "if a light is left on, turn IT
-     * off" works for every member of a group, scoping to whichever member held
-     * the condition (Watch sets context.source_cluster_cid per member).
+     * '@watch' — the device that fired this execution. Lets one routine act on
+     * "whatever tripped" rather than a fixed device: a hold watch "if a light is
+     * left on, turn IT off" works for every member of a group, scoping to
+     * whichever member held the condition (Watch sets context.source_cluster_cid
+     * per member).
      *
-     * Returns the literal target_cid for normal actions, the firing cluster
-     * for '@watch', or null when '@watch' can't resolve (e.g. a manual run
-     * with no firing device) so the caller can skip cleanly.
+     * '@speaker' — the house's default speaker, right now.
+     *
+     * ★★ '@speaker' EXISTS BECAUSE THE ANSWER CANNOT BE COMPUTED IN SQL, and
+     * that is worth stating because the obvious alternative was tried once and
+     * deleted. An `audio` alert action with target_cid NULL meant "the default
+     * speaker at fire time"; turning that into a routine `command` needs a
+     * target, and the derivation is `outputEndpointId` — a hash inside the Local
+     * adapter that no SQL expression reproduces. Migration 2031 hit the same
+     * wall and answered it with a boot-time reconcile, which was deleted a
+     * release later as a decoy. A sentinel needs no hash in SQL, no reconcile,
+     * and no function that queries a column to guess at a value.
+     *
+     * ★ IT IS ALSO MORE FAITHFUL THAN A BAKED CID. NULL always meant "whatever
+     * the default is WHEN THIS FIRES", so a routine that follows a changed
+     * default preserves the old behaviour rather than freezing a snapshot of it.
+     *
+     * Returns the literal target_cid for normal actions, the resolved device for
+     * a sentinel, or null when a sentinel can't resolve (a manual run with no
+     * firing device; no default speaker configured) so the caller skips cleanly.
      *
      * @param {object} action
      * @param {object} context
@@ -561,6 +578,12 @@ export class Routine {
     _resolveActionTarget(action, context) {
         if (action.target_cid === '@watch') {
             return context?.source_cluster_cid ?? null;
+        }
+        if (action.target_cid === '@speaker') {
+            // Asked of the adapter every time rather than cached: the whole
+            // point is that it tracks the CURRENT default.
+            return this.app.Local?.annunciatorClusterCid(
+                this.app.config?.default_audio_device) ?? null;
         }
         return action.target_cid;
     }
