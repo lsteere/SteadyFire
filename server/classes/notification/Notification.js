@@ -315,6 +315,59 @@ export class Notification {
     }
 
     /**
+     * Deliver ONE routine `notify` action — the routine-side entry point that
+     * replaces firing an alert.
+     *
+     * ★ IT REUSES _dispatch, AND THAT IS THE WHOLE DESIGN. Everything an alert
+     * had on the way to a person is in there and stays there: the channel
+     * availability rule (an unconfigured SMTP is `skipped`, not `failed`),
+     * per-user channel resolution, notification_pref floors, quiet hours, the
+     * emergency bypass, and the outcome row the ack inbox reads. None of it is
+     * about alerts — it is about telling a person something — so absorbing
+     * alerts means changing who PRODUCES the notice, not how it is delivered.
+     *
+     * The notice is shaped like an alert row because the senders read exactly
+     * four fields off one (alert_id, name, message_template, level). When the
+     * alert tables go, this is the only producer left and the shape can be
+     * renamed then; doing it now would be churn across a path that is about to
+     * lose half its callers.
+     *
+     * ⚠ THE MESSAGE IS ALREADY RESOLVED. `context.message` is computed once at
+     * the top of the routine run, so a template of '{message}' is what every
+     * channel of every action on that routine sees. Passing message_template
+     * through unresolved here would resolve it per action, which is how the
+     * email and the spoken line drift apart.
+     *
+     * @param {object} spec
+     * @param {string} spec.source_cid  routine_cid — recorded as the log's subject
+     * @param {string} spec.name        routine name — the notification title
+     * @param {number} spec.level       LEVEL, from routine.level
+     * @param {object} spec.action      { channel, target_users, target_role, user_id, subject_template }
+     * @param {object} spec.context     execution context (carries message, event_type)
+     */
+    async notify({ source_cid, name, level, action, context = {} }) {
+        const channel = action?.channel;
+        if (!channel) throw new Error('notify action requires a channel');
+
+        const Notice_ = {
+            alert_id:         source_cid,
+            name,
+            // '{message}' rather than the routine's raw template: the resolution
+            // already happened, and this is what hands it to every sender.
+            message_template: '{message}',
+            level:            level ?? LEVEL.NOMINAL,
+            event_type:       context.event_type ?? 'routine',
+        };
+
+        // ⚠ Scoped to THIS action, not the routine — see _isRepeatSuppressed.
+        // Suppressing the routine would skip the valve close on a repeat leak.
+        if (this._isRepeatSuppressed(Notice_, context, channel)) return;
+
+        // _dispatch keys the sender off action_type, which IS the channel here.
+        await this._dispatch({ ...action, action_type: channel }, Notice_, context);
+    }
+
+    /**
      * Repeat-suppression gate for SYSTEM alerts (event_type 'system'): the same
      * alert with the same resolved message within the cooldown window fires
      * once, then goes log-only. Stops error/flap storms (a failing component
@@ -323,8 +376,23 @@ export class Notification {
      * emergencies and explicit bypasses.
      *
      * Window: config notification_defaults.repeat_suppress_seconds (default 300).
+     *
+     * ★★ FOR A ROUTINE THIS IS ASKED PER NOTIFY ACTION, NEVER PER ROUTINE, and
+     * the distinction is the difference between a quiet log and a flooded house.
+     * An alert was pure notification, so suppressing the whole thing was safe.
+     * A routine is not: the leak routine SHUTS THE VALVE. Suppress it wholesale
+     * and a second leak inside the five-minute window would go unanswered — the
+     * notification correctly stays quiet and the valve never closes.
+     *
+     * So the gate lives in notify(), which is already per-action, and
+     * `discriminator` keeps two channels of the same routine from suppressing
+     * each other (the app row would otherwise silence the email).
+     *
+     * @param {object} alert         alert row, or the notice notify() builds
+     * @param {object} context
+     * @param {string} [discriminator] extra key material for per-action scoping
      */
-    _isRepeatSuppressed(alert, context) {
+    _isRepeatSuppressed(alert, context, discriminator = '') {
         if (context.event_type !== 'system') return false;
         if (alert.level >= LEVEL.EMERGENCY || context.bypass_suppression) return false;
 
@@ -332,7 +400,7 @@ export class Notification {
         if (window_ms <= 0) return false;
 
         const now = Date.now();
-        const key = `${alert.alert_id}|${this._resolveTts(alert.message_template || alert.name, context)}`;
+        const key = `${alert.alert_id}|${discriminator}|${this._resolveTts(alert.message_template || alert.name, context)}`;
         const last = this._recentAlerts.get(key);
         if (last && now - last < window_ms) {
             log(this.App, 'INFO', 'Notification',
@@ -584,7 +652,11 @@ export class Notification {
             user_id,
             alert_id:     alert.alert_id,
             channel_type,
-            event_type:   'alert',
+            // Was hardcoded 'alert', which disagreed with _sendAppNotification
+            // (already `context.event_type ?? 'alert'`) the moment anything but
+            // an alert produced a row. It matters: notification_pref is keyed by
+            // event_type, and getInbox hides 'system' rows from non-admins.
+            event_type:   alert.event_type ?? 'alert',
             title:        title ?? alert.name,
             message,
             level:        alert.level,

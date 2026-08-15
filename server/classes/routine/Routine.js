@@ -151,6 +151,43 @@ export class Routine {
                 `(${actions.length} action(s), depth=${context.depth}, ` +
                 `run_by=${context.run_by})`);
 
+            // ★★ THE MESSAGE IS RESOLVED ONCE, HERE, AND THE ACTIONS READ IT.
+            // Every action that needs words references it as {message}, so the
+            // app notification, the email body and the spoken line are the same
+            // sentence by construction rather than by three people keeping three
+            // copies in step. Three things fall out of doing it once rather than
+            // per action:
+            //
+            //   · the parallel lines cannot disagree — app and email launch
+            //     together and both read a finished string, not a template and a
+            //     context the loop is still walking;
+            //   · {source_device_name} resolves once, so the email and the TTS
+            //     are guaranteed to name the same sensor;
+            //   · repeat-suppression hashes one canonical resolution.
+            //
+            // ⚠ RESOLVED BEFORE context.message EXISTS, which is the recursion
+            // guard: a template containing {message} finds no such key and is
+            // left as literal text instead of looping. Do not hoist this.
+            //
+            // ⚠ Falls back to the routine NAME, matching what the alert path
+            // did for its dedupe key. The alert path's OTHER site disagreed —
+            // it used `|| ''` and then threw "TTS text is empty" — so an alert
+            // with no template deduped fine and could not speak. Stated once now.
+            //
+            // ⚠ A NESTED ROUTINE'S MESSAGE IS ITS OWN. _executeRunRoutine builds
+            // a fresh context object, so this overwrites the copy the child
+            // inherited rather than the parent's — and a child with no template
+            // of its own falls back to ITS name, not the parent's sentence. One
+            // rule, no nesting special case: a routine that genuinely needs the
+            // caller's words takes them as a parameter, which is the mechanism
+            // that already exists for exactly that (see RoutineParam).
+            context.message = await this.app.Notification._renderText(
+                routine.message_template || routine.name || '', context);
+            // Read by _applyUrgency and the notify action, so neither has to go
+            // back to the database for a row this function is already holding.
+            context.routine_name  = routine.name;
+            context.routine_level = routine.level ?? 0;
+
             let actionsRun = 0;
             let actionsSkipped = 0;
             // Lines marked "don't wait" (migration 2033). Each entry keeps the
@@ -490,6 +527,10 @@ export class Routine {
                 await this._executeAlert(action, context);
                 break;
 
+            case 'notify':
+                await this._executeNotify(action, context);
+                break;
+
             default:
                 log(this.app, 'WARN', 'Routine',
                     `Unknown action type: "${action.action_type}" — skipping`);
@@ -555,6 +596,9 @@ export class Routine {
                 throw new Error(`Invalid params JSON in command action: ${action.params}`);
             }
         }
+
+        args = await this._resolveArgTokens(args, context);
+        this._applyUrgency(args, context);
 
         // processClusterCommand expects null (not {}) when there are no args,
         // because sendClusterCommand checks `value !== null` to build the payload.
@@ -895,6 +939,91 @@ export class Routine {
         }
 
         await this.app.Mode.clearActiveMode(context.depth + 1);
+    }
+
+    /**
+     * Fill {token} placeholders in a command's string arguments.
+     *
+     * ★ TOKEN RESOLUTION USED TO BE ALERT-ONLY, which is why a routine could not
+     * say a device's name out loud without hardcoding it. A Play's Message is
+     * the case that matters — `{message}` there is what makes the spoken line
+     * and the emailed line the same sentence — but every string argument goes
+     * through, because an argument that resolves in one command and not another
+     * is a rule nobody can remember.
+     *
+     * Non-strings pass untouched: a Volume of 80 is a number, not a template.
+     *
+     * @param {object} args
+     * @param {object} context
+     * @returns {Promise<object>} a NEW args object; the caller's is not mutated
+     */
+    async _resolveArgTokens(args, context) {
+        const Out_ = {};
+        for (const [key, val] of Object.entries(args)) {
+            Out_[key] = typeof val === 'string' && val.includes('{')
+                ? await this.app.Notification._renderText(val, context)
+                : val;
+        }
+        return Out_;
+    }
+
+    /**
+     * Carry the routine's urgency onto a command that can express one.
+     *
+     * ⚠ ONLY AT LEVEL >= 1, AND THIS IS THE WHOLE POINT OF THE GUARD. routine
+     * .level defaults to 0, which means "no urgency stated" rather than
+     * "Nominal" — and Nominal is the QUIETEST rung. Injecting 0 would drop every
+     * existing routine's Play from the adapter's default (SERIOUS) to the
+     * quietest sound, silently, on the next restart. The live mode-announcement
+     * routines are exactly the rows that would have changed.
+     *
+     * Number(null) === 0 has already produced this bug once here (playLevel had
+     * to special-case null so a JSON null did not become NOMINAL). Same trap,
+     * one level up.
+     *
+     * ⚠ An explicit Urgency the user set on the action WINS. This fills a gap;
+     * it does not overrule an answer already given.
+     */
+    _applyUrgency(args, context) {
+        const level = context.routine_level ?? 0;
+        if (level >= 1 && args.Urgency === undefined) args.Urgency = level;
+    }
+
+    /**
+     * Tell a PERSON — the routine action that replaces an alert's channels.
+     *
+     * params JSON: { channel, target_users, target_role, user_id, subject_template }
+     *   channel        'email' | 'app_notification'
+     *   target_users   'all' | 'role' | 'specific' | 'ids'
+     *
+     * ⚠ IT HAS NO target_cid, AND THAT IS LOAD-BEARING RATHER THAN INCIDENTAL.
+     * The offline-target skip earlier in executeRoutine is keyed on target_cid,
+     * so "the email was skipped because a speaker was unplugged" is not merely
+     * avoided here — it is unreachable. Do not give this action a target.
+     *
+     * @param {object} action
+     * @param {object} context
+     */
+    async _executeNotify(action, context) {
+        const params = this._parseParams(action, 'notify');
+        if (!params.channel) throw new Error(`notify action requires a channel in params`);
+
+        // ★ A DRY RUN MUST NOT SEND. This is the one action whose side effect
+        // leaves the building — an email cannot be recalled after the fact —
+        // so the guard sits before anything reaches Notification, not inside it.
+        if (context.dry_run) {
+            log(this.app, 'INFO', 'Routine',
+                `[DRY RUN] Would notify via ${params.channel}: "${context.message ?? ''}"`);
+            return;
+        }
+
+        await this.app.Notification.notify({
+            source_cid: context.routine_cid,
+            name:       context.routine_name  ?? '',
+            level:      context.routine_level ?? 0,
+            action:     params,
+            context,
+        });
     }
 
     /**

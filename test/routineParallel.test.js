@@ -65,6 +65,11 @@ function harness(actions, { noisy = [], groups = {} } = {}) {
         },
         EventLog: { record() {} },
         Group: { getGroup: (cid) => groups[cid] ?? null },
+        // executeRoutine resolves the routine's message once at the top of the
+        // run (migration 2034), so even a routine with no notify action needs
+        // the text chokepoint present. App.Notification is initialized before
+        // anything can fire a routine, so this is stubbed rather than guarded.
+        Notification: { _renderText: async (tpl) => String(tpl ?? '') },
         DeviceService: {
             isTargetAvailable: () => true,
             isAnnunciatorService: (cid) => noisy.includes(cid),

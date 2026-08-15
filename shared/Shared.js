@@ -481,6 +481,23 @@ export const ERRORS = {
 // runtime context object.
 
 export const TEMPLATE_TOKENS = [
+    // ★ THE ROUTINE'S OWN MESSAGE, resolved ONCE at the start of the run and
+    // carried as context.message. It is what keeps one statement of what
+    // happened across the app notification, the email and the spoken TTS —
+    // the property alert_.message_template used to hold, now that those are
+    // three separate routine actions that would otherwise each need their own
+    // copy of the sentence.
+    //
+    // Referenced explicitly rather than inherited into a blank field: an empty
+    // box that silently fills from elsewhere is the alsa_override /
+    // start_silence_ms failure mode — a value travelling a path nobody can see.
+    // A token is visible in the editor and greppable. It also composes, which
+    // inheritance does not: "Attention. {message}".
+    //
+    // ⚠ IT DOES NOT RESOLVE INSIDE message_template ITSELF. The template is
+    // resolved while context.message is still unset, so a self-reference is
+    // left as literal text rather than looping.
+    { token: '{message}',            label: 'Message',      description: "The routine's own message, so every channel says the same thing" },
     { token: '{source_device_name}', label: 'Device Name',  description: 'Name of the device that fired' },
     { token: '{source_group_name}',  label: 'Group Name',   description: 'Name of the group (if group watch)' },
     { token: '{source_value}',       label: 'Watch Value', description: 'The value that fired the watch (e.g. On, Off)' },
