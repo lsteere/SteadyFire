@@ -25,7 +25,7 @@ import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } f
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
-import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies } from '../utils/helpers.js';
+import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies, canRunInParallel } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
@@ -362,6 +362,7 @@ export default function RoutineEditPage({
             target_routine_cid:   a.target_routine_cid   ?? null,
             on_error:             a.on_error             ?? 'continue',
             enabled:              a.enabled === 0 ? 0 : 1,
+            is_parallel:          a.is_parallel ? 1 : 0,
         }));
         try {
             let cid = auto.routine_cid;
@@ -420,7 +421,7 @@ export default function RoutineEditPage({
         return JSON.stringify((list || []).map(a => [
             a.action_type, a.target_cid ?? null, a.command ?? null, a.params ?? null,
             a.delay_ms ?? null, a.target_routine_cid ?? null, a.on_error ?? 'continue',
-            a.enabled === 0 ? 0 : 1,
+            a.enabled === 0 ? 0 : 1, a.is_parallel ? 1 : 0,
         ]));
     }
 
@@ -619,6 +620,7 @@ export default function RoutineEditPage({
             // column, read as a reference rather than as command arguments.
             run_params:            a.action_type === 'run_routine' ? (a.params || null) : null,
             on_error:              a.on_error || 'continue',
+            is_parallel:           a.is_parallel ? 1 : 0,
         };
         const p = tryParse(a.params);
 
@@ -973,6 +975,11 @@ export default function RoutineEditPage({
             execution_order,
             action_type:           draft.action_type,
             on_error:              draft.on_error || 'continue',
+            // "Don't wait" — re-checked against the rule rather than trusted
+            // from the draft. A target changed after the toggle was set (a lamp
+            // swapped for a speaker) would otherwise keep a flag the executor
+            // will refuse, and the row would claim something untrue forever.
+            is_parallel:           draft.is_parallel && canRunInParallel(draft, devices) ? 1 : 0,
             target_cid:            null,
             command:               null,
             params:                null,
@@ -1366,7 +1373,33 @@ export default function RoutineEditPage({
 
                 {draft.action_type && renderActionFields()}
 
-                {draft.action_type && draft.action_type !== 'delay' && (
+                {/* "Don't wait" — offered only where the executor will honour it
+                    (canRunInParallel: never a delay, never a noisemaker). The
+                    label describes the effect on the NEXT line, because that is
+                    what the flag actually controls, and it stays true whether
+                    one line is marked or five. */}
+                {draft.action_type && canRunInParallel(draft, devices) && (
+                    <>
+                        <label className="drawer-item drawer-item--spread">
+                            <span className="dim">{t('routineedit.dont_wait')}</span>
+                            <span className="toggle-switch">
+                                <input type="checkbox" checked={!!draft.is_parallel}
+                                    onChange={e => updateDraft('is_parallel', e.target.checked ? 1 : 0)} />
+                                <span className="toggle-slider" />
+                            </span>
+                        </label>
+                        <div className="drawer-item"><span className="dim font-sm">
+                            {t('routineedit.dont_wait_hint')}
+                        </span></div>
+                    </>
+                )}
+
+                {/* ⚠ HIDDEN ON A PARALLEL LINE, not just ignored. By the time one
+                    fails the routine has moved on, so "stop the routine" has
+                    nothing left to stop — the executor records it as a failure
+                    instead. Offering a setting that quietly means something else
+                    is how a debugging session gets spent a year from now. */}
+                {draft.action_type && draft.action_type !== 'delay' && !draft.is_parallel && (
                     <div className="field">
                         <label className="dim">{t('routineedit.if_fails')}</label>
                         <button className="sheet-trigger" onClick={() => setOnErrorSheetOpen(true)}>
@@ -1508,7 +1541,11 @@ export default function RoutineEditPage({
                                                             ? <span className={styles.broken}>{t('common.broken_missing', { refs: action.dangling_cid || t('common.unknown_ref') })}</span>
                                                             : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, alertList, modes, { labelFor: fromCid }, t)}</span>
                                                         }
-                                                        {action.on_error === 'abort' && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
+                                                        {action.on_error === 'abort' && !action.is_parallel && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
+                                                        {/* Structural, not colour-coded — the badge says
+                                                            what the line does to the ORDER, and the list
+                                                            has to stay readable without relying on hue. */}
+                                                        {!!action.is_parallel && <span className={styles.parallelBadge}>{t('routineedit.dont_wait_badge')}</span>}
                                                     </div>
                                                 </SwipeRow>
                                             </div>

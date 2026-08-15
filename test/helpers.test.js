@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, stateCommandPressable, removeBlockReason, argApplies, compareLabels } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, stateCommandPressable, removeBlockReason, argApplies, compareLabels, canRunInParallel } from '../client/src/utils/helpers.js';
 import { AUTO_NAME_PREFIX, markAutoName, stripAutoName, productIdentity } from '../shared/Utils.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
@@ -524,4 +524,51 @@ test('★ only a percent is a slider', () => {
     assert.equal(isSliderArg({ input_type: 'integer' }),        false);
     assert.equal(isSliderArg({ input_type: 'enum' }),           false);
     assert.equal(isSliderArg(null),                             false);
+});
+
+// ── canRunInParallel — may the editor OFFER "Don't wait"? ───────────────────
+// ★ It must agree with Routine._runsInParallel, which enforces the same two
+// exclusions server-side. This half exists so the editor does not offer a
+// promise the executor will refuse; it is not itself the enforcement.
+
+const DEVICES = [
+    { device_cid: 'Dev.lamp', services: [
+        { endpoint_cid: 'Matter.fab.39.1', is_annunciator: false } ] },
+    { device_cid: 'Dev.pi', services: [
+        { endpoint_cid: 'Local.host.server.2910', is_annunciator: true } ] },
+    { device_cid: 'Group.speakers', is_group: true, services: [
+        { endpoint_cid: 'Matter.fab.39.1', is_annunciator: false },
+        { endpoint_cid: 'Local.host.server.2910', is_annunciator: true } ] },
+    { device_cid: 'Group.plugs', is_group: true, services: [
+        { endpoint_cid: 'Matter.fab.32.1', is_annunciator: false } ] },
+];
+
+test("an ordinary target may decline to hold up the next line", () => {
+    assert.equal(canRunInParallel({ action_type: 'command', target_cid: 'Matter.fab.39.1.6' }, DEVICES), true);
+    // A target-less action (notify, run_routine) is ordinary too.
+    assert.equal(canRunInParallel({ action_type: 'run_routine' }, DEVICES), true);
+});
+
+test("a NOISEMAKER may not — the output queue serialises it anyway", () => {
+    assert.equal(canRunInParallel({ action_type: 'command', target_cid: 'Local.host.server.2910.6' }, DEVICES), false);
+});
+
+test("a group counts as a noisemaker when ANY member sounds", () => {
+    // A mixed group still ends up behind a speaker's queue.
+    assert.equal(canRunInParallel({ action_type: 'command', target_cid: 'Group.speakers' }, DEVICES), false);
+    assert.equal(canRunInParallel({ action_type: 'command', target_cid: 'Group.plugs' },    DEVICES), true);
+});
+
+test('a delay may never — it would delay nothing', () => {
+    assert.equal(canRunInParallel({ action_type: 'delay' }, DEVICES), false);
+});
+
+test('★ an unresolvable target is ALLOWED, so a flag already set is not silently lost', () => {
+    // Devices still loading, or a device this client was never sent. Refusing
+    // here would strip a flag the user set, on a page that looks fine.
+    assert.equal(canRunInParallel({ action_type: 'command', target_cid: 'Matter.fab.99.1.6' }, DEVICES), true);
+    assert.equal(canRunInParallel({ action_type: 'command', target_cid: 'Matter.fab.99.1.6' }, []), true);
+    assert.equal(canRunInParallel({ action_type: 'command', target_cid: 'X' }, undefined), true);
+    // No action type at all is not a row yet.
+    assert.equal(canRunInParallel({}, DEVICES), false);
 });

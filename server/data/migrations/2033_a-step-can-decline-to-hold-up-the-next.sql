@@ -1,0 +1,66 @@
+-- ============================================================================
+-- 2033 — a step can decline to hold up the next one        (schema v2.33)
+-- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
+-- Auto-applied at startup by Migrator.js; do NOT wrap in BEGIN/COMMIT (the
+-- runner already applies each migration in a transaction). Restart to apply.
+-- ============================================================================
+
+-- Second migration of the alerts-into-routines work, and like 2032 it ships
+-- alone and is useful on its own.
+--
+-- ★ WHY A ROUTINE NEEDS THIS BEFORE IT CAN ABSORB AN ALERT. A routine runs its
+-- actions in order and WAITS for each one — including waiting out a sound
+-- (`DeviceService.whenSilent`), which is exactly what lets "play the alert tone,
+-- then say which sensor tripped, then start the siren" come out in that order
+-- instead of on top of itself. An alert has the opposite shape: it fans out to
+-- app, email and speaker at once and waits for none of them.
+--
+-- Both shapes are right, and a water-leak response needs both AT ONCE — tell
+-- people and shut the valve immediately, then sound the three-step announcement
+-- in sequence. Today that is inexpressible in either place, which is the real
+-- reason the two systems have not merged.
+--
+-- ⚠ THIS IS A PER-LINE FLAG, NOT A GROUPING CONSTRUCT. Each marked line simply
+-- declines to hold up the NEXT one; lines marked in a row therefore end up
+-- running together, with no "parallel block" syntax and nothing nested. The
+-- limitation is deliberate: "run 2 and 3 together but 3 after 2" is not
+-- expressible, and anything that could express it turns an action list into a
+-- dependency graph. That is a second routine's job.
+--
+-- ★★ THE POLARITY IS LOAD-BEARING, AND SO IS THE NOT NULL.
+--
+-- node:sqlite binds a MISSING parameter as NULL without complaining — only too
+-- MANY throws. So a params array one short of its column list writes NULLs
+-- silently, and NULL is falsy in JS. Read the two spellings against that:
+--
+--   is_parallel DEFAULT 0   a dropped bind → falsy → SEQUENTIAL → today's
+--                           behaviour. The bug is invisible and harmless.
+--   waits       DEFAULT 1   a dropped bind → falsy → DOESN'T WAIT → every
+--                           action in the house goes parallel at once. The
+--                           leak routine sounds its siren before the valve
+--                           shuts, and nothing errors.
+--
+-- Same logic, opposite blast radius. NOT NULL then upgrades the silent arity
+-- slip into a loud constraint failure, which is the outcome we actually want.
+-- Do not "simplify" this to a nullable column or invert the name.
+ALTER TABLE routine_action ADD COLUMN is_parallel integer NOT NULL DEFAULT 0;
+
+-- Nothing is marked here. Every existing row keeps the ordering it was written
+-- with, and the first marked line will be one a person marks in the editor.
+--
+-- ⚠ TWO ACTION SHAPES CAN NEVER CARRY IT, and the executor enforces both rather
+-- than trusting the editor to hide them (a stale client or a direct API write
+-- would otherwise slip past):
+--
+--   · a `delay` action — a delay that holds nothing up is not a delay. Its
+--     whole meaning is "the next step starts later", which is a statement a
+--     parallel line has no standing to make.
+--   · anything aimed at a NOISEMAKER (endpoint_type_dict.is_annunciator,
+--     migration 2032) — a speaker has ONE output queue and serialises plays
+--     regardless, so the flag could not deliver concurrency. It would only make
+--     the ORDER ambiguous while appearing to promise something. A GROUP counts
+--     when any member sounds; a mixed group is still a speaker's queue.
+--
+-- `on_error = 'abort'` is likewise sequenced-only: by the time a parallel line
+-- fails the loop has already moved on, so there is nothing left to abort. It
+-- is recorded as a failure at the join instead of silently meaning nothing.

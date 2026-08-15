@@ -69,6 +69,45 @@ async function _danglingFields(app, action) {
 }
 
 /**
+ * Write one routine_action row. The ONE spelling of that INSERT.
+ *
+ * ★ IT WAS WRITTEN OUT TWICE, IDENTICALLY — once in ROUTINE_CREATE and once in
+ * ROUTINE_UPDATE's replace-all — and every column added to the table had to be
+ * added to both, correctly, or the two paths silently disagreed about what a
+ * saved routine contains. Creating a routine with a "don't wait" line and then
+ * editing it would have dropped the flag, or the reverse.
+ *
+ * ⚠ THE ARITY IS THE HAZARD. node:sqlite binds a MISSING parameter as NULL
+ * without complaining (only too MANY throws), so a params array one short of its
+ * column list does not fail — it writes a NULL. With `is_parallel` declared
+ * NOT NULL that now raises a constraint error instead of quietly corrupting a
+ * row, but the real protection is that there is only one list to keep in step.
+ *
+ * @param {object} tx           - transaction handle (never app.Database inside one)
+ * @param {string} routine_cid
+ * @param {number} order        - execution_order, 1-based
+ * @param {object} a            - the action as the client sent it
+ * @param {object} dangling     - from _danglingFields
+ */
+async function _insertAction(tx, routine_cid, order, a, dangling) {
+    await tx.run(
+        `INSERT INTO routine_action
+             (routine_cid, execution_order, action_type, target_cid,
+              command, params, delay_ms,
+              target_routine_cid, on_error, enabled,
+              is_parallel, is_dangling, dangling_cid)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [routine_cid, order, a.action_type,
+         a.target_cid ?? null, a.command ?? null, a.params ?? null,
+         a.delay_ms ?? null,
+         a.target_routine_cid ?? null, a.on_error ?? 'continue',
+         a.enabled === 0 ? 0 : 1,
+         a.is_parallel ? 1 : 0,
+         dangling.is_dangling, dangling.dangling_cid]
+    );
+}
+
+/**
  * Whether the STORED routine asks for a value.
  *
  * Read back from the database rather than from the actions the caller just
@@ -443,21 +482,7 @@ export function routineHandlers(app) {
                 );
                 for (let i = 0; i < (params.actions?.length ?? 0); i++) {
                     const a = params.actions[i];
-                    const dangling = await _danglingFields(app, a);
-                    await tx.run(
-                        `INSERT INTO routine_action
-                             (routine_cid, execution_order, action_type, target_cid,
-                              command, params, delay_ms,
-                              target_routine_cid, on_error, enabled,
-                              is_dangling, dangling_cid)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                        [routine_cid, i + 1, a.action_type,
-                         a.target_cid ?? null, a.command ?? null, a.params ?? null,
-                         a.delay_ms ?? null,
-                         a.target_routine_cid ?? null, a.on_error ?? 'continue',
-                         a.enabled === 0 ? 0 : 1,
-                         dangling.is_dangling, dangling.dangling_cid]
-                    );
+                    await _insertAction(tx, routine_cid, i + 1, a, await _danglingFields(app, a));
                 }
             });
 
@@ -507,20 +532,7 @@ export function routineHandlers(app) {
                         // Re-derived, not carried over: this DELETE + INSERT is
                         // precisely where the old flag used to be lost.
                         const dangling = await _danglingFields(app, a);
-                        await tx.run(
-                            `INSERT INTO routine_action
-                                 (routine_cid, execution_order, action_type, target_cid,
-                                  command, params, delay_ms,
-                                  target_routine_cid, on_error, enabled,
-                                  is_dangling, dangling_cid)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                            [params.routine_cid, i + 1, a.action_type,
-                             a.target_cid ?? null, a.command ?? null, a.params ?? null,
-                             a.delay_ms ?? null,
-                             a.target_routine_cid ?? null, a.on_error ?? 'continue',
-                             a.enabled === 0 ? 0 : 1,
-                             dangling.is_dangling, dangling.dangling_cid]
-                        );
+                        await _insertAction(tx, params.routine_cid, i + 1, a, dangling);
                     }
                 }
             });
@@ -580,12 +592,17 @@ export function routineHandlers(app) {
             const dangling = await _danglingFields(app, params);
 
             await app.Database.run(
+                // Deliberately NOT _insertAction: this one is an UPSERT and does
+                // not touch `enabled` (a row being edited keeps whether it was
+                // held). The column lists genuinely differ, so folding them
+                // together would mean a conditional inside the shared writer —
+                // which is how the two would start disagreeing again.
                 `INSERT INTO routine_action
                      (routine_cid, execution_order, action_type, target_cid,
                       command, params, delay_ms,
                       target_routine_cid, on_error,
-                      is_dangling, dangling_cid)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      is_parallel, is_dangling, dangling_cid)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (routine_cid, execution_order) DO UPDATE SET
                      action_type        = excluded.action_type,
                      target_cid         = excluded.target_cid,
@@ -594,6 +611,7 @@ export function routineHandlers(app) {
                      delay_ms           = excluded.delay_ms,
                      target_routine_cid = excluded.target_routine_cid,
                      on_error           = excluded.on_error,
+                     is_parallel        = excluded.is_parallel,
                      is_dangling        = excluded.is_dangling,
                      dangling_cid       = excluded.dangling_cid`,
                 [
@@ -606,6 +624,7 @@ export function routineHandlers(app) {
                     params.delay_ms              ?? null,
                     params.target_routine_cid    ?? null,
                     params.on_error              ?? 'continue',
+                    params.is_parallel ? 1 : 0,
                     dangling.is_dangling,
                     dangling.dangling_cid
                 ]

@@ -17,6 +17,19 @@
     padding: var(--space-xs) var(--space-xs);
 }
 
+/* "Don't wait" marker on an action row.
+   Deliberately NOT amber — that hue is the warning voice on this list
+   (.onErrorBadge, "stops on error"), and running beside the next line is a
+   normal thing to ask for, not a caution. Kept in the neutral accent so the two
+   badges are told apart by WEIGHT and wording rather than by hue alone. */
+.parallelBadge {
+    color: var(--text-muted);
+    background: var(--palette-blue-a08);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: var(--space-xs) var(--space-xs);
+}
+
 .formNote  {
     color: var(--text-muted);
     font-style: italic;

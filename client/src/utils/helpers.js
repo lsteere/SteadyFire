@@ -763,6 +763,59 @@ export function serviceOnline(device, svc) {
 }
 
 /**
+ * May this routine action be marked "Don't wait"?
+ *
+ * ★ THE CLIENT HALF OF Routine._runsInParallel, and it must agree with it. The
+ * server enforces the same two exclusions independently — a stale client or a
+ * direct API write can store a flag the editor would never have offered — so
+ * this exists to stop the editor OFFERING a promise the executor will refuse,
+ * not to enforce anything.
+ *
+ * Two things can never run beside the next line:
+ *
+ *   · a `delay` — its whole meaning is "the next step starts later", which is a
+ *     claim about the following line that a line running alongside it has no
+ *     standing to make. A parallel delay would sleep and do nothing.
+ *   · anything aimed at a NOISEMAKER — one output has one queue, so plays are
+ *     serialised whatever the flag says. Marking it would not buy concurrency,
+ *     only an ambiguous order that looks like a promise.
+ *
+ * A GROUP counts as a noisemaker when ANY member sounds: a mixed group still
+ * ends up behind a speaker's queue.
+ *
+ * ⚠ AN UNRESOLVABLE TARGET IS ALLOWED, not refused. A target still loading, or
+ * belonging to a device this client has not been sent, must not silently lose a
+ * flag the user already set — and the executor is the one that actually decides.
+ *
+ * @param {object} action  - { action_type, target_cid }
+ * @param {object[]} devices - device POJOs (groups included, via is_group)
+ * @returns {boolean}
+ */
+export function canRunInParallel(action, devices) {
+    if (!action?.action_type) return false;
+    if (action.action_type === 'delay') return false;
+
+    const target_cid = action.target_cid;
+    if (!target_cid) return true;
+
+    for (const d of (devices || [])) {
+        // A group's device_cid IS the target a group action stores, and its
+        // `services` are the members' own POJOs — so both cases read the same
+        // is_annunciator field off the same shape.
+        if (d.is_group && d.device_cid === target_cid) {
+            return !(d.services || []).some(s => s.is_annunciator);
+        }
+        for (const s of (d.services || [])) {
+            // The action stores a CLUSTER cid; the service carries its endpoint.
+            if (s.endpoint_cid && target_cid.startsWith(s.endpoint_cid + '.')) {
+                return !s.is_annunciator;
+            }
+        }
+    }
+    return true;
+}
+
+/**
  * Should THIS card say "Offline", or has something above it already?
  *
  * ★ A standalone card has no header above it — it IS the device, or it is a

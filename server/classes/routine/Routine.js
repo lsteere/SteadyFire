@@ -34,7 +34,7 @@
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
-import { ENTITY, parseId } from '../../../shared/cid.js';
+import { ENTITY, parseId, isGroupCid } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 import { ORIGIN } from '../../../shared/Shared.js';
 import { bindParams, bindCommand, marksCommand, markedKeys, referenceValue, runKey } from '../../../shared/RoutineParam.js';
@@ -153,6 +153,11 @@ export class Routine {
 
             let actionsRun = 0;
             let actionsSkipped = 0;
+            // Lines marked "don't wait" (migration 2033). Each entry keeps the
+            // order and type so a failure can be NAMED at the join — "something
+            // failed" is not an answer when three lines launched at once.
+            const Detached_ = [];
+            let aborted_order = null;
             for (const action of actions) {
                 // Held (disabled) actions are skipped but keep their slot/order —
                 // the user parked this step without deleting it.
@@ -206,6 +211,30 @@ export class Routine {
                     prepared = { ...action, params: JSON.stringify(bound) };
                 }
 
+                // ── "Don't wait" — launch it and move to the next line ────────
+                // ⚠ THE CONTEXT IS COPIED, NOT SHARED. A detached action resolves
+                // its own target (the '@watch' sentinel, and `depth` for cascade
+                // guards) whenever it gets there, which may be several steps
+                // later — against an object the loop is still walking. A shallow
+                // copy freezes what it reads at the moment it was dispatched.
+                //
+                // ⚠ THE REJECTION IS HANDLED HERE, AT DISPATCH, not at the join.
+                // The loop awaits sequential actions between launches, so a
+                // detached promise that rejects in one of those gaps would be an
+                // unhandled rejection for real time before anything collected it.
+                // Settling it into a plain object closes that window entirely,
+                // which is also why the join needs no allSettled.
+                if (this._runsInParallel(prepared)) {
+                    Detached_.push({
+                        order:   action.execution_order,
+                        type:    action.action_type,
+                        on_error: action.on_error,
+                        settled: this._executeAction(prepared, { ...context })
+                            .then(ran => ({ ok: true, ran }), error => ({ ok: false, error })),
+                    });
+                    continue;   // counted at the join, not here
+                }
+
                 try {
                     const ran = await this._executeAction(prepared, context);
                     if (ran === false) {
@@ -235,21 +264,100 @@ export class Routine {
                         log(this.app, 'WARN', 'Routine',
                             `on_error=abort — stopping "${routine.name}" ` +
                             `at action [order ${action.execution_order}]`);
-                        return;
+                        // ⚠ BREAK, NOT RETURN. Returning here used to be safe
+                        // because nothing outlived the loop. It no longer is: a
+                        // detached line may still be in flight, and abandoning
+                        // its promise both leaks the rejection and loses the
+                        // failure from the routine's own report. Abort stops
+                        // starting NEW work; it cannot un-start what is running.
+                        aborted_order = action.execution_order;
+                        break;
                     }
                     // on_error = 'continue' (default): log and move to the next action
+                }
+            }
+
+            // ── The join ──────────────────────────────────────────────────────
+            // ★ THE ROUTINE IS NOT FINISHED UNTIL ITS DETACHED LINES ARE. Without
+            // this the completion log and the run counters are computed before
+            // the parallel work has answered, a nested run_routine returns with
+            // orphans still going, and a failure surfaces after the line that
+            // says the routine completed. Costs nothing when nothing detached.
+            const Failures_ = [];
+            for (const D_ of Detached_) {
+                const R_ = await D_.settled;
+                if (!R_.ok) {
+                    const expected = this._isExpectedOfflineSkip(R_.error);
+                    log(this.app, expected ? 'WARN' : 'ERROR', 'Routine',
+                        `Action [order ${D_.order}, type "${D_.type}", don't wait] ` +
+                        `${expected ? 'skipped' : 'failed'} in ${routine_cid}: ${R_.error.message}`);
+                    actionsSkipped++;
+                    // ⚠ on_error='abort' on a parallel line is recorded, never
+                    // obeyed — every other line has already run. The editor does
+                    // not offer the combination; this is what happens if a stale
+                    // client or a direct write produces one anyway.
+                    if (!expected) Failures_.push(`[${D_.order}] ${D_.type}: ${R_.error.message}`);
+                } else if (R_.ran === false) {
+                    actionsSkipped++;
+                } else {
+                    actionsRun++;
                 }
             }
 
             const allSkipped = actions.length > 0 && actionsRun === 0;
             const prefix = context.dry_run ? '[DRY RUN] ' : '';
             const suffix = actionsSkipped > 0 ? ` (${actionsSkipped} skipped)` : '';
-            log(this.app, allSkipped ? 'WARN' : 'INFO', 'Routine',
-                `${prefix}${allSkipped ? 'No actions succeeded' : 'Completed'} "${routine.name}"${suffix}`);
+            // Named, not counted: three lines launched at once and "1 failed"
+            // does not say which. Aborting is reported the same way, because a
+            // routine that stopped early and one that finished are not the same
+            // outcome and the log is where a person goes to tell them apart.
+            const failed  = Failures_.length ? ` — failed: ${Failures_.join('; ')}` : '';
+            const stopped = aborted_order !== null ? ` — stopped at action ${aborted_order}` : '';
+            log(this.app, (allSkipped || failed || stopped) ? 'WARN' : 'INFO', 'Routine',
+                `${prefix}${allSkipped ? 'No actions succeeded' : 'Completed'} "${routine.name}"${suffix}${stopped}${failed}`);
 
         } finally {
             this._runningRoutines.delete(run_key);
         }
+    }
+
+    /**
+     * Does this action decline to hold up the next one?
+     *
+     * ★ THE COLUMN IS A REQUEST, THIS IS THE ANSWER. Both exclusions below are
+     * enforced here rather than only hidden in the editor, because a stale
+     * client, an imported routine or a direct API write would otherwise store a
+     * flag the editor would never have offered — and the failure would be
+     * silent reordering, which is the worst kind to debug.
+     *
+     * A `delay` cannot be parallel: its entire meaning is "the next step starts
+     * later", which is a claim about the following line that a line running
+     * beside it has no standing to make. A parallel delay would sleep in the
+     * background and do nothing at all.
+     *
+     * A NOISEMAKER cannot be parallel: one output has one queue, so plays are
+     * serialised whatever this says. Marking it would not buy concurrency, it
+     * would only make the order ambiguous while looking like a promise. A GROUP
+     * counts if ANY member sounds — a mixed group still ends up behind a
+     * speaker's queue, and expanding it is the caller's job (DeviceService
+     * deliberately answers null for a group cid).
+     *
+     * @param {object} action - routine_action row
+     * @returns {boolean}
+     */
+    _runsInParallel(action) {
+        if (!action?.is_parallel) return false;
+        if (action.action_type === 'delay') return false;
+
+        const target_cid = action.target_cid;
+        if (!target_cid) return true;
+
+        if (isGroupCid(target_cid)) {
+            const group = this.app.Group?.getGroup(target_cid);
+            return !(group?.members ?? []).some(
+                cid => this.app.DeviceService.isAnnunciatorService(cid));
+        }
+        return !this.app.DeviceService.isAnnunciatorService(target_cid);
     }
 
     /**
@@ -452,7 +560,7 @@ export class Routine {
         // because sendClusterCommand checks `value !== null` to build the payload.
         const value = Object.keys(args).length > 0 ? args : null;
 
-        if (action.target_cid.startsWith('Group.')) {
+        if (isGroupCid(action.target_cid)) {
             return await this._executeCommandOnGroup(action, context, value);
         }
 
@@ -637,7 +745,7 @@ export class Routine {
             throw new Error(`write_attribute action requires attribute_id and value in params`);
         }
 
-        if (action.target_cid.startsWith('Group.')) {
+        if (isGroupCid(action.target_cid)) {
             return await this._executeWriteAttributeOnGroup(action, context, attribute_id, value);
         }
 
