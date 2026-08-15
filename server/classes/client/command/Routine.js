@@ -472,18 +472,17 @@ export function routineHandlers(app) {
                 // in by AutoName after the transaction commits — the actions it
                 // derives from are written below, so there is nothing to read
                 // from yet.
-                // ⚠ 7 columns, 6 placeholders, 6 params (enabled is the literal
+                // ⚠ 6 columns, 5 placeholders, 5 params (enabled is the literal
                 // 1). Counted deliberately — node:sqlite binds a MISSING param
-                // as NULL silently, and `level` is NOT NULL.
+                // as NULL silently.
                 await tx.run(
                     `INSERT INTO routine (routine_cid, name, description,
-                                          message_template, level, enabled, created_at)
-                     VALUES (?, ?, ?, ?, ?, 1, ?)`,
+                                          message_template, enabled, created_at)
+                     VALUES (?, ?, ?, ?, 1, ?)`,
                     [routine_cid,
                      AutoName.pending(params.name),
                      AutoName.pending(params.description),
                      params.message_template || null,
-                     Number(params.level) || 0,
                      now]
                 );
                 for (let i = 0; i < (params.actions?.length ?? 0); i++) {
@@ -509,19 +508,18 @@ export function routineHandlers(app) {
                 // its marker if it was auto. One the caller sent is normalized
                 // to a bare marker when marked or blank, then derived below.
                 const existing = await tx.get(
-                    `SELECT name, description, message_template, level FROM routine WHERE routine_cid = ?`,
+                    `SELECT name, description, message_template FROM routine WHERE routine_cid = ?`,
                     [params.routine_cid]
                 );
-                // ⚠ 6 placeholders, 6 params. `level` is NOT NULL, so an arity
-                // slip here would raise rather than corrupt — but only because
-                // the column was declared that way (migration 2034).
+                // ⚠ 5 placeholders, 5 params. node:sqlite binds a MISSING param
+                // as NULL silently, so the count is stated rather than trusted.
                 //
                 // A field the caller LEFT OUT keeps whatever it has, matching
                 // name/description above. That matters for system routines,
-                // whose level and message are not the editor's to blank.
+                // whose message is not the editor's to blank.
                 await tx.run(
                     `UPDATE routine
-                     SET name = ?, description = ?, message_template = ?, level = ?, enabled = ?
+                     SET name = ?, description = ?, message_template = ?, enabled = ?
                      WHERE routine_cid = ?`,
                     [
                         params.name !== undefined
@@ -533,9 +531,6 @@ export function routineHandlers(app) {
                         params.message_template !== undefined
                             ? (params.message_template || null)
                             : existing?.message_template ?? null,
-                        params.level !== undefined
-                            ? (Number(params.level) || 0)
-                            : existing?.level ?? 0,
                         params.enabled !== undefined ? (params.enabled ? 1 : 0) : 1,
                         params.routine_cid
                     ]

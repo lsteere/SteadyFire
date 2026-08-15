@@ -31,7 +31,6 @@ import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
 import AutoNameFields from './_autoNameFields.jsx';
 import MessageInput   from './_messageInput.jsx';
-import { ALERT_LEVEL_OPTIONS } from '../utils/alertLevel.js';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
@@ -377,7 +376,6 @@ export default function RoutineEditPage({
         const name = nameValue.trim();
         const description = descValue.trim();
         const message_template = msgValue.trim() || null;
-        const level = Number(levelValue) || 0;
         const actions = currentActions.map(a => ({
             action_type:          a.action_type,
             target_cid:           a.target_cid           ?? null,
@@ -396,7 +394,7 @@ export default function RoutineEditPage({
             // without a re-fetch.
             let stored;
             if (cid) {
-                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, message_template, level, enabled: enabled ? 1 : 0, actions });
+                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, message_template, enabled: enabled ? 1 : 0, actions });
             } else {
                 stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, actions });
                 cid = stored.routine_cid;
@@ -474,13 +472,12 @@ export default function RoutineEditPage({
             setEditAuto(full);
             setNameValue(full.name || '');
             setMsgValue(full.message_template || '');
-            setLevelValue(full.level ?? 0);
             setDescValue(full.description || '');
             setEnabled(full.enabled !== 0);
             setEditActions(sorted);
             setActionForm(null);
             loadedSig.current = `${(full.name || '').trim()}|${(full.description || '').trim()}|`
-                + `${(full.message_template || '').trim()}|${full.level ?? 0}|${actionsSig(sorted)}`;
+                + `${(full.message_template || '').trim()}|${actionsSig(sorted)}`;
 
             let cids = [];
             if (full.routine_cid) {
@@ -573,11 +570,16 @@ export default function RoutineEditPage({
     const [nameValue, setNameValue] = useState(auto?.name || '');
     const [descValue, setDescValue] = useState(auto?.description || '');
     // What this routine is ABOUT — the situation, stated once (migration 2034).
-    // Both live on the routine rather than on an action because the mechanism
+    // It lives on the routine rather than on an action because the mechanism
     // (which channel, which speaker, what order) belongs to actions and the
     // situation does not.
-    const [msgValue,   setMsgValue]   = useState(auto?.message_template || '');
-    const [levelValue, setLevelValue] = useState(auto?.level ?? 0);
+    //
+    // ⚠ AN URGENCY FIELD SAT HERE AND IS GONE (migration 2035). How loud a
+    // routine is, is said by the actions it runs — a Play carries its own
+    // Urgency argument, and a routine that emails AND sounds a siren is
+    // visibly louder than one that posts a notification. A number in a field
+    // was a second answer to the same question.
+    const [msgValue, setMsgValue] = useState(auto?.message_template || '');
     const onNameChange = (v) => setNameValue(v);
     const onDescChange = (v) => setDescValue(v);
 
@@ -1534,7 +1536,7 @@ export default function RoutineEditPage({
 
     const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
     const isDirty = open && editAuto !== null && (
-        `${nameValue.trim()}|${descValue.trim()}|${msgValue.trim()}|${levelValue}|${actionsSig(editActions)}` !== loadedSig.current
+        `${nameValue.trim()}|${descValue.trim()}|${msgValue.trim()}|${actionsSig(editActions)}` !== loadedSig.current
         || !sameSet(selectedWatchCids, origWatchCids)
         || !!actionForm?.dirty
     );
@@ -1617,23 +1619,6 @@ export default function RoutineEditPage({
                             onChange={setMsgValue}
                             placeholder={t('routineedit.message_placeholder')}
                         />
-                    </div>
-
-                    {/* Urgency of the SITUATION, not of any one step. Left at
-                        "none", nothing is sent — see _applyUrgency: 0 means
-                        unstated, and Nominal is the quietest rung, so injecting
-                        it would make every existing routine quieter. */}
-                    <div className="field">
-                        <label className="dim">{t('routineedit.urgency')}</label>
-                        <div className="row-inline gap-sm">
-                            <button className={`btn ${Number(levelValue) === 0 ? 'btn-primary' : 'btn-secondary'}`}
-                                onClick={() => setLevelValue(0)}>{t('routineedit.urgency_none')}</button>
-                            {ALERT_LEVEL_OPTIONS.map(o => (
-                                <button key={o.value}
-                                    className={`btn ${Number(levelValue) === o.value ? 'btn-primary' : 'btn-secondary'}`}
-                                    onClick={() => setLevelValue(o.value)}>{t(o.labelKey)}</button>
-                            ))}
-                        </div>
                     </div>
 
                         {/* Editor section — header always shown when open */}

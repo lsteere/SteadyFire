@@ -146,17 +146,18 @@ export function notificationHandlers(app) {
         [COMMANDS.NOTIFICATION_PREF_SET]: async (params, user) => {
             requireParams(params, ['user_id', 'event_type', 'channel_type']);
             requireSelfOrAdmin(params.user_id, user);
-            // SERIOUS is the floor that passes every alert, since an alert is
-            // only ever SERIOUS or EMERGENCY — the opt-out default this table has
-            // always had, said in LEVEL rather than in 'normal' (migration 2030).
-            const min_level = params.min_level ?? LEVEL.SERIOUS;
+            // ⚠ ON/OFF IS THE WHOLE PREFERENCE (migration 2035). `min_level`
+            // used to be written here too, always as SERIOUS, because no client
+            // ever sent one — a constant the server stored four times and then
+            // enforced against the user. If a floor is ever wanted back, it
+            // arrives with a control in cardNotificationPrefs, not before.
             const is_active = params.is_active ?? 1;
             await app.Database.run(
-                `INSERT INTO notification_pref (user_id, event_type, channel_type, min_level, is_active)
-                 VALUES (?, ?, ?, ?, ?)
+                `INSERT INTO notification_pref (user_id, event_type, channel_type, is_active)
+                 VALUES (?, ?, ?, ?)
                  ON CONFLICT (user_id, event_type, channel_type)
-                 DO UPDATE SET min_level = EXCLUDED.min_level, is_active = EXCLUDED.is_active`,
-                [params.user_id, params.event_type, params.channel_type, min_level, is_active]
+                 DO UPDATE SET is_active = EXCLUDED.is_active`,
+                [params.user_id, params.event_type, params.channel_type, is_active]
             );
             await app.Notification._loadPrefs();
             return {};

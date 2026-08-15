@@ -15,9 +15,6 @@
 //   Date Format          select  MDY / DMY / YMD  (BottomSheet)
 //   Timezone             read-only + Edit button  (searchable BottomSheet)
 //   Email Address        notification delivery address (_notificationEmail)
-//   Quiet Hours          toggle  on/off (derived: quiet_start != null)
-//   Quiet Hours Start    time input  (quiet_start HH:MM)
-//   Quiet Hours End      time input  (quiet_end HH:MM)
 //   Notification Prefs   per-event/channel delivery matrix (cardNotificationPrefs)
 //
 // Account identity, password, and Sign Out live on the separate Account
@@ -77,7 +74,6 @@ export default function UserSettingsPage({ open, send, onClose }) {
     ];
 
     const s = settings ?? {};
-    const quietHoursOn = s.quiet_hours_active === 1;
     // The row shows the CHOICE, not a checkmark, so the setting reads as an
     // answer to a question. Falls back to the shared default rather than a
     // literal — a settings page that shows a different default from the page it
@@ -238,53 +234,18 @@ export default function UserSettingsPage({ open, send, onClose }) {
                 </CollapseCard>
 
                 {/* ── Notifications ────────────────────────────────────── */}
-                {/* Email delivery address + Quiet Hours. What actually gets
-                    delivered is governed by the Notification Preferences card
-                    below (and Quiet Hours) — there is no master on/off switch. */}
+                {/* Email delivery address. What actually gets delivered is
+                    governed by the Notification Preferences card below — there
+                    is no master on/off switch.
+
+                    ⚠ QUIET HOURS SAT HERE AND IS GONE (migration 2035). It read
+                    as "do not disturb me at night" and could not deliver that:
+                    the server checked it for EMAIL only, so the siren sounded
+                    at 3am exactly as loud as ever and the silent channel went
+                    quieter. If a real push channel ever lands, its schedule is
+                    written against that channel. */}
                 <CollapseCard title={t('settings.notifications')} persistKey="settings-notifications" defaultExpanded>
                     <NotificationEmail open={open} send={send} />
-
-                    <div className="drawer-divider" />
-
-                    <label className="drawer-item drawer-item--spread">
-                        <span>{t('settings.quiet_hours')}</span>
-                        <span className="toggle-switch">
-                            <input
-                                type="checkbox"
-                                checked={quietHoursOn}
-                                onChange={e => updateSetting('quiet_hours_active', e.target.checked ? 1 : 0)}
-                            />
-                            <span className="toggle-slider" />
-                        </span>
-                    </label>
-
-                    {quietHoursOn && <>
-                        <div className="drawer-divider" />
-
-                        <div className="drawer-item drawer-item--spread">
-                            <span>{t('settings.start')}</span>
-                            <span className="row">
-                                <input
-                                    type="time"
-                                    value={s.quiet_start || ''}
-                                    onChange={e => updateSetting('quiet_start', e.target.value)}
-                                />
-                            </span>
-                        </div>
-
-                        <div className="drawer-divider" />
-
-                        <div className="drawer-item drawer-item--spread">
-                            <span>{t('settings.end')}</span>
-                            <span className="row">
-                                <input
-                                    type="time"
-                                    value={s.quiet_end || ''}
-                                    onChange={e => updateSetting('quiet_end', e.target.value)}
-                                />
-                            </span>
-                        </div>
-                    </>}
                 </CollapseCard>
 
                 {/* Per-event/channel delivery preferences (formerly a separate page). */}

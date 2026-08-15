@@ -41,7 +41,8 @@ import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
 // The priority ladder that used to live here — { low, normal, high, urgent } —
 // is gone with migration 2030. It existed only to turn two words back into
 // numbers so they could be compared, and LEVEL is already numeric: that is the
-// stated reason it is numeric. `level >= min_level` is the whole comparison now.
+// stated reason it is numeric. The floor it was compared against went too
+// (migration 2035): `min_level` was a server-written constant, never a choice.
 
 // Placeholder names retired by the trigger→watch rename, mapped to their current
 // context keys. Alert templates are authored by users and may still carry the old
@@ -257,7 +258,7 @@ export class Notification {
     }
 
     _loadUsers() {
-        // Only what delivery decisions need (role checks, quiet-hours settings).
+        // Only what delivery decisions need (role checks, display settings).
         // Deliberately excludes password_hash — no secrets in a long-lived map.
         return this._loadTable('user(s)',
             `SELECT user_id, role, settings FROM user_account`,
@@ -321,16 +322,24 @@ export class Notification {
      * ★ IT REUSES _dispatch, AND THAT IS THE WHOLE DESIGN. Everything an alert
      * had on the way to a person is in there and stays there: the channel
      * availability rule (an unconfigured SMTP is `skipped`, not `failed`),
-     * per-user channel resolution, notification_pref floors, quiet hours, the
-     * emergency bypass, and the outcome row the ack inbox reads. None of it is
-     * about alerts — it is about telling a person something — so absorbing
-     * alerts means changing who PRODUCES the notice, not how it is delivered.
+     * per-user channel resolution, the per-user on/off switch, and the outcome
+     * row the ack inbox reads. None of it is about alerts — it is about telling
+     * a person something — so absorbing alerts means changing who PRODUCES the
+     * notice, not how it is delivered.
      *
      * The notice is shaped like an alert row because the senders read exactly
      * four fields off one (alert_id, name, message_template, level). When the
      * alert tables go, this is the only producer left and the shape can be
      * renamed then; doing it now would be churn across a path that is about to
      * lose half its callers.
+     *
+     * ★★ A ROUTINE STATES NO LEVEL, AND MUST NOT BE GIVEN A QUIET ONE.
+     * `routine.level` was removed in migration 2035 — read that file for why —
+     * so the notice carries SERIOUS, which is the value every remaining reader
+     * already defaults to when the field is absent (_isSuppressed's emergency
+     * check, notification_log's badge). A literal 0 here is what produced the
+     * bug 2035 deletes: NOMINAL is the QUIETEST rung, and it was silently
+     * failing the delivery floor on every routine on the box.
      *
      * ⚠ THE MESSAGE IS ALREADY RESOLVED. `context.message` is computed once at
      * the top of the routine run, so a template of '{message}' is what every
@@ -341,11 +350,10 @@ export class Notification {
      * @param {object} spec
      * @param {string} spec.source_cid  routine_cid — recorded as the log's subject
      * @param {string} spec.name        routine name — the notification title
-     * @param {number} spec.level       LEVEL, from routine.level
      * @param {object} spec.action      { channel, target_users, target_role, user_id, subject_template }
      * @param {object} spec.context     execution context (carries message, event_type)
      */
-    async notify({ source_cid, name, level, action, context = {} }) {
+    async notify({ source_cid, name, action, context = {} }) {
         const channel = action?.channel;
         if (!channel) throw new Error('notify action requires a channel');
 
@@ -355,7 +363,7 @@ export class Notification {
             // '{message}' rather than the routine's raw template: the resolution
             // already happened, and this is what hands it to every sender.
             message_template: '{message}',
-            level:            level ?? LEVEL.NOMINAL,
+            level:            LEVEL.SERIOUS,
             event_type:       context.event_type ?? 'routine',
         };
 
@@ -437,10 +445,9 @@ export class Notification {
      * Decide WHETHER to speak about a situation at all — or null to stay silent.
      *
      * ★ WHETHER, and nothing else. What the alert actually does — which
-     * channels, which users, which sound, which speaker, what volume, whether it
-     * bypasses quiet hours — belongs to the ALERT, and the alert belongs to the
-     * user. There is one system alert per condition and it is editable; nothing
-     * here second-guesses it.
+     * channels, which users, which sound, which speaker, what volume — belongs
+     * to the ALERT, and the alert belongs to the user. There is one system alert
+     * per condition and it is editable; nothing here second-guesses it.
      *
      * That is a deliberate retreat from two previous designs, both of which
      * overrode the user's own alert from somewhere they could not see:
@@ -1344,49 +1351,12 @@ export class Notification {
         throw new Error(`Chromecast audio not yet implemented (address: ${address})`);
     }
 
-    // ========================================================================
-    // QUIET HOURS
-    // ========================================================================
-
-    /**
-     * Returns true if the user has quiet hours enabled AND the current time
-     * falls within their configured quiet hours window. Reads quiet_hours_active,
-     * quiet_start, and quiet_end from user_account.settings JSON. Returns false
-     * if quiet_hours_active is 0/false, the times are missing, or the user is
-     * not found.
-     */
-    _isQuietHours(user_id) {
-        const user = this.USERS.get(user_id);
-        if (!user) return false;
-
-        let settings = user.settings;
-        if (typeof settings === 'string') {
-            try { settings = JSON.parse(settings); } catch { return false; }
-        }
-
-        if (!settings?.quiet_hours_active) return false;
-
-        const quiet_start = settings?.quiet_start;
-        const quiet_end   = settings?.quiet_end;
-        if (!quiet_start || !quiet_end) return false;
-
-        const now    = new Date();
-        const hh     = now.getHours();
-        const mm     = now.getMinutes();
-        const now_m  = hh * 60 + mm;
-
-        const [start_h, start_m] = quiet_start.split(':').map(Number);
-        const [end_h,   end_m]   = quiet_end.split(':').map(Number);
-        const start_total = start_h * 60 + start_m;
-        const end_total   = end_h   * 60 + end_m;
-
-        // Handle overnight windows (e.g. 22:00 – 07:00)
-        if (start_total <= end_total) {
-            return now_m >= start_total && now_m < end_total;
-        } else {
-            return now_m >= start_total || now_m < end_total;
-        }
-    }
+    // ⚠ QUIET HOURS LIVED HERE AND IS GONE (migration 2035). It gated email and
+    // only email — the check sat below `if (channel_type !== 'email') return
+    // false` — so it silenced the two channels that make no sound and could
+    // never reach the annunciator, which is a house output with no per-user
+    // binding. Do not restore it for a future push channel; that channel writes
+    // its own, against the output that actually wakes somebody.
 
     // ========================================================================
     // PRIORITY
@@ -1398,15 +1368,21 @@ export class Notification {
      *
      * Rules:
      *   - An EXPLICIT context.bypass_suppression (true OR false) wins outright.
-     *     The offline-tier policy sets it both ways, so the admin's
-     *     bypass_quiet_hours toggle controls delivery even when the alert row
-     *     itself sits at EMERGENCY.
+     *     The offline-tier policy sets it both ways, so the admin's toggle
+     *     controls delivery even when the alert row itself sits at EMERGENCY.
      *   - Otherwise emergency alerts are never suppressed.
      *   - Audio is a house annunciator with no per-user binding, so it is not
      *     suppressed here (emergency-bypass only, by design).
      *   - For per-user channels (email): opt-out model — deliver unless the user
-     *     explicitly turned this event_type+channel off, set a min_level above
-     *     this alert's level, or is in quiet hours.
+     *     explicitly turned this event_type+channel off.
+     *
+     * ★ ONE QUESTION IS ASKED OF THE USER AND ONE IS HONOURED — the on/off
+     * toggle in cardNotificationPrefs. Migration 2035 removed the other two
+     * tests that used to live here, both for the same reason: neither was
+     * something a user could state. `min_level` had no control anywhere in the
+     * client and was written to SERIOUS by the server on every save, and quiet
+     * hours gated email, which makes no noise. Before adding a third test,
+     * check that a user can SEE the choice it reads.
      *
      * @param {string} channel_type  'email' | 'audio'
      * @param {object} alert         alert row (uses level)
@@ -1427,16 +1403,9 @@ export class Notification {
 
         const prefs = this.PREFS.get(user_id) ?? [];
         const pref  = prefs.find(p => p.event_type === event_type && p.channel_type === channel_type);
-        if (pref) {
-            if (!pref.is_active) return true;            // explicitly turned off
-            // Only enforced when the user configured a pref row — users with no
-            // row stay on the opt-out default of "deliver everything".
-            const min   = pref.min_level ?? LEVEL.SERIOUS;
-            const level = alert?.level   ?? LEVEL.SERIOUS;
-            if (level < min) return true;                // below user's floor
-        }
-
-        if (this._isQuietHours(user_id)) return true;    // quiet hours
+        // Only enforced when the user configured a pref row — users with no row
+        // stay on the opt-out default of "deliver everything".
+        if (pref && !pref.is_active) return true;        // explicitly turned off
 
         return false;
     }

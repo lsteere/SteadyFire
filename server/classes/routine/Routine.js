@@ -183,10 +183,9 @@ export class Routine {
             // that already exists for exactly that (see RoutineParam).
             context.message = await this.app.Notification._renderText(
                 routine.message_template || routine.name || '', context);
-            // Read by _applyUrgency and the notify action, so neither has to go
-            // back to the database for a row this function is already holding.
-            context.routine_name  = routine.name;
-            context.routine_level = routine.level ?? 0;
+            // Read by the notify action, so it does not have to go back to the
+            // database for a row this function is already holding.
+            context.routine_name = routine.name;
 
             let actionsRun = 0;
             let actionsSkipped = 0;
@@ -598,7 +597,6 @@ export class Routine {
         }
 
         args = await this._resolveArgTokens(args, context);
-        this._applyUrgency(args, context);
 
         // processClusterCommand expects null (not {}) when there are no args,
         // because sendClusterCommand checks `value !== null` to build the payload.
@@ -968,28 +966,6 @@ export class Routine {
     }
 
     /**
-     * Carry the routine's urgency onto a command that can express one.
-     *
-     * ⚠ ONLY AT LEVEL >= 1, AND THIS IS THE WHOLE POINT OF THE GUARD. routine
-     * .level defaults to 0, which means "no urgency stated" rather than
-     * "Nominal" — and Nominal is the QUIETEST rung. Injecting 0 would drop every
-     * existing routine's Play from the adapter's default (SERIOUS) to the
-     * quietest sound, silently, on the next restart. The live mode-announcement
-     * routines are exactly the rows that would have changed.
-     *
-     * Number(null) === 0 has already produced this bug once here (playLevel had
-     * to special-case null so a JSON null did not become NOMINAL). Same trap,
-     * one level up.
-     *
-     * ⚠ An explicit Urgency the user set on the action WINS. This fills a gap;
-     * it does not overrule an answer already given.
-     */
-    _applyUrgency(args, context) {
-        const level = context.routine_level ?? 0;
-        if (level >= 1 && args.Urgency === undefined) args.Urgency = level;
-    }
-
-    /**
      * Tell a PERSON — the routine action that replaces an alert's channels.
      *
      * params JSON: { channel, target_users, target_role, user_id, subject_template }
@@ -1019,8 +995,7 @@ export class Routine {
 
         await this.app.Notification.notify({
             source_cid: context.routine_cid,
-            name:       context.routine_name  ?? '',
-            level:      context.routine_level ?? 0,
+            name:       context.routine_name ?? '',
             action:     params,
             context,
         });

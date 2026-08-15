@@ -21,8 +21,6 @@
 //   time_format          "12h"
 //   date_format          "MDY"
 //   temperature          "C"
-//   quiet_start          null  (ISO time string e.g. "22:00", null = no quiet hours)
-//   quiet_end            null
 //   developer_mode       0
 //   show_quick_note_fab  0
 //   system_monitor_on_home "always"  (a new user should not have to find a
@@ -43,8 +41,6 @@ function defaultSettings() {
         time_format:          '12h',
         date_format:          'MDY',
         temperature:          'C',
-        quiet_start:          null,
-        quiet_end:            null,
         developer_mode:       0,
         show_quick_note_fab:  0,
         system_monitor_on_home: 'always',
@@ -56,11 +52,11 @@ export class UserService {
         this.app = app;
     }
 
-    // Notification holds in-memory maps of user rows (role checks, quiet-hours
+    // Notification holds in-memory maps of user rows (role checks, display
     // settings) and per-user channels/prefs. Every user_account write must
     // refresh them or delivery decisions run on stale data until restart —
-    // quiet-hours edits ignored, role-targeted email following old roles,
-    // deleted users still receiving mail. Loaders never throw.
+    // role-targeted email following old roles, deleted users still receiving
+    // mail. Loaders never throw.
     async _refreshNotificationUsers({ deleted = false } = {}) {
         await this.app.Notification?._loadUsers?.();
         if (deleted) {
@@ -135,7 +131,7 @@ export class UserService {
             [JSON.stringify(settings), now, user_id]
         );
         log(this.app, 'INFO', 'UserService', `User settings updated: ${user_id}`);
-        await this._refreshNotificationUsers();   // quiet-hours live here
+        await this._refreshNotificationUsers();   // delivery reads this map
         return this._parse({ ...row, settings: JSON.stringify(settings), last_seen_at: now });
     }
 

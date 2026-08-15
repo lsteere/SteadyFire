@@ -150,34 +150,54 @@ test('an emptied group falls back rather than sounding nothing', () => {
 // Migration 2030 left one column, and these are the two facts that column has
 // to keep true.
 
-function suppressor({ min_level = null, quiet = false } = {}) {
+// ★ MIGRATION 2035 LEFT ONE QUESTION HERE, and it is the one the user is
+// actually asked: the on/off toggle in cardNotificationPrefs. The two tests
+// that stood here — a `min_level` floor and a quiet-hours window — pinned
+// behaviour that no user could reach. `min_level` had no control in the client
+// at all and the server wrote SERIOUS to it on every save, so it was a constant
+// enforced against the person it claimed to serve; quiet hours was checked for
+// email only, which makes no sound, while the annunciator it appeared to
+// promise silence from is a house output with no per-user binding.
+
+// ⚠ channel_type MUST match the channel under test. A stub holding only an
+// `email` row proves nothing about audio: the lookup misses, the function
+// returns false for the wrong reason, and the assertion passes whether or not
+// the rule it names still exists. Break-testing caught exactly that here.
+function suppressor({ is_active = null, channel_type = 'email' } = {}) {
     const N = Object.create(Notification.prototype);
-    N.PREFS = new Map([['u1', min_level == null ? [] : [
-        { event_type: 'system', channel_type: 'email', is_active: 1, min_level },
+    N.PREFS = new Map([['u1', is_active == null ? [] : [
+        { event_type: 'system', channel_type, is_active },
     ]]]);
-    N._isQuietHours = () => quiet;
     return N;
 }
 
-test('an EMERGENCY alert is delivered through a floor that would stop it', () => {
-    // Level 3 is the whole meaning of the rung: it overrides the user's prefs
-    // and quiet hours. A floor above it must not win.
-    const N = suppressor({ min_level: 3, quiet: true });
+test('an EMERGENCY alert is delivered through a switch that would stop it', () => {
+    // Level 3 is the whole meaning of the rung: it overrides the user's prefs.
+    const N = suppressor({ is_active: 0 });
     assert.equal(N._isSuppressed('email', { level: 3 }, 'u1', { event_type: 'system' }), false);
 });
 
-test('a SERIOUS alert is held back by an emergencies-only floor', () => {
-    const N = suppressor({ min_level: 3 });
+test('a channel the user switched OFF is the one thing that withholds email', () => {
+    const N = suppressor({ is_active: 0 });
     assert.equal(N._isSuppressed('email', { level: 2 }, 'u1', { event_type: 'system' }), true);
-    // ...and passes the floor that admits everything an alert can be.
-    assert.equal(suppressor({ min_level: 2 })
+    // ...and a switch left on delivers.
+    assert.equal(suppressor({ is_active: 1 })
         ._isSuppressed('email', { level: 2 }, 'u1', { event_type: 'system' }), false);
 });
 
-test('an alert with no level readable is treated as SERIOUS, never as silent', () => {
+test('a user with no pref row at all is opted IN, never dark', () => {
     // Losing a value must make the system noisier, not darker — the same rule
-    // DEFAULT_RESPONSE follows. Defaulting to 0 would put every unreadable
-    // alert below every floor.
-    const N = suppressor({ min_level: 2 });
+    // DEFAULT_RESPONSE follows.
+    const N = suppressor();
     assert.equal(N._isSuppressed('email', {}, 'u1', { event_type: 'system' }), false);
+});
+
+test('★ audio is never withheld from a user preference', () => {
+    // The annunciator is a HOUSE output. It has no per-user binding, so a
+    // per-user switch has nothing to say about it — which is exactly why quiet
+    // hours could not do what its name promised and why it is gone. The row is
+    // an `audio` row that is switched OFF, so the only thing standing between
+    // it and suppression is the rule this test names.
+    const N = suppressor({ is_active: 0, channel_type: 'audio' });
+    assert.equal(N._isSuppressed('audio', { level: 1 }, 'u1', { event_type: 'system' }), false);
 });

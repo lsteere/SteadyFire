@@ -12,16 +12,20 @@
 // a person would type the same sentence three times.
 //
 // The routine states it once, it is resolved ONCE at the top of the run into
-// context.message, and every action references it as {message}. Three
-// properties fall out, and the third is the one that would have shipped broken:
+// context.message, and every action references it as {message}. Two properties
+// fall out:
 //
 //   1. The email and the spoken line are the same sentence by construction.
 //   2. A template containing {message} does not recurse — it is resolved before
 //      context.message exists, so a self-reference stays literal text.
-//   3. LEVEL 0 MEANS "UNSTATED", NOT "NOMINAL". Nominal is the QUIETEST rung,
-//      and routine.level defaults to 0 — so injecting it as Urgency would drop
-//      every existing routine's Play from the adapter default (SERIOUS) to the
-//      quietest sound, silently, on the next restart.
+//
+// ★ HOW LOUD IS NOT ASKED HERE (migration 2035). A companion `routine.level`
+// shipped alongside the message and was removed eleven days later: a Play
+// already carries its own Urgency, so the routine was a second answer to a
+// question the action had already answered — and its default of 0 was quietly
+// failing the email delivery floor on every routine on the box. The message is
+// shared because three channels must not DRIFT; loudness is per-action because
+// a siren and an email are not loud in the same units.
 // ============================================================================
 
 import test   from 'node:test';
@@ -31,14 +35,14 @@ import { Routine } from '../server/classes/routine/Routine.js';
 
 // A Routine wired to stubs, recording what each command actually SENT and what
 // reached the notification layer.
-function harness(routine, actions, { level = 0 } = {}) {
+function harness(routine, actions) {
     const Sent_ = [];
     const Notified_ = [];
     const Lines_ = [];
 
     const app = {
         Database: {
-            get:  async () => ({ routine_cid: 'Rout.test', name: 'Test Routine', enabled: 1, level, ...routine }),
+            get:  async () => ({ routine_cid: 'Rout.test', name: 'Test Routine', enabled: 1, ...routine }),
             all:  async () => actions.map((a, i) => ({
                 execution_order: i + 1, action_type: 'command',
                 target_cid: null, command: null, params: null, delay_ms: null,
@@ -125,11 +129,13 @@ test('★ {message} inside the template itself does not recurse', async () => {
     } finally { H.restore(); }
 });
 
-test('★★ level 0 sends NO Urgency — unstated is not Nominal', async () => {
-    // Nominal is the quietest rung. Injecting 0 would silently drop every
-    // existing routine's Play to it, which is the Number(null)===0 trap one
-    // level up from where it was first paid for.
-    const H = harness({}, [play({ params: JSON.stringify({ Sound: 'chime.wav' }) })], { level: 0 });
+test('★★ a routine INVENTS no Urgency — how loud is the action\'s to say', async () => {
+    // Migration 2035. routine.level used to be injected into every command's
+    // args here, which meant the routine and the Play could each answer "how
+    // loud", and the answer a user could SEE was the one that lost. The Play
+    // carries its own Urgency argument; a routine that states nothing sends
+    // nothing and the adapter lands on its own SERIOUS default.
+    const H = harness({}, [play({ params: JSON.stringify({ Sound: 'chime.wav' }) })]);
     try {
         await H.Rt_.executeRoutine('Rout.test',
             { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
@@ -137,22 +143,32 @@ test('★★ level 0 sends NO Urgency — unstated is not Nominal', async () => 
     } finally { H.restore(); }
 });
 
-test('a stated level rides onto the command as Urgency', async () => {
-    const H = harness({}, [play({ params: JSON.stringify({ Sound: 'chime.wav' }) })], { level: 3 });
-    try {
-        await H.Rt_.executeRoutine('Rout.test',
-            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
-        assert.equal(H.Sent_[0].value.Urgency, 3);
-    } finally { H.restore(); }
-});
-
-test('an Urgency the user set on the action WINS over the routine level', async () => {
-    // The injection fills a gap; it does not overrule an answer already given.
-    const H = harness({}, [play({ params: JSON.stringify({ Urgency: 1 }) })], { level: 3 });
+test('an Urgency stated on the action reaches the adapter untouched', async () => {
+    // The other half of the same rule: the routine does not invent one, and it
+    // does not overwrite the one the user typed either.
+    const H = harness({}, [play({ params: JSON.stringify({ Urgency: 1 }) })]);
     try {
         await H.Rt_.executeRoutine('Rout.test',
             { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
         assert.equal(H.Sent_[0].value.Urgency, 1);
+    } finally { H.restore(); }
+});
+
+test('★ a notify is never handed a level below the delivery floor', async () => {
+    // THE BUG MIGRATION 2035 DELETES, pinned so it cannot return. notify() used
+    // to pass routine.level straight through, and that column defaulted to 0 —
+    // LEVEL.NOMINAL, the quietest rung — where `0 < min_level` silently dropped
+    // the email. Every routine on the live box was at 0, so every notify on all
+    // twelve of them was being suppressed. SERIOUS is what the field's absence
+    // has always meant everywhere else that reads it.
+    const H = harness({ message_template: 'Leak!' },
+        [notify({ channel: 'email', target_users: 'all' })]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
+        assert.equal(H.Notified_.length, 1);
+        assert.equal(H.Notified_[0].level, undefined,
+            'notify() reads no level from the routine — it sets SERIOUS itself');
     } finally { H.restore(); }
 });
 
@@ -166,16 +182,15 @@ test('★ a dry run never sends — an email cannot be recalled', async () => {
     } finally { H.restore(); }
 });
 
-test('a notify action carries the routine name and level, not a second query', async () => {
+test('a notify action carries the routine name, not a second query', async () => {
     const H = harness({ name: 'Water Leak', message_template: 'Leak in {source_device_name}' },
-        [notify({ channel: 'email', target_users: 'role', target_role: 'admin' })], { level: 3 });
+        [notify({ channel: 'email', target_users: 'role', target_role: 'admin' })]);
     try {
         await H.Rt_.executeRoutine('Rout.test', {
             routine_cid: 'Rout.test', depth: 0, run_by: 'test', source_device_name: 'Basement',
         });
         const n = H.Notified_[0];
         assert.equal(n.name, 'Water Leak');
-        assert.equal(n.level, 3);
         assert.equal(n.source_cid, 'Rout.test');
         assert.equal(n.action.channel, 'email');
         assert.equal(n.action.target_role, 'admin');
