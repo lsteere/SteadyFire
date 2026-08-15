@@ -28,7 +28,7 @@ import { isSystemRoutine } from '../utils/helpers.js';
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function RoutineManagerPage({ open, onClose, send, devices, routines = [], onRoutinesChange, onOpenRoutineEdit }) {
-    const { t } = useT();
+    const { t, tError } = useT();
     const setRoutines = onRoutinesChange ?? (() => {});
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
@@ -77,17 +77,32 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
 
     // ── List routines ─────────────────────────────────────────────────────────
 
+    // ⚠ A REFUSED PROBE MUST NOT OPEN THE CONFIRM. Both halves of this flow used
+    // to swallow every error: the probe caught the refusal and opened an
+    // ordinary "Delete this routine?" dialog with an empty impact list, and the
+    // confirmed delete caught the SAME refusal and said nothing. A system
+    // routine could therefore be swiped, confirmed, and left exactly where it
+    // was, with no message anywhere — the gesture looked like it worked.
+    //
+    // The card no longer offers the gesture at all, which is the real fix. This
+    // is the second line: a client running older code, or any other reason the
+    // server says no, now produces a sentence instead of a shrug. The probe is
+    // what learns whether the delete is possible, so a probe that fails is an
+    // answer — never a reason to ask the question anyway.
+    function reportError(err) {
+        setRunMsg(err?.code ? tError(err) : t('common.error', { error: err?.message ?? '' }));
+    }
+
     async function handleDeletePress(auto) {
         if (deleteProbing) return;
-        setDeleteTarget(auto);
         setDeleteProbing(true);
         try {
             const result = await send(COMMANDS.ROUTINE_DELETE, { routine_cid: auto.routine_cid, force: false });
+            setDeleteTarget(auto);
             setDeleteImpacts(result);
             setDeleteConfirmOpen(true);
-        } catch {
-            setDeleteImpacts({ watches: [], routines: [] });
-            setDeleteConfirmOpen(true);
+        } catch (err) {
+            reportError(err);
         } finally {
             setDeleteProbing(false);
         }
@@ -98,7 +113,9 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
         try {
             await send(COMMANDS.ROUTINE_DELETE, { routine_cid: deleteTarget.routine_cid, force: true });
             setRoutines(prev => prev.filter(r => r.routine_cid !== deleteTarget.routine_cid));
-        } catch {}
+        } catch (err) {
+            reportError(err);
+        }
         setDeleteTarget(null);
     }
 

@@ -25,7 +25,7 @@ import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } f
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
-import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies, canRunInParallel } from '../utils/helpers.js';
+import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies, canRunInParallel, isSystemRoutine } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
@@ -1690,7 +1690,21 @@ export default function RoutineEditPage({
                             </div>
                         )}
 
-                    {!isNew && (
+                    {/* ★ A SYSTEM ROUTINE GETS NO FOOTER CONTROLS AT ALL — it may
+                        be neither deleted nor switched off, and the server
+                        refuses both. EditorFooter is already built for exactly
+                        this: omitting `command` hides Delete ("for records that
+                        may be disabled but never deleted"), and omitting
+                        `onDisable` hides Disable. So the rule is stated by what
+                        is NOT passed, and no new prop was needed.
+
+                        Same test as the card and the same field the server
+                        refuses on — one rule, three ends. Everything else on
+                        this page stays editable, which is the whole point of a
+                        system alert having become a routine: its name, its
+                        message and its individual actions are the user's, and
+                        switching off an action is how you quiet one. */}
+                    {!isNew && !isSystemRoutine(auto) && (
                         <EditorFooter
                             send={send}
                             command={COMMANDS.ROUTINE_DELETE}

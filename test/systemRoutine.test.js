@@ -13,12 +13,46 @@
 //
 // Everything funnels through Notification.fireSystem, so re-pointing the whole
 // subsystem is one function, and these assertions are what say it still lands.
+//
+// ── and what protects them ──────────────────────────────────────────────────
+// That a system routine is reached by a STRING is also why it may be neither
+// deleted nor switched off: nothing links the two rows, so no dangling check
+// can flag the break after the fact. Deleting one silently ends a class of news
+// the house reports about itself; disabling one does the same more slowly — the
+// key still resolves, executeRoutine skips it, and nothing says the house has
+// stopped reporting.
+//
+// ★★ THE RULE EXISTED AND WAS ASKED IN THE WRONG PLACE. `_refuseSystemRoutine`
+// guarded ROUTINE_DELETE and ROUTINE_UPDATE's `enabled` field — but no client
+// control disables a routine through UPDATE. Both of them, the editor footer and
+// the card's slide gesture, go through ROUTINE_TOGGLE, which was not guarded at
+// all. So the refusal was written for exactly the two affordances that could
+// still get past it.
+//
+// Meanwhile the UI offered every affordance anyway and swallowed the refusals:
+// the list probed the delete, caught the error, opened an ordinary "Delete this
+// routine?" confirm with an empty impact list, sent the delete, and caught THAT
+// error too. Nothing was deleted and nothing was said — the gesture looked like
+// it worked.
+//
+// So the rule is pinned at both ends: the server refuses on every path that can
+// silence one, and the client asks `isSystemRoutine` before offering a control.
+// The client half reads source (like toggleSwitch.test.js) because it lives in
+// .jsx, which cannot be imported under plain node.
 // ============================================================================
 
 import test   from 'node:test';
 import assert from 'node:assert/strict';
+import fs     from 'node:fs';
+import path   from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { Notification } from '../server/classes/notification/Notification.js';
+import { Notification }     from '../server/classes/notification/Notification.js';
+import { COMMANDS, ERRORS } from '../shared/Shared.js';
+import { isSystemRoutine }  from '../client/src/utils/helpers.js';
+import { routineHandlers }  from '../server/classes/client/command/Routine.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Only what fireSystem touches. Routine.executeRoutine is recorded rather than
 // run — what is under test is WHICH routine is run and with what context.
@@ -34,6 +68,34 @@ function firing({ keys = { 'node.offline': 'Rout.abc' } } = {}) {
     console.log = (l) => { Lines_.push(String(l)); };
     return { N, Ran_, Lines_, restore: () => { console.log = realLog; } };
 }
+
+// A routine row the lifecycle handlers can read. `system_key` is the whole
+// variable.
+function appWith({ system_key = null, enabled = 1 } = {}) {
+    const Row_ = { routine_cid: 'Rout.test', name: 'Device Offline', system_key, enabled };
+    const writes = [];
+    return {
+        writes,
+        Database: {
+            get:  async (sql) => (/FROM routine/.test(sql) ? Row_ : null),
+            all:  async () => [],
+            run:  async (sql, params) => { writes.push({ sql, params }); return { changes: 1 }; },
+            transaction: async (fn) => fn({
+                get: async () => Row_,
+                all: async () => [],
+                run: async (sql, params) => { writes.push({ sql, params }); return { changes: 1 }; },
+            }),
+        },
+    };
+}
+
+async function refusal(fn) {
+    try { await fn(); }
+    catch (err) { return err; }
+    return null;
+}
+
+// ── fireSystem still lands (migration 2036) ─────────────────────────────────
 
 test('★★ a system key runs the routine registered under it', async () => {
     const H = firing();
@@ -91,4 +153,107 @@ test('★ a caller may override event_type, as the alert path allowed', async ()
         await H.N.fireSystem('node.offline', { event_type: 'routine' });
         assert.equal(H.Ran_[0].ctx.event_type, 'routine');
     } finally { H.restore(); }
+});
+
+// ── the server refuses on every path that can silence one ───────────────────
+
+test('★★ a system routine cannot be switched off through ROUTINE_TOGGLE', async () => {
+    // THE regression. This path had no guard at all, and it is the one both
+    // disable controls in the client actually use.
+    const app = appWith({ system_key: 'node.offline', enabled: 1 });
+    const err = await refusal(() =>
+        routineHandlers(app)[COMMANDS.ROUTINE_TOGGLE]({ routine_cid: 'Rout.test' }, null));
+
+    assert.ok(err, 'a system routine was switched off');
+    assert.equal(err.code, ERRORS.INVALID_OPERATION);
+    assert.match(err.message, /system routine/);
+    // Refused BEFORE the write, not reported after it.
+    assert.deepEqual(app.writes, [], 'the disable was written despite the refusal');
+});
+
+test('★ toggling a system routine back ON is allowed — the guard is one-way', () => {
+    // The refusal is about SILENCING. A system routine that is somehow off must
+    // be recoverable, or the guard becomes the thing that makes it permanent.
+    const app = appWith({ system_key: 'node.offline', enabled: 0 });
+    return routineHandlers(app)[COMMANDS.ROUTINE_TOGGLE]({ routine_cid: 'Rout.test' }, null)
+        .then(result => {
+            assert.equal(result.enabled, 1);
+            assert.equal(app.writes.length, 1, 'the re-enable did not reach the database');
+        });
+});
+
+test('an ordinary routine still toggles both ways', async () => {
+    for (const enabled of [1, 0]) {
+        const app = appWith({ system_key: null, enabled });
+        const result = await routineHandlers(app)[COMMANDS.ROUTINE_TOGGLE](
+            { routine_cid: 'Rout.test' }, null);
+        assert.equal(result.enabled, enabled ? 0 : 1);
+    }
+});
+
+test('a system routine cannot be deleted', async () => {
+    const app = appWith({ system_key: 'node.offline' });
+    const err = await refusal(() =>
+        routineHandlers(app)[COMMANDS.ROUTINE_DELETE]({ routine_cid: 'Rout.test', force: true }, null));
+
+    assert.ok(err, 'a system routine was deleted');
+    assert.equal(err.code, ERRORS.INVALID_OPERATION);
+    // The message names the alternative, because refusing without one is how a
+    // user concludes the app is broken rather than protective.
+    assert.match(err.message, /switch off the actions/);
+});
+
+// ── the client does not offer what the server will refuse ───────────────────
+
+test('★ system_key is the whole test, and undefined means "not one"', () => {
+    // The column arrives as NULL from the server and as undefined from a POJO
+    // that never carried it. Both mean the same thing, and a `!== null` here
+    // would make every locally-built routine look like a system one.
+    assert.equal(isSystemRoutine({ system_key: 'node.offline' }), true);
+    assert.equal(isSystemRoutine({ system_key: null }), false);
+    assert.equal(isSystemRoutine({}), false);
+    assert.equal(isSystemRoutine(undefined), false);
+});
+
+test('★★ the card and the editor both ASK before offering delete or disable', () => {
+    // The affordance bug was not a wrong answer — it was never asking. Both
+    // surfaces that can delete or disable a routine must consult the same rule
+    // the server refuses on.
+    for (const file of ['cardRoutine.jsx', 'pageRoutineEdit.jsx']) {
+        const src = fs.readFileSync(
+            path.join(ROOT, 'client', 'src', 'components', file), 'utf8');
+        assert.match(src, /isSystemRoutine/,
+            `${file} offers routine lifecycle controls without asking isSystemRoutine`);
+    }
+});
+
+test('★★ the card withholds disable ONE WAY, so a disabled one still reads as disabled', () => {
+    // EditableCard draws the disabled state as a slid-open pause row, and it
+    // gates that on `canToggle` — which is the toggle callback being present. So
+    // a card that withheld the toggle in BOTH directions would paint an
+    // already-disabled system routine as a healthy one AND remove the only
+    // control that could fix it. The condition must therefore depend on the
+    // routine's current `enabled`, not on isSystem alone.
+    const src = fs.readFileSync(
+        path.join(ROOT, 'client', 'src', 'components', 'cardRoutine.jsx'), 'utf8');
+
+    const line = src.match(/const canDisable = .*/)?.[0];
+    assert.ok(line, 'cardRoutine no longer decides disable separately from delete');
+    assert.match(line, /enabled/,
+        'the disable rule ignores current enabled state — a disabled system routine would look fine');
+
+    // And it is that value, not isSystem, that reaches onToggle.
+    assert.match(src, /onToggle=\{canDisable \? handleToggle : undefined\}/);
+});
+
+test('★ the routines list does not swallow a refusal', () => {
+    // Both catches were empty (`catch {}` / a catch that opened the dialog
+    // anyway), which is what turned a refused delete into a gesture that
+    // appeared to work. A bare catch on either delete call is the regression.
+    const src = fs.readFileSync(
+        path.join(ROOT, 'client', 'src', 'components', 'pageRoutines.jsx'), 'utf8');
+    assert.doesNotMatch(src, /catch\s*\{\s*\}/,
+        'pageRoutines has an empty catch — a server refusal reaches nobody');
+    assert.match(src, /reportError/,
+        'pageRoutines no longer reports delete failures');
 });

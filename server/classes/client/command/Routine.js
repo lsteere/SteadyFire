@@ -756,6 +756,19 @@ export function routineHandlers(app) {
             );
             if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'Routine not found');
             const enabled = row.enabled ? 0 : 1;
+
+            // ★ THE GUARD BELONGS TO THE QUESTION, NOT TO ONE COMMAND. It was
+            // attached to ROUTINE_UPDATE's `enabled` field alone — and no client
+            // control disables a routine that way. Both of them, the editor
+            // footer and the card's slide gesture, come through HERE, so a
+            // system routine could be switched off by the two affordances the
+            // refusal was written for while the guarded path went unused.
+            //
+            // Disabling a system routine is deleting it slowly: the key still
+            // resolves, executeRoutine skips it, and nothing says the house has
+            // stopped reporting the thing. Same refusal, same words, now on the
+            // path the user actually takes.
+            if (!enabled) await _refuseSystemRoutine(app, routine_cid, 'switched off');
             await app.Database.run(
                 'UPDATE routine SET enabled=? WHERE routine_cid=?', [enabled, routine_cid]
             );

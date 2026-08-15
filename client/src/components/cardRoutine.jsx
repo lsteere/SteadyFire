@@ -24,6 +24,10 @@
 //   showMenu     — show the counts + card menu (false on embedded surfaces)
 //   swipe        — allow swipe-to-delete (default true; false on the Home page)
 //   dragHandle   — optional drag-handle element
+//
+// A SYSTEM routine (one carrying a system_key) withholds its own delete and
+// disable affordances — see the note beside `isSystem` below. Callers pass
+// nothing extra for that; the card reads it off the routine.
 
 import { COMMANDS } from '../../../shared/Shared.js';
 import { RunIcon }  from '../utils/Icons.jsx';
@@ -31,6 +35,7 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from './_editableCard.jsx';
 import ReasonLine   from './_reasonLine.jsx';
 import { useT }     from '../context/I18nContext.jsx';
+import { isSystemRoutine } from '../utils/helpers.js';
 
 export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
     const { t } = useT();
@@ -51,6 +56,36 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
     const { reasonKey, reasonVars } = auto.routine_cid
         ? severity.forRecord(auto)
         : { reasonKey: null, reasonVars: {} };
+
+    // ★★ A SYSTEM ROUTINE OFFERS NEITHER GESTURE, AND THE CARD DECIDES THAT —
+    // not each page that renders one. HealthMonitor, SyncService and the fault
+    // handler reach these BY NAME, so deleting one breaks a reference no
+    // dangling check can see (the reference is a string in code, not a cid in a
+    // column) and disabling one is deleting it slowly. The server refuses both.
+    //
+    // ⚠ THE UI WAS OFFERING THEM ANYWAY, which is worse than it sounds: the
+    // list page probed the delete, swallowed the refusal, opened an ordinary
+    // "Delete this routine?" confirm, sent the delete, swallowed THAT refusal
+    // too — so the gesture looked like it worked and silently did nothing.
+    //
+    // EditableCard already gates each affordance on its callback being present
+    // (`canDelete`/`canToggle`), so withholding them removes the slide gestures
+    // AND the menu items together — no new prop, and no chance of the two
+    // disagreeing. Run and Duplicate stay: running one is how you test it, and
+    // a duplicate carries no system_key, which makes it the honest way to get an
+    // editable copy of a system routine.
+    //
+    // ⚠⚠ THE TOGGLE IS WITHHELD ONE WAY, EXACTLY AS THE SERVER REFUSES IT. The
+    // refusal is about SILENCING, so re-enabling stays allowed at both ends —
+    // and withholding it in both directions would have been worse than useless
+    // here, because EditableCard reads `open={canToggle && !enabled}` and the
+    // slid-open pause state IS how a disabled card says so. A card with no
+    // toggle at all would therefore have drawn an already-disabled system
+    // routine as a perfectly healthy one, and removed the only control that
+    // could fix it. Nothing on the box is in that state today; the point is that
+    // the display cannot lie if one ever is.
+    const isSystem = isSystemRoutine(auto);
+    const canDisable = !isSystem || !auto.enabled;
 
     async function handleToggle() {
         const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
@@ -91,8 +126,8 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
             enabled={!!auto.enabled}
             name={auto.name}
             onOpen={() => { if (auto.routine_cid) onOpenEdit(auto.routine_cid); }}
-            onDelete={() => onDelete(auto.routine_cid)}
-            onToggle={handleToggle}
+            onDelete={isSystem ? undefined : () => onDelete(auto.routine_cid)}
+            onToggle={canDisable ? handleToggle : undefined}
             onDuplicate={duplicate}
             duplicateTitle={t('cardroutine.duplicate_title')}
             duplicateBody={t('watch.duplicate_body', { name: auto.name })}
