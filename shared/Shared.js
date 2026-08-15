@@ -235,8 +235,6 @@ export const COMMANDS = {
     NOTIFICATION_ACK:          'notification.inbox.ack',
     NOTIFICATION_ACK_ALL:      'notification.inbox.ackAll',
 
-    // Alerts
-
     // Notes (local-first; server is the sync + share backend)
     NOTE_SYNC:              'note.sync',
     NOTE_GET_FLAGGED:       'note.getFlagged',
@@ -411,6 +409,59 @@ const _ORIGINS = new Set(Object.values(ORIGIN));
 /** True when `value` is a currently writable origin. */
 export function isOrigin(value) {
     return _ORIGINS.has(value);
+}
+
+// ========================================================================
+// NOTIFICATION EVENT TYPE
+// ========================================================================
+// What KIND of news a notification carries. The same shape as ORIGIN above and
+// declared here for the same reason: it is a PERSISTED DATA CONTRACT written
+// into notification_log.event_type and, more importantly, the key
+// notification_pref is stored under — so the server and the preference matrix
+// must be spelling it identically or a switch the user flips governs nothing.
+//
+// ★ THAT IS EXACTLY WHAT WENT WRONG. The live list of event types was a const
+// inside cardNotificationPrefs.jsx, which the server cannot import, so the
+// server spelled its own — and kept defaulting to 'alert', a fifth value the
+// matrix never offered. A notice landing under it was unreachable by any
+// preference: the row existed, the toggle for it did not. It survived the alert
+// teardown because nothing checks a string against a list that lives on the
+// other side of the wire.
+//
+// So: one registry both sides import, exactly as ORIGIN learned to be.
+//
+// `live` marks the ones the server actually emits today. The other two are real
+// keys with no producer yet; the matrix shows them disabled rather than
+// promising a switch that governs nothing — the same honesty, stated once.
+export const EVENT_TYPE = Object.freeze({
+    SYSTEM:      'system',       // the house reporting on itself
+    ROUTINE:     'routine',      // a routine told someone something
+    REMINDER:    'reminder',     // not emitted yet
+    MODE_CHANGE: 'mode_change',  // not emitted yet
+});
+
+export const LIVE_EVENT_TYPES = Object.freeze([EVENT_TYPE.SYSTEM, EVENT_TYPE.ROUTINE]);
+
+// ⚠ THE ONE DEFAULT, and it must name something the matrix offers. Every place
+// that fills in a missing event_type reads this: the notice builder, the
+// outcome logger, the inbox poster, and the suppression gate. They used to
+// disagree — three said 'alert' and the gate said 'system' — which meant a
+// notice could be LOGGED under one key while the preference consulted was
+// another's. Whatever this is, it is the same on both sides of that question.
+export const DEFAULT_EVENT_TYPE = EVENT_TYPE.ROUTINE;
+
+// Spellings migrated out of the tables. Never write or reuse one.
+//   alert → the alert subsystem itself; migrations 2036/2037 turned every alert
+//           into a routine and dropped the tables, and 2038 renamed the last
+//           column that said the word. Anything still spelling it is a
+//           survivor, not a rename — the same rule as RETIRED_ORIGINS.
+export const RETIRED_EVENT_TYPES = Object.freeze(['alert']);
+
+const _EVENT_TYPES = new Set(Object.values(EVENT_TYPE));
+
+/** True when `value` is a currently writable notification event type. */
+export function isEventType(value) {
+    return _EVENT_TYPES.has(value);
 }
 
 // ========================================================================

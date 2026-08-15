@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import {
     COMMANDS, EVENTS, ERRORS, ORIGIN, RETIRED_ORIGINS, CAP, DAYS,
     isOrigin, userCan, canRun,
+    EVENT_TYPE, LIVE_EVENT_TYPES, RETIRED_EVENT_TYPES, DEFAULT_EVENT_TYPE, isEventType,
     buildRequest, buildSuccess, buildError, buildProgress, buildEvent,
     formatPascalCase, formatDurationHMS,
 } from '../shared/Shared.js';
@@ -145,4 +146,46 @@ test('a nonsense duration reads as zero, not NaN', () => {
     assert.equal(formatDurationHMS(undefined), '0s');
     assert.equal(formatDurationHMS('abc'), '0s');
     assert.equal(formatDurationHMS('90'), '1m 30s');  // numeric strings still work
+});
+
+// ── notification event types ────────────────────────────────────────────────
+// The bug these pin was not a crash and produced no log line. The server
+// defaulted a notification's event_type to 'alert' — a value the preference
+// matrix has never offered — so the row was written, delivered, and stored under
+// a key with no switch anywhere in the UI. It outlived the subsystem it was
+// named for by three migrations, because nothing checked a string against a list
+// that lived on the other side of the wire (in a .jsx the server cannot import).
+
+test('★★ the default event type is one the system actually offers', () => {
+    // THE assertion. 'alert' passes every other test in this file — it is a
+    // string, it is unique, it is spelled consistently — and fails only this
+    // one: is it a member of the set the preference matrix renders?
+    assert.equal(isEventType(DEFAULT_EVENT_TYPE), true,
+        `DEFAULT_EVENT_TYPE "${DEFAULT_EVENT_TYPE}" is not a declared event type`);
+});
+
+test('a retired event type is never writable again', () => {
+    // The same rule RETIRED_ORIGINS carries: a survivor must read as retired,
+    // not be quietly re-adopted as a current value.
+    for (const retired of RETIRED_EVENT_TYPES) {
+        assert.equal(isEventType(retired), false,
+            `"${retired}" is retired but still declared as current`);
+        assert.notEqual(DEFAULT_EVENT_TYPE, retired,
+            `the default event type is the retired "${retired}"`);
+    }
+    assert.ok(RETIRED_EVENT_TYPES.includes('alert'),
+        'alert must stay on the retired list — it names three migrations of history');
+});
+
+test('every live event type is a declared one, and the default is live', () => {
+    for (const key of LIVE_EVENT_TYPES) {
+        assert.equal(isEventType(key), true, `LIVE_EVENT_TYPES names undeclared "${key}"`);
+    }
+    // A default nothing emits would be as unreachable as 'alert' was.
+    assert.ok(LIVE_EVENT_TYPES.includes(DEFAULT_EVENT_TYPE),
+        'the default event type must be one the server actually emits');
+});
+
+test('event types are unique, like every other wire vocabulary here', () => {
+    assertUniqueValues('EVENT_TYPE', EVENT_TYPE);
 });

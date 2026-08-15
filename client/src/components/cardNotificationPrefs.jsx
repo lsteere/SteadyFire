@@ -16,20 +16,33 @@
 //   send — WebSocket send function
 
 import { useState, useEffect } from 'react';
-import { COMMANDS }            from '../../../shared/Shared.js';
+import { COMMANDS, EVENT_TYPE, LIVE_EVENT_TYPES } from '../../../shared/Shared.js';
 import { useUser }             from '../context/UserContext.js';
 import CollapseCard            from './_collapseCard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
-// `live: false` marks an event type the server doesn't emit notifications for
-// yet — the row is shown disabled ("coming soon") so the toggle promises nothing
-// it can't deliver. Flip to true once a notification path emits that event_type.
-const EVENT_TYPES = [
-    { key: 'system',      labelKey: 'notifprefs.system_label',      descKey: 'notifprefs.system_desc',      live: true  },
-    { key: 'routine',     labelKey: 'notifprefs.routine_label',     descKey: 'notifprefs.routine_desc',     live: true  },
-    { key: 'reminder',    labelKey: 'notifprefs.reminder_label',    descKey: 'notifprefs.reminder_desc',    live: false },
-    { key: 'mode_change', labelKey: 'notifprefs.mode_change_label', descKey: 'notifprefs.mode_change_desc', live: false },
-];
+// ★ THE KEYS COME FROM shared/Shared.js, NOT FROM HERE. This list used to own
+// them outright, which meant the server — which cannot import a .jsx — spelled
+// its own set privately and drifted: it defaulted notifications to an 'alert'
+// event_type that this matrix never offered, so those rows were governed by no
+// switch on this screen at all. Only the LABELS are a presentation choice; which
+// keys exist is a data contract, and it is declared once now.
+//
+// `live: false` marks an event type the server doesn't emit yet — the row shows
+// disabled ("coming soon") so the toggle promises nothing it can't deliver. That
+// too is a fact about the server (LIVE_EVENT_TYPES), not a styling decision.
+const _LABELS = {
+    [EVENT_TYPE.SYSTEM]:      { labelKey: 'notifprefs.system_label',      descKey: 'notifprefs.system_desc'      },
+    [EVENT_TYPE.ROUTINE]:     { labelKey: 'notifprefs.routine_label',     descKey: 'notifprefs.routine_desc'     },
+    [EVENT_TYPE.REMINDER]:    { labelKey: 'notifprefs.reminder_label',    descKey: 'notifprefs.reminder_desc'    },
+    [EVENT_TYPE.MODE_CHANGE]: { labelKey: 'notifprefs.mode_change_label', descKey: 'notifprefs.mode_change_desc' },
+};
+
+const EVENT_TYPES = Object.values(EVENT_TYPE).map(key => ({
+    key,
+    ..._LABELS[key],
+    live: LIVE_EVENT_TYPES.includes(key),
+}));
 
 const CHANNELS = [
     { key: 'email', labelKey: 'notifprefs.channel_email' },

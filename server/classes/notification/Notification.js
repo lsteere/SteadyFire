@@ -33,7 +33,7 @@ import { AudioPlayer }       from './AudioPlayer.js';
 import { isSoundFile, soundLabel, soundLoops } from '../../../shared/Audio.js';
 import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid } from '../../../shared/cid.js';
-import { EVENTS, ORIGIN }    from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN, EVENT_TYPE, DEFAULT_EVENT_TYPE } from '../../../shared/Shared.js';
 import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY } from '../../../shared/Severity.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
 
@@ -314,7 +314,7 @@ export class Notification {
             // already happened, and this is what hands it to every sender.
             message_template: '{message}',
             level:            LEVEL.SERIOUS,
-            event_type:       context.event_type ?? 'routine',
+            event_type:       context.event_type ?? DEFAULT_EVENT_TYPE,
         };
 
         // ⚠ Scoped to THIS action, not the routine — see _isRepeatSuppressed.
@@ -351,7 +351,7 @@ export class Notification {
      * @param {string} [discriminator] extra key material for per-action scoping
      */
     _isRepeatSuppressed(Notice_, context, discriminator = '') {
-        if (context.event_type !== 'system') return false;
+        if (context.event_type !== EVENT_TYPE.SYSTEM) return false;
         if (Notice_.level >= LEVEL.EMERGENCY || context.bypass_suppression) return false;
 
         const window_ms = (this.App.config?.notification_defaults?.repeat_suppress_seconds ?? 300) * 1000;
@@ -409,7 +409,7 @@ export class Notification {
             routine_cid,
             depth:      0,
             run_by:     'system',
-            event_type: 'system',
+            event_type: EVENT_TYPE.SYSTEM,
             ...context,
         });
     }
@@ -632,11 +632,13 @@ export class Notification {
             user_id,
             source_cid:   Notice_.source_cid,
             channel_type,
-            // Was hardcoded 'alert', which disagreed with _sendAppNotification
-            // (already `context.event_type ?? 'alert'`) the moment anything but
-            // an alert produced a row. It matters: notification_pref is keyed by
-            // event_type, and getInbox hides 'system' rows from non-admins.
-            event_type:   Notice_.event_type ?? 'alert',
+            // ⚠ THE FALLBACK MUST NAME A KEY THE PREFERENCE MATRIX OFFERS. This
+            // read 'alert' — first hardcoded, then as a default — for long
+            // enough to outlive the subsystem it named: notification_pref is
+            // keyed by event_type, so a row logged under a key with no switch
+            // was governed by nothing, and getInbox's admin filter reads the
+            // same column. DEFAULT_EVENT_TYPE is that key, said once.
+            event_type:   Notice_.event_type ?? DEFAULT_EVENT_TYPE,
             title:        title ?? Notice_.name,
             message,
             level:        Notice_.level,
@@ -1130,7 +1132,13 @@ export class Notification {
         }
         if (channel_type !== 'email') return false;
 
-        const event_type = context.event_type ?? 'system';
+        // ⚠ THE SAME DEFAULT THE ROW IS LOGGED UNDER, and it used to be a
+        // different one ('system'). A notice arriving without an event_type was
+        // therefore WRITTEN as one kind and SUPPRESSION-CHECKED as another, so
+        // the switch the user flipped was never the switch consulted. Nothing
+        // live hits this — notify() and fireSystem both set it — but the two
+        // halves of one question must not be able to answer it differently.
+        const event_type = context.event_type ?? DEFAULT_EVENT_TYPE;
 
         const prefs = this.PREFS.get(user_id) ?? [];
         const pref  = prefs.find(p => p.event_type === event_type && p.channel_type === channel_type);
@@ -1211,7 +1219,7 @@ export class Notification {
             title:      await this._renderText(Notice_.name || '', context),
             message,
             level:      Notice_.level,
-            event_type: context.event_type ?? 'alert',
+            event_type: context.event_type ?? DEFAULT_EVENT_TYPE,
             source_cid: Notice_.source_cid ?? null,
             target_cid: this._targetCidFromContext(context),
         });
@@ -1248,7 +1256,7 @@ export class Notification {
      * .user_id` stays NULL here. It is the EMAIL path that fills that column,
      * because email is the channel that genuinely addresses one person.
      */
-    async postAppNotification({ title, message, level = LEVEL.SERIOUS, event_type = 'alert', source_cid = null, target_cid = null }) {
+    async postAppNotification({ title, message, level = LEVEL.SERIOUS, event_type = DEFAULT_EVENT_TYPE, source_cid = null, target_cid = null }) {
         const log_id = await this._log({
             user_id: null,
             source_cid,
