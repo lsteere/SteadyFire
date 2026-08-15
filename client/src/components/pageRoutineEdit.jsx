@@ -30,6 +30,8 @@ import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
 import AutoNameFields from './_autoNameFields.jsx';
+import MessageInput   from './_messageInput.jsx';
+import { ALERT_LEVEL_OPTIONS } from '../utils/alertLevel.js';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
@@ -56,6 +58,7 @@ const ACTION_TYPE_LABEL_KEYS = {
     delay:             'routineedit.type_delay',
     run_routine:       'routineedit.type_run_routine',
     alert:             'routineedit.type_alert',
+    notify:            'routineedit.type_notify',
     // set_mode / clear_mode share one "Change Mode" picker entry (value
     // 'set_mode'); the "Clear active mode" sentinel row forks to clear_mode at save.
     set_mode:          'routineedit.type_set_mode',
@@ -65,8 +68,17 @@ const ACTION_TYPE_LABEL_KEYS = {
 // Types shown in the action type picker. "Send a Message" was retired — App
 // Notification is now a channel of the Alert action.
 const ACTION_TYPE_OPTIONS = [
-    'command', 'delay', 'run_routine', 'alert', 'set_mode',
+    'command', 'delay', 'run_routine', 'notify', 'alert', 'set_mode',
 ];
+
+// Channels a `notify` action can address a person through. These ARE the
+// action_type values Notification._dispatch keys its senders off, which is why
+// they are spelled the server's way rather than given friendlier internal names
+// — one word, one meaning, all the way to the outcome row.
+const NOTIFY_CHANNELS = ['app_notification', 'email'];
+
+// Who a notify action reaches. 'specific' resolves to a single user_id.
+const NOTIFY_AUDIENCES = ['all', 'role', 'specific'];
 
 // Sentinel option values for the "＋ New …" rows in their pickers.
 const ADD_WATCH = '__add_watch__';
@@ -152,6 +164,17 @@ function actionSummary(action, devices, routines, groups, alerts, modes, { label
             const p = tryParse(action.params);
             const target = (alerts || []).find(a => a.alert_id === p.alert_id);
             return t('routineedit.summary_alert', { name: target?.name ?? p.alert_id ?? '?' });
+        }
+        case 'notify': {
+            // The MESSAGE is deliberately absent from this line: it belongs to
+            // the routine, not to any one action, and repeating it on every
+            // notify row would suggest each carries its own.
+            const p = tryParse(action.params);
+            const channel  = t(`routineedit.channel_${p.channel}`, {}) || p.channel || '?';
+            const audience = p.target_users === 'role'
+                ? (p.target_role ?? '?')
+                : t(`routineedit.audience_${p.target_users || 'all'}`);
+            return t('routineedit.summary_notify', { channel, audience });
         }
         case 'set_mode': {
             const p = tryParse(action.params);
@@ -353,6 +376,8 @@ export default function RoutineEditPage({
         // (AUTO_NAME_PREFIX) and server AutoName.js.
         const name = nameValue.trim();
         const description = descValue.trim();
+        const message_template = msgValue.trim() || null;
+        const level = Number(levelValue) || 0;
         const actions = currentActions.map(a => ({
             action_type:          a.action_type,
             target_cid:           a.target_cid           ?? null,
@@ -371,7 +396,7 @@ export default function RoutineEditPage({
             // without a re-fetch.
             let stored;
             if (cid) {
-                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, enabled: enabled ? 1 : 0, actions });
+                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, message_template, level, enabled: enabled ? 1 : 0, actions });
             } else {
                 stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, actions });
                 cid = stored.routine_cid;
@@ -448,11 +473,14 @@ export default function RoutineEditPage({
             const sorted = (full.actions || []).slice().sort((a, b) => a.execution_order - b.execution_order).map(a => ({ ...a, _key: nextActionKey() }));
             setEditAuto(full);
             setNameValue(full.name || '');
+            setMsgValue(full.message_template || '');
+            setLevelValue(full.level ?? 0);
             setDescValue(full.description || '');
             setEnabled(full.enabled !== 0);
             setEditActions(sorted);
             setActionForm(null);
-            loadedSig.current = `${(full.name || '').trim()}|${(full.description || '').trim()}|${actionsSig(sorted)}`;
+            loadedSig.current = `${(full.name || '').trim()}|${(full.description || '').trim()}|`
+                + `${(full.message_template || '').trim()}|${full.level ?? 0}|${actionsSig(sorted)}`;
 
             let cids = [];
             if (full.routine_cid) {
@@ -544,6 +572,12 @@ export default function RoutineEditPage({
     // follow a rename made anywhere else; deleting the "*" claims it back.
     const [nameValue, setNameValue] = useState(auto?.name || '');
     const [descValue, setDescValue] = useState(auto?.description || '');
+    // What this routine is ABOUT — the situation, stated once (migration 2034).
+    // Both live on the routine rather than on an action because the mechanism
+    // (which channel, which speaker, what order) belongs to actions and the
+    // situation does not.
+    const [msgValue,   setMsgValue]   = useState(auto?.message_template || '');
+    const [levelValue, setLevelValue] = useState(auto?.level ?? 0);
     const onNameChange = (v) => setNameValue(v);
     const onDescChange = (v) => setDescValue(v);
 
@@ -626,6 +660,15 @@ export default function RoutineEditPage({
 
         setActionForm({ mode: 'edit', index, draft, dirty: false });
         setActionsList([]); setArgSchema(null); setArgValues({});
+
+        if (a.action_type === 'notify') {
+            const p = tryParse(a.params);
+            draft.channel          = p.channel          ?? '';
+            draft.target_users     = p.target_users     ?? 'all';
+            draft.target_role      = p.target_role      ?? '';
+            draft.user_id          = p.user_id          ?? '';
+            draft.subject_template = p.subject_template ?? '';
+        }
 
         if (a.action_type === 'alert') {
             const p = tryParse(a.params);
@@ -1044,6 +1087,21 @@ export default function RoutineEditPage({
             case 'alert':
                 action.params = JSON.stringify({ mode: 'package', alert_id: draft.alert_id });
                 break;
+            case 'notify': {
+                // Only the fields this audience actually uses are stored. A
+                // target_role left behind from an earlier 'role' choice would
+                // otherwise ride along on an 'all' row and read as a rule that
+                // is not being applied — the same trap argApplies guards on the
+                // command side.
+                const p = { channel: draft.channel, target_users: draft.target_users || 'all' };
+                if (p.target_users === 'role')     p.target_role = draft.target_role || null;
+                if (p.target_users === 'specific') p.user_id     = draft.user_id     || null;
+                if (draft.channel === 'email' && draft.subject_template) {
+                    p.subject_template = draft.subject_template;
+                }
+                action.params = JSON.stringify(p);
+                break;
+            }
             case 'set_mode':
                 // "Clear active mode" sentinel forks to the clear_mode action type
                 // (no params); any real mode stores set_mode with its mode_cid.
@@ -1254,6 +1312,57 @@ export default function RoutineEditPage({
                 );
             }
 
+            case 'notify':
+                return (
+                    <>
+                        <div className="field">
+                            <label className="dim">{t('routineedit.channel')}</label>
+                            <div className="row-inline gap-sm">
+                                {NOTIFY_CHANNELS.map(c => (
+                                    <button key={c}
+                                        className={`btn ${draft.channel === c ? 'btn-primary' : 'btn-secondary'}`}
+                                        onClick={() => updateDraft('channel', c)}>
+                                        {t(`routineedit.channel_${c}`)}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="field">
+                            <label className="dim">{t('routineedit.audience')}</label>
+                            <div className="row-inline gap-sm">
+                                {NOTIFY_AUDIENCES.map(a => (
+                                    <button key={a}
+                                        className={`btn ${(draft.target_users || 'all') === a ? 'btn-primary' : 'btn-secondary'}`}
+                                        onClick={() => updateDraft('target_users', a)}>
+                                        {t(`routineedit.audience_${a}`)}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        {draft.target_users === 'role' && (
+                            <div className="field">
+                                <label className="dim">{t('routineedit.role')}</label>
+                                <input type="text" value={draft.target_role || ''}
+                                    onChange={e => updateDraft('target_role', e.target.value)} />
+                            </div>
+                        )}
+                        {draft.channel === 'email' && (
+                            <div className="field">
+                                <label className="dim">{t('routineedit.subject')}</label>
+                                <input type="text" value={draft.subject_template || ''}
+                                    placeholder={t('routineedit.subject_default')}
+                                    onChange={e => updateDraft('subject_template', e.target.value)} />
+                            </div>
+                        )}
+                        {/* ★ THE MESSAGE IS NOT ASKED FOR HERE, and the note says
+                            why. It belongs to the routine so that the app
+                            notification, the email and anything spoken are one
+                            sentence — a box on each action is exactly the drift
+                            this design removes. */}
+                        <p className={styles.formNote}>{t('routineedit.notify_message_note')}</p>
+                    </>
+                );
+
             case 'set_mode': {
                 const selectedMode = modes.find(m => m.mode_cid === draft.mode_cid);
                 const label = draft.mode_cid === CLEAR_MODE ? t('routineedit.clear_mode') : selectedMode?.name;
@@ -1336,6 +1445,10 @@ export default function RoutineEditPage({
             }
         }
         if (draft.action_type === 'run_routine') canSave = !!draft.target_routine_cid;
+        if (draft.action_type === 'notify') {
+            canSave = !!draft.channel
+                && (draft.target_users !== 'role' || !!draft.target_role);
+        }
         if (draft.action_type === 'alert') canSave = !!draft.alert_id;
         if (draft.action_type === 'set_mode') canSave = !!draft.mode_cid;
 
@@ -1421,7 +1534,7 @@ export default function RoutineEditPage({
 
     const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
     const isDirty = open && editAuto !== null && (
-        `${nameValue.trim()}|${descValue.trim()}|${actionsSig(editActions)}` !== loadedSig.current
+        `${nameValue.trim()}|${descValue.trim()}|${msgValue.trim()}|${levelValue}|${actionsSig(editActions)}` !== loadedSig.current
         || !sameSet(selectedWatchCids, origWatchCids)
         || !!actionForm?.dirty
     );
@@ -1491,6 +1604,37 @@ export default function RoutineEditPage({
                         name={nameValue}        onNameChange={onNameChange}
                         description={descValue} onDescriptionChange={onDescChange}
                     />
+
+                    {/* ★ ONE MESSAGE, EVERY CHANNEL. Written here rather than on
+                        each action so the app notification, the email body and
+                        anything spoken are the same sentence by construction.
+                        Actions reference it as {message}; MessageInput's Braces
+                        button lists every token including that one. */}
+                    <div className="field">
+                        <label className="dim">{t('routineedit.message')}</label>
+                        <MessageInput
+                            value={msgValue}
+                            onChange={setMsgValue}
+                            placeholder={t('routineedit.message_placeholder')}
+                        />
+                    </div>
+
+                    {/* Urgency of the SITUATION, not of any one step. Left at
+                        "none", nothing is sent — see _applyUrgency: 0 means
+                        unstated, and Nominal is the quietest rung, so injecting
+                        it would make every existing routine quieter. */}
+                    <div className="field">
+                        <label className="dim">{t('routineedit.urgency')}</label>
+                        <div className="row-inline gap-sm">
+                            <button className={`btn ${Number(levelValue) === 0 ? 'btn-primary' : 'btn-secondary'}`}
+                                onClick={() => setLevelValue(0)}>{t('routineedit.urgency_none')}</button>
+                            {ALERT_LEVEL_OPTIONS.map(o => (
+                                <button key={o.value}
+                                    className={`btn ${Number(levelValue) === o.value ? 'btn-primary' : 'btn-secondary'}`}
+                                    onClick={() => setLevelValue(o.value)}>{t(o.labelKey)}</button>
+                            ))}
+                        </div>
+                    </div>
 
                         {/* Editor section — header always shown when open */}
                         <div className="separator-line">
