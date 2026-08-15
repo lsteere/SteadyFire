@@ -137,7 +137,6 @@ export const FUNCTION = Object.freeze({
     // guessing.
     SCHEDULE: 'schedule',
     ROUTINE:  'routine',
-    ALERT:    'alert',
     MODE:     'mode',
     DEVICE:   'device',
     // Curves cannot be DISABLED (no `enabled` column, no registry entry) — this
@@ -278,37 +277,6 @@ export const DISABLEABLE = Object.freeze([
         label_join: 'JOIN routine p ON p.routine_cid = t.routine_cid',
         parent_cids: row => [row.owner],
         owner_sql: 't.routine_cid',
-    },
-
-    // ── Alert ───────────────────────────────────────────────────────────────
-    {
-        // Only USER alerts can be switched off — ALERT_UPDATE refuses `enabled`
-        // on a system alert — so no filter is needed here to keep system alerts
-        // out of the count. They cannot be in it.
-        table:     'alert_',
-        column:    'enabled',
-        id_column: 'alert_id',
-        function:  FUNCTION.ALERT,
-        level:     LEVEL.RECORD,
-        owner_cid: row => row.id,
-        label_sql: 't.name',
-    },
-    {
-        // ★ The most consequential row in the whole inventory. A system alert
-        // cannot be disabled, but its ACTIONS can — so "Matter Server
-        // Unreachable" can be alive and still reach nobody. That state is
-        // invisible everywhere else in the UI; you would have to open the alert
-        // to find it.
-        table:     'alert_action',
-        column:    'enabled',
-        id_column: 'action_id',
-        function:  FUNCTION.ALERT,
-        level:     LEVEL.ACTIONS,
-        owner_cid: row => row.owner,
-        label_sql: 'p.name',
-        label_join: 'JOIN alert_ p ON p.alert_id = t.alert_id',
-        parent_cids: row => [row.owner],
-        owner_sql: 't.alert_id',
     },
 
     // ── The polymorphic one ─────────────────────────────────────────────────

@@ -78,7 +78,6 @@ const REFRESH_AFTER = new Set([
     // Names those records quote
     COMMANDS.GROUP_CREATE,   COMMANDS.GROUP_UPDATE,   COMMANDS.GROUP_DELETE,
     COMMANDS.MODE_CREATE,    COMMANDS.MODE_UPDATE,    COMMANDS.MODE_DELETE,
-    COMMANDS.ALERT_CREATE,   COMMANDS.ALERT_UPDATE,   COMMANDS.ALERT_DELETE,
     COMMANDS.LOCATION_CREATE, COMMANDS.LOCATION_UPDATE, COMMANDS.LOCATION_DELETE, COMMANDS.LOCATION_MOVE,
     COMMANDS.NODE_RENAME,     COMMANDS.DEVICE_UPDATE,
     // Service type labels come from the catalog, so editing it renames devices
@@ -343,13 +342,6 @@ export class AutoName {
      * deleted and says so. What it must never do is fall back to the id, which
      * is how a raw cid used to reach a user reading a routine's description.
      */
-    async _alertName(alert_id) {
-        if (!alert_id) return '?';
-        const row = await this.App.Database.get(
-            `SELECT name FROM alert_ WHERE alert_id = ?`, [alert_id]);
-        return row?.name ? stripAutoName(row.name) : _DELETED_TARGET;
-    }
-
     /** Name of a mode — see _label for what an empty lookup means. */
     async _modeName(mode_cid) {
         if (!mode_cid) return '?';
@@ -425,15 +417,14 @@ export class AutoName {
      * What one entry in a watch's run list is called.
      *
      * A run is a routine OR an alert — `action` stores both and tells them apart
-     * by the cid's own entity prefix, which is the whole point of the prefix.
-     * This used to be a JOIN to `routine` alone, so a watch whose only action is
-     * an alert described itself as running nothing at all, on a card sitting
-     * next to the alert it very much does run.
+     * ★ Every action_cid is a 'Rout.…' now (migration 2036), so this no longer
+     * forks on the prefix. It once did — a watch whose only action was an alert
+     * described itself as running nothing at all, on a card sitting next to the
+     * alert it very much did run — and that JOIN-to-`routine`-alone bug is worth
+     * remembering if a second kind ever returns to the `action` table.
      */
     async _runName(action_cid) {
-        return parseId(action_cid).type_id === ENTITY.ALERT
-            ? this._alertName(action_cid)
-            : this._routineName(action_cid);
+        return this._routineName(action_cid);
     }
 
     /** The mode cids on a watch's mode modifier ([] when it has none). */

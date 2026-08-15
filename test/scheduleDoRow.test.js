@@ -40,19 +40,20 @@ test('a PARKED time-frame survives the round trip', () => {
                     JSON.stringify(scheduleDoRowSig({ ...row, enabled: 1 })));
 });
 
-test('an ALERT in a time-frame stays an alert', () => {
-    // `s.run.map(linkedFromAction)` fed map's INDEX into the kind argument, so
-    // every alert in a run list came back as a routine.
+test("★ a time-frame's run list round-trips its routines in order", () => {
+    // `s.run.map(linkedFromAction)` used to feed map's INDEX into a second
+    // `kind` argument, so every alert in a run list came back as a routine.
+    // Phase 5 removed both alerts and that argument; what still has to hold is
+    // that the list survives the trip out and back with its order intact.
     const [row] = scheduleDoRowsFromSources([{
         fire_mode: 'schedule_do', time_spec: '{"type":"fixed","time":"06:00"}', enabled: 1,
-        run: [{ kind: 'alert',   action_cid: 'Alert.1', name: 'Leak', execution_order: 1, enabled: 1 },
-              { kind: 'routine', action_cid: 'Rout.1',  name: 'Cool', execution_order: 2, enabled: 1 }],
+        run: [{ kind: 'routine', action_cid: 'Rout.1', name: 'Cool', execution_order: 1, enabled: 1 },
+              { kind: 'routine', action_cid: 'Rout.2', name: 'Siren', execution_order: 2, enabled: 1 }],
     }], []);
-    assert.deepEqual(row.run.map(r => r.kind), ['alert', 'routine']);
-    assert.equal(row.run[0].alert_id, 'Alert.1');
-    assert.equal(row.run[1].routine_cid, 'Rout.1');
-    assert.deepEqual(scheduleDoRowsToSources([row])[0].actions.map(a => a.kind),
-                     ['alert', 'routine']);
+    assert.deepEqual(row.run.map(r => r.kind), ['routine', 'routine']);
+    assert.deepEqual(row.run.map(r => r.routine_cid), ['Rout.1', 'Rout.2']);
+    assert.deepEqual(scheduleDoRowsToSources([row])[0].actions.map(a => a.id),
+                     ['Rout.1', 'Rout.2']);
 });
 
 test("a time-frame's answer to a parameterized routine survives", () => {

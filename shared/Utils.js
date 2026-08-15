@@ -266,7 +266,6 @@ const _ENTITY_SOURCES = {
     // inventory rows via watchCidOfOwner, stated here so every other caller gets
     // it too rather than each one rediscovering that a source is nameless.
     [ENTITY.WATCH_SOURCE]: async (app, cid) => await _watchSourceName(app, cid),
-    [ENTITY.ALERT]:    (app, cid)       => app?.Notification?.ALERTS?.get?.(cid)?.name,
 };
 
 /**

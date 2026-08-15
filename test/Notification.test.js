@@ -70,75 +70,29 @@ test('a named sound resolves to itself', () => {
     assert.equal(resolver()._lookupSound('alarm.wav').sound_id, 'alarm.wav');
 });
 
-// ── Which speaker an alert reaches (migration 2023) ─────────────────────────
-// ★ EVERY FAILURE HERE HAS TO FALL TOWARDS AUDIBLE. Phase 6 is the one that can
-// make a house go quiet without saying so: it stopped alerts from opening the
-// sound card directly and routed them through a service instead, so anything
-// that makes the service unreachable now stands between an alarm and the room.
-// An alert that names a speaker gets it; an alert whose named speaker is gone
-// must still sound on the one it would have used anyway.
+// ⚠⚠ THE ANNUNCIATOR-TARGET TESTS STOOD HERE AND ARE GONE WITH _annunciatorsFor.
+// Two of the five properties moved to test/routineTarget.test.js with '@speaker':
+// "no named speaker sounds where it always did" (the sentinel resolves through
+// Local.annunciatorClusterCid) and "the speaker it names wins" (a literal
+// target_cid is returned untouched).
+//
+// ★★ TWO DID NOT SURVIVE, AND THE USER CHOSE THAT DELIBERATELY (2026-08-15,
+// "remove the fallback for now, I'm just trying to simplify"):
+//
+//   · "a named speaker that is GONE falls back — it never silences the alert"
+//   · "an emptied group falls back rather than sounding nothing"
+//
+// An alert whose named speaker had vanished still sounded, on the default. A
+// routine `command` action whose target has vanished is flagged is_dangling and
+// SKIPPED. The new behaviour is VISIBLE where the old was silent — a broken row
+// reads as broken instead of quietly coming out of another room — but between
+// the config breaking and somebody noticing, that alarm does not sound. That
+// trades this area's stated rule, "falling towards audible", for one behaviour
+// across every action type.
+//
+// If it is ever wanted back it belongs in _executeCommand for annunciator
+// targets, and those two sentences are the shape it has to satisfy.
 
-// An annunciator resolver over a known index. `Named_` is what a human picked;
-// `output_id` is what the derivation would have found on its own.
-function speakers({ Named_ = null, indexed = ['Local.host.server.7232.6'], group = null } = {}) {
-    const N = Object.create(Notification.prototype);
-    N.App = {
-        config: { default_audio_device: 'speaker' },
-        Local:  { annunciatorClusterCid: () => 'Local.host.server.7232.6' },
-        Group:  { getGroup: (cid) => (group && group.cluster_group_cid === cid ? group : null) },
-        DeviceService: { CLUSTERS: Object.fromEntries(indexed.map(cid => [cid, {}])) },
-    };
-    return N._annunciatorsFor({ target_cid: Named_ });
-}
-
-test('an alert with no named speaker still sounds where it always did', () => {
-    // NULL is every row until somebody picks something, so the derivation is
-    // what answers for the whole existing database. It must be untouched.
-    assert.deepEqual(speakers(), ['Local.host.server.7232.6']);
-});
-
-test('the speaker an alert names wins over the one it would have derived', () => {
-    // The point of the column: a SpeakerHub is not an entry in audio_devices, so
-    // no derivation could ever have reached it.
-    const hub = 'YoLink.fab.d88b4c160400a443.1.6';
-    assert.deepEqual(
-        speakers({ Named_: hub, indexed: ['Local.host.server.7232.6', hub] }),
-        [hub],
-    );
-});
-
-test('a named speaker that is GONE falls back — it never silences the alert', () => {
-    // ⚠ THE ONE THAT MATTERS. Deleted, never synced, or dark before it was ever
-    // indexed: the alert still has to come out of something. Returning nothing
-    // here would hand the caller an empty list, and an empty list means the
-    // direct path is skipped too — silence, with a row that looks configured.
-    assert.deepEqual(
-        speakers({ Named_: 'YoLink.fab.deadbeef.1.6' }),
-        ['Local.host.server.7232.6'],
-    );
-});
-
-test('a named GROUP sounds every member that can be reached', () => {
-    const a = 'Local.host.server.7232.6';
-    const b = 'YoLink.fab.d88b4c160400a443.1.6';
-    const group = { cluster_group_cid: 'Group.019fa704', members: [a, b] };
-    assert.deepEqual(speakers({ Named_: group.cluster_group_cid, indexed: [a, b], group }), [a, b]);
-
-    // A group whose hub is dark still sounds the speaker that is not. Dropping
-    // the whole group because one member is unreachable would be the tidier
-    // read and the one that leaves a house quiet.
-    assert.deepEqual(speakers({ Named_: group.cluster_group_cid, indexed: [a], group }), [a]);
-});
-
-test('an emptied group falls back rather than sounding nothing', () => {
-    // A group with no reachable member is indistinguishable, from the room, from
-    // a deleted one — so it takes the same path.
-    const group = { cluster_group_cid: 'Group.019fa704', members: [] };
-    assert.deepEqual(
-        speakers({ Named_: group.cluster_group_cid, group }),
-        ['Local.host.server.7232.6'],
-    );
-});
 
 // ── suppression reads ONE ladder ────────────────────────────────────────────
 // The bug this pins is not a crash, it is a disagreement. An alert used to

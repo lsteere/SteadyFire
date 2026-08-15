@@ -179,10 +179,9 @@ export class Mode {
         return await this.app.Database.all(
             `SELECT a.owner_cid AS mode_cid, a.action_cid, a.on_event,
                     a.execution_order, a.enabled, a.params,
-                    COALESCE(r.name, al.name) AS name
+                    r.name AS name
              FROM action a
              LEFT JOIN routine r  ON r.routine_cid = a.action_cid
-             LEFT JOIN alert_  al ON al.alert_id   = a.action_cid
              WHERE a.owner_cid = ?
              ORDER BY a.on_event, a.execution_order`,
             [mode_cid]
@@ -226,10 +225,9 @@ export class Mode {
         return await this.app.Database.get(
             `SELECT a.owner_cid AS mode_cid, a.action_cid, a.on_event,
                     a.execution_order, a.enabled, a.params,
-                    COALESCE(r.name, al.name) AS name
+                    r.name AS name
              FROM action a
              LEFT JOIN routine r  ON r.routine_cid = a.action_cid
-             LEFT JOIN alert_  al ON al.alert_id   = a.action_cid
              WHERE a.owner_cid = ? AND a.action_cid = ? AND a.on_event = ?`,
             [mode_cid, action_cid, on_event]
         );

@@ -5,15 +5,19 @@
 // THE RUN-LIST LINK — what it means for something to run something else
 // ============================================================================
 // A watch, a Do-schedule time-frame and a mode all run an ordered list of
-// routines and alerts. This is the row joining one of them to one thing it
-// runs, and everything that is true of that row regardless of how it is drawn:
-// its shape, its wire translation, its dirty signature, and its name.
+// routines. This is the row joining one of them to one thing it runs, and
+// everything that is true of that row regardless of how it is drawn: its shape,
+// its wire translation, its dirty signature, and its name.
 //
 // Linked item shape:
-//   routine → { kind:'routine', routine_cid, name, execution_order, enabled,
-//               params, _key }
-//   alert   → { kind:'alert',   alert_id,    name, execution_order, enabled, _key }
-//   (legacy items with no `kind` are treated as routines — mode editor.)
+//   { kind:'routine', routine_cid, name, execution_order, enabled, params, _key }
+//   (items with no `kind` are treated as routines — the mode editor's shape.)
+//
+// ★★ THERE USED TO BE TWO KINDS, and every function below forked on it. Phase 5
+// removed alerts, so `kind` is now always 'routine'. The FIELD is kept because
+// the server's `action` rows and the picker's "r:" option values both carry it,
+// and rewriting that contract to delete a constant would be churn for nothing.
+// The BRANCHES are gone — that is where the bugs lived.
 //
 // ── Why this is a .js file and not the top of _routineList.jsx ──────────────
 // It lived there, above the component, and none of it ever touched React. A
@@ -34,58 +38,42 @@
 import { routineDisplayName, referenceValue } from '../../../shared/RoutineParam.js';
 import { paramValueLabel, newKey } from '../utils/helpers.js';
 
-/** A link with no `kind` is a routine — the mode editor's legacy shape. */
-export const itemKind = (item) => item.kind ?? 'routine';
+/** Every link is a routine. Kept as a function so callers read the same. */
+export const itemKind = () => 'routine';
 
-/** The cid/id this link points at, whichever kind it is. */
-export const itemId = (item) => (itemKind(item) === 'alert' ? item.alert_id : item.routine_cid);
+/** The cid this link points at. */
+export const itemId = (item) => item.routine_cid;
 
-/**
- * Encode a link to its picker option value ("r:<cid>" | "a:<id>").
- *
- * Kind is part of the value so a routine and an alert can never collide on one
- * id, which is what lets a single sheet offer both.
- */
-export const encodeItem = (item) =>
-    (itemKind(item) === 'alert' ? `a:${itemId(item)}` : `r:${itemId(item)}`);
+/** Encode a link to its picker option value ("r:<cid>"). */
+export const encodeItem = (item) => `r:${itemId(item)}`;
 
 // ── Linked item ⇄ server `actions` shape ────────────────────────────────────
 // `params` is this link's answer to a parameterized routine's "?" — it belongs
 // to the LINK, not the routine, which is the whole point: one "Cool To ?" run
 // at 72 by one time-frame and at 73 by the next.
 //
-// `kind` is passed when the payload doesn't carry one — a watch returns its
-// routines and alerts in two lists, a mode returns one list whose kind is in the
-// cid prefix. Every caller lands here either way, so a field added to the shape
-// is added once.
 //
 // `_key` is part of the shape, so it is minted HERE rather than bolted on by
 // each caller afterwards. Two of the three callers did bolt it on and the Do
 // grid did not, leaving its run rows keyed by array index — and the two that did
 // used their own per-mount counters, the pattern documented on newKey().
 //
-// `kind` used to default to `itemKind(a)` and accept whatever it was given, which
-// made a bare `.map(linkedFromAction)` silently turn every alert into a routine —
-// map passes the INDEX as the second argument, and `1 === 'alert'` is false. The
-// comment here used to ask callers to write `.map(a => linkedFromAction(a))`
-// instead, and asking is what failed. There are only two kinds, so anything that
-// is not one of them is not an answer to this question: it falls back to the
-// payload's own kind, and the misuse is now harmless rather than merely
-// discouraged.
-const LINK_KINDS = new Set(['alert', 'routine']);
-
-export function linkedFromAction(a, kind) {
-    return (LINK_KINDS.has(kind) ? kind : itemKind(a)) === 'alert'
-        ? { kind: 'alert',   alert_id:    a.action_cid ?? a.alert_id,    name: a.name, execution_order: a.execution_order, enabled: a.enabled, _key: newKey('al') }
-        : { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name, execution_order: a.execution_order, enabled: a.enabled, params: a.params ?? null, _key: newKey('al') };
+// ⚠ THE SECOND PARAMETER IS GONE. It used to name the kind, and a bare
+// `.map(linkedFromAction)` fed map's INDEX into it — which silently turned every
+// alert in a time-frame's run list into a routine. With one kind left there is
+// nothing to mis-pass, so the trap is removed rather than guarded.
+export function linkedFromAction(a) {
+    return { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name,
+             execution_order: a.execution_order, enabled: a.enabled,
+             params: a.params ?? null, _key: newKey('al') };
 }
 
 export function actionsFromLinked(linked) {
     return (linked || []).map(it => ({
-        kind:    itemKind(it),
+        kind:    'routine',
         id:      itemId(it),
         enabled: it.enabled === 0 ? 0 : 1,
-        params:  itemKind(it) === 'alert' ? null : (it.params ?? null),
+        params:  it.params ?? null,
     }));
 }
 
@@ -104,7 +92,7 @@ export function actionsFromLinked(linked) {
  */
 export function linkedSig(linked) {
     return (linked || []).map(it => [
-        itemKind(it), itemId(it),
+        itemId(it),
         it.enabled === 0 ? 0 : 1,
         it.params ?? '',
     ]);

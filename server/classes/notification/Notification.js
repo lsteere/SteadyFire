@@ -7,12 +7,11 @@
 // Single entry point for all alert output: push notifications, audio playback,
 // email, and future channels (SMS).
 //
-// Mounted on App.Notification. Called by the Routine engine and any other
-// component that needs to fire an alert.
+// Mounted on App.Notification. Called by the Routine engine, and by whatever
+// needs to tell a person something.
 //
 // Memory maps loaded at startup (nothing queries these tables again at runtime):
-//   ALERTS         — alert_id           → alert row
-//   ALERT_ACTIONS  — alert_id           → [ alert_action rows ]
+//   SYSTEM_ROUTINES — system_key        → routine_cid  (what fireSystem reads)
 //   CHANNELS       — user_id            → [ notification_channel rows ]
 //   PREFS          — user_id            → [ notification_pref rows ]
 //   SOUNDS         — file name          → sound scanned from sounds_dir
@@ -63,10 +62,7 @@ export class Notification {
         this.App = App;
 
         // In-memory maps — populated by initialize()
-        this.ALERTS          = new Map();
-        this.SYSTEM_ALERTS   = new Map();   // key → alert_id    (retires in Phase 5)
         this.SYSTEM_ROUTINES = new Map();   // key → routine_cid (what fireSystem reads)
-        this.ALERT_ACTIONS   = new Map();
         this.CHANNELS      = new Map();
         this.PREFS         = new Map();
         this.SOUNDS        = new Map();
@@ -74,7 +70,6 @@ export class Notification {
 
         // Sender dispatch table — keyed by action_type
         this._senders = {
-            audio:            (action, alert, context) => this._sendAudio(action, alert, context),
             email:            (action, alert, context) => this._sendEmail(action, alert, context),
             sms:              (action, alert, context) => this._sendSms(action, alert, context),
             app_notification: (action, alert, context) => this._sendAppNotification(action, alert, context),
@@ -104,10 +99,7 @@ export class Notification {
     async initialize() {
         try {
             await Promise.all([
-                this._loadAlerts(),
-                this._loadSystemAlerts(),
                 this._loadSystemRoutines(),
-                this._loadAlertActions(),
                 this._loadChannels(),
                 this._loadPrefs(),
                 this._loadSounds(),
@@ -153,21 +145,8 @@ export class Notification {
         }
     }
 
-    _loadAlerts() {
-        return this._loadTable('alert(s)',
-            `SELECT * FROM alert_ WHERE enabled = 1`,
-            this.ALERTS, r => r.alert_id);
-    }
-
-    _loadSystemAlerts() {
-        return this._loadTable('system alert key(s)',
-            `SELECT system_key, alert_id FROM alert_ WHERE system_key IS NOT NULL`,
-            this.SYSTEM_ALERTS, r => r.system_key, { valOf: r => r.alert_id });
-    }
-
     /**
-     * system_key → routine_cid. The twin of _loadSystemAlerts, and the one
-     * fireSystem now reads (migration 2036).
+     * system_key → routine_cid — the map fireSystem reads.
      *
      * ⚠ NOT filtered on `enabled`. A disabled system routine must still be
      * FOUND, so fireSystem can say "it exists and is switched off" rather than
@@ -178,12 +157,6 @@ export class Notification {
         return this._loadTable('system routine key(s)',
             `SELECT system_key, routine_cid FROM routine WHERE system_key IS NOT NULL`,
             this.SYSTEM_ROUTINES, r => r.system_key, { valOf: r => r.routine_cid });
-    }
-
-    _loadAlertActions() {
-        return this._loadTable('alert action(s)',
-            `SELECT * FROM alert_action WHERE enabled = 1`,
-            this.ALERT_ACTIONS, r => r.alert_id, { grouped: true });
     }
 
     _loadChannels() {
@@ -287,52 +260,6 @@ export class Notification {
     // ========================================================================
 
     /**
-     * Watch an alert by ID. Fans out to all active actions for that alert.
-     * Called by Routine and any other component that needs to fire an alert.
-     *
-     * @param {string} alert_id
-     * @param {object} [context]  TTS template variables: { location, node_name, ... }
-     */
-    async fire(alert_id, context = {}) {
-        const alert = this.ALERTS.get(alert_id);
-        if (!alert) {
-            log(this.App, 'WARN', 'Notification', `Alert not found or inactive: ${alert_id}`);
-            return;
-        }
-
-        // ★ Every active action on the alert fires. Nothing filters this list.
-        // A caller used to be able to pass allowed_channels and mask out
-        // channels the alert declared — that is how config.severity_routing (and
-        // briefly a hardcoded constant) overrode a package the user had set up,
-        // from somewhere they could not see. An alert is the user's statement of
-        // what should happen; the only question anything else gets to answer is
-        // WHETHER to fire it (see _route).
-        const actions = this.ALERT_ACTIONS.get(alert_id) || [];
-        if (actions.length === 0) {
-            log(this.App, 'WARN', 'Notification', `Alert "${alert.name}" has no active actions`);
-            return;
-        }
-
-        if (this._isRepeatSuppressed(alert, context)) return;
-
-        log(this.App, 'INFO', 'Notification',
-            `Firing alert "${alert.name}" (${actions.length} action(s))`);
-
-        // Fan channels out concurrently so a hung SMTP send can't delay the
-        // audio annunciator of the same alert. Audio actions stay serial
-        // relative to EACH OTHER (concurrent aplay on one device collides),
-        // but run alongside the rest. _dispatch never throws.
-        const audio_actions = actions.filter(a => a.action_type === 'audio');
-        const other_actions = actions.filter(a => a.action_type !== 'audio');
-        await Promise.allSettled([
-            ...other_actions.map(a => this._dispatch(a, alert, context)),
-            (async () => {
-                for (const a of audio_actions) await this._dispatch(a, alert, context);
-            })(),
-        ]);
-    }
-
-    /**
      * Deliver ONE routine `notify` action — the routine-side entry point that
      * replaces firing an alert.
      *
@@ -344,11 +271,14 @@ export class Notification {
      * a person something — so absorbing alerts means changing who PRODUCES the
      * notice, not how it is delivered.
      *
-     * The notice is shaped like an alert row because the senders read exactly
-     * four fields off one (alert_id, name, message_template, level). When the
-     * alert tables go, this is the only producer left and the shape can be
-     * renamed then; doing it now would be churn across a path that is about to
-     * lose half its callers.
+     * ⚠ THE `alert` PARAMETER NAME THROUGHOUT THIS FILE IS NOW A FOSSIL. The
+     * notice is shaped like an alert row — the senders read four fields off one
+     * (alert_id, name, message_template, level) — and notify() is the only thing
+     * that builds one now that the tables are gone. Renaming the shape to
+     * `notice` is a real tidy-up and deliberately NOT bundled with the teardown:
+     * it touches every sender and the outcome logger, and mixing a rename into
+     * a deletion is how a deletion stops being reviewable. `notification_log
+     * .alert_id` is the same fossil and would move with it.
      *
      * ★★ A ROUTINE STATES NO LEVEL, AND MUST NOT BE GIVEN A QUIET ONE.
      * `routine.level` was removed in migration 2035 — read that file for why —
@@ -826,246 +756,6 @@ export class Notification {
         return eligible;
     }
 
-    // ========================================================================
-    // AUDIO
-    // ========================================================================
-
-    /**
-     * The annunciator SERVICE that should carry this alert's audio, or null to
-     * fall back to playing the hardware directly.
-     *
-     * ★ ONE FIELD NAMES THE SPEAKER, AND THE DEFAULT IS THE ONLY DERIVATION.
-     * `target_cid` (migration 2023) is what a human sets, and it reaches
-     * anything — a Pi output, a SpeakerHub, a group. When a row names nothing,
-     * the configured default output stands in. There used to be a third case
-     * between those two, `audio_device_id`, which could only name a Pi output
-     * and got there by computing this same cid; migration 2031 dropped it after
-     * the boot reconcile wrote its answer onto each row.
-     *
-     * Returns null — and the direct path runs unchanged — whenever the answer is
-     * not a single, indexed service: no Local adapter, no configured default, or
-     * an output that exists in config.json but has not been synced into a
-     * service yet. ⚠ EVERY ONE OF THOSE MUST STAY AUDIBLE. This phase is the one
-     * that can make a house go quiet without saying so, and a fallback that
-     * sounds is always better than a delegation that is tidier.
-     */
-    _annunciatorsFor(action) {
-        // ★ A NAMED TARGET WINS, AND ONLY A HUMAN CAN NAME ONE. A row that names
-        // nothing falls to the configured default output below — which is also
-        // the only reason that config value still matters here.
-        if (action.target_cid) {
-            const Named_ = this._resolveTarget(action.target_cid);
-            if (Named_.length) return Named_;
-            // ⚠ FALL THROUGH, DO NOT GIVE UP. A target that no longer resolves
-            // — deleted, offline before it was ever indexed, a group emptied of
-            // members — must not silence the alert. The derived output is a
-            // working speaker; the named one is a preference. This phase is the
-            // one that can make a house go quiet without saying so.
-            log(this.App, 'WARN', 'Notification',
-                `Alert audio target ${action.target_cid} did not resolve — using the default output`);
-        }
-
-        const output_id = this.App.config?.default_audio_device ?? null;
-        if (!output_id) return [];
-
-        // The ADAPTER owns the mapping from a configured output to its service.
-        // Building the cid here would put a protocol's cid shape into the
-        // notification layer, and the next adapter that grew an annunciator
-        // would need a second copy of it.
-        const cluster_cid = this.App.Local?.annunciatorClusterCid(output_id) ?? null;
-        return this._isSoundable(cluster_cid) ? [cluster_cid] : [];
-    }
-
-    /**
-     * The service cids a chosen target names: one for a service, every member
-     * for a group, none for anything that cannot be reached right now.
-     *
-     * A group is expanded HERE rather than sent to as a unit because an alert
-     * has no group semantics of its own — the members are just the speakers it
-     * meant. `isGroupCid` is what tells the two cid shapes apart, from the one
-     * place the prefix is written (shared/cid.js).
-     */
-    _resolveTarget(target_cid) {
-        if (isGroupCid(target_cid)) {
-            const group = this.App.Group?.getGroup(target_cid);
-            // Members that are not indexed are dropped rather than attempted:
-            // a mixed group whose Pi speaker is present and whose hub is dark
-            // should still sound the speaker.
-            return (group?.members ?? []).filter(cid => this._isSoundable(cid));
-        }
-        return this._isSoundable(target_cid) ? [target_cid] : [];
-    }
-
-    /** True when this cid names a cluster the device index can actually command. */
-    _isSoundable(cluster_cid) {
-        return !!(cluster_cid && this.App.DeviceService?.CLUSTERS?.[cluster_cid]);
-    }
-
-    /**
-     * Play an alert through an annunciator instead of opening the sound device
-     * behind its back.
-     *
-     * What this buys, none of which the direct path had: the speaker's own OnOff
-     * says it is sounding, a Stop reaches it, and the play takes its turn in the
-     * output's queue. That last one was a real collision — the alert path called
-     * `playFile` unqueued, so an alert arriving while a routine's siren looped
-     * put a SECOND aplay process on one device, which is the exact thing the
-     * queue exists to prevent.
-     *
-     * ⚠ A SOUND IS SENT ONLY WHEN THE ACTION NAMES ONE. Every audio action
-     * shipped today is `sound_type: 'tts'` with no sound, and naming a sound is
-     * what makes one play (see playParts) — so reaching for a default here would
-     * put a siren in front of "Network restored".
-     *
-     * ★ THE ALERT'S OWN LEVEL IS THE URGENCY, and that is what closes §6. It
-     * used to be that nothing an alert sent could arbitrate above the default
-     * rung — urgency had stopped being something the request carries, so an
-     * emergency would not preempt a lesser sound already playing. The fix was
-     * never to invent an urgency here but to stop storing the one the alert
-     * already had in a private vocabulary: migration 2030 made alert_.level a
-     * LEVEL, so it can simply be sent.
-     *
-     * Sent for a SPOKEN alert too, unlike Sound. That asymmetry is the point —
-     * a sound in front of "Network restored" would wake a house, but an
-     * emergency that only speaks must still interrupt, and the rung is what
-     * says so (see playParts: urgency and message are independent).
-     */
-    async _sendViaAnnunciator(Cluster_Cids, action, alert, context) {
-        let message = null;
-        try {
-            const Params_ = {};
-
-            if (action.sound_type === 'tts') {
-                message = await this._renderText(alert.message_template || '', context);
-                if (!message) throw new Error('TTS text is empty after template resolution');
-                Params_.Message = message;
-            } else {
-                // ★ THE ALERT NAMES THE SOUND IT MEANS. This used to convert the
-                // sound to a LEVEL and ship that, letting the annunciator pick a
-                // file back out of the rung — a round trip that returned the
-                // same file only while no other sound shared or exceeded that
-                // level, so adding one sound could silently repoint every alert
-                // that named another. The name goes over the wire now and the
-                // lookup is gone.
-                //
-                // A SpeakerHub target cannot play a file and simply does not
-                // read this key. It sounds the tone for the Urgency below
-                // instead — the graceful case, and since migration 2030 the
-                // RIGHT tone rather than a fallback one. See _SPEAKER_TONES.
-                Params_.Sound = this._lookupSound(action.sound_id).sound_id;
-            }
-            if (action.volume != null) Params_.Volume = action.volume;
-            Params_.Urgency = alert.level;
-
-            // ★ EVERY TARGET IS SOUNDED, AND ONE THAT FAILS DOES NOT SILENCE THE
-            // REST. A group of annunciators is sent to in parallel so the house
-            // sounds together rather than in sequence around the rooms — the
-            // same rule Routine._executeCommandOnGroup applies to a routine's
-            // fan-out. The single-target case is this loop with one member.
-            const Results_ = await Promise.allSettled(Cluster_Cids.map(cluster_cid =>
-                this.App.DeviceService.processClusterCommand(
-                    cluster_cid, 'Play', Params_, 'alert',
-                    { origin: ORIGIN.ALERT, event_id: context?.event_id ?? null },
-                )));
-
-            for (const [i, Result_] of Results_.entries()) {
-                if (Result_.status === 'rejected') {
-                    log(this.App, 'ERROR', 'Notification',
-                        `Audio for alert "${alert.name}" failed on ${Cluster_Cids[i]}: ${Result_.reason?.message}`);
-                }
-            }
-            // ⚠ THE ALERT FAILED ONLY IF NOTHING SOUNDED. A partial delivery is
-            // a delivery: somebody heard it. Recording a group as 'failed'
-            // because one speaker of four was unreachable would put a real
-            // failure and a working alarm in the same bucket, and the log is
-            // what a person checks when they are asking whether they were told.
-            if (!Results_.some(R_ => R_.status === 'fulfilled')) {
-                throw new Error(Results_[0]?.reason?.message ?? 'no annunciator accepted the sound');
-            }
-            // Success is the command being accepted, exactly as it is for every
-            // other command — Play deliberately does not await the sound, so a
-            // ten-minute siren cannot hold an alert open for ten minutes. A
-            // playback failure after the ack surfaces in the log, and properly
-            // in the audio-health work (see docs/alert-delivery-*.md).
-            //
-            // ★ AN ALERT IS NOT A STEP IN A LIST, which is why it does not ask
-            // DeviceService.whenSilent the way a routine action does. Delivery
-            // is the alert's job and it is finished the moment the sound is
-            // under way; there is no "next step" here to talk over.
-            await this._logOutcome(alert, 'audio', 'sent', { message: message || '' });
-        } catch (error) {
-            log(this.App, 'ERROR', 'Notification',
-                `Audio for alert "${alert.name}" failed on ${Cluster_Cids.join(', ')}: ${error.message}`);
-            await this._logOutcome(alert, 'audio', 'failed', { error_msg: error.message });
-        }
-    }
-
-    async _sendAudio(action, alert, context) {
-        const Cluster_Cids = this._annunciatorsFor(action);
-        if (Cluster_Cids.length) return this._sendViaAnnunciator(Cluster_Cids, action, alert, context);
-
-        const audio_payload = {
-            sound_type:    action.sound_type,
-            sound_id:      action.sound_id,
-            tts_template:  alert.message_template,   // shared message from the alert level
-            volume:        action.volume ?? this.App.config?.default_volume ?? 80,
-            context,
-            // alsa_device and piper_model are filled in per-device below
-            alsa_device:   null,
-            piper_model:   null,
-        };
-
-        // Audio devices live in config.json (config.audio_devices), not the DB.
-        // Each entry: { id, name, user_name, alsa_device }
-        // Normalise them into the shape _sendToDevice expects.
-        const config_devices = (this.App.config?.audio_devices ?? []).map(d => ({
-            // The adapter's word for a config entry's id. Was `audio_device_id`,
-            // which is now the name of nothing — the column went with 2031, and
-            // a key that shadows a dropped column is the next reader's wrong turn.
-            output_id:        d.id,
-            name:             d.user_name ?? d.name ?? d.id,
-            device_type:      'local',
-            alsa_device:      d.alsa_device      ?? null,
-            piper_model:      null,
-            start_silence_ms: d.start_silence_ms ?? 0,
-        }));
-
-        // Where this plays: the configured default output, or — with none set —
-        // every configured output, on the grounds that a house with no stated
-        // preference would rather be told twice than not at all.
-        //
-        // ⚠ THIS PATH IS ONLY REACHED WHEN NO ANNUNCIATOR RESOLVED, which is a
-        // narrower thing than it looks. If the output existed in config AND the
-        // adapter had indexed it, _annunciatorsFor would already have delegated.
-        // So what is left is the adapter being absent or the index not built
-        // yet, and there the ONLY thing that can still be believed is config.
-        // An action-level output used to be consulted first; it named a Pi
-        // output the annunciator path had by then already tried, so it could
-        // only ever repeat that answer or contradict it (migration 2031).
-        const default_id     = this.App.config?.default_audio_device ?? null;
-        const default_device = default_id
-            ? config_devices.find(d => d.output_id === default_id)
-            : null;
-        const target_devices = default_device ? [default_device] : config_devices;
-
-        if (target_devices.length === 0) {
-            log(this.App, 'WARN', 'Notification',
-                `Audio for alert "${alert.name}": no active audio devices found`);
-        }
-
-        for (const audio_device of target_devices) {
-            try {
-                await this._sendToDevice(audio_device, audio_payload);
-                await this._logOutcome(alert, 'audio', 'sent', {
-                    message: audio_payload.tts_template || audio_payload.sound_type || '',
-                });
-            } catch (error) {
-                log(this.App, 'ERROR', 'Notification',
-                    `Audio failed on device "${audio_device.name}": ${error.message}`);
-                await this._logOutcome(alert, 'audio', 'failed', { error_msg: error.message });
-            }
-        }
-    }
 
     // ========================================================================
     // EMAIL
@@ -1349,10 +1039,8 @@ export class Notification {
      *
      * ⚠ NOTHING NAMED MEANS THE DEFAULT, NOT AN ERROR — one place to change what
      * the house sounds, rather than the name copied onto every row that might
-     * want it. That this is safe rests on the caller: naming no sound at all is
-     * how an action says it wants SPEECH, and that decision is made before here
-     * (see the ⚠ on _sendViaAnnunciator). By the time anything asks this
-     * question, a sound is already wanted.
+     * want it. By the time anything asks this question, a sound is already
+     * wanted.
      *
      * Throws rather than falling back to silence when a name IS given and misses:
      * an alert that cannot find its sound has to say so, or a house goes quiet

@@ -78,10 +78,9 @@ export function watchHandlers(app) {
         const ph      = sourceCids.map(() => '?').join(', ');
         const runRows = await app.Database.all(
             `SELECT a.owner_cid, a.action_cid, a.execution_order, a.enabled, a.params,
-                    r.name AS routine_name, al.name AS alert_name
+                    r.name AS routine_name
              FROM action a
              LEFT JOIN routine r  ON r.routine_cid = a.action_cid
-             LEFT JOIN alert_ al  ON al.alert_id   = a.action_cid
              WHERE a.owner_cid IN (${ph})
              ORDER BY a.execution_order`,
             sourceCids
@@ -90,8 +89,8 @@ export function watchHandlers(app) {
         for (const row of runRows) {
             (runBySource[row.owner_cid] ??= []).push({
                 action_cid:      row.action_cid,
-                name:            row.routine_name ?? row.alert_name,
-                kind:            row.routine_name != null ? 'routine' : 'alert',
+                name:            row.routine_name,
+                kind:            'routine',
                 execution_order: row.execution_order,
                 enabled:         row.enabled,
                 // This time-frame's answer to a parameterized routine — what
@@ -287,17 +286,6 @@ export function watchHandlers(app) {
                 watch.routine_runs = routineRows;
                 watch.routine_cids = routineRows.map(r => r.routine_cid);
 
-                // Watch-default alerts (fired directly, no routine wrapper) —
-                // mirror routine_cids so the behaviors lens can list them the
-                // same way it lists routines.
-                const alertRows = await app.Database.all(
-                    `SELECT a.action_cid AS alert_id
-                     FROM action a
-                     JOIN alert_ al ON al.alert_id = a.action_cid
-                     WHERE a.owner_cid = ?`,
-                    [watch.watch_cid]
-                );
-                watch.alert_ids = alertRows.map(r => r.alert_id);
 
                 // Live hold-countdown state (source_cid/member/started_at/fire_at)
                 // so the card can render running countdowns; empty if none held.
@@ -335,15 +323,6 @@ export function watchHandlers(app) {
             watch.routine_runs = watch.routines.map(r => ({ routine_cid: r.routine_cid, params: r.params }));
             watch.routine_cids = watch.routines.map(r => r.routine_cid);
 
-            // Alerts fired directly by this watch (no routine wrapper).
-            watch.alerts = await app.Database.all(
-                `SELECT a.action_cid AS alert_id, al.name, a.execution_order, a.enabled
-                 FROM action a
-                 JOIN alert_ al ON al.alert_id = a.action_cid
-                 WHERE a.owner_cid = ?
-                 ORDER BY a.execution_order`,
-                [watch.watch_cid]
-            );
 
             await attachWatchMods(watch);
             await attachScheduleTimes(watch);

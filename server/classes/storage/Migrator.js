@@ -62,8 +62,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 //   - High-volume history (event_log, notification_log) — retired prefixes are
 //     expected there, and scanning them at every boot buys nothing.
 const ENTITY_ID_COLUMNS = [
-    ['alert_',         'alert_id',          ENTITY.ALERT],
-    ['alert_action',   'action_id',         ENTITY.ACTION],
     ['cluster_group',  'cluster_group_cid', ENTITY.GROUP],
     ['curve',          'curve_cid',         ENTITY.CURVE],
     ['holiday_custom', 'holiday_id',        ENTITY.HOLIDAY],

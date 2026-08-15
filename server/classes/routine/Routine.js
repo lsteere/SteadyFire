@@ -34,7 +34,7 @@
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
-import { ENTITY, parseId, isGroupCid } from '../../../shared/cid.js';
+import { ENTITY, isGroupCid } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 import { ORIGIN } from '../../../shared/Shared.js';
 import { bindParams, bindCommand, marksCommand, markedKeys, referenceValue, runKey } from '../../../shared/RoutineParam.js';
@@ -397,15 +397,13 @@ export class Routine {
     }
 
     /**
-     * Run all linked actions for an owner — routines AND alerts — in the single
-     * shared execution_order the user arranged them. The one dispatch path for
-     * both the Watch engine (owner_cid 'Wtch.…', on_event '') and Mode
-     * select/deselect (owner_cid 'Mode.…', on_event 'select'/'deselect').
+     * Run all linked actions for an owner, in the single execution_order the
+     * user arranged them. The one dispatch path for both the Watch engine
+     * (owner_cid 'Wtch.…', on_event '') and Mode select/deselect (owner_cid
+     * 'Mode.…', on_event 'select'/'deselect').
      *
-     * The action's kind is read from its cid prefix (parseId().type_id): a
-     * 'Rout.…' runs through executeRoutine (each with its own event_id, all
-     * sharing the caller's parent_event_id); an 'Alert.…' fires the notification
-     * directly. No kind column — the cid is self-describing.
+     * Every row is a 'Rout.…' and runs through executeRoutine, each with its own
+     * event_id, all sharing the caller's parent_event_id.
      *
      * `a.params` is this reference's answer to a parameterized routine's
      * question — the value THIS watch, time-frame or mode wants it run with. It
@@ -429,26 +427,27 @@ export class Routine {
 
         let dispatched = 0;
         for (const row of rows) {
-            if (parseId(row.action_cid).type_id === ENTITY.ALERT) {
-                await this.app.Notification.fire(row.action_cid, context).catch(err =>
-                    log(this.app, 'ERROR', 'Routine', `Alert ${row.action_cid} failed: ${err.message}`));
-            } else {
-                // Routine: skip if disabled or missing (routine_enabled is NULL
-                // when the routine row no longer exists). Both look healthy from
-                // the owner's side, so leave a trace — otherwise disabling a
-                // shared routine silently mutes every watch pointing at it.
-                if (!row.routine_enabled) {
-                    log(this.app, 'WARN', 'Routine',
-                        `Skipping ${row.action_cid} linked to ${owner_cid} — routine is ` +
-                        `${row.routine_enabled == null ? 'missing' : 'disabled'}`);
-                    continue;
-                }
-                await this.executeRoutine(
-                    row.action_cid,
-                    { ...context, event_id: buildCid(ENTITY.EVENT) },
-                    referenceValue(row.params)
-                );
+            // ★ EVERY ACTION ROW IS A ROUTINE NOW. This forked on the cid's
+            // prefix — Alert.… fired an alert, Rout.… ran a routine — and that
+            // fork IS the duplication the whole alerts-into-routines change set
+            // existed to remove: one list, two kinds of thing in it, two code
+            // paths behind them. Migration 2036 rewrote all three Alert.… rows.
+            //
+            // Skip if disabled or missing (routine_enabled is NULL when the
+            // routine row no longer exists). Both look healthy from the owner's
+            // side, so leave a trace — otherwise disabling a shared routine
+            // silently mutes every watch pointing at it.
+            if (!row.routine_enabled) {
+                log(this.app, 'WARN', 'Routine',
+                    `Skipping ${row.action_cid} linked to ${owner_cid} — routine is ` +
+                    `${row.routine_enabled == null ? 'missing' : 'disabled'}`);
+                continue;
             }
+            await this.executeRoutine(
+                row.action_cid,
+                { ...context, event_id: buildCid(ENTITY.EVENT) },
+                referenceValue(row.params)
+            );
             dispatched++;
         }
         return dispatched;
@@ -520,10 +519,6 @@ export class Routine {
 
             case 'clear_mode':
                 await this._executeClearMode(action, context);
-                break;
-
-            case 'alert':
-                await this._executeAlert(action, context);
                 break;
 
             case 'notify':
@@ -999,8 +994,7 @@ export class Routine {
      * _sendEmail already falls back to `alert.name`, which notify() fills with
      * it, so removing the field left one path rather than adding one. A routine
      * says what it is about in its name; a second box was only ever a chance for
-     * the two to disagree. (alert_action keeps its own subject column: a
-     * different editor, and it retires with the alert tables in Phase 5.)
+     * the two to disagree.
      *
      * ★ ONE STEP CAN SAY IT ON BOTH CHANNELS. Telling somebody is one intent,
      * and splitting it across two rows made the user order and manage two lines
@@ -1053,24 +1047,6 @@ export class Routine {
             })
         ));
     }
-
-    /**
-     * Watch a named alert through the Notification system.
-     * params JSON: { "alert_id": "<uuid>" }
-     */
-    async _executeAlert(action, context) {
-        const { alert_id } = this._parseParams(action, 'alert');
-
-        if (!alert_id) throw new Error(`alert action requires alert_id in params`);
-
-        if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine', `[DRY RUN] Would watch alert ${alert_id}`);
-            return;
-        }
-
-        await this.app.Notification.fire(alert_id, { ...context, event_type: 'routine' });
-    }
-
 
     /**
      * True when an action aims at a device that is currently OFFLINE.

@@ -78,8 +78,6 @@ const MatterConfigPage     = lazyPage(() => import('./components/pageMatterConfi
 const YoLinkConfigPage     = lazyPage(() => import('./components/pageYoLinkConfig.jsx'));
 const UserAdminPage        = lazyPage(() => import('./components/pageUserAdmin.jsx'));
 const UserEditPage         = lazyPage(() => import('./components/pageUserEdit.jsx'));
-const AlertsPage           = lazyPage(() => import('./components/pageAlerts.jsx'));
-const AlertEditPage        = lazyPage(() => import('./components/pageAlertEdit.jsx'));
 const ModeEditPage         = lazyPage(() => import('./components/pageModeEdit.jsx'));
 const NotesPage            = lazyPage(() => import('./components/pageNotes.jsx'));
 
@@ -147,8 +145,6 @@ const PAGE_COMMAND = {
     curves:            COMMANDS.CURVE_GET_ALL,
     curve_edit:        COMMANDS.CURVE_GET_ALL,
     special_dates:     COMMANDS.CALENDAR_GET_ALL,
-    alerts:            COMMANDS.ALERT_LIST,
-    alert_edit:        COMMANDS.ALERT_LIST,
     mode_edit:         COMMANDS.MODE_UPDATE,
     server_config:     COMMANDS.SYSTEM_CONFIG_GET,
     matter_config:     COMMANDS.SYSTEM_CONFIG_GET,
@@ -351,15 +347,13 @@ export default function App() {
     // picker can auto-select it after the user returns from the location editor.
     const [lastCreatedLocationId, setLastCreatedLocationId] = useState(null);
     const [routines,      setRoutines]      = useState(() => readCache('routines',  []));
-    const [alerts,        setAlerts]        = useState(() => readCache('alerts',    []));
     const [watches,      setWatches]      = useState(() => readCache('watches',  []));
     // The severity matrix. Cached like the rest of the domain data so a reload
     // paints correctly before the socket answers — without it every card would
     // resolve to level 0 for a beat and briefly look healthy.
-    // ids of the most recently created routine/alert/watch/mode, so a picker can
+    // ids of the most recently created routine/watch/mode, so a picker can
     // auto-link them on return from the corresponding editor.
     const [lastCreatedRoutineId, setLastCreatedRoutineId] = useState(null);
-    const [lastCreatedAlertId,   setLastCreatedAlertId]   = useState(null);
     const [lastCreatedWatchId, setLastCreatedWatchId] = useState(null);
     const [lastCreatedModeId,    setLastCreatedModeId]    = useState(null);
     const [lastCreatedScheduleId, setLastCreatedScheduleId] = useState(null);
@@ -374,7 +368,6 @@ export default function App() {
     useEffect(() => { writeCache('groups',         groups);         }, [groups]);
     useEffect(() => { writeCache('locations',      locations);      }, [locations]);
     useEffect(() => { writeCache('routines',       routines);       }, [routines]);
-    useEffect(() => { writeCache('alerts',         alerts);         }, [alerts]);
     useEffect(() => { writeCache('watches',       watches);       }, [watches]);
     useEffect(() => { writeCache('favorites',      [...favorites]); }, [favorites]);
     useEffect(() => { writeCache('favoritesOrder', favoritesOrder); }, [favoritesOrder]);
@@ -419,15 +412,6 @@ export default function App() {
         return next;
     });
 
-    // Same for alerts (the alert editor calls onSaved with the full alert).
-    const upsertAlert = (saved) => setAlerts(prev => {
-        const i = prev.findIndex(a => a.alert_id === saved.alert_id);
-        if (i === -1) { setLastCreatedAlertId(saved.alert_id); return [...prev, saved]; }
-        const next = [...prev];
-        next[i] = { ...next[i], ...saved };
-        return next;
-    });
-
     // Upsert a saved watch (watch) into the list so other surfaces stay in sync.
     // A brand-new watch also arms the routine editor's "＋ New watch…" return.
     const upsertWatch = (saved) => setWatches(prev => {
@@ -442,7 +426,6 @@ export default function App() {
     // list and pop back to the manager (which already reflects the removal).
     const removeWatch = (watch_cid) => { setWatches(prev => prev.filter(t => t.watch_cid !== watch_cid)); popPage(); };
     const removeRoutine = (routine_cid) => { setRoutines(prev => prev.filter(r => r.routine_cid !== routine_cid)); popPage(); };
-    const removeAlert   = (alert_id)    => { setAlerts(prev => prev.filter(a => a.alert_id !== alert_id));       popPage(); };
 
     // Upsert a saved mode into the list. A brand-new mode arms the watch editor's
     // "＋ New mode…" return, and the very first mode created is auto-activated
@@ -889,11 +872,6 @@ export default function App() {
         send(COMMANDS.ROUTINE_GET_ALL)
             .then(result => setRoutines(result.routines || []))
             .catch(() => {});
-        if (canRun(authed_user, COMMANDS.ALERT_LIST)) {
-            send(COMMANDS.ALERT_LIST, {})
-                .then(result => setAlerts(result.alerts || []))
-                .catch(() => {});
-        }
         if (canRun(authed_user, COMMANDS.WATCH_GET_ALL)) {
             send(COMMANDS.WATCH_GET_ALL)
                 .then(result => setWatches(result.watches || []))
@@ -1172,31 +1150,18 @@ export default function App() {
             pushPage({ page: 'curves', open_cid: cid });
             return;
         }
-        if (type_id === ENTITY.ALERT) {
-            // Reached from the System Monitor's disabled inventory: a switched-off
-            // alert, and — the case that matters more — a switched-off ACTION on
-            // an alert, whose owner cid is the alert itself. Both land in the
-            // alert editor, where the action list is.
-            const alert = (alerts || []).find(a => a.alert_id === cid);
-            if (alert) openAlertEdit(alert);
-            return;
-        }
         // Otherwise a protocol device/service cid: land on that service (or the
         // device's first service when the target is only node-deep, e.g. an
-        // offline/online alert).
+        // offline/online system routine).
         if (node_cid && (devices || []).some(d => d.node_cid === node_cid)) {
             openDeviceOrService(node_cid, endpoint_cid ?? null);
         }
     };
 
-    // Open what ONE run-list row points at — a routine or an alert — in its own
-    // editor. One opener for the whole row rather than one per kind: a row is
-    // tappable or it is not, and a routine-only opener is exactly how the alert
-    // rows in a watch's Run list ended up inert while the routine rows beside
-    // them opened. Alerts route through navigateToCid, which already owns the
-    // id → record lookup and the guard against a link that no longer resolves.
+    // Open what ONE run-list row points at in its own editor. Every row is a
+    // routine now — the fork that made this take an ITEM rather than a cid was
+    // the alert rows in a watch's Run list, which Phase 5 removed.
     const openRunItem = (item) => {
-        if (itemKind(item) === 'alert') { navigateToCid(itemId(item)); return; }
         // hideWatches: the watch/mode that runs this routine is open behind the
         // editor, so the routine's own "Fired by" list is noise.
         openRoutineEdit(itemId(item), { hideWatches: true });
@@ -1206,10 +1171,7 @@ export default function App() {
     const openGroupBehaviors        = (group) => pushPage({ page: 'service_behaviors', group });
     const openSettingsManager       = () => pushPage({ page: 'settings' });
     const openAccount               = () => pushPage({ page: 'account' });
-    const openAlerts                = () => pushPage({ page: 'alerts' });
-    // Open the alert editor page. `alert` is the summary to edit (alert_id null
     // for a new draft). A fresh _editKey forces the keyed editor to remount.
-    const openAlertEdit             = (alert = null) => pushPage({ page: 'alert_edit', alert, _editKey: Date.now() });
     const openNotes                 = () => pushPage({ page: 'notes' });
     // `focus` deep-links a card on the page (see ServerConfigPage's focus prop).
     // Passed by anything that can name the setting it needs fixed — a broken
@@ -1382,7 +1344,6 @@ export default function App() {
         onRoutineManager:    guardedNav(openRoutineManager,    'routine'),
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
         onAccount:           guardedNav(openAccount,           'account'),
-        onAlerts:            guardedNav(openAlerts,            'alerts'),
         onServerConfig:      guardedNav(openServerConfig,      'server_config'),
         // Deep-link to one card on that page. Used by a reason line whose repair
         // is a server setting rather than an edit to the record being read.
@@ -1397,20 +1358,17 @@ export default function App() {
         onSignOut:      handleSignOut,
     };
 
-    // Shared wiring for a RoutineList — the "＋ New routine / ＋ New alert…"
+    // Shared wiring for a RoutineList — the "＋ New routine…"
     // flow, and the tap that opens an already-linked row — spread into every page
     // that hosts an action picker (watch + mode editors). Both halves live in one
     // bundle so a page cannot pick up the picker and forget the opener, which is
     // how the mode editor's On Select / On Deselect rows stayed inert.
-    // `active` and `alerts` are passed per-call-site (they vary by page).
+    // `active` is passed per-call-site (it varies by page).
     const actionPickerProps = {
         onOpenItem:          openRunItem,
         onCreateRoutine:     () => openRoutineEdit(null, { hideWatches: true }),
-        onCreateAlert:       () => openAlertEdit(),
         newRoutineId:        lastCreatedRoutineId,
-        newAlertId:          lastCreatedAlertId,
         onConsumeNewRoutine: () => setLastCreatedRoutineId(null),
-        onConsumeNewAlert:   () => setLastCreatedAlertId(null),
     };
 
     // Render the page for one stack descriptor. `active` marks the top pane —
@@ -1537,7 +1495,6 @@ export default function App() {
                         watches={watches}
                         routines={routines}
                         groups={groups}
-                        alerts={alerts}
                         onGroupsChange={setGroups}
                         onWatchesChange={setWatches}
                         active={active}
@@ -1656,9 +1613,6 @@ export default function App() {
                         onCreateWatch={() => openWatchEdit()}
                         newWatchId={lastCreatedWatchId}
                         onConsumeNewWatch={() => setLastCreatedWatchId(null)}
-                        onCreateAlert={() => openAlertEdit()}
-                        newAlertId={lastCreatedAlertId}
-                        onConsumeNewAlert={() => setLastCreatedAlertId(null)}
                         onOpenWatchEdit={openWatchEdit}
                     />
                 );
@@ -1694,7 +1648,6 @@ export default function App() {
                         modes={modes}
                         routines={routines}
                         onRoutinesChange={setRoutines}
-                        alerts={alerts}
                         active={active}
                         {...actionPickerProps}
                         onCreateRoutine={() => openRoutineEdit(null, { hideWatches: true, presetTarget: d.controlTarget ?? null })}
@@ -1726,7 +1679,6 @@ export default function App() {
                         routines={routines}
                         groups={groups}
                         modes={modes}
-                        alerts={alerts}
                         onWatchesChange={setWatches}
                         onGroupsChange={setGroups}
                         onRoutinesChange={setRoutines}
@@ -1734,7 +1686,6 @@ export default function App() {
                         onOpenWatchEdit={openWatchEdit}
                         onOpenRoutineEdit={openRoutineEdit}
                         onOpenModeEdit={openModeEdit}
-                        onOpenAlertEdit={openAlertEdit}
                         onAddCurve={openCurveEdit}
                         onEditCurve={curve => openCurveEdit({ curve })}
                         newCurveId={lastCreatedCurveId}
@@ -1805,31 +1756,6 @@ export default function App() {
             case 'account':
                 return <AccountPage open send={send} onClose={popPage} />;
 
-            case 'alerts':
-                return (
-                    <AlertsPage
-                        open
-                        active={active}
-                        send={send}
-                        onClose={popPage}
-                        onOpenEdit={openAlertEdit}
-                    />
-                );
-
-            case 'alert_edit':
-                return (
-                    <AlertEditPage
-                        open
-                        initialAlert={d.alert ?? null}
-                        send={send}
-                        onSaved={upsertAlert}
-                        onClose={popPage}
-                        onDeleted={removeAlert}
-                        navGuardRef={navGuardRef}
-                        active={active}
-                    />
-                );
-
             case 'mode_edit':
                 return (
                     <ModeEditPage
@@ -1838,7 +1764,6 @@ export default function App() {
                         active={active}
                         send={send}
                         routines={routines}
-                        alerts={alerts}
                         onSaved={upsertMode}
                         onClose={popPage}
                         navGuardRef={navGuardRef}

@@ -56,7 +56,6 @@ const ACTION_TYPE_LABEL_KEYS = {
     write_attribute:   'routineedit.type_control',  // same label — kind is the internal fork
     delay:             'routineedit.type_delay',
     run_routine:       'routineedit.type_run_routine',
-    alert:             'routineedit.type_alert',
     notify:            'routineedit.type_notify',
     // set_mode / clear_mode share one "Change Mode" picker entry (value
     // 'set_mode'); the "Clear active mode" sentinel row forks to clear_mode at save.
@@ -65,9 +64,8 @@ const ACTION_TYPE_LABEL_KEYS = {
 };
 
 // Types shown in the action type picker. "Send a Message" was retired — App
-// Notification is now a channel of the Alert action.
 const ACTION_TYPE_OPTIONS = [
-    'command', 'delay', 'run_routine', 'notify', 'alert', 'set_mode',
+    'command', 'delay', 'run_routine', 'notify', 'set_mode',
 ];
 
 // Channels a `notify` action can address a person through. These ARE the
@@ -84,7 +82,6 @@ const NOTIFY_AUDIENCES = ['all', 'role', 'specific'];
 
 // Sentinel option values for the "＋ New …" rows in their pickers.
 const ADD_WATCH = '__add_watch__';
-const ADD_ALERT = '__add_alert__';
 
 // Sentinel mode-picker value: deactivate the current mode with no replacement
 // (stored as a clear_mode action rather than set_mode).
@@ -111,7 +108,7 @@ function toWords(str) {
 //                 different rooms stay apart. Falls back to the base name.
 //   deviceFirst — put the device before the action ("Lamp (Kitchen) — On"
 //                 instead of "On — Lamp (Kitchen)").
-function actionSummary(action, devices, routines, groups, alerts, modes, { labelFor = null, deviceFirst = false } = {}, t) {
+function actionSummary(action, devices, routines, groups, modes, { labelFor = null, deviceFirst = false } = {}, t) {
     function targetLabel() {
         if (action.target_cid?.startsWith('Group.')) {
             return (groups || []).find(g => g.cluster_group_cid === action.target_cid)?.name ?? action.target_cid;
@@ -162,11 +159,6 @@ function actionSummary(action, devices, routines, groups, alerts, modes, { label
                 : (action.target_routine_cid ?? '?');
             return t('routineedit.summary_run', { name });
         }
-        case 'alert': {
-            const p = tryParse(action.params);
-            const target = (alerts || []).find(a => a.alert_id === p.alert_id);
-            return t('routineedit.summary_alert', { name: target?.name ?? p.alert_id ?? '?' });
-        }
         case 'notify': {
             // The MESSAGE is deliberately absent from this line: it belongs to
             // the routine, not to any one action, and repeating it on every
@@ -207,7 +199,6 @@ export default function RoutineEditPage({
     // the return effects only fire when this page is back on top.
     active,
     onCreateWatch, newWatchId, onConsumeNewWatch,
-    onCreateAlert, newAlertId, onConsumeNewAlert,
     // Opens the watch editor — a "Run by" row is a watch, so tapping it edits
     // that watch (not the service the watch happens to listen to).
     onOpenWatchEdit,
@@ -297,13 +288,11 @@ export default function RoutineEditPage({
     const [pendingWatchCids,  setPendingWatchCids]  = useState([]);
 
     // ── "＋ New …" create round-trips ─────────────────────────────────────────
-    // Armed while the user is off creating a new watch (Fired by) or alert
-    // (alert-package action) in its editor. The baseline is the newest id at arm
+    // Armed while the user is off creating a new watch (Fired by) in its
+    // editor. The baseline is the newest id at arm
     // time, so only an id that actually changed on return gets auto-linked.
     const [awaitingWatch, setAwaitingWatch] = useState(false);
     const watchBaselineRef = useRef(null);
-    const [awaitingAlert, setAwaitingAlert] = useState(false);
-    const alertBaselineRef = useRef(null);
 
     // ── Action form state ────────────────────────────────────────────────────
     const [actionForm,           setActionForm]           = useState(null);
@@ -315,9 +304,6 @@ export default function RoutineEditPage({
     const [attrValueSheetOpen,   setAttrValueSheetOpen]   = useState(false);
     const [routineSheetOpen,     setRoutineSheetOpen]     = useState(false);
     const [onErrorSheetOpen,         setOnErrorSheetOpen]         = useState(false);
-    const [alertList,                setAlertList]                = useState([]);
-    const [alertsLoading,            setAlertsLoading]            = useState(false);
-    const [alertSheetOpen,           setAlertSheetOpen]           = useState(false);
     const [modeSheetOpen,            setModeSheetOpen]            = useState(false);
 
     // ── Picker / command state ───────────────────────────────────────────────
@@ -464,9 +450,6 @@ export default function RoutineEditPage({
         send(COMMANDS.WATCH_GET_ALL).then(r => !cancelled && setWatches(r.watches || [])).catch(() => {});
         send(COMMANDS.GROUP_GET_ALL).then(r => !cancelled && setGroups(r.groups || [])).catch(() => {});
         send(COMMANDS.MODE_GET_ALL).then(r => !cancelled && setModes(r.modes || [])).catch(() => {});
-        // Alert list is needed up front so alert-action summaries resolve to the
-        // alert name instead of the raw alert_id on first render / after refresh.
-        loadAlerts();
         (async () => {
             let full = auto;
             if (!isNew) {
@@ -557,20 +540,6 @@ export default function RoutineEditPage({
         setAwaitingWatch(false);
     }, [awaitingWatch, active, newWatchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // On return from the alert editor (alert-package action), select the new
-    // alert if one appeared, refresh the alert list so its name resolves, and
-    // reopen the alert sheet with it highlighted.
-    useEffect(() => {
-        if (!awaitingAlert || !active) return;
-        if (newAlertId != null && newAlertId !== alertBaselineRef.current) {
-            loadAlerts(true);
-            updateDraft('alert_id', newAlertId);
-            onConsumeNewAlert?.();
-        }
-        setAwaitingAlert(false);
-        setAlertSheetOpen(true);
-    }, [awaitingAlert, active, newAlertId]); // eslint-disable-line react-hooks/exhaustive-deps
-
     // ── Name / description ───────────────────────────────────────────────────
     // Held verbatim, "*" and all. A field left blank or marked with a leading
     // "*" is the SERVER's to word (AutoName.js), which is what lets an auto name
@@ -628,7 +597,6 @@ export default function RoutineEditPage({
             delay_secs:            '0',
             target_routine_cid:   '',
             run_params:           null,   // answer to a called routine's "?"
-            alert_id:             '',
             mode_cid:             '',    // set_mode target; CLEAR_MODE sentinel = clear_mode
             channels:             [],    // notify: one or both of NOTIFY_CHANNELS
         };
@@ -641,7 +609,6 @@ export default function RoutineEditPage({
     function onTypeChange(type) {
         setActionForm(prev => ({ ...prev, dirty: true, draft: { ...blankDraft(), action_type: type, on_error: prev.draft.on_error } }));
         setPickerNodeCid(''); setPickerEpCid(''); setPickerGroupCid(''); setActionsList([]); setArgSchema(null); setArgValues({});
-        if (type === 'alert') loadAlerts();
     }
 
     function openAddActionForm() {
@@ -682,12 +649,6 @@ export default function RoutineEditPage({
             draft.user_id      = p.user_id      ?? '';
         }
 
-        if (a.action_type === 'alert') {
-            const p = tryParse(a.params);
-            draft.alert_id = p.alert_id ?? '';
-            loadAlerts();
-        }
-
         // set_mode and clear_mode share one "Change Mode" draft type: normalize
         // the stored type to 'set_mode' and carry the clear-ness in mode_cid.
         if (a.action_type === 'set_mode') {
@@ -724,16 +685,6 @@ export default function RoutineEditPage({
     }
 
     // ── Data loading ──────────────────────────────────────────────────────────
-
-    async function loadAlerts(force = false) {
-        if (!force && alertList.length > 0) return;
-        setAlertsLoading(true);
-        try {
-            const result = await send(COMMANDS.ALERT_LIST);
-            setAlertList(result.alerts || []);
-        } catch { /* ignore */ }
-        finally { setAlertsLoading(false); }
-    }
 
     async function loadEndpointActions(endpoint_cid) {
         if (!endpoint_cid) { setActionsList([]); return []; }
@@ -1096,9 +1047,6 @@ export default function RoutineEditPage({
                 action.target_routine_cid = draft.target_routine_cid || null;
                 action.params             = draft.run_params || null;
                 break;
-            case 'alert':
-                action.params = JSON.stringify({ mode: 'package', alert_id: draft.alert_id });
-                break;
             case 'notify': {
                 // Only the fields that are actually applied get stored. A
                 // target_role left behind from an earlier 'role' choice would
@@ -1409,23 +1357,6 @@ export default function RoutineEditPage({
                 );
             }
 
-            case 'alert': {
-                const { draft } = actionForm;
-                return (
-                    <div className="field">
-                        <label className="dim">{t('routineedit.alert_package')}</label>
-                        {alertsLoading
-                            ? <span className="status-loading">{t('common.loading')}</span>
-                            : <button className="sheet-trigger" onClick={() => setAlertSheetOpen(true)}>
-                                {draft.alert_id
-                                    ? <span>{alertList.find(a => a.alert_id === draft.alert_id)?.name ?? draft.alert_id}</span>
-                                    : <span className="sheet-trigger-placeholder">{t('routineedit.select_alert')}</span>}
-                                <span className="sheet-trigger-arrow">▾</span>
-                              </button>
-                        }
-                    </div>
-                );
-            }
 
             default: return null;
         }
@@ -1479,7 +1410,6 @@ export default function RoutineEditPage({
                     || draft.target_users !== 'role'
                     || !!draft.target_role);
         }
-        if (draft.action_type === 'alert') canSave = !!draft.alert_id;
         if (draft.action_type === 'set_mode') canSave = !!draft.mode_cid;
 
         return (
@@ -1696,7 +1626,7 @@ export default function RoutineEditPage({
                                                     <div className="pl-xs">
                                                         {action.is_dangling
                                                             ? <span className={styles.broken}>{t('common.broken_missing', { refs: action.dangling_cid || t('common.unknown_ref') })}</span>
-                                                            : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, alertList, modes, { labelFor: fromCid }, t)}</span>
+                                                            : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid }, t)}</span>
                                                         }
                                                         {action.on_error === 'abort' && !action.is_parallel && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
                                                         {/* Structural, not colour-coded — the badge says
@@ -1909,27 +1839,6 @@ export default function RoutineEditPage({
                 value={actionForm?.draft?.on_error || 'continue'}
                 onSelect={v => updateDraft('on_error', v)}
                 onClose={() => setOnErrorSheetOpen(false)}
-            />
-            <BottomSheet
-                open={alertSheetOpen}
-                title={t('routineedit.alert_package')}
-                options={[
-                    ...alertList.filter(a => !a.is_system).map(a => ({ value: a.alert_id, label: a.name })),
-                    ...newItemOption(ADD_ALERT, t('noun.alert'), !!onCreateAlert),
-                ]}
-                value={actionForm?.draft?.alert_id || ''}
-                onSelect={v => {
-                    if (v === ADD_ALERT) {
-                        alertBaselineRef.current = newAlertId ?? null;
-                        setAwaitingAlert(true);
-                        setAlertSheetOpen(false);
-                        onCreateAlert?.();
-                        return;
-                    }
-                    updateDraft('alert_id', v);
-                    setAlertSheetOpen(false);
-                }}
-                onClose={() => setAlertSheetOpen(false)}
             />
             <BottomSheet
                 open={modeSheetOpen}

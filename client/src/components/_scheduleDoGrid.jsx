@@ -37,7 +37,7 @@ import { linkedName, itemKind } from './_routineLink.js';
 import { newScheduleDoRow, sortScheduleDoRows, maskToDays } from './_scheduleDoRow.js';
 import SwipeRow  from './_swipeRow.jsx';
 import BottomSheet    from './_bottomSheet.jsx';
-import { AddIcon, ActionIcon, AlertIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { AddIcon, ActionIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useUser }    from '../context/UserContext.js';
 import { useT }       from '../context/I18nContext.jsx';
 
@@ -47,8 +47,8 @@ const NO_SPECIAL = '__none__';
 export default function ScheduleDoGrid({
     rows, onChange, active,
     holidayNames = [],
-    routines = [], alerts = [],
-    onCreateRoutine, onCreateAlert, newRoutineId, newAlertId, onConsumeNewRoutine, onConsumeNewAlert,
+    routines = [],
+    onCreateRoutine, newRoutineId, onConsumeNewRoutine,
     // Tapping a run row — nested under a time-frame, or in a row's Run list —
     // opens what it points at in its editor. Receives the LINKED ITEM, so an
     // alert row opens the alert editor exactly as a routine row opens the
@@ -158,12 +158,10 @@ export default function ScheduleDoGrid({
                                 copy, and both at once would list each routine twice. */}
                             {!open && (row.run?.length
                                 ? row.run.map((a, i) => {
-                                    // The name opens what it names — the routine editor for a
-                                    // routine, the alert editor for an alert — since the
+                                    // The name opens the routine it names, since the
                                     // time-frame it hangs under is already open in front of
                                     // the user. Without an opener it falls back to expanding
                                     // the row.
-                                    const isAlert = itemKind(a) === 'alert';
                                     const openIt  = onOpenItem
                                         ? () => onOpenItem(a)
                                         : () => setExpandedKey(row._key);
@@ -171,9 +169,7 @@ export default function ScheduleDoGrid({
                                         <div key={a._key ?? `${row._key}-run-${i}`}
                                             className="row-inline pl-md pointer" onClick={openIt}>
                                             <CornerDownRightIcon size={ICON_SIZE_SM} className="shrink-0" />
-                                            {isAlert
-                                                ? <AlertIcon  size={ICON_SIZE_SM} className="shrink-0" />
-                                                : <ActionIcon size={ICON_SIZE_SM} className="shrink-0" />}
+                                            <ActionIcon size={ICON_SIZE_SM} className="shrink-0" />
                                             {/* A parked run is dimmed here: the collapsed row is the only
                                                 place it shows while the drawer is shut, and listing it at
                                                 full strength would read as something that still fires.
@@ -255,7 +251,6 @@ export default function ScheduleDoGrid({
                                             parking the whole time-frame. */}
                                         <RoutineList
                                             routines={routines}
-                                            alerts={alerts}
                                             linked={row.run}
                                             label={t('scheddo.run')}
                                             holdable
@@ -263,12 +258,9 @@ export default function ScheduleDoGrid({
                                             onChange={run => patchRow(row._key, { run })}
                                             active={active}
                                             onCreateRoutine={onCreateRoutine}
-                                            onCreateAlert={onCreateAlert}
                                             onOpenItem={onOpenItem}
                                             newRoutineId={newRoutineId}
-                                            newAlertId={newAlertId}
                                             onConsumeNewRoutine={onConsumeNewRoutine}
-                                            onConsumeNewAlert={onConsumeNewAlert}
                                             quickActions={quickActions}
                                             onQuickAction={onQuickAction}
                                             send={send}

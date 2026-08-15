@@ -24,7 +24,7 @@
 //   onSaved(mode)  — persist callback; upserts the mode into the parent list
 //   onClose()      — dismiss the page (pop the nav stack)
 //   navGuardRef    — ref the page populates while dirty so back-navigation prompts
-//   onCreateRoutine/onCreateAlert/newRoutineId/newAlertId/onConsume* — RoutineList
+//   onCreateRoutine/newRoutineId/onConsumeNewRoutine — RoutineList
 //                    "＋ New routine / alert…" flow (from App)
 //   onOpenItem     — tap a linked row to open what it runs in its own editor
 //                    (from App; routes on the row's kind)
@@ -44,8 +44,8 @@ import { useT }     from '../context/I18nContext.jsx';
 export default function ModeEditPage({
     open, mode, active, send, routines = [], alerts = [],
     onSaved, onClose, navGuardRef,
-    onCreateRoutine, onCreateAlert, newRoutineId, newAlertId,
-    onConsumeNewRoutine, onConsumeNewAlert, onOpenItem,
+    onCreateRoutine, newRoutineId,
+    onConsumeNewRoutine, onOpenItem,
 }) {
     const { t } = useT();
     const editing = mode ?? { mode_cid: null };
@@ -67,14 +67,13 @@ export default function ModeEditPage({
     const [saving, setSaving] = useState(false);
     const [loaded, setLoaded] = useState(false);
 
-    // MODE_GET_ACTIONS row → kind-tagged RoutineList item. The kind comes from
-    // the action_cid prefix (routine vs alert). linkedFromAction mints the _key.
+    // MODE_GET_ACTIONS row → RoutineList item. Every action_cid is a 'Rout.…'
+    // now, so the prefix no longer decides anything. linkedFromAction mints _key.
     function toLinkedItem(r) {
-        const kind = parseId(r.action_cid).type_id === ENTITY.ALERT ? 'alert' : 'routine';
-        return { ...linkedFromAction(r, kind), enabled: r.enabled === 0 ? 0 : 1 };
+        return { ...linkedFromAction(r), enabled: r.enabled === 0 ? 0 : 1 };
     }
 
-    const actionCidOf = (it) => (it.kind === 'alert' ? it.alert_id : it.routine_cid);
+    const actionCidOf = (it) => it.routine_cid;
 
     // Dirty signature — a stable snapshot of every editable field, the parked
     // flag included: switching one entry off is the whole edit in that case, and
@@ -134,7 +133,7 @@ export default function ModeEditPage({
                 mode_cid, action_cid: actionCidOf(it), on_event,
                 execution_order: it.execution_order,
                 enabled:         it.enabled === 0 ? 0 : 1,
-                params:          it.kind === 'alert' ? null : (it.params ?? null),
+                params:          it.params ?? null,
             });
         }
     }
@@ -182,8 +181,8 @@ export default function ModeEditPage({
     // wiring and the tap that opens an already-linked row.
     const actionListProps = {
         alerts, active, onOpenItem,
-        onCreateRoutine, onCreateAlert, newRoutineId, newAlertId,
-        onConsumeNewRoutine, onConsumeNewAlert,
+        onCreateRoutine, newRoutineId,
+        onConsumeNewRoutine,
     };
 
     return (

@@ -15,7 +15,7 @@
 // cards below are titled plainly:
 //
 //   • "Watches" — the subject as a SOURCE (outbound edges): the watches reading
-//     one of its attributes, with the routine(s) and alert(s) they run nested
+//     one of its attributes, with the routine(s) they run nested
 //     beneath them (service changes → watch fires → routine runs). Watches that
 //     run the same things stack, so what they run is named once — the same
 //     grouping rule as Controls below.
@@ -78,7 +78,6 @@ import {
     watchWatchesGroup,
     watchRoutineRuns,
     linkedRoutineRuns,
-    watchAlertIds,
     routineControlsEndpoint,
     routineControlsGroup,
     groupBySharedParents,
@@ -91,7 +90,7 @@ import CollapseCard  from './_collapseCard.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import CurvePicker   from './_curvePicker.jsx';
 import OverrideCard  from './_overrideCard.jsx';
-import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, AlertIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useUser }   from '../context/UserContext.js';
@@ -101,8 +100,8 @@ const ADD_SCHEDULE = '__add_schedule__';
 
 export default function ServiceBehaviorsPage({
     open, send, service, group = null, node_cid, devices, onClose,
-    onOpenWatchEdit, onOpenRoutineEdit, onOpenModeEdit, onOpenAlertEdit,
-    watches = [], routines = [], groups = [], modes = [], alerts = [],
+    onOpenWatchEdit, onOpenRoutineEdit, onOpenModeEdit,
+    watches = [], routines = [], groups = [], modes = [],
     onWatchesChange, onGroupsChange, onRoutinesChange,
     // Brightness time-curve row (Controls lens). `active` is the pane-active flag
     // from renderPage — it drives the curve-list reload and the "＋ New curve…"
@@ -176,7 +175,6 @@ export default function ServiceBehaviorsPage({
     }, [open, endpoint_cid, groupCid]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const routineMap = new Map((routines || []).map(r => [r.routine_cid, r]));
-    const alertMap   = new Map((alerts || []).map(a => [a.alert_id, a]));
     const routineHitsSubject = (r) => isGroup
         ? routineControlsGroup(r, groupCid)
         : routineControlsEndpoint(r, epCids, groups);
@@ -233,18 +231,15 @@ export default function ServiceBehaviorsPage({
             }
         }
     }
-    // A watch runs routines AND alerts, so the child keys are kind-prefixed to
-    // keep the two id spaces apart; the block hands each kind back to its own
-    // renderer, which is why they are split apart again below.
-    const runByKey  = new Map();   // child key → { routine } | { alert }
+    // Child keys stay prefixed 'r-' — the prefix separated two id spaces when a
+    // watch could run alerts as well as routines, and is now just the key shape
+    // groupBySharedParents already sorts by.
+    const runByKey  = new Map();   // child key → { routine }
     const srcByCid  = new Map(whenSources.map(s => [s.watch.watch_cid, s]));
     const whenEntries = whenSources.map(({ watch: tg }) => {
         const keys = [];
         for (const r of subjectRoutinesAll(tg)) {
             const k = `r-${r.key}`;         runByKey.set(k, { routine: r }); keys.push(k);
-        }
-        for (const a of subjectAlertsAll(tg)) {
-            const k = `a-${a.alert_id}`;    runByKey.set(k, { alert: a });   keys.push(k);
         }
         return [tg.watch_cid, keys];
     });
@@ -256,27 +251,11 @@ export default function ServiceBehaviorsPage({
         key:      b.key,
         sources:  b.parents.map(c => srcByCid.get(c)),
         routines: b.children.map(k => runByKey.get(k).routine).filter(Boolean),
-        alerts:   b.children.map(k => runByKey.get(k).alert).filter(Boolean),
     })).sort((a, b) => whenOrder.get(a.sources[0].watch.watch_cid)
                      - whenOrder.get(b.sources[0].watch.watch_cid));
     function subjectRoutinesAll(tg) {
         return watchRoutineRuns(tg).map(runViewOf).filter(Boolean);
     }
-    // The alerts a watch fires. Per-source run alerts always resolve (their name
-    // rides along in s.run); watch-default alerts resolve via the alerts list.
-    function subjectAlertsAll(tg) {
-        return watchAlertIds(tg)
-            .map(id => alertMap.get(id) ?? { alert_id: id, name: _alertName(tg, id) })
-            .filter(a => a && a.name);
-    }
-    // Fallback name for a per-source alert not present in the alerts list.
-    function _alertName(tg, id) {
-        for (const s of (tg.sources || []))
-            for (const r of (s.run || []))
-                if (r.kind === 'alert' && r.action_cid === id) return r.name;
-        return null;
-    }
-
     // Fan-out tier 2 (decision #6): existing condition watches this service is
     // NOT already part of — "add to existing" grows their inline source set.
     const addExistingCandidates = watches.filter(tg =>
@@ -447,14 +426,14 @@ export default function ServiceBehaviorsPage({
     // and left every counted row bright-text/dim-icon.
     //
     // `disabled` marks a row whose object is switched off. This is a reverse
-    // index of live wiring, so a disabled watch/routine/alert sitting here
+    // index of live wiring, so a disabled watch/routine sitting here
     // silently reading as working is the whole problem — it gets the pause glyph
     // the rest of the app already uses for "switched off" (the swipe gutter, the
     // editor banner and its Disable control), with the word on the tooltip. It
     // deliberately does not touch the row's colour: that is `counted`'s single
     // decision, and a second opinion here muted the name of a row the lens had
     // just called bright. Every row kind on this page funnels through here, so
-    // watches, their nested routines and alerts, and mode invokers all show it.
+    // watches, their nested routines, and mode invokers all show it.
     function linkRow(key, label, onClick, { icon = null, prefix = null, counted = false, disabled = false } = {}) {
         const Row = onClick ? 'button' : 'div';
         return (
@@ -521,15 +500,7 @@ export default function ServiceBehaviorsPage({
             { icon: props.icon, disabled: !!props.disabled });
     };
 
-    // Alerts a watch fires — rendered exactly like routine children, but with the
-    // alert glyph and routed to the alert editor.
-    const alertChildren = (as, keyPrefix) => as.map(a => linkRow(
-        `${keyPrefix}-alert-${a.alert_id}`, a.name,
-        () => onOpenAlertEdit?.(a),
-        // A per-source alert resolved by name only (not in the alerts list)
-        // carries no flag, so it stays plain.
-        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <AlertIcon size={ICON_SIZE_SM} />, disabled: a.enabled === 0 },
-    ));
+    // (An alertChildren renderer stood here — a watch runs only routines now.)
 
     return (
         <Page open={open} title={t('behaviors.edit_title')} onClose={onClose}>
@@ -634,7 +605,7 @@ export default function ServiceBehaviorsPage({
                         {whenBlocks.length === 0 && emptyHint(t('behaviors.when_none'))}
                         {/* Each block = the watches that fire the SAME things,
                             stacked, with those things named once beneath them. */}
-                        {whenBlocks.map(({ key, sources, routines: rs, alerts: as }) => (
+                        {whenBlocks.map(({ key, sources, routines: rs }) => (
                             <div key={`blk-${key}`} className="behavior-set">
                                 {sources.map(({ watch, viaGroup, groupCid: gc }) => linkRow(
                                     `w-${watch.watch_cid}`,
@@ -647,7 +618,6 @@ export default function ServiceBehaviorsPage({
                                     { icon: watchFireMode(watch) === 'schedule_do' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true, disabled: watch.enabled === 0 },
                                 ))}
                                 {routineChildren(rs, `blk-${key}`)}
-                                {alertChildren(as, `blk-${key}`)}
                             </div>
                         ))}
                         {addExistingCandidates.length > 0 && actionRow(t('behaviors.add_to_existing'), () => setAddExistingOpen(true))}

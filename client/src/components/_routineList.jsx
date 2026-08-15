@@ -4,10 +4,14 @@
 // ============================================================================
 // _routineList.jsx
 // ============================================================================
-// Reusable controlled list of linked "actions". By default it manages routines
-// (used by the mode editor). When an `alerts` list is supplied (the watch
-// editor), the picker also offers alerts, so one ordered list can mix routines
-// and alerts.
+// Reusable controlled list of linked routines — the ordered "Run" list a watch,
+// a Do time-frame or a mode owns.
+//
+// ★ IT USED TO MIX TWO KINDS. An `alerts` list could be supplied and the picker
+// would offer alerts alongside routines, so one list held two sorts of thing
+// with two code paths behind them. Phase 5 removed alerts; every row is a
+// routine, and the `kind` field survives in the shape only because the wire
+// contract carries it.
 //
 // This file is the CONTROL. What a link IS — its shape, its wire translation,
 // its dirty signature and its name — lives in _routineLink.js, so the three
@@ -16,7 +20,6 @@
 //
 // Props:
 //   routines — full routine list (for the picker)
-//   alerts   — full alert list (optional; enables mixing alerts in)
 //   linked   — current ordered linked items
 //   label    — section heading (e.g. "Run", "On Select")
 //   onChange — called with the full updated linked array on every change
@@ -25,7 +28,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import SwipeRow        from './_swipeRow.jsx';
-import { DragIcon, AddIcon, AlertIcon, ActionIcon } from '../utils/Icons.jsx';
+import { DragIcon, AddIcon, ActionIcon } from '../utils/Icons.jsx';
 import RoutineValueField    from './_routineValue.jsx';
 // routineDisplayName is used directly for the PICKER label, which names a
 // routine rather than a link: there is no caller yet, so no value to show.
@@ -36,12 +39,11 @@ import { useT }             from '../context/I18nContext.jsx';
 
 // Sentinel option values for the "create a new …" rows in the add sheet.
 const ADD_ROUTINE = '__add_routine__';
-const ADD_ALERT   = '__add_alert__';
 // Quick-action rows encode their index into `quickActions` ("q:0", "q:1", …).
 const QUICK_PREFIX = 'q:';
 
 export default function RoutineList({
-    routines, alerts = [], linked, label, onChange,
+    routines, linked, label, onChange,
     // Opt-in: slide a linked row right to HOLD (disable) it — the item stays in
     // the list but the runtime skips it (action.enabled = 0). Only the watch Run
     // list wires this today; callers whose save path doesn't persist `enabled`
@@ -49,18 +51,17 @@ export default function RoutineList({
     holdable = false,
     // Tapping a linked row opens what it points at in its own editor (optional —
     // the row name becomes tappable only when this is supplied). Receives the
-    // LINKED ITEM, not an id: this list mixes routines and alerts, and a caller
-    // that is handed the item can route on its kind. It used to take a
-    // routine_cid, which made the alert rows in a watch's Run list inert while
-    // the routine rows beside them opened.
+    // LINKED ITEM, not an id — kept as the item because that is what the caller
+    // already holds; the fork it once served (alert rows vs routine rows) is
+    // gone.
     onOpenItem,
     // Unique drag scope. Defaults to `label`; pass an explicit key when several
     // RoutineLists share one label (e.g. one "Run" per Do-grid row) so their
     // drag data-attributes don't collide.
     dragKey,
     // "＋ New …" flow (optional — rows appear only when the callback is given):
-    active, onCreateRoutine, onCreateAlert,
-    newRoutineId, newAlertId, onConsumeNewRoutine, onConsumeNewAlert,
+    active, onCreateRoutine,
+    newRoutineId, onConsumeNewRoutine,
     // One-tap quick actions for a targeted service (optional). Each is
     // { cluster_cid, command, name, label } — a parameterless command the run can
     // fire (On/Off/Toggle). Picking one calls onQuickAction to find-or-create the
@@ -79,10 +80,10 @@ export default function RoutineList({
     // same buffered multi-select the Kit member picker uses. Reset each open.
     const [pending,   setPending]   = useState([]);
 
-    // Armed while the user is off creating a new routine/alert in its editor;
+    // Armed while the user is off creating a new routine in its editor;
     // the baseline is the newest id at arm time, so only an id that changed on
     // return (something was actually created) gets auto-appended.
-    const [awaiting,  setAwaiting]  = useState(null); // null | 'routine' | 'alert'
+    const [awaiting,  setAwaiting]  = useState(null); // null | 'routine'
     const baselineRef = useRef(null);
     const [scrollKey, setScrollKey] = useState(null); // _key of a freshly added row to scroll to
 
@@ -98,24 +99,21 @@ export default function RoutineList({
         }
     );
 
-    // Append a linked item (routine or alert) to the end and remember its key so
+    // Append a linked routine to the end and remember its key so
     // the new row scrolls into view. One path for both manual picks and the
-    // auto-append after creating a new routine/alert.
+    // auto-append after creating a new routine.
     function appendItem(item) {
         const _key = newKey('al');
         onChange([...linked, { ...item, execution_order: linked.length + 1, _key }]);
         setScrollKey(_key);
     }
 
-    // Picker option values encode kind so routines and alerts never collide:
-    //   "r:<routine_cid>" | "a:<alert_id>". Resolve one to a bare linked item.
+    // Picker option values stay tagged "r:<routine_cid>". The tag outlived the
+    // second kind it was invented to separate; keeping it means the stored
+    // values, the sheet and encodeItem still agree without a migration.
     function buildItem(value) {
-        const [tag, ...rest] = value.split(':');
+        const [, ...rest] = value.split(':');
         const id = rest.join(':');
-        if (tag === 'a') {
-            const alert = (alerts || []).find(a => a.alert_id === id);
-            return alert ? { kind: 'alert', alert_id: id, name: alert.name } : null;
-        }
         const routine = (routines || []).find(r => r.routine_cid === id);
         return routine ? { kind: 'routine', routine_cid: id, name: routine.name } : null;
     }
@@ -125,7 +123,6 @@ export default function RoutineList({
     // every other row toggles into the pending buffer, committed on close.
     function handlePick(value) {
         if (value === ADD_ROUTINE) { arm('routine', newRoutineId, onCreateRoutine); return; }
-        if (value === ADD_ALERT)   { arm('alert',   newAlertId,   onCreateAlert);   return; }
         if (value.startsWith(QUICK_PREFIX)) { pickQuick(quickActions[Number(value.slice(QUICK_PREFIX.length))]); return; }
         setPending(prev => prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]);
     }
@@ -169,7 +166,7 @@ export default function RoutineList({
     }
 
     // On return from the editor (this list's page is active again), auto-append
-    // the newly created routine/alert if one appeared (id changed vs. the arm-time
+    // the newly created routine if one appeared (id changed vs. the arm-time
     // baseline), then disarm. No sheet reopen — the item is now linked, not in the
     // picker. Backing out without creating leaves the list untouched.
     useEffect(() => {
@@ -178,13 +175,9 @@ export default function RoutineList({
             appendItem({ kind: 'routine', routine_cid: newRoutineId,
                          name: (routines || []).find(r => r.routine_cid === newRoutineId)?.name });
             onConsumeNewRoutine?.();
-        } else if (awaiting === 'alert' && newAlertId != null && newAlertId !== baselineRef.current) {
-            appendItem({ kind: 'alert', alert_id: newAlertId,
-                         name: (alerts || []).find(a => a.alert_id === newAlertId)?.name });
-            onConsumeNewAlert?.();
         }
         setAwaiting(null);
-    }, [awaiting, active, newRoutineId, newAlertId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [awaiting, active, newRoutineId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     function removeItem(index) {
         onChange(
@@ -242,13 +235,9 @@ export default function RoutineList({
                 label: routineDisplayName(r.name || r.routine_cid, !!r.is_parameterized),
                 icon:  <ActionIcon />,
             })),
-        ...(alerts || [])
-            .filter(a => !a.is_system)
-            .map(a => ({ value: `a:${a.alert_id}`, label: a.name || a.alert_id, icon: <AlertIcon /> })),
-        // Hoisted to the top: create a brand-new routine/alert, then return
+        // Hoisted to the top: create a brand-new routine, then return
         // here with it linked (action rows don't close the sheet themselves).
         ...newItemOption(ADD_ROUTINE, t('noun.routine'), !!onCreateRoutine),
-        ...newItemOption(ADD_ALERT,   t('noun.alert'),   !!onCreateAlert),
     ];
 
     return (
@@ -288,7 +277,7 @@ export default function RoutineList({
                         <div className="item-header">
                             <span className={`font-md row-inline gap-sm${canOpen ? ' pointer' : ''}`}
                                 onClick={canOpen ? () => onOpenItem(item) : undefined}>
-                                {item.execution_order}: {itemKind(item) === 'alert' ? <AlertIcon /> : <ActionIcon />}{rowName(item)}
+                                {item.execution_order}: <ActionIcon />{rowName(item)}
                             </span>
                             <div className="row-actions">
                                 {linked.length > 1 && (

@@ -143,8 +143,8 @@ export default function WatchEditPage({
     onDeleted,
     navGuardRef,
     // RoutineList "＋ New routine / alert…" flow (from App).
-    active, onCreateRoutine, onCreateAlert, newRoutineId, newAlertId,
-    onConsumeNewRoutine, onConsumeNewAlert,
+    active, onCreateRoutine, newRoutineId,
+    onConsumeNewRoutine,
     // Tapping a Run row opens what it runs in its own editor — a routine or an
     // alert; the row is handed over whole so the caller routes on its kind.
     onOpenItem,
@@ -402,8 +402,7 @@ export default function WatchEditPage({
                     // own: hand-copying the fields here is what dropped `params`
                     // and made a saved routine value read "?" on reopen.
                     const acts = [
-                        ...(full.routines || []).map(r => linkedFromAction(r, 'routine')),
-                        ...(full.alerts   || []).map(a => linkedFromAction(a, 'alert')),
+                        ...(full.routines || []).map(r => linkedFromAction(r)),
                     ].sort((x, y) => (x.execution_order ?? 0) - (y.execution_order ?? 0));
                     // The source list holds DEVICE sources (change/hold) each
                     // carrying its own fire_mode + hold params; schedule sources
@@ -1462,14 +1461,10 @@ export default function WatchEditPage({
                             active={active}
                             holidayNames={holidayNames}
                             routines={gridRoutines}
-                            alerts={alerts}
                             onCreateRoutine={onCreateRoutine}
-                            onCreateAlert={onCreateAlert}
                             onOpenItem={onOpenItem}
                             newRoutineId={newRoutineId}
-                            newAlertId={newAlertId}
                             onConsumeNewRoutine={onConsumeNewRoutine}
-                            onConsumeNewAlert={onConsumeNewAlert}
                             quickActions={quickActions}
                             onQuickAction={ensureQuickRoutine}
                             send={send}
@@ -1569,7 +1564,6 @@ export default function WatchEditPage({
                     {!isScheduleDo && (
                         <RoutineList
                             routines={routines}
-                            alerts={alerts}
                             linked={editRoutines}
                             label={t('watchedit.run_label')}
                             holdable
@@ -1577,11 +1571,8 @@ export default function WatchEditPage({
                             onOpenItem={onOpenItem}
                             active={active}
                             onCreateRoutine={onCreateRoutine}
-                            onCreateAlert={onCreateAlert}
                             newRoutineId={newRoutineId}
-                            newAlertId={newAlertId}
                             onConsumeNewRoutine={onConsumeNewRoutine}
-                            onConsumeNewAlert={onConsumeNewAlert}
                             quickActions={quickActions}
                             onQuickAction={ensureQuickRoutine}
                             send={send}

@@ -223,7 +223,6 @@ export const COMMANDS = {
 
     // Notification
     NOTIFICATION_TEST:         'notification.test',
-    NOTIFICATION_FIRE:       'notification.fire',
     NOTIFICATION_CHANNEL_LIST: 'notification.channel.list',
     NOTIFICATION_CHANNEL_SET:  'notification.channel.set',
     NOTIFICATION_PREF_LIST:    'notification.pref.list',
@@ -237,15 +236,6 @@ export const COMMANDS = {
     NOTIFICATION_ACK_ALL:      'notification.inbox.ackAll',
 
     // Alerts
-    ALERT_LIST:             'alert.list',
-    ALERT_GET:              'alert.get',
-    ALERT_CREATE:           'alert.create',
-    ALERT_UPDATE:           'alert.update',
-    ALERT_DELETE:           'alert.delete',
-    ALERT_ACTION_UPSERT:    'alert.action.upsert',
-    ALERT_ACTION_DELETE:    'alert.action.delete',
-    ALERT_ACTION_TOGGLE:    'alert.action.toggle',
-    ALERT_TEST:             'alert.test',
 
     // Notes (local-first; server is the sync + share backend)
     NOTE_SYNC:              'note.sync',
@@ -404,7 +394,6 @@ export const ORIGIN = Object.freeze({
     CURVE:        'curve',         // one-shot curve lookup on activation
     CURVE_FOLLOW: 'curve-follow',  // standing curve re-assertion (CurveFollower)
     INDICATOR:    'indicator',     // an override hold driving its indicator
-    ALERT:        'alert',         // an alert delivering itself over a device
 });
 
 // Spellings that were once written and have since been migrated out of the
@@ -412,7 +401,10 @@ export const ORIGIN = Object.freeze({
 // named as retired rather than reported as a rename that got away from us.
 //   schedule      → schedule_do, once "schedule" stopped saying which kind
 //   level_default → curve, when the configured-level lookup became a curve
-export const RETIRED_ORIGINS = Object.freeze(['schedule', 'level_default']);
+//   alert         → the alert subsystem itself; migration 2036 turned every
+//                   alert into a routine and deleted the rows carrying this,
+//                   so anything still spelling it is a survivor, not a rename
+export const RETIRED_ORIGINS = Object.freeze(['schedule', 'level_default', 'alert']);
 
 const _ORIGINS = new Set(Object.values(ORIGIN));
 

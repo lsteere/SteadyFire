@@ -29,7 +29,6 @@
 // left code and data disagreeing for weeks, silently.)
 export const ENTITY = Object.freeze({
     ACTION:       'Action',    // alert action (notification package step)
-    ALERT:        'Alert',
     CURVE:        'Curve',
     DEVICE:       'Device',
     EVENT:        'Event',

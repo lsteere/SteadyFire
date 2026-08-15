@@ -81,7 +81,6 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
         // Merge routines + alerts into one ordered watch-default action list.
         const actions = [
             ...(full.routines || []).map(r => ({ order: r.execution_order ?? 0, kind: 'routine', id: r.routine_cid })),
-            ...(full.alerts   || []).map(a => ({ order: a.execution_order ?? 0, kind: 'alert',   id: a.alert_id })),
         ].sort((x, y) => x.order - y.order).map(({ kind, id }) => ({ kind, id }));
 
         const result = await send(COMMANDS.WATCH_CREATE, {

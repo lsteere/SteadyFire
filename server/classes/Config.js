@@ -425,7 +425,7 @@ export class Config {
 
         log(this.App, 'INFO', 'Config',
             `Removed retired config.json key(s): ${retired.join(', ')} — `
-            + 'alert channels now come from alert_action, loudness from the severity level');
+            + 'delivery is now stated by a routine\'s actions');
     }
 
     // ========================================================================

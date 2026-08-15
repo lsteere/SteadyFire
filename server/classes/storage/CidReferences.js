@@ -232,18 +232,6 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'delete',   accepts: ['endpoint', 'group'],
       note: 'pending timer aimed at something removed' },
 
-    // ⚠ null_out, NOT flag, AND THE ASYMMETRY WITH routine_action IS THE POINT.
-    // An alert action's target is OPTIONAL: NULL means "the output this alert
-    // would have used anyway" (Notification._annunciatorsFor), so clearing a dead
-    // pointer drops the alert back onto a working speaker rather than stopping
-    // it. Flagging it the way a routine action is flagged would be tidier
-    // bookkeeping and would leave the alert marked broken — and a broken alert
-    // is a silent one. A routine action has no such fallback: it exists only to
-    // act on its target, so losing it must be visible rather than papered over.
-    { table: 'alert_action', column: 'target_cid', keys: ['action_id'],
-      policy: 'null_out', accepts: ['endpoint', 'group'],
-      note: 'alert aimed at a removed speaker — falls back to the derived one' },
-
     // ---- user-authored logic: FLAGGED, never deleted ----------------------
     // A watch or routine the user wrote outlives the device it named, so it can
     // be re-pointed instead of silently vanishing. Routine.flagActionsDanglingByNode

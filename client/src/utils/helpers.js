@@ -260,18 +260,6 @@ export function watchRoutineCids(watch) {
     return [...new Set(watchRoutineRuns(watch).map(r => r.routine_cid))];
 }
 
-// The alert_ids a watch fires: its watch-default alerts plus any per-source run
-// alerts (the Do-grid per-row Run). De-duped. Twin of watchRoutineCids.
-export function watchAlertIds(watch) {
-    const ids = new Set(watch.alert_ids || []);
-    for (const s of (watch.sources || [])) {
-        for (const r of (s.run || [])) {
-            if (r.kind === 'alert' && r.action_cid) ids.add(r.action_cid);
-        }
-    }
-    return [...ids];
-}
-
 // True if ONE routine has an action that acts on a cluster of `epCids` —
 // directly, or via a group whose members include such a cluster. The '@watch'
 // sentinel resolves to whatever fired (the source), not a fixed service, so it

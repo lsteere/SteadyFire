@@ -26,14 +26,13 @@ import {
     WatchIcon,
     ScheduleIcon,
     CurveIcon,
-    AlertIcon,
     NotesIcon,
     ServerConfigIcon,
     UserAdminIcon,
 } from '../utils/Icons.jsx';
 
 export default function MenuHamburger() {
-    const { theme, onToggleTheme, onNotes, onDevices, onLocationManager, onWatchesManager, onSchedulesManager, onCurvesManager, onRoutineManager, onSettingsManager, onAccount, onServerConfig, onAlerts, onUserAdmin } = useNav();
+    const { theme, onToggleTheme, onNotes, onDevices, onLocationManager, onWatchesManager, onSchedulesManager, onCurvesManager, onRoutineManager, onSettingsManager, onAccount, onServerConfig, onUserAdmin } = useNav();
     const { user } = useUser();
     const { t } = useT();
     const [open, setOpen] = useState(false);
@@ -61,9 +60,6 @@ export default function MenuHamburger() {
             </Gate>
             <Gate run={COMMANDS.WATCH_GET_ALL}>
                 <div className="drawer-item" onClick={() => go(onWatchesManager)}><WatchIcon />{t('menu.watches')}</div>
-            </Gate>
-            <Gate run={COMMANDS.ALERT_LIST}>
-                <div className="drawer-item" onClick={() => go(onAlerts)}><AlertIcon />{t('menu.alerts')}</div>
             </Gate>
             <Gate run={COMMANDS.CURVE_GET_ALL}>
                 <div className="drawer-item" onClick={() => go(onCurvesManager)}><CurveIcon />{t('menu.curves')}</div>
