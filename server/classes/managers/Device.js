@@ -790,6 +790,23 @@ export class Device {
             // Type-level flag (endpoint_type_dict): pin the hot icon variant
             // whenever online, regardless of the primary attribute's hot_value.
             icon_always_hot:        !!dict_type_entry?.icon_always_hot,
+            // Two more type-level flags (migration 2032), shipped off the same
+            // dict entry so the client never re-derives them:
+            //
+            //   is_overridable — may a user override hold against autonomous
+            //     control here? Gates the User Override card. The card is only
+            //     the polite half; DeviceService._isSuppressedByOverride is what
+            //     actually enforces it, so a stale client cannot grant an
+            //     override the server will not honour.
+            //   is_annunciator — does this service make noise? Suppresses the
+            //     routine editor's "Don't wait" flag, because a per-output queue
+            //     serialises plays and parallelism there would be a lie.
+            //
+            // ⚠ Both are absent from the minimal (unindexed endpoint) shape
+            // above, which is safe only because that shape also carries
+            // on_off_cluster_cid: null — every consumer gates on that first.
+            is_overridable:         !!dict_type_entry?.is_overridable,
+            is_annunciator:         !!dict_type_entry?.is_annunciator,
             ...override,
         };
     }

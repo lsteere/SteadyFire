@@ -174,7 +174,23 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
     // still gets the card whenever something is actually holding this service.
     const canConfigure = canRun(user, COMMANDS.DEVICE_UPDATE);
     const isHeld       = !!manualHold || !!overrideTimer;
-    if (!onOffCid || (!canConfigure && !isHeld)) return null;
+
+    // Type-level gate (endpoint_type_dict.is_overridable, migration 2032). An
+    // override protects a durable state a person chose; a speaker has none — its
+    // "on" is transient and ends by itself — so offering the setting there would
+    // be offering something the server refuses to honour.
+    //
+    // ⚠ `!== false`, not truthiness: an older server that ships no such field
+    // must keep showing the card rather than silently losing it everywhere. The
+    // enforcement is server-side either way.
+    const typeAllows = service?.is_overridable !== false;
+
+    if (!onOffCid) return null;
+    // ★ AN ENGAGED HOLD ALWAYS SHOWS, whatever the type or the permission says.
+    // This card carries the Release that ends it, and a hold you cannot see is a
+    // hold you cannot clear. Migration 2032 releases any latch stranded by the
+    // flag flip, so this is the belt to that migration's braces.
+    if (!isHeld && (!canConfigure || !typeAllows)) return null;
 
     return (
         <>

@@ -81,6 +81,7 @@ export function catalogHandlers(app) {
     async function readCatalog() {
         const endpoint_types = await app.Database.all(
             `SELECT protocol, endpoint_type_id, name, class, service_image, icon_always_hot,
+                    is_overridable, is_annunciator,
                     primary_cluster_id, primary_attribute_id, identity_attribute_id
                FROM endpoint_type_dict ORDER BY protocol, name`);
         const type_clusters = await app.Database.all(
@@ -183,12 +184,19 @@ export function catalogHandlers(app) {
             // chain the transaction already holds and deadlock it).
             await app.Database.transaction(async (tx) => {
                 for (const et of endpoint_types) {
+                    // ⚠ 8 placeholders, 8 params — counted deliberately. node:sqlite
+                    // binds a MISSING param as NULL without complaining (only too
+                    // MANY throws), so a params array one short of its column list
+                    // silently writes a NULL into a NOT NULL column instead of
+                    // failing. Both flags added here are NOT NULL DEFAULT 0.
                     await tx.run(
                         `UPDATE endpoint_type_dict
                             SET service_image = ?, icon_always_hot = ?,
+                                is_overridable = ?, is_annunciator = ?,
                                 primary_attribute_id = ?, identity_attribute_id = ?
                           WHERE protocol = ? AND endpoint_type_id = ?`,
                         [et.service_image || null, b01(et.icon_always_hot),
+                         b01(et.is_overridable), b01(et.is_annunciator),
                          et.primary_attribute_id ?? 0, et.identity_attribute_id ?? 0,
                          et.protocol, et.endpoint_type_id]);
                 }

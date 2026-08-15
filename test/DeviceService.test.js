@@ -36,12 +36,25 @@ const CLUSTER_COMMAND_DICT = {
     },
 };
 
+// endpoint_type_dict as migration 2032 leaves it, for the two type flags the
+// override guard reads. 61009 is the Annunciator (makes noise, not overridable);
+// 257 is a DimmableLight (overridable, silent). Keyed by protocol because the
+// flags are, and because Matter 257 and YoLink 260 are separate rows that are
+// free to disagree.
+const ENDPOINT_TYPE_DICT = {
+    YoLink: {
+        61009: { endpoint_type_id: 61009, name: 'Annunciator',   is_annunciator: 1, is_overridable: 0 },
+        257:   { endpoint_type_id: 257,   name: 'DimmableLight', is_annunciator: 0, is_overridable: 1 },
+    },
+};
+
 // A Dictionaries carrying the given rows, using the REAL override-merge rule —
 // the point of these tests is that the command layer and the value resolver read
 // the adapter rows through one function, so a stub of it would test nothing.
 function dictionaries(CLUSTER_COMMAND_DICT, generic = {}, override = {}) {
     return Object.assign(Object.create(Dictionaries.prototype), {
         CLUSTER_COMMAND_DICT,
+        ENDPOINT_TYPE_DICT,
         CLUSTER_ADAPTER_DICT:          generic,
         CLUSTER_ADAPTER_OVERRIDE_DICT: override,
         _adapter_value_cache:          new Map(),
@@ -173,7 +186,7 @@ test('the state button is labelled by the command and selected by the renamed st
 // hold it is never reached, because the short-circuit returns before the
 // adapter is called. An alert arriving during a siren was dropped outright.
 
-function annunciator({ sounding, commandDict = CLUSTER_COMMAND_DICT }) {
+function annunciator({ sounding, commandDict = CLUSTER_COMMAND_DICT, endpoint_type_id = 61009 }) {
     const sent = [];
     const cluster_cid = 'YoLink.fab.node.1.6';
 
@@ -189,7 +202,7 @@ function annunciator({ sounding, commandDict = CLUSTER_COMMAND_DICT }) {
 
     const Svc_ = new DeviceService(app);
     Svc_.indexNode({ node_cid: 'YoLink.fab.node', isAvailable: () => true });
-    Svc_.indexEndpoint({ endpoint_cid: 'YoLink.fab.node.1', endpoint_type_id: 61009 });
+    Svc_.indexEndpoint({ endpoint_cid: 'YoLink.fab.node.1', endpoint_type_id });
     Svc_.CLUSTERS[cluster_cid] = { cluster_cid, getAttribute: () => (sounding ? 'On' : 'Off') };
 
     return { Svc_, sent, cluster_cid };
@@ -225,26 +238,58 @@ test('repeatability is read from the catalog, never from the command name', () =
     assert.equal(Plain_.isRepeatableCommand(cluster_cid, 'Play'), false);
 });
 
-test('a user override silences a routine, and never an alert', () => {
+test('a user override silences a routine on a light', async () => {
     // ★ The override exists so routine control does not fight a user over a
-    // service's ongoing STATE. An alert is not control of a device — it is the
-    // system telling someone what they asked to be told, reaching them THROUGH
-    // one. Suppressing it means whoever once silenced a speaker never hears the
-    // smoke alarm. Alerts carry their own policy (severity, quiet hours); that
-    // is where "should this be heard now" is answered.
+    // service's ongoing STATE — a light they turned off staying off. This is
+    // the case it was built for, and it must keep working.
+    const { Svc_, sent, cluster_cid } = annunciator({ sounding: false, endpoint_type_id: 257 });
+    Svc_.OVERRIDE_HELD[cluster_cid] = { held_state: 'off', held_since: Date.now() };
+
+    const held = await Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'routine', { origin: ORIGIN.ROUTINE });
+    assert.equal(held.status, 'suppressed_override');
+    assert.deepEqual(sent, []);
+});
+
+test('a held speaker still sounds — for a ROUTINE, not just an alert', async () => {
+    // ★★ THIS IS THE RULE THAT SURVIVES ALERTS BECOMING ROUTINES.
+    //
+    // It used to be spelled as an origin: 'alert' was absent from
+    // _AUTONOMOUS_ORIGINS, so an alert escaped the override and a routine did
+    // not. That spelling dies the moment an alert IS a routine and arrives
+    // carrying ORIGIN.ROUTINE — the same command, suddenly suppressed, silently.
+    //
+    // Migration 2032 moved the fact onto the TYPE, where it was always true: an
+    // override protects a durable state a person chose, and a speaker has none.
+    // So the assertion is now the stronger one — a held annunciator sounds for
+    // ANY origin, and nothing has to recognise the caller as an alert.
     const { Svc_, sent, cluster_cid } = annunciator({ sounding: false });
     Svc_.OVERRIDE_HELD[cluster_cid] = { held_state: 'off', held_since: Date.now() };
 
-    return Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'routine', { origin: ORIGIN.ROUTINE })
-        .then(held => {
-            assert.equal(held.status, 'suppressed_override');
-            assert.deepEqual(sent, []);
-            return Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'alert', { origin: ORIGIN.ALERT });
-        })
-        .then(heard => {
-            assert.notEqual(heard.status, 'suppressed_override');
-            assert.deepEqual(sent.map(s => s.name), ['Play']);
-        });
+    const asRoutine = await Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'routine', { origin: ORIGIN.ROUTINE });
+    assert.notEqual(asRoutine.status, 'suppressed_override');
+    assert.deepEqual(sent.map(s => s.name), ['Play']);
+
+    const asAlert = await Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'alert', { origin: ORIGIN.ALERT });
+    assert.notEqual(asAlert.status, 'suppressed_override');
+    assert.deepEqual(sent.map(s => s.name), ['Play', 'Play']);
+});
+
+test('the two type flags are read per protocol, and an unknown type answers no', () => {
+    // ⚠ OPT-IN POLARITY. An unseeded or unindexed type must answer FALSE to
+    // is_overridable — that is what keeps a future noisemaker from inheriting an
+    // override nobody chose for it. The cost is that a new LIGHT type is
+    // unoverridable until someone flips it on the Device Catalog page, which is
+    // an annoyance rather than a safety failure. Do not "fix" this to default on.
+    const { Svc_ } = annunciator({ sounding: false });
+
+    assert.equal(Svc_.isAnnunciatorService('YoLink.fab.node.1.6'), true);
+    assert.equal(Svc_.isOverridableService('YoLink.fab.node.1.6'), false);
+
+    // An endpoint the index has never heard of, and a group cid, both answer no
+    // rather than throwing — a group is expanded by its caller, never here.
+    assert.equal(Svc_.isOverridableService('YoLink.fab.node.99.6'), false);
+    assert.equal(Svc_.isAnnunciatorService('Group.019fee4c-1421-77e0-af35-390b466feb43'), false);
+    assert.equal(Svc_.isOverridableService(null), false);
 });
 
 // ── isTargetAvailable — the ONE liveness rule ──────────────────────────────

@@ -41,6 +41,16 @@ const _ATTR_FLAGS = [
     'user_interactive', 'is_telemetry', 'display_in_ui',
 ];
 
+// The editable endpoint_type_dict boolean flags, in display order (label and
+// hint via i18n as `devicecatalog.<flag>` / `devicecatalog.<flag>_hint`).
+//
+// ★ A LIST, NOT THREE NAMED FIELDS. Each of these has to be spelled in FOUR
+// places — ingest, the change signature, the save diff and the save payload —
+// and adding `is_overridable` by hand meant writing it in all four correctly or
+// getting a flag that renders, toggles, marks the page dirty and then silently
+// fails to save. One list, read by all four.
+const _ET_FLAGS = ['icon_always_hot', 'is_overridable', 'is_annunciator'];
+
 // Matter global metadata attributes (FeatureMap, AttributeList, …) live at the
 // top of the id space and fan out onto every cluster — noise for this editor,
 // so hide anything at/above this id and show only functional attributes.
@@ -111,7 +121,8 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     const baseline  = useRef({ et: {}, attr: {}, hot: {} });   // as-loaded values, for change diffing
 
     const sigOf = (et, attr, hot) => JSON.stringify({
-        et: Object.entries(et).map(([k, v]) => [k, v.service_image ?? null, v.icon_always_hot ? 1 : 0,
+        et: Object.entries(et).map(([k, v]) => [k, v.service_image ?? null,
+            ..._ET_FLAGS.map(f => (v[f] ? 1 : 0)),
             v.primary_attribute_id ?? 0, v.identity_attribute_id ?? 0]).sort(),
         attr: Object.entries(attr).map(([k, v]) => [k, ..._ATTR_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
         hot: Object.entries(hot).map(([k, v]) => [k, v.hot_inbound_value ?? '']).sort(),
@@ -123,7 +134,8 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
         for (const r of (cat.endpoint_types || [])) {
             et[etKey(r.protocol, r.endpoint_type_id)] = {
                 protocol: r.protocol, endpoint_type_id: r.endpoint_type_id,
-                service_image: r.service_image ?? null, icon_always_hot: r.icon_always_hot ? 1 : 0,
+                service_image: r.service_image ?? null,
+                ...Object.fromEntries(_ET_FLAGS.map(f => [f, r[f] ? 1 : 0])),
                 // primary_cluster_id is read-only context for the pointer pickers.
                 primary_cluster_id:    r.primary_cluster_id ?? null,
                 primary_attribute_id:  r.primary_attribute_id ?? 0,
@@ -196,13 +208,14 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             .filter(([k, v]) => {
                 const b = base.et[k];
                 return !b || (b.service_image ?? null) !== (v.service_image ?? null)
-                    || (b.icon_always_hot ? 1 : 0) !== (v.icon_always_hot ? 1 : 0)
+                    || _ET_FLAGS.some(f => (b[f] ? 1 : 0) !== (v[f] ? 1 : 0))
                     || (b.primary_attribute_id ?? 0) !== (v.primary_attribute_id ?? 0)
                     || (b.identity_attribute_id ?? 0) !== (v.identity_attribute_id ?? 0);
             })
             .map(([, v]) => ({
                 protocol: v.protocol, endpoint_type_id: v.endpoint_type_id,
-                service_image: v.service_image ?? null, icon_always_hot: v.icon_always_hot ? 1 : 0,
+                service_image: v.service_image ?? null,
+                ...Object.fromEntries(_ET_FLAGS.map(f => [f, v[f] ? 1 : 0])),
                 primary_attribute_id: v.primary_attribute_id ?? 0,
                 identity_attribute_id: v.identity_attribute_id ?? 0,
             }));
@@ -372,22 +385,37 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                                 {et?.service_image || t('devicecatalog.service_image_default')}
                                             </span>
                                         </div>
-                                        <label className="drawer-item drawer-item--spread">
-                                            <span className="dim">{t('devicecatalog.icon_always_hot')}</span>
-                                            <span className="toggle-switch">
-                                                <input type="checkbox" checked={!!et?.icon_always_hot}
-                                                    onChange={e => patchET(k, { icon_always_hot: e.target.checked ? 1 : 0 })} />
-                                                <span className="toggle-slider" />
-                                            </span>
-                                        </label>
-                                        {/* The name says half of it: offline ALWAYS reads cold
-                                            (iconVariantSuffixes short-circuits), so this pair is
-                                            really "hot while reachable, cold while not". Spelled
-                                            out because the toggle was read as unrelated to
-                                            online/offline and the capability looked missing. */}
-                                        <div className="drawer-item"><span className="dim font-sm">
-                                            {t('devicecatalog.icon_always_hot_hint')}
-                                        </span></div>
+                                        {/* Type-level booleans. Each carries a hint row under
+                                            it, because every one of them has been misread at
+                                            least once from its label alone:
+                                              · icon_always_hot — the name says half of it.
+                                                Offline ALWAYS reads cold (iconVariantSuffixes
+                                                short-circuits), so the pair is really "hot
+                                                while reachable, cold while not"; without the
+                                                hint the toggle looked unrelated to
+                                                online/offline and the capability looked
+                                                missing.
+                                              · is_overridable — opt-in, and OFF for anything
+                                                not named in migration 2032.
+                                              · is_annunciator — the one flag with two distant
+                                                consumers (the override guard and the routine
+                                                editor's "Don't wait"), so the hint has to say
+                                                both. */}
+                                        {_ET_FLAGS.map(flag => (
+                                            <div key={flag}>
+                                                <label className="drawer-item drawer-item--spread">
+                                                    <span className="dim">{t(`devicecatalog.${flag}`)}</span>
+                                                    <span className="toggle-switch">
+                                                        <input type="checkbox" checked={!!et?.[flag]}
+                                                            onChange={e => patchET(k, { [flag]: e.target.checked ? 1 : 0 })} />
+                                                        <span className="toggle-slider" />
+                                                    </span>
+                                                </label>
+                                                <div className="drawer-item"><span className="dim font-sm">
+                                                    {t(`devicecatalog.${flag}_hint`)}
+                                                </span></div>
+                                            </div>
+                                        ))}
 
                                         {/* ── Hot state (cluster_adapter_dict.hot_value) ──
                                             Which of the primary attribute's two values shows the

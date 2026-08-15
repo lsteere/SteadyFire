@@ -106,6 +106,48 @@ export class Dictionaries {
     }
 
     /**
+     * Does this endpoint type MAKE NOISE — a siren, a speaker, an annunciator?
+     *
+     * Stated on the type because nothing already derivable answers it. The two
+     * near-misses are worth naming so neither is reached for again:
+     *   · `cluster_command_dict.is_repeatable` marks Local.Play and YoLink.Play
+     *     and nothing else, so it misses the SIREN — which sounds via `On`
+     *     (migration 2021 made `On` non-repeatable on purpose).
+     *   · The `ANN` FeatureMap is declared only by SpeakerHub.json; Local's Play
+     *     is `required_feature NULL` and the Siren declares no features at all.
+     *
+     * Two callers, both of which need the Siren included: the user-override
+     * guard (a speaker has no durable state for an override to protect) and the
+     * routine editor's "Don't wait" flag (a per-output queue serialises plays,
+     * so parallelism there would be a lie).
+     *
+     * @param {string} protocol
+     * @param {number} endpoint_type_id
+     * @returns {boolean}
+     */
+    isAnnunciatorType(protocol, endpoint_type_id) {
+        return !!this.ENDPOINT_TYPE_DICT?.[protocol]?.[endpoint_type_id]?.is_annunciator;
+    }
+
+    /**
+     * May a USER OVERRIDE hold against autonomous control on this type?
+     *
+     * ⚠ OPT-IN — an unknown or unseeded type answers FALSE. That polarity is
+     * deliberate (migration 2032): a new noisemaker type defaulting to
+     * overridable would let a silenced speaker swallow an alarm, while a new
+     * light type defaulting the other way merely ignores an override until
+     * someone flips it on the Device Catalog page. The first is a safety
+     * failure; the second is an annoyance.
+     *
+     * @param {string} protocol
+     * @param {number} endpoint_type_id
+     * @returns {boolean}
+     */
+    isOverridableType(protocol, endpoint_type_id) {
+        return !!this.ENDPOINT_TYPE_DICT?.[protocol]?.[endpoint_type_id]?.is_overridable;
+    }
+
+    /**
      * Is this endpoint type a good stand-in for the whole device when naming it?
      *
      * Narrower than isNodeEndpointType, and deliberately so — the two answer

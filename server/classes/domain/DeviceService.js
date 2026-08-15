@@ -841,7 +841,16 @@ export class DeviceService {
      *  asked to be told, and it reaches them THROUGH a device. Suppressing it
      *  would mean someone who once silenced a speaker never hears the smoke
      *  alarm. Alerts already carry their own policy — severity, quiet hours,
-     *  channels — and that is where "should this be heard now" is decided. */
+     *  channels — and that is where "should this be heard now" is decided.
+     *
+     *  ★ THAT EXCLUSION IS NOW A BELT BESIDE BRACES, not the mechanism. It said
+     *  "a speaker is not the kind of thing an override protects" using the only
+     *  vocabulary available at the time — WHO sent the command. Migration 2032
+     *  states the same fact where it belongs, on the TYPE
+     *  (endpoint_type_dict.is_overridable, checked by _isOverridableService
+     *  below), so the answer no longer depends on an alert being recognisable as
+     *  an alert. That is what lets alerts become routines without a held speaker
+     *  swallowing the leak alarm. */
     static _AUTONOMOUS_ORIGINS = [ORIGIN.WATCH, ORIGIN.SCHEDULE_DO, ORIGIN.ROUTINE, ORIGIN.MODE, ORIGIN.CURVE_FOLLOW];
 
     /** user_override_seconds sentinel selecting the indefinite toggle latch. */
@@ -858,6 +867,7 @@ export class DeviceService {
      */
     _isSuppressedByOverride(cluster_cid, initiated_by) {
         if (!DeviceService._AUTONOMOUS_ORIGINS.includes(initiated_by)) return false;
+        if (!this.isOverridableService(cluster_cid)) return false;
 
         // The override is keyed on the service's on/off cluster, but an autonomous
         // command can land on a sibling cluster of the same service — e.g. Matter
@@ -873,6 +883,66 @@ export class DeviceService {
         log(this.app, 'INFO', 'DeviceService',
             `Command to ${cluster_cid} suppressed — user override ${held ? 'hold' : 'window'} active (origin: ${initiated_by})`);
         return true;
+    }
+
+    /**
+     * The endpoint type behind any protocol cid at endpoint depth or deeper, as
+     * `{ protocol, endpoint_type_id }`, or null when the cid names no indexed
+     * service. The one resolution shared by the two type-flag questions below.
+     *
+     * ⚠ A GROUP CID RESOLVES TO NULL — it is not a protocol cid and has no
+     * endpoint. Callers holding a group expand it to members and ask per member;
+     * the group-shaped question does not belong here, the same way it does not
+     * live in isTargetAvailable.
+     *
+     * @param {string} cid - endpoint_cid or deeper
+     * @returns {{protocol: string, endpoint_type_id: number}|null}
+     */
+    _serviceTypeOf(cid) {
+        if (!cid) return null;
+        const { protocol, endpoint_cid } = parseId(cid);
+        if (!endpoint_cid) return null;
+        const endpoint_type_id = this.getEndpoint(endpoint_cid)?.endpoint_type_id;
+        if (endpoint_type_id == null) return null;
+        return { protocol, endpoint_type_id };
+    }
+
+    /**
+     * May a user override hold against autonomous control of this service?
+     *
+     * ★ THIS IS THE RULE THAT KEEPS AN ALARM AUDIBLE. An override protects a
+     * durable state a person chose; a speaker has none, so an override must
+     * never suppress a command to one. See the _AUTONOMOUS_ORIGINS comment for
+     * why that used to be expressed as an origin exclusion instead.
+     *
+     * ⚠ FALSE FOR ANYTHING UNRESOLVABLE, and that is the safe direction: a cid
+     * that names no indexed service holds no override either way, and the
+     * opt-in polarity (migration 2032) means an unseeded type answers false too.
+     *
+     * @param {string} cid - endpoint_cid or deeper
+     * @returns {boolean}
+     */
+    isOverridableService(cid) {
+        const Type_ = this._serviceTypeOf(cid);
+        if (!Type_) return false;
+        return this.app.Dictionaries.isOverridableType(Type_.protocol, Type_.endpoint_type_id);
+    }
+
+    /**
+     * Does this service MAKE NOISE — siren, Pi speaker, SpeakerHub?
+     *
+     * Sibling of isOverridableService and the same lookup; separate because the
+     * two sets genuinely differ. A water valve is NOT overridable (a held valve
+     * would survive a leak) but it IS an ordinary target a routine may fire
+     * without waiting, so one flag could not answer both.
+     *
+     * @param {string} cid - endpoint_cid or deeper
+     * @returns {boolean}
+     */
+    isAnnunciatorService(cid) {
+        const Type_ = this._serviceTypeOf(cid);
+        if (!Type_) return false;
+        return this.app.Dictionaries.isAnnunciatorType(Type_.protocol, Type_.endpoint_type_id);
     }
 
     /**
