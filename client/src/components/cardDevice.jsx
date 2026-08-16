@@ -16,7 +16,7 @@
 import { deviceLabel, serviceLabel, serviceOnline, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, locationPathFull, cardActivate } from '../utils/helpers.js';
 import { headerSwipeFor, rowsSlideWithin } from '../utils/deviceGestures.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
-import { FavoriteButton, GroupIcon, KitIcon } from '../utils/Icons.jsx';
+import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon } from '../utils/Icons.jsx';
 import { DeviceBadges }             from './_deviceComponents.jsx';
 import ServiceCard                 from './_serviceCard.jsx';
 import SwipeRow                    from './_swipeRow.jsx';
@@ -280,6 +280,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                             {!online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
                             {device.is_group && <GroupIcon style={{ verticalAlign: 'middle' }} />}
                             {device.is_kit && <KitIcon style={{ verticalAlign: 'middle' }} />}
+                            {!isMemberContainer && <DeviceIcon style={{ verticalAlign: 'middle' }} />}
                             <span>{deviceLabel(device)}</span>
                         </div>
                         {locationName && <div className="dim font-md text-left">{locationName}</div>}
