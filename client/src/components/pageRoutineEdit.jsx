@@ -31,6 +31,7 @@ import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
 import AutoNameFields from './_autoNameFields.jsx';
 import MessageInput   from './_messageInput.jsx';
+import CollapseCard   from './_collapseCard.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
@@ -1569,15 +1570,34 @@ export default function RoutineEditPage({
                         each action so the app notification, the email body and
                         anything spoken are the same sentence by construction.
                         Actions reference it as {message}; MessageInput's Braces
-                        button lists every token including that one. */}
-                    <div className="field">
-                        <label className="dim">{t('routineedit.message')}</label>
+                        button lists every token including that one.
+
+                        ★ COLLAPSED, BECAUSE MOST ROUTINES NEVER SAY ANYTHING.
+                        Only a "Tell Someone" step or a {message} argument reads
+                        it, which on the live database is 18 routines of 28 — the
+                        other 10 turn a light off and were being asked, in an
+                        always-open three-row field, what they would like to say.
+                        The header is not mute while shut: it shows the sentence
+                        when one is set, and names the fallback when it is not,
+                        so what the routine says can be read WITHOUT opening it.
+
+                        Not derived from the actions on purpose. The rule would
+                        be simple to write and correct today, but the field would
+                        then come and go while the user edits the steps, and a
+                        Play whose text is typed BEFORE the message exists is a
+                        real order to work in. Collapsed costs one row and is
+                        never wrong. */}
+                    <CollapseCard
+                        title={t('routineedit.message')}
+                        summary={msgValue.trim() || t('routineedit.message_unset')}
+                        summaryBelow
+                    >
                         <MessageInput
                             value={msgValue}
                             onChange={setMsgValue}
                             placeholder={t('routineedit.message_placeholder')}
                         />
-                    </div>
+                    </CollapseCard>
 
                         {/* Editor section — header always shown when open */}
                         <div className="separator-line">
