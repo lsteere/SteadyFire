@@ -20,7 +20,7 @@ import DiscoverySection from './_discoverySection.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from './_bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
-import { deviceLabel, nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS } from '../utils/helpers.js';
+import { deviceLabel, nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS, compareLabels } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { useUser }            from '../context/UserContext.js';
@@ -259,12 +259,14 @@ function DeviceTab({
             const type = deviceTypeName(a).localeCompare(deviceTypeName(b));
             if (type !== 0) return type;
         } else if (effectiveSort === 'bridged') {
-            const bridge = getBridgeSortKey(a).localeCompare(getBridgeSortKey(b));
+            // A bridge is itself a device, so its key is a device label and can
+            // carry the auto marker — compareLabels, not a raw compare.
+            const bridge = compareLabels(getBridgeSortKey(a), getBridgeSortKey(b));
             if (bridge !== 0) return bridge;
             // Within a bridge group, the bridge device sorts ahead of its children.
             if (a.is_bridge !== b.is_bridge) return a.is_bridge ? -1 : 1;
         }
-        return deviceLabel(a).localeCompare(deviceLabel(b));
+        return compareLabels(deviceLabel(a), deviceLabel(b));
     });
 
     // Filter — AND between categories, OR within each category
