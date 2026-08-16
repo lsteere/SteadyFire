@@ -11,7 +11,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, stateCommandPressable, removeBlockReason, argApplies, compareLabels, canRunInParallel, isSystemRoutine } from '../client/src/utils/helpers.js';
+import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, stateCommandPressable, removeBlockReason, argApplies, compareLabels, canRunInParallel, isSystemRoutine, toDisplayTemp, fromDisplayTemp } from '../client/src/utils/helpers.js';
 import { AUTO_NAME_PREFIX, markAutoName, stripAutoName, productIdentity } from '../shared/Utils.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
@@ -56,6 +56,47 @@ test('a numeric answer passes through untouched', () => {
     // A setpoint is already readable — only strings are identifiers.
     assert.equal(paramValueLabel(73, t), 73);
     assert.equal(paramValueLabel(undefined, t), undefined);
+});
+
+// ============================================================================
+// TEMPERATURE — the user's unit and the system's
+// ============================================================================
+// ★★ ONLY HALF THE PAIR EXISTED. Every surface converted Celsius OUT for
+// display and nothing converted an answer back, so a setpoint typed as 71 was
+// stored and sent as the number 71 — read by a Matter thermostat as 0.71 °C,
+// refused by the device, and reported by nothing at all. The round trip is what
+// has to hold, and it is asserted here because the failure is silent.
+
+const F = { temperature: 'F' };
+const C = { temperature: 'C' };
+
+test('★★ a temperature survives the trip out and back', () => {
+    assert.equal(Math.round(toDisplayTemp(fromDisplayTemp(71, F), F)), 71);
+    assert.equal(Math.round(toDisplayTemp(fromDisplayTemp(66, F), F)), 66);
+    assert.equal(toDisplayTemp(fromDisplayTemp(22, C), C), 22);
+
+    // ★ THE BUG. 71 °F is not 71 °C, and the number that leaves the box for
+    // storage must not be the one that was typed into it.
+    assert.notEqual(fromDisplayTemp(71, F), 71);
+    assert.equal(Math.round(fromDisplayTemp(71, F) * 100) / 100, 21.67);
+
+    // A Celsius reader types the stored unit, so nothing moves.
+    assert.equal(fromDisplayTemp(22, C), 22);
+});
+
+test('an empty or unreadable temperature is an absence, not a zero', () => {
+    // '' from a cleared box must not store 0 °C — which is a real setpoint.
+    assert.equal(fromDisplayTemp('', F), null);
+    assert.equal(fromDisplayTemp(null, F), null);
+    assert.equal(fromDisplayTemp('abc', F), null);
+});
+
+test("a stored answer is read back in the reader's own unit", () => {
+    // Without the type, the same row reads "?=21.6667" — a number nobody typed.
+    assert.equal(paramValueLabel(21.6667, t, F, 'temperature'), '71°F');
+    assert.equal(paramValueLabel(21.6667, t, C, 'temperature'), '22°C');
+    // Anything else is still printed as it stands.
+    assert.equal(paramValueLabel(73, t, F, 'int8u'), 73);
 });
 
 test('service count never decides whether a device shows its vendor name', () => {

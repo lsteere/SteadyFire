@@ -13,7 +13,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { ERRORS, CAP } from '../../../../shared/Shared.js';
-import { isProtocolCid, nodeCidOf, parseId, baseCid } from '../../../../shared/cid.js';
+import { isProtocolCid, nodeCidOf, parseId, baseCid, TARGET, isGroupCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
 import { markedKeys, marksCommand } from '../../../../shared/RoutineParam.js';
 
@@ -477,12 +477,18 @@ export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol
         ? 'ad.is_writable = 1 AND (ad.suppress_routine IS NULL OR ad.suppress_routine = 0)'
         : '(ad.suppress_watch IS NULL OR ad.suppress_watch = 0)';
     const rows = await app.Database.all(
-        `SELECT cluster_id, cluster_name, attribute_id, attribute_name, inbound_value, internal_value
+        `SELECT cluster_id, cluster_name, attribute_id, attribute_name, attribute_type, inbound_value, internal_value
          FROM (
              SELECT ad.cluster_id,
                     cd.name  AS cluster_name,
                     ad.attribute_id,
                     ad.name  AS attribute_name,
+                    -- What the value IS, not just what it is called. A caller
+                    -- that renders a value has to know a temperature from a
+                    -- plain integer: the number shown is the user's unit and the
+                    -- number stored is the system's, and nothing else on the row
+                    -- says which conversion applies.
+                    ad.type  AS attribute_type,
                     cad.inbound_value,
                     cad.internal_value,
                     ROW_NUMBER() OVER (
@@ -578,6 +584,7 @@ export function _groupAttrValueOptions(rows) {
                 cluster_name:   row.cluster_name,
                 attribute_id:   row.attribute_id,
                 attribute_name: row.attribute_name,
+                attribute_type: row.attribute_type,
                 value_options:  [],
             });
         }
@@ -623,11 +630,67 @@ export async function _buildRoutineParam(app, routine_cid) {
         if (marksCommand(action)) return _describeCommandChoice(app, action);
         const keys = markedKeys(action.params);
         if (keys.length === 0) continue;
-        return action.action_type === 'write_attribute'
-            ? await _describeAttrParam(app, action)
-            : await _describeCommandParam(app, action, keys[0]);
+        if (action.action_type === 'write_attribute') return await _describeAttrParam(app, action);
+        // ⚠ NOT EVERY MARKED ROW IS A CLUSTER COMMAND, and assuming so is how the
+        // askable sentence came to describe nothing: a Tell Someone step carries
+        // no target_cid and no command, so the command path resolved an empty
+        // protocol, returned null, and the prompt rendered a loading line that
+        // vanished into an empty box. A row whose own action type knows what its
+        // fields are must be asked FIRST.
+        if (action.action_type === 'notify') return await _describeNotifyParam(app, action, keys[0]);
+        return await _describeCommandParam(app, action, keys[0]);
     }
     return null;
+}
+
+/**
+ * The "?" on a Tell Someone step.
+ *
+ * ★ THE TWO KINDS OF FIELD ARE TOLD APART BY CASE, which is Notify.js's own rule
+ * rather than a second one invented here (see playArgsOf): the step's own fields
+ * are snake_case and the Play arguments it carries arrive from the command
+ * dictionary PascalCase. So a speaker that grows an argument becomes askable
+ * with nothing in this file to update.
+ *
+ * The sentence is described here rather than looked up, because it is not an
+ * argument of anything — it is what the step IS, and no dictionary holds it.
+ * Everything else is a real Play argument, so it is described from the Play
+ * command of the annunciator this step speaks through, which is exactly what the
+ * routine editor renders for the same field.
+ */
+async function _describeNotifyParam(app, action, key) {
+    // input_type 'message', not 'text': the sentence a caller supplies is a
+    // TEMPLATE the executor renders, so it is answered with the token-picker
+    // field the routine editor writes it in. ArgInput's whole reason for
+    // existing is that a routine's question offers the control the routine
+    // editor would have shown.
+    if (!/^[A-Z]/.test(key)) {
+        return { name: 'Message', input_type: 'message' };
+    }
+
+    const cluster_cid = _annunciatorClusterCid(app, _tryParseJson(action.params).annunciator_cid);
+    if (!cluster_cid) return null;
+
+    return await _describeCommandParam(
+        app, { ...action, target_cid: cluster_cid, command: 'Play' }, key);
+}
+
+/**
+ * The cluster a Play argument should be described from, given what the step
+ * stores. Resolved the same three ways the executor resolves it — a concrete
+ * speaker, a group (any member describes the argument, since a group is only
+ * assembled from like clusters), or the '@speaker' sentinel, which only the
+ * Local adapter can answer.
+ */
+function _annunciatorClusterCid(app, annunciator_cid) {
+    if (!annunciator_cid) return null;
+    if (annunciator_cid === TARGET.SPEAKER) {
+        return app.Local?.annunciatorClusterCid(app.config?.default_audio_device) ?? null;
+    }
+    if (isGroupCid(annunciator_cid)) {
+        return app.Group?.getGroup(annunciator_cid)?.members?.[0] ?? null;
+    }
+    return annunciator_cid;
 }
 
 /**

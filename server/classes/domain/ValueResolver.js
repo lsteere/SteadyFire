@@ -121,6 +121,69 @@ export class ValueResolver {
     }
 
     // ========================================================================
+    // OUTBOUND — the resolved value on its way back to the wire
+    // ========================================================================
+
+    /**
+     * The wire value for a resolved one — the inverse of resolve().
+     *
+     * ★★ THIS IS THE HALF THAT WAS MISSING, and its absence was silent in the
+     * one way that matters: every attribute in the system has a multiplier of 1
+     * except the scaled ones, so `write_attribute` worked everywhere it was
+     * tried and was wrong only for temperatures and currents. A routine that set
+     * a thermostat to 71 sent the integer 71 to a Matter setpoint held in
+     * hundredths of a degree — 0.71 °C, which the device rejects as out of
+     * range. The write is acknowledged, no error is raised, and the setpoint
+     * simply does not move.
+     *
+     * ⚠ THE CALLER SPEAKS THE SYSTEM'S UNIT, NEVER THE USER'S AND NEVER THE
+     * PROTOCOL'S. A temperature crosses this boundary in Celsius — the very
+     * number resolve() reports and every index, event and card already holds —
+     * and the ×100 belongs to Matter alone. Fahrenheit is the CLIENT's business
+     * and is converted at the input; it must never reach the server, which has
+     * no user to ask.
+     *
+     * Kept beside resolve() rather than in DeviceService so the two directions
+     * of one conversion cannot drift: a multiplier changed in the dictionary
+     * moves both at once.
+     *
+     * @param {string} protocol
+     * @param {number} cluster_id
+     * @param {number} attribute_id
+     * @param {*}      value - the resolved value (Celsius, percent, plain int…)
+     * @returns {*} the value to hand the adapter
+     */
+    toWire(protocol, cluster_id, attribute_id, value) {
+        const Attribute_ = this.app.Dictionaries.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id] ?? null;
+
+        // Only a numeric attribute is scaled. A mapped value, a string or a
+        // struct passes through as itself — and so does an attribute the
+        // dictionary has never heard of, which must reach the device unaltered
+        // rather than be quietly zeroed by a conversion that cannot be looked up.
+        if (!Attribute_ || Attribute_.value_category !== 'numeric') return value;
+        if (typeof value !== 'number') return value;
+
+        const conversion_type = Attribute_.conversion_type || 'linear';
+        if (conversion_type !== 'linear') {
+            // Protocol-specific encodings are the adapter's to invert, exactly as
+            // they are its to resolve. An adapter that has not needed to write one
+            // yet says so by having no method, and the value passes through.
+            const Adapter = this.app[Attribute_.protocol ?? protocol];
+            return Adapter?.toWireConversion
+                ? Adapter.toWireConversion(Attribute_, value)
+                : value;
+        }
+
+        const multiplier = Attribute_.multiplier ?? 1.0;
+        if (!multiplier || multiplier === 1) return value;
+
+        // Rounded, because the wire holds an integer: 21.666… °C is 2167, and
+        // the fraction that survives the division is an artefact of the unit the
+        // user typed in, not a precision the device can accept.
+        return Math.round(value / multiplier);
+    }
+
+    // ========================================================================
     // MAPPED
     // ========================================================================
 
@@ -348,7 +411,6 @@ export class ValueResolver {
     _resolveLinear(Attribute_, raw_value) {
         const multiplier   = Attribute_.multiplier ?? 1.0;
         const precision    = Attribute_.precision  ?? 2;
-        const unit         = Attribute_.unit       || '';
 
         // `precision` is the DISPLAY decimal count. Temperature is stored in °C but
         // shown (and rounded) in the user's unit on the client, so keep its stored
@@ -360,10 +422,38 @@ export class ValueResolver {
             : precision;
 
         const new_value    = parseFloat((raw_value * multiplier).toFixed(stored_precision));
-        const formatted    = new_value.toFixed(precision);
-        const display_name = unit ? `${formatted}${unit}` : formatted;
 
-        return { new_value, display_name };
+        return { new_value, display_name: this._format(Attribute_, new_value) };
+    }
+
+    /** A resolved number as its dictionary says to print it — precision, then unit. */
+    _format(Attribute_, value) {
+        const formatted = Number(value).toFixed(Attribute_.precision ?? 2);
+        return Attribute_.unit ? `${formatted}${Attribute_.unit}` : formatted;
+    }
+
+    /**
+     * A stored value printed the way a report should print it — the same
+     * rounding and unit an incoming reading gets.
+     *
+     * ★ THE ONE SPELLING, for the things that name a value without having
+     * received one: an auto-derived routine name says what a step writes, and
+     * the number in `params` is the system's (21.666… °C), not a sentence. It
+     * has always been printed with String(), which was harmless only while every
+     * such value happened to be a whole number.
+     *
+     * ⚠ SAYS °C AND MEANS IT. The server has no user and therefore no unit
+     * preference; a name derived here is the HOUSE's word for the step. Where
+     * there IS a user — every client surface — the conversion is theirs to do.
+     *
+     * @returns {string|null} null when the attribute is unknown or non-numeric,
+     *                        so the caller keeps whatever it was going to print.
+     */
+    displayOf(protocol, cluster_id, attribute_id, value) {
+        const Attribute_ = this.app.Dictionaries.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id] ?? null;
+        if (!Attribute_ || Attribute_.value_category !== 'numeric') return null;
+        if (typeof value !== 'number') return null;
+        return this._format(Attribute_, value);
     }
 
     // ========================================================================

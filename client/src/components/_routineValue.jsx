@@ -85,6 +85,13 @@ export function useRoutineRun(send, routines, onRun) {
             )}
             confirmLabel={t('cardroutine.run')}
             danger={false}
+            // ⚠ RUNNING WITH NO ANSWER IS A NO-OP THAT REPORTS SUCCESS. The
+            // server refuses a parameterized run with no value, and the home
+            // page's Run swallows that refusal — so an untouched wheel (parking
+            // is not choosing: it rests on a number without having stored one)
+            // gave a button that looked like it worked. undefined is the
+            // absence; null stays a legitimate answer for a nullable argument.
+            confirmDisabled={ask?.value === undefined}
             onConfirm={async () => {
                 const { routine_cid, dryRun, value } = ask;
                 setAsk(null);

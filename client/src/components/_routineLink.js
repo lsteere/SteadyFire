@@ -113,13 +113,16 @@ export function linkedSig(linked) {
  * hold a map or a list for their own reasons, and the RULE is what needs one
  * home, not the lookup.
  *
- * @param {object}   item    - a linked item (see the shape above)
- * @param {object}   routine - the routine record it points at, when known
- * @param {Function} t       - i18n lookup, for naming a command-valued answer
+ * @param {object}   item     - a linked item (see the shape above)
+ * @param {object}   routine  - the routine record it points at, when known
+ * @param {Function} t        - i18n lookup, for naming a command-valued answer
+ * @param {object}   [settings] - the user's, for an answer stored in the
+ *                   system's units and read in theirs (a setpoint's °C vs °F)
  * @returns {string}
  */
-export function linkedName(item, routine, t) {
+export function linkedName(item, routine, t, settings) {
     const base = item.name || itemId(item);
     if (itemKind(item) !== 'routine' || !routine?.is_parameterized) return base;
-    return routineDisplayName(base, true, paramValueLabel(referenceValue(item.params), t));
+    return routineDisplayName(base, true,
+        paramValueLabel(referenceValue(item.params), t, settings, routine.param_type));
 }

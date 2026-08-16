@@ -177,7 +177,7 @@ export default function ScheduleDoGrid({
                                                 reads "Cool To ?=73" — the whole reason five time-frames
                                                 can share one routine — and not five identical "?"s. */}
                                             <span className={`font-md grow ellipsis${a.enabled === 0 ? ' dim' : ''}`}>
-                                                {linkedName(a, routineByCid.get(a.routine_cid), t)}</span>
+                                                {linkedName(a, routineByCid.get(a.routine_cid), t, settings)}</span>
                                         </div>
                                     );
                                 })

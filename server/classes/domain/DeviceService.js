@@ -2000,13 +2000,21 @@ export class DeviceService {
      * because attribute writes and command invocations are different at the
      * protocol wire level.
      *
+     * ⚠ THE VALUE ARRIVES RESOLVED, NOT RAW — the same number resolve() reports
+     * and every card, index and event already holds (a setpoint in °C, not in
+     * the hundredths Matter puts on the wire). It used to arrive raw by
+     * accident: nothing converted it, so whichever caller happened to send the
+     * protocol's own encoding worked and every other caller was silently wrong.
+     * A routine that set a thermostat to 71 wrote 0.71 °C, which the device
+     * refuses without ever failing the write.
+     *
      * @param {string} cluster_cid  - Composite cluster ID
      * @param {number} attribute_id - Attribute ID from attribute_dict
-     * @param {*}      value        - Value to write (protocol adapter handles encoding)
+     * @param {*}      value        - Value to write, in the system's own units
      * @param {string} source       - 'client' | 'routine'
      */
     async writeClusterAttribute(cluster_cid, attribute_id, value, source, context = null) {
-        const { protocol, node_cid } = parseId(cluster_cid);
+        const { protocol, cluster_id, node_cid } = parseId(cluster_cid);
         const Adapter = this.app[protocol];
 
         if (!Adapter) {
@@ -2041,8 +2049,14 @@ export class DeviceService {
         // subscription echo to be considered done (some, e.g. StartUpOnOff, send none).
         this.app.Event.stampOrigin(cluster_cid, attribute_id, initiated_by, source, event_id);
 
+        // The one point the system's unit becomes the protocol's. Everything
+        // above this line — the already-in-state comparison, the origin stamp,
+        // the event row — speaks the resolved value, so history reads in the
+        // same numbers the device's own reports do.
+        const wire_value = this.app.ValueResolver.toWire(protocol, cluster_id, attribute_id, value);
+
         try {
-            await Adapter.writeClusterAttribute(cluster_cid, attribute_id, value);
+            await Adapter.writeClusterAttribute(cluster_cid, attribute_id, wire_value);
         } catch (error) {
             this.app.Event.clearStamp(cluster_cid, attribute_id);
             this.app.Event.clearCommandMark(cluster_cid);

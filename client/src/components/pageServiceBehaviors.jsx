@@ -110,7 +110,7 @@ export default function ServiceBehaviorsPage({
     onAddCurve, onEditCurve, newCurveId, onConsumeNewCurve,
 }) {
     const { t } = useT();
-    const { user } = useUser();
+    const { user, settings } = useUser();
     const { service: labelService, device: labelDevice } = useLabel();
 
     // The behavior SUBJECT is either a service (endpoint) or a group. Both share
@@ -190,7 +190,7 @@ export default function ServiceBehaviorsPage({
             ...routine,
             key:  run.key,
             name: routineDisplayName(routine.name, !!routine.is_parameterized,
-                                     paramValueLabel(run.value, t)),
+                                     paramValueLabel(run.value, t, settings, routine.param_type)),
         };
     };
     // The routines a watch/mode runs that actually act on THIS subject.

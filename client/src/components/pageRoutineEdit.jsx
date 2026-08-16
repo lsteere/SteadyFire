@@ -25,7 +25,7 @@ import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } f
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, TARGET } from '../../../shared/cid.js';
-import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies, canRunInParallel, isSystemRoutine, pickableRoutines } from '../utils/helpers.js';
+import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies, canRunInParallel, isSystemRoutine, pickableRoutines, toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
@@ -46,6 +46,7 @@ import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgAppli
          AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../shared/Notify.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }      from '../context/I18nContext.jsx';
+import { useUser }   from '../context/UserContext.js';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 
@@ -104,7 +105,7 @@ function toWords(str) {
 //                 different rooms stay apart. Falls back to the base name.
 //   deviceFirst — put the device before the action ("Lamp (Kitchen) — On"
 //                 instead of "On — Lamp (Kitchen)").
-function actionSummary(action, devices, routines, groups, modes, { labelFor = null, deviceFirst = false, audienceOptions = [] } = {}, t) {
+function actionSummary(action, devices, routines, groups, modes, { labelFor = null, deviceFirst = false, audienceOptions = [], settings = null } = {}, t) {
     function targetLabel() {
         if (action.target_cid?.startsWith('Group.')) {
             return (groups || []).find(g => g.cluster_group_cid === action.target_cid)?.name ?? action.target_cid;
@@ -123,9 +124,17 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
 
     switch (action.action_type) {
         case 'write_attribute': {
+            // ⚠ THE STORED NUMBER IS NOT THE ONE TO PRINT. A setpoint is kept in
+            // the system's units, so a value entered as 71 °F is stored as
+            // 21.666… and String() would put the whole float on the row.
+            // `attr_type` rides on the action for exactly this (the server has
+            // the dictionary; the user's unit is only known here).
             const attrName = toWords(action.command || 'Attribute');
             const p        = tryParse(action.params);
-            const dispVal  = p.value !== undefined ? String(p.value) : '?';
+            const dispVal  = p.value === undefined ? '?'
+                           : action.attr_type === 'temperature' && typeof p.value === 'number'
+                               ? `${Math.round(toDisplayTemp(p.value, settings))}${tempUnitLabel(settings)}`
+                               : String(p.value);
             return compose(t('routineedit.summary_set', { attr: attrName }), dispVal);
         }
         case 'command': {
@@ -151,7 +160,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             const target = routines?.find(r => r.routine_cid === action.target_routine_cid);
             const name   = target
                 ? routineDisplayName(target.name, !!target.is_parameterized,
-                                     paramValueLabel(referenceValue(action.params), t))
+                                     paramValueLabel(referenceValue(action.params), t, settings, target.param_type))
                 : (action.target_routine_cid ?? '?');
             return t('routineedit.summary_run', { name });
         }
@@ -214,6 +223,7 @@ export default function RoutineEditPage({
 }) {
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
+    const { settings } = useUser();
     const severity = useSeverity();
     const isNew = !auto?.routine_cid;
 
@@ -932,6 +942,36 @@ export default function RoutineEditPage({
         }
     }
 
+    /**
+     * The attribute row this draft is writing to, out of the loaded action list.
+     *
+     * Read from the list rather than copied onto the draft: the draft already
+     * carries four fields describing the chosen attribute, each set in four
+     * places, and a fifth would be a fifth chance to set three of them.
+     * A group's target_cid names the group rather than a cluster, so the cluster
+     * is only compared when there is one to compare.
+     */
+    function attrEntry(draft) {
+        if (draft?.kind !== 'attribute' || draft.attribute_id === '') return null;
+        return actionsList.find(a => a.kind === 'attribute'
+            && String(a.attribute_id) === String(draft.attribute_id)
+            && (draft.target_cid?.startsWith('Group.') || a.cluster_cid === draft.target_cid)) ?? null;
+    }
+
+    /** The stored value as the user's own unit — what goes in the box. */
+    function attrValueShown(draft) {
+        if (draft.attr_value === '' || attrEntry(draft)?.type !== 'temperature') return draft.attr_value;
+        const shown = toDisplayTemp(Number(draft.attr_value), settings);
+        return shown == null ? '' : String(Math.round(shown));
+    }
+
+    /** What the box just said, back in the unit the routine stores. */
+    function attrValueStored(draft, typed) {
+        if (typed === '' || attrEntry(draft)?.type !== 'temperature') return typed;
+        const stored = fromDisplayTemp(typed, settings);
+        return stored == null ? '' : String(stored);
+    }
+
     // ── Picker event handlers ─────────────────────────────────────────────────
 
     /**
@@ -1400,9 +1440,17 @@ export default function RoutineEditPage({
                             </button>
                         )}
 
+                        {/* ⚠ THE DRAFT HOLDS THE SYSTEM'S UNIT, THE BOX SHOWS THE
+                            USER'S, and the conversion sits HERE so it has exactly
+                            one home: the three restore paths and the save path all
+                            read and write the stored number untouched. A setpoint
+                            written as 71 used to be stored as 71 and sent to a
+                            Matter thermostat as 0.71 °C — accepted by the write,
+                            refused by the device, and visible only as a setpoint
+                            that never moved. */}
                         {!isMark(draft.attr_value) && draft.attr_value_category === 'numeric' && (
-                            <input type="number" step="1" value={draft.attr_value}
-                                onChange={e => updateDraft('attr_value', e.target.value)} />
+                            <input type="number" step="1" value={attrValueShown(draft)}
+                                onChange={e => updateDraft('attr_value', attrValueStored(draft, e.target.value))} />
                         )}
                     </AskMark>
                 )}
@@ -1454,7 +1502,7 @@ export default function RoutineEditPage({
                             <button className="sheet-trigger" onClick={() => setRoutineSheetOpen(true)}>
                                 {selectedRoutine
                                     ? <span>{routineDisplayName(selectedRoutine.name, !!selectedRoutine.is_parameterized,
-                                                                paramValueLabel(referenceValue(draft.run_params), t))}</span>
+                                                                paramValueLabel(referenceValue(draft.run_params), t, settings, selectedRoutine.param_type))}</span>
                                     : <span className="sheet-trigger-placeholder">{t('routineedit.select_routine')}</span>}
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
@@ -1878,7 +1926,7 @@ export default function RoutineEditPage({
                                                     <div className="pl-xs">
                                                         {action.is_dangling
                                                             ? <span className={styles.broken}>{t('common.broken_missing', { refs: action.dangling_cid || t('common.unknown_ref') })}</span>
-                                                            : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions }, t)}</span>
+                                                            : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions, settings }, t)}</span>
                                                         }
                                                         {action.on_error === 'abort' && !action.is_parallel && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
                                                         {/* Structural, not colour-coded — the badge says

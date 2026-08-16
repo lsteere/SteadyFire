@@ -39,10 +39,11 @@
 import { useState }   from 'react';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import BottomSheet    from './_bottomSheet.jsx';
+import MessageInput   from './_messageInput.jsx';
 import AskMark        from './_askMark.jsx';
 import { useT }       from '../context/I18nContext.jsx';
 import { useUser }    from '../context/UserContext.js';
-import { tempUnitLabel, toDisplayTemp, commandLabel, argLabel, isSliderArg } from '../utils/helpers.js';
+import { tempUnitLabel, toDisplayTemp, fromDisplayTemp, commandLabel, argLabel, isSliderArg } from '../utils/helpers.js';
 import { PARAM_MARK, isMark } from '../../../shared/RoutineParam.js';
 // Re-exported: argLabel is a RULE and lives in helpers.js with the rest of
 // them, but callers have always reached it through the component that draws
@@ -131,7 +132,7 @@ function isPicklist(arg) {
 // "let the device decide", and a number is the one control that cannot say so
 // itself the way a picklist's blank row can.
 function isNumberArg(arg) {
-    return !isPicklist(arg) && !['boolean', 'bitmap', 'text'].includes(arg.input_type);
+    return !isPicklist(arg) && !['boolean', 'bitmap', 'text', 'message'].includes(arg.input_type);
 }
 
 /**
@@ -300,6 +301,21 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
             );
         }
 
+        // ── Message ─────────────────────────────────────────────────────────────
+        // A sentence the executor renders, not a plain string — so it is written
+        // with the token picker the routine editor uses for the very same field,
+        // rather than a bare box in which {source_device_name} has to be typed
+        // from memory.
+        if (arg.input_type === 'message') {
+            return (
+                <MessageInput
+                    value={value ?? ''}
+                    onChange={v => onChange(v || undefined)}
+                    placeholder={t('routineedit.message_placeholder')}
+                />
+            );
+        }
+
         // ── Text ────────────────────────────────────────────────────────────────
         if (arg.input_type === 'text') {
             return (
@@ -315,17 +331,31 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // percent100ths is stored at 100× its displayed value; the scaling lives
         // here so every host shows and stores it identically.
         //
-        // A temperature's BOUNDS arrive in Celsius (the device reports its limits
-        // through the same resolver everything else reads) while the VALUE is
-        // already in the user's unit — the domain routines have always stored and
-        // the write path already understands. So the bounds convert and the value
-        // does not, and the label follows the user rather than the dictionary.
+        // ⚠⚠ A TEMPERATURE'S VALUE CROSSES THE SAME BOUNDARY ITS BOUNDS DO, and
+        // for a long time only the bounds were converted. The comment that stood
+        // here claimed the value was already in the user's unit and that "the
+        // write path already understands" — it does not and never did. Nothing
+        // between this box and the device converted anything, so a setpoint typed
+        // as 71 was stored as 71 and written to a Matter thermostat as 0.71 °C:
+        // refused by the device, acknowledged as a successful write, and visible
+        // only as a setpoint that would not move.
+        //
+        // Everything on this side of `onChange` is the USER's unit; everything
+        // past it is the system's (Celsius), and Matter's hundredths belong to
+        // neither — those are applied on the server by ValueResolver.toWire.
         const isTemp  = arg.type === 'temperature';
         const isP100  = arg.input_type === 'percent100ths';
         const isP     = arg.input_type === 'percent';
         const dispMin = isP100 || isP ? 0   : (isTemp ? toDisplayTemp(arg.min, settings) : arg.min);
         const dispMax = isP100 || isP ? 100 : (isTemp ? toDisplayTemp(arg.max, settings) : arg.max);
-        const dispVal = isP100 && value != null ? (value / 100) : value;
+        const dispVal = isP100 && value != null ? (value / 100)
+                      : isTemp && value != null ? Math.round(toDisplayTemp(value, settings))
+                      : value;
+
+        // The single exit for a number leaving this control. A temperature is
+        // handed back in Celsius; everything else is already in the units it is
+        // stored in and passes through.
+        const emit = (n) => onChange(isTemp ? fromDisplayTemp(n, settings) : n);
         const nulled  = arg.is_nullable && value === null;
         // percent100ths keeps the box: its two decimals are the point of it.
         const wheel   = isP100 ? null : wheelBounds(dispMin, dispMax);
@@ -388,7 +418,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
                             step={1}
                             aria-label={arg.name}
                             value={sliderValue}
-                            onChange={e => onChange(Number(e.target.value))}
+                            onChange={e => emit(Number(e.target.value))}
                           />
                     : wheel
                         ? <ValueWheel
@@ -396,7 +426,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
                             min={wheel.lo}
                             max={wheel.hi}
                             ariaLabel={arg.name}
-                            onChange={v => onChange(v)}
+                            onChange={emit}
                           />
                         : <input
                             type="number"
@@ -409,7 +439,8 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
                                 const n = isP100
                                     ? Math.round(parseFloat(e.target.value) * 100)
                                     : parseInt(e.target.value, 10);
-                                onChange(isNaN(n) ? undefined : n);
+                                if (isNaN(n)) { onChange(undefined); return; }
+                                emit(n);
                             }}
                           />
                 )}

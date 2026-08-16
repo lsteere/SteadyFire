@@ -36,6 +36,7 @@ import { routineDisplayName, referenceValue, referenceParams } from '../../../sh
 import { newKey, pickableRoutines } from '../utils/helpers.js';
 import { itemKind, itemId, encodeItem, linkedName } from './_routineLink.js';
 import { useT }             from '../context/I18nContext.jsx';
+import { useUser }          from '../context/UserContext.js';
 
 // Sentinel option values for the "create a new …" rows in the add sheet.
 const ADD_ROUTINE = '__add_routine__';
@@ -75,6 +76,7 @@ export default function RoutineList({
     send,
 }) {
     const { t } = useT();
+    const { settings } = useUser();
     const [sheetOpen, setSheetOpen] = useState(false);
     // Ids picked in the currently-open sheet, committed together on close — the
     // same buffered multi-select the Kit member picker uses. Reset each open.
@@ -206,7 +208,7 @@ export default function RoutineList({
 
     // What a row is called — the shared rule (linkedName), so this list and the
     // Do grid's collapsed time-frames cannot come to name one link two ways.
-    const rowName = (item) => linkedName(item, routineByCid.get(itemId(item)), t);
+    const rowName = (item) => linkedName(item, routineByCid.get(itemId(item)), t, settings);
 
     // Full routine lookup so a linked routine that is broken can be flagged
     // inline — the same way the routine editor flags a broken action.

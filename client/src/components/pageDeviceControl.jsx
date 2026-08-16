@@ -457,8 +457,13 @@ export default function DeviceControlPage({ open, node_cid, endpoint_cid, connec
         let localValue = coercedValue;
         if (attr) {
             if (attr.type === 'temperature') {
+                // Celsius, which is both what the server takes and what the
+                // optimistic local echo below has to show — the two used to
+                // differ by a factor of 100 because this page did Matter's own
+                // scaling itself. It is the server's now (ValueResolver.toWire),
+                // so one number serves both.
                 coercedValue = parseAttributeValue(value, 'temperature', settings);
-                localValue = coercedValue / 100;
+                localValue   = coercedValue;
             } else if (attr.options?.length > 0) {
                 const n = parseInt(value, 10);
                 if (isNaN(n)) return;

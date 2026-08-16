@@ -492,16 +492,35 @@ export function toDisplayTemp(celsius, settings) {
     return settings?.temperature === 'F' ? (celsius * 9 / 5) + 32 : celsius;
 }
 
-// Inverse of formatAttributeValue — converts a display-unit string back to
-// the raw integer value the server/device expects.
-// For temperature: display value (°C or °F) → raw Matter integer (hundredths of °C).
-// For all other types: parseFloat, or the original value if not numeric.
+/**
+ * The inverse — a number the user typed, in Celsius.
+ *
+ * ★★ THE PAIR IS THE WHOLE RULE, and only one half of it existed. Every surface
+ * converted Celsius OUT for display and nothing converted the answer back, so a
+ * setpoint typed as 71 was stored and sent as the number 71 — read by a Matter
+ * thermostat as 0.71 °C, refused, and never reported as a failure. Anything that
+ * READS a temperature with toDisplayTemp must WRITE it back through here.
+ *
+ * ⚠ NOT ROUNDED. 71 °F is 21.67 °C and the rounding belongs to the wire, where
+ * ValueResolver.toWire does it against the attribute's own multiplier; rounding
+ * to a whole °C here would move a whole-degree °F setpoint by nearly two.
+ */
+export function fromDisplayTemp(value, settings) {
+    if (value == null || value === '') return null;
+    const val = parseFloat(value);
+    if (isNaN(val)) return null;
+    return settings?.temperature === 'F' ? (val - 32) * 5 / 9 : val;
+}
+
+// Inverse of formatAttributeValue — a display-unit string back in the units the
+// system itself stores and speaks (Celsius for a temperature, the plain number
+// otherwise). NOT the protocol's encoding: the hundredths a Matter setpoint
+// travels in are applied by ValueResolver.toWire on the server, because that
+// scaling is Matter's and has no business in a client.
 export function parseAttributeValue(displayValue, type, settings) {
     if (type === 'temperature') {
-        const val = parseFloat(displayValue);
-        if (isNaN(val)) return displayValue;
-        const celsius = settings?.temperature === 'F' ? (val - 32) * 5 / 9 : val;
-        return Math.round(celsius * 100);
+        const celsius = fromDisplayTemp(displayValue, settings);
+        return celsius == null ? displayValue : celsius;
     }
     const n = parseFloat(displayValue);
     return isNaN(n) ? displayValue : n;
@@ -1078,12 +1097,24 @@ export function argApplies(arg, values = {}) {
  * read from, and the fallback (spaced words) is what this UI does with every
  * other identifier it shows. Numbers pass through untouched.
  *
+ * ⚠ A NUMBER IS NOT ALWAYS READABLE AS STORED. The answer is kept in the units
+ * the SYSTEM speaks, which for a temperature is Celsius — so a caller who typed
+ * 71 °F would read its own answer back as "?=21.67" unless the kind of value is
+ * known here. `param_type` rides on the routine record for exactly this, and the
+ * unit is printed because a bare 71 beside a 21.7 elsewhere is worse than either.
+ *
  * @param {*}        value
  * @param {Function} t
+ * @param {object}   [settings] - the user's, for the temperature unit
+ * @param {string}   [type]     - the answer's attribute type ('temperature')
  * @returns {*} the value to print
  */
-export function paramValueLabel(value, t) {
-    return typeof value === 'string' ? commandLabel(value, t) : value;
+export function paramValueLabel(value, t, settings, type) {
+    if (typeof value === 'string') return commandLabel(value, t);
+    if (type === 'temperature' && typeof value === 'number') {
+        return `${Math.round(toDisplayTemp(value, settings))}${tempUnitLabel(settings)}`;
+    }
+    return value;
 }
 
 /**

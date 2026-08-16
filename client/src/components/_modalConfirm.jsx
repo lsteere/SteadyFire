@@ -14,6 +14,11 @@
 //   cancelLabel   — cancel button text (default "Cancel")
 //   danger        — if true, confirm button uses btn-danger (default true)
 //   confirmWord   — if set, the user must TYPE this word before Confirm enables
+//   confirmDisabled — the body has not been filled in yet, so there is nothing
+//                   to confirm. Distinct from confirmWord: that is a friction
+//                   gate on an irreversible action, this is an unanswered
+//                   question, and a dialog that asks for a value must not let
+//                   the user say "yes" without giving one.
 //   onConfirm()   — called when confirmed (may be async)
 //   onCancel()    — called when cancelled
 //
@@ -36,6 +41,7 @@ export default function ModalConfirm({
     cancelLabel,             // defaults to t('common.cancel') below
     danger       = true,
     confirmWord,
+    confirmDisabled = false,
     onConfirm,
     onCancel,
 }) {
@@ -91,7 +97,7 @@ export default function ModalConfirm({
                     <button
                         className={`btn ${danger ? 'btn-danger' : 'btn-primary'} font-md`}
                         onClick={handleConfirm}
-                        disabled={busy || !wordOk}
+                        disabled={busy || !wordOk || confirmDisabled}
                     >
                         {busy ? '…' : (confirmLabel ?? t('common.confirm'))}
                     </button>

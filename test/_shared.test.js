@@ -86,3 +86,47 @@ test('a missing or unreadable version offers no update rather than a wrong one',
     assert.equal(isNewerVersion('0.2.0-alpha', 'main'), false);
     assert.equal(isNewerVersion('0.2.0-alpha', 'not-a-version'), false);
 });
+
+// ============================================================================
+// ROUTINE PARAMETER DESCRIPTOR
+// ============================================================================
+// ★ THE FAILURE MODE IS AN EMPTY BOX, WHICH IS WHY THIS IS TESTED. A descriptor
+// of null is a legitimate answer ("this routine asks nothing"), so a marked row
+// that fails to describe itself does not error — the prompt shows its loading
+// line for a moment and then renders nothing at all, and the run is refused for
+// a value the user was never given a way to type. A Tell Someone step did
+// exactly that: it carries no target_cid and no command, so the cluster-command
+// path resolved an empty protocol and fell out with null.
+
+import { _buildRoutineParam } from '../server/classes/client/command/_shared.js';
+
+/** An app whose only job is to hand back one routine's action rows. */
+function appWith(actions) {
+    return { Database: { all: async () => actions } };
+}
+
+test('★ a marked SENTENCE describes the message control, not nothing', async () => {
+    const param = await _buildRoutineParam(appWith([{
+        action_type: 'notify',
+        target_cid:  null,
+        command:     null,
+        params: JSON.stringify({
+            channels: ['sound', 'tts'], message: '?',
+            annunciator_cid: 'Local.host.server.5787.6',
+        }),
+    }]), 'Rout.test');
+
+    assert.notEqual(param, null);
+    // 'message', not 'text': the answer is a template, so it is written with the
+    // same token picker the routine editor offers for the same field.
+    assert.equal(param.input_type, 'message');
+});
+
+test('a routine that marks nothing still describes nothing', async () => {
+    const param = await _buildRoutineParam(appWith([{
+        action_type: 'notify',
+        params: JSON.stringify({ channels: ['tts'], message: 'The door is open' }),
+    }]), 'Rout.test');
+
+    assert.equal(param, null);
+});

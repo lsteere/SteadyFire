@@ -327,6 +327,24 @@ export class AutoName {
         return this._label(resolvable, await cidName(this.App, resolvable));
     }
 
+    /**
+     * The value a write_attribute step sets, as text.
+     *
+     * The mark and a missing value print as the SAME "?" — the glyph this class
+     * has always used for a value it cannot read — which is why the parameter
+     * mark needs no case of its own: the derived name ends "…Setpoint (?)", the
+     * placeholder each caller's answer is hung off ("…Setpoint (?=71 °F)").
+     *
+     * A group target names no cluster, so its value prints as stored.
+     */
+    _attrValueText(action, params) {
+        if (params.value === undefined || params.value === PARAM_MARK) return PARAM_MARK;
+
+        const { protocol, cluster_id } = parseId(action.target_cid ?? '');
+        return this.App.ValueResolver?.displayOf(
+            protocol, cluster_id, params.attribute_id, params.value) ?? String(params.value);
+    }
+
     /** Name of a routine — see _label for what an empty lookup means. */
     async _routineName(routine_cid) {
         if (!routine_cid) return '?';
@@ -493,9 +511,15 @@ export class AutoName {
                 // derived name therefore ends "…Setpoint (?)", which is exactly
                 // the placeholder routineDisplayName() hangs each caller's value
                 // off at the call sites: "…Setpoint (?=72)".
+                //
+                // ⚠ String() IS NOT ENOUGH FOR A NUMBER. The value stored is the
+                // system's (21.666… °C for a setpoint typed as 71 °F), so the
+                // raw spelling would put a sixteen-digit float in a name. The
+                // dictionary already knows how to print it — precision and unit
+                // — and that is the same rule every reading is reported with.
                 const p = _tryParse(action.params);
                 return await compose(`Set ${_toWords(action.command || 'Attribute')}`,
-                                     p.value !== undefined ? String(p.value) : PARAM_MARK);
+                                     this._attrValueText(action, p));
             }
             case 'command': {
                 const p = _tryParse(action.params);

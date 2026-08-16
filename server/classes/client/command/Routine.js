@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueOptions, unavailableCids, _buildRoutineParam } from './_shared.js';
-import { hasParam } from '../../../../shared/RoutineParam.js';
+import { hasParam, markedKeys } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX } from '../../../../shared/Utils.js';
@@ -141,14 +141,73 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
  * That gap is invisible — a newly created "Cool To ?" simply never offers its
  * value input, and starts working later for no apparent reason.
  */
-async function _storedParamFlag(app, routine_cid) {
+async function _storedParamFields(app, routine_cid) {
     // action_type and command are read, not just params: the mark has two homes
     // and a row selected without them answers "no question here" for every
-    // routine whose question is WHICH COMMAND to send.
+    // routine whose question is WHICH COMMAND to send. target_cid comes along
+    // because the KIND of value is a property of what it is written to.
     const actions = await app.Database.all(
-        `SELECT action_type, command, params FROM routine_action WHERE routine_cid = ?`, [routine_cid]
+        `SELECT action_type, command, target_cid, params FROM routine_action WHERE routine_cid = ?`,
+        [routine_cid]
     );
-    return hasParam(actions);
+    return _paramFields(app, actions);
+}
+
+/**
+ * The two things every surface needs to know about a routine's question, stamped
+ * together so neither can be shipped without the other.
+ */
+function _paramFields(app, actions) {
+    return { is_parameterized: hasParam(actions), param_type: _paramType(app, actions) };
+}
+
+/**
+ * WHAT KIND of value the question is about — 'temperature' and its like, read
+ * straight off attribute_dict, or null when the answer needs no interpreting.
+ *
+ * ★ THE FULL DESCRIPTOR IS DELIBERATELY NOT BUILT HERE. That costs a query and
+ * a pile of dictionary work per routine and is fetched only when a routine is
+ * actually picked (ROUTINE_GET_PARAM); this is one in-memory lookup, and it
+ * rides on the list because the LABELS need it. A routine answered at 21.67 is
+ * shown as "Cool To ?=71 °F" to a caller who thinks in Fahrenheit, and without
+ * this the same row reads "?=21.67" — a number the user never typed.
+ *
+ * A group target has no cluster in its cid, so it answers null and the value
+ * prints as stored. Same limit _describeAttrParam already has.
+ */
+function _paramType(app, actions) {
+    for (const action of actions || []) {
+        if (action.action_type !== 'write_attribute') continue;
+        if (markedKeys(action.params).length === 0) continue;
+        return _attrType(app, action);
+    }
+    return null;
+}
+
+/**
+ * The declared type of the attribute one write_attribute row writes to.
+ *
+ * ⚠ THE VALUE ALONE DOES NOT SAY WHAT IT IS. A stored 21.67 is a °C setpoint and
+ * a stored 50 is a plain integer, and the difference decides whether a client
+ * may print the number it was handed. Stamped onto every action row that has one
+ * so a summary line can say "Set Occupied Cooling Setpoint (71 °F)" rather than
+ * the sixteen-digit float the conversion actually leaves behind.
+ */
+function _attrType(app, action) {
+    if (action?.action_type !== 'write_attribute') return null;
+
+    const { protocol, cluster_id } = parseId(action.target_cid ?? '');
+    let attribute_id = null;
+    try { attribute_id = JSON.parse(action.params ?? '{}')?.attribute_id ?? null; } catch { /* not JSON */ }
+    if (attribute_id == null) return null;
+
+    return app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.type ?? null;
+}
+
+/** Stamp every row of a loaded routine with what its value IS. */
+function _stampActionTypes(app, actions) {
+    for (const action of actions || []) action.attr_type = _attrType(app, action);
+    return actions;
 }
 
 /**
@@ -198,12 +257,13 @@ export function routineHandlers(app) {
                      ORDER BY execution_order`,
                     [routine.routine_cid]
                 );
+                _stampActionTypes(app, routine.actions);
                 routine.unavailable_cids = await unavailableCids(
                     app, routine.actions.map(a => a.target_cid));
                 // Enough for a picker to show the "?" and know it must ask. The
                 // descriptor behind it costs dictionary lookups per routine and
                 // is fetched only when one is actually picked.
-                routine.is_parameterized = hasParam(routine.actions);
+                Object.assign(routine, _paramFields(app, routine.actions));
             }
 
             return { routines };
@@ -227,9 +287,10 @@ export function routineHandlers(app) {
                  ORDER BY execution_order`,
                 [params.routine_cid]
             );
+            _stampActionTypes(app, routine.actions);
             routine.unavailable_cids = await unavailableCids(
                 app, routine.actions.map(a => a.target_cid));
-            routine.is_parameterized = hasParam(routine.actions);
+            Object.assign(routine, _paramFields(app, routine.actions));
 
             return { routine };
         },
@@ -347,6 +408,11 @@ export function routineHandlers(app) {
                         action_name:    attr.attribute_name,
                         value_category: attr.value_options.length > 0 ? 'discrete' : 'numeric',
                         value_options:  attr.value_options,
+                        // ⚠ NEEDED TO WRITE THE VALUE, not just to show it. A
+                        // temperature is typed in the user's unit and stored in
+                        // the system's, and 'numeric' alone cannot tell the
+                        // editor that a conversion stands between the two.
+                        type:           attr.attribute_type ?? null,
                     });
                 }
             }
@@ -444,6 +510,7 @@ export function routineHandlers(app) {
                                     action_name:    actionName,
                                     value_category: attr.value_options.length > 0 ? 'discrete' : 'numeric',
                                     value_options:  attr.value_options,
+                                    type:           attr.attribute_type ?? null,
                                 });
                             }
                         }
@@ -523,7 +590,7 @@ export function routineHandlers(app) {
             // rather than guessing at it.
             const text = await app.AutoName.refresh(ENTITY.ROUTINE, routine_cid);
 
-            return { routine_cid, ...text, is_parameterized: await _storedParamFlag(app, routine_cid) };
+            return { routine_cid, ...text, ...(await _storedParamFields(app, routine_cid)) };
         },
 
         // Update routine. If actions is provided, existing actions are replaced entirely.
@@ -596,7 +663,7 @@ export function routineHandlers(app) {
 
             return {
                 routine_cid: params.routine_cid, ...text,
-                is_parameterized: await _storedParamFlag(app, params.routine_cid),
+                ...(await _storedParamFields(app, params.routine_cid)),
             };
         },
 
