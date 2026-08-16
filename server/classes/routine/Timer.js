@@ -4,8 +4,8 @@
 // ============================================================================
 // TIMER ENGINE
 // ============================================================================
-// Two independent responsibilities, both pure scheduling — no condition logic,
-// no routine/action knowledge:
+// Three responsibilities, all pure scheduling — no condition logic, no
+// routine/action knowledge:
 //
 //   1. Ad-hoc one-shot timers ('adhoc')
 //        One-shot timer set by the user in the moment. fire_at is computed at
@@ -21,6 +21,17 @@
 //        runs the watch's modifiers + routines and decides whether to re-arm).
 //        Hold countdowns are in-memory only — there is no `timer` table row.
 //
+//   3. Generic one-shot countdowns
+//        Absolute-time countdowns with no DB row and no broadcasts — the caller
+//        owns all semantics. Used by the schedule engine and the curve follower.
+//
+// ★★ ALL THREE ARE DRIVEN BY ONE TICK. Every armed thing is a map row carrying
+// an absolute fire_at; once a second the engine asks which of them are due and
+// fires those. There is no per-entry setTimeout, and therefore no delay computed
+// from a duration anywhere in this file — which is what makes overflow, clock
+// drift and stale cancel handles structurally impossible rather than handled.
+// See _TICK_MS for the failure that produced this design.
+//
 // Attribute change notification:
 //   Event.onEndpointAttributeChange() calls Timer._onAttributeChange() for the
 //   ad-hoc same-state auto-cancel. Hold edges are driven by Watch, not here.
@@ -35,25 +46,63 @@ import { log, buildCid }              from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS, formatDurationHMS } from '../../../shared/Shared.js';
 
+/**
+ * How often the engine asks "what is due?".
+ *
+ * ★★ THERE IS ONE TIMER IN THIS CLASS, AND THIS IS ITS INTERVAL. Every armed
+ * thing — an ad-hoc timer, a hold, a schedule countdown — is a map row carrying
+ * an absolute `fire_at`, and the tick fires whatever that time has passed. No
+ * per-entry setTimeout exists, so no delay is ever computed from a duration.
+ *
+ * ⚠ THE PREVIOUS DESIGN HELD ONE setTimeout PER ENTRY, AND IT BRICKED A HOUSE.
+ * setTimeout takes a millisecond delay and silently coerces anything above
+ * 2^31-1 ms (~24.8 days) to **1 ms** — it does not throw and it does not clamp.
+ * A "sunrise on New Year's Day" schedule armed 138 days out therefore fired
+ * instantly, re-armed, fired instantly, and wrote a setpoint to a real
+ * thermostat on every pass of the event loop. Millions of log rows.
+ *
+ * ★ THE MILLISECONDS WERE NEVER WANTED. Every entry point here takes SECONDS
+ * (duration_seconds) or an absolute timestamp; nothing in this system has ever
+ * asked for sub-second precision. The millisecond delay existed only because
+ * setTimeout demands one — a property of the primitive, not of the domain.
+ *
+ * What comparing absolute times makes IMPOSSIBLE rather than merely handled:
+ *   · overflow — no delay is computed, so there is nothing to overflow;
+ *   · drift from an NTP correction, a DST shift or a suspended machine — the
+ *     next tick compares against the real clock and fires what it finds overdue,
+ *     rather than honouring an offset calculated months earlier;
+ *   · a cancel that loses its timer — cancelling is deleting a map row, and
+ *     there is no handle to go stale.
+ *
+ * One second because that is the finest unit anything can EXPRESS, so one tick
+ * serves all three kinds with one code path. The scan is a few map entries.
+ */
+const _TICK_MS = 1000;
+
 export class Timer {
     constructor(app) {
         this.app = app;
 
-        // Ad-hoc timers: timer_cid → DB row + _timeout_handle
+        // Ad-hoc timers: timer_cid → DB row (fire_at is the schedule)
         this.TIMER_MAP = {};
 
         // Hold countdowns (generic scheduler): holdKey → entry
         //   holdKey = `${watch_cid}::${source_cid ?? '_'}::${member_cluster_cid ?? '_'}`
         //   entry   = { watch_cid, source_cid, member_cluster_cid, started_at,
-        //               fire_at, _timeout_handle, _onFire }
+        //               fire_at, _onFire }
         // source_cid is part of the key so one watch can hold several sources
         // independently (a watch is now a set of per-source fire modes).
         this.HOLD_MAP = {};
 
         // Generic one-shot countdowns (no broadcasts, no DB): key → entry
-        //   entry = { key, fire_at, _timeout_handle, _onFire }
+        //   entry = { key, fire_at, _onFire }
         // Used by Schedule for the next schedule-watch occurrence.
         this.COUNTDOWN_MAP = {};
+
+        // The single interval that fires all three maps. Started on first use
+        // rather than in the constructor, so constructing a Timer never starts
+        // one, and stopped by shutdown().
+        this._tick = null;
     }
 
     // ========================================================================
@@ -90,15 +139,17 @@ export class Timer {
         const fire_at_ms   = new Date(row.fire_at).getTime();
         const remaining_ms = fire_at_ms - now_ms;
 
-        this.TIMER_MAP[row.timer_cid] = { ...row, _timeout_handle: null };
+        this.TIMER_MAP[row.timer_cid] = { ...row };
 
         if (remaining_ms <= 0) {
+            // No special case: an overdue row is simply due, and the next tick
+            // fires it — which also defers past load(), so every timer is in the
+            // map before any of them runs.
             log(this.app, 'INFO', 'Timer',
-                `Ad-hoc timer ${row.timer_cid} overdue by ${Math.abs(Math.round(remaining_ms / 1000))}s — firing immediately`);
-            // Defer so load() can complete and all timers are in TIMER_MAP first
-            setImmediate(() => this._fireTimer(row.timer_cid));
+                `Ad-hoc timer ${row.timer_cid} overdue by ${Math.abs(Math.round(remaining_ms / 1000))}s — fires on the next tick`);
+            this._ensureTick();
         } else {
-            this._scheduleAdhoc(this.TIMER_MAP[row.timer_cid]);
+            this._ensureTick();
             log(this.app, 'INFO', 'Timer',
                 `Loaded ad-hoc timer ${row.timer_cid} — fires in ${Math.round(remaining_ms / 1000)}s`);
         }
@@ -168,8 +219,8 @@ export class Timer {
             [row.timer_cid, row.timer_type, row.target_cid, row.target_type, row.action, row.fire_at, row.status]
         );
 
-        this.TIMER_MAP[timer_cid] = { ...row, _timeout_handle: null };
-        this._scheduleAdhoc(this.TIMER_MAP[timer_cid]);
+        this.TIMER_MAP[timer_cid] = { ...row };
+        this._ensureTick();
 
         log(this.app, 'INFO', 'Timer',
             `Created ad-hoc timer ${timer_cid} — action=${action} target=${target_cid}`);
@@ -210,14 +261,11 @@ export class Timer {
     }
 
     /**
-     * Internal: clear the timeout, remove from TIMER_MAP, mark DB cancelled,
-     * and broadcast TIMER_CANCELLED.
+     * Internal: remove from TIMER_MAP, mark DB cancelled, and broadcast
+     * TIMER_CANCELLED.
      */
     async _fullDelete(timer_cid, timer, reason) {
-        if (timer._timeout_handle) {
-            clearTimeout(timer._timeout_handle);
-        }
-
+        // Removing the row IS the cancel — the tick fires what is in the map.
         delete this.TIMER_MAP[timer_cid];
 
         await this.app.Database.run(
@@ -326,8 +374,8 @@ export class Timer {
             [row.timer_cid, row.timer_type, row.target_cid, row.target_type, row.action, row.fire_at, row.status]
         );
 
-        this.TIMER_MAP[timer_cid] = { ...row, _timeout_handle: null };
-        this._scheduleAdhoc(this.TIMER_MAP[timer_cid]);
+        this.TIMER_MAP[timer_cid] = { ...row };
+        this._ensureTick();
 
         log(this.app, 'INFO', 'Timer',
             `Armed user override ${timer_cid} on ${target_cid} (${action}) for ${formatDurationHMS(duration_seconds ?? 0)}`);
@@ -379,10 +427,8 @@ export class Timer {
     startHold(watch_cid, source_cid, member_cluster_cid, duration_seconds, onFire) {
         const key = this._holdKey(watch_cid, source_cid, member_cluster_cid);
 
-        // Replace any in-progress countdown for this key.
-        const prev = this.HOLD_MAP[key];
-        if (prev?._timeout_handle) clearTimeout(prev._timeout_handle);
-
+        // Replace any in-progress countdown for this key — assigning the new
+        // entry below is the whole of it, with no handle to clear first.
         const duration_ms = Math.max(0, (duration_seconds ?? 0) * 1000);
         const started_at  = new Date().toISOString();
         const fire_at     = new Date(Date.now() + duration_ms).toISOString();
@@ -394,9 +440,9 @@ export class Timer {
             started_at,
             fire_at,
             _onFire: onFire,
-            _timeout_handle: setTimeout(() => this._fireHold(key), duration_ms),
         };
         this.HOLD_MAP[key] = entry;
+        this._ensureTick();
 
         log(this.app, 'INFO', 'Timer',
             `Hold countdown started for ${key} — fires in ${formatDurationHMS(duration_seconds ?? 0)}`);
@@ -450,7 +496,6 @@ export class Timer {
         const entry = this.HOLD_MAP[key];
         if (!entry) return false;
 
-        if (entry._timeout_handle) clearTimeout(entry._timeout_handle);
         delete this.HOLD_MAP[key];
 
         log(this.app, 'INFO', 'Timer', `Hold countdown cleared for ${key}`);
@@ -514,18 +559,19 @@ export class Timer {
      * @returns {string} fire_at as ISO timestamp
      */
     startCountdown(key, fire_at, onFire) {
-        const prev = this.COUNTDOWN_MAP[key];
-        if (prev?._timeout_handle) clearTimeout(prev._timeout_handle);
+        const fire_at_ms = new Date(fire_at).getTime();
 
-        const fire_at_ms   = new Date(fire_at).getTime();
-        const remaining_ms = Math.max(0, fire_at_ms - Date.now());
-
+        // ⚠ THE HORIZON IS UNBOUNDED AND THAT IS FINE. A schedule anchored to a
+        // holiday is routinely months out; nothing here computes a delay, so the
+        // distance costs exactly one comparison per tick. Assigning over any
+        // previous entry for this key IS the re-arm — there is no handle to
+        // clear, and therefore no way to leave one armed by mistake.
         this.COUNTDOWN_MAP[key] = {
             key,
             fire_at: new Date(fire_at_ms).toISOString(),
             _onFire: onFire,
-            _timeout_handle: setTimeout(() => this._fireCountdown(key), remaining_ms),
         };
+        this._ensureTick();
 
         return this.COUNTDOWN_MAP[key].fire_at;
     }
@@ -540,7 +586,6 @@ export class Timer {
         const entry = this.COUNTDOWN_MAP[key];
         if (!entry) return false;
 
-        if (entry._timeout_handle) clearTimeout(entry._timeout_handle);
         delete this.COUNTDOWN_MAP[key];
         return true;
     }
@@ -570,19 +615,13 @@ export class Timer {
     // ========================================================================
 
     /**
-     * Clear all scheduled timeouts (ad-hoc timers and hold countdowns) so no
-     * callbacks fire after teardown. Called by Server.js during shutdown.
+     * Stop the tick and drop every armed entry, so nothing fires after
+     * teardown. One interval to clear, because there is only one. Called by
+     * Server.js during shutdown.
      */
     shutdown() {
-        for (const timer of Object.values(this.TIMER_MAP)) {
-            if (timer._timeout_handle) clearTimeout(timer._timeout_handle);
-        }
-        for (const entry of Object.values(this.HOLD_MAP)) {
-            if (entry._timeout_handle) clearTimeout(entry._timeout_handle);
-        }
-        for (const entry of Object.values(this.COUNTDOWN_MAP)) {
-            if (entry._timeout_handle) clearTimeout(entry._timeout_handle);
-        }
+        clearInterval(this._tick);
+        this._tick = null;
         this.TIMER_MAP     = {};
         this.HOLD_MAP      = {};
         this.COUNTDOWN_MAP = {};
@@ -590,23 +629,55 @@ export class Timer {
     }
 
     // ========================================================================
-    // PRIVATE: AD-HOC SCHEDULING
+    // PRIVATE: THE TICK
     // ========================================================================
 
     /**
-     * Schedule a setTimeout for the remaining ms until fire_at.
-     * If fire_at is in the past (≤ 0 remaining), fires on the next event loop tick.
-     *
-     * @param {object} timer - TIMER_MAP entry (mutated: _timeout_handle is set)
+     * Start the tick if it is not already running. Idempotent, and called from
+     * every path that arms something, so nothing depends on load() having run
+     * first — a hold armed by a watch during boot ticks like anything else.
      */
-    _scheduleAdhoc(timer) {
-        const now_ms       = Date.now();
-        const fire_at_ms   = new Date(timer.fire_at).getTime();
-        const remaining_ms = Math.max(0, fire_at_ms - now_ms);
+    _ensureTick() {
+        if (this._tick) return;
+        this._tick = setInterval(() => this._onTick(), _TICK_MS);
+        // Node keeps the process alive for a pending interval; this one must not
+        // be the reason a shutting-down server lingers.
+        this._tick.unref?.();
+    }
 
-        timer._timeout_handle = setTimeout(async () => {
-            await this._fireTimer(timer.timer_cid);
-        }, remaining_ms);
+    /**
+     * Fire everything whose time has passed.
+     *
+     * ⚠ MARKED BEFORE INVOKED, NOT DELETED BEFORE INVOKED. The handlers own
+     * their own map rows — _fireTimer in particular reads its row, AWAITS the
+     * command and only removes the row afterwards — so deleting here would pull
+     * the entry out from under them. `_firing` is what stops the NEXT tick
+     * re-firing an entry whose handler is still in flight: without it a device
+     * that takes longer than a second to ack would have its command re-sent
+     * every second, which is the overflow's failure reached from the other
+     * direction.
+     *
+     * ⚠ NOT AWAITED. One slow fire must not delay everything else due in the
+     * same tick, and a rejection must not become an unhandled one — so each is
+     * dispatched and its failure caught here. The handlers log their own errors;
+     * this catch is the backstop for a throw before they get that far.
+     */
+    _onTick() {
+        const now = Date.now();
+
+        const fireDue = (Map_, fire) => {
+            for (const [key, entry] of Object.entries(Map_)) {
+                if (entry._firing) continue;
+                if (new Date(entry.fire_at).getTime() > now) continue;
+                entry._firing = true;
+                Promise.resolve(fire(key)).catch(error =>
+                    log(this.app, 'ERROR', 'Timer', `Fire failed for ${key}: ${error.message}`));
+            }
+        };
+
+        fireDue(this.TIMER_MAP,     (cid) => this._fireTimer(cid));
+        fireDue(this.HOLD_MAP,      (key) => this._fireHold(key));
+        fireDue(this.COUNTDOWN_MAP, (key) => this._fireCountdown(key));
     }
 
     // ========================================================================
@@ -615,7 +686,7 @@ export class Timer {
 
     /**
      * Execute an ad-hoc timer's action, mark it fired, remove it and broadcast.
-     * Called by setTimeout callbacks and by _loadAdhoc for overdue timers.
+     * Called by the tick when fire_at has passed.
      *
      * @param {string} timer_cid
      */
