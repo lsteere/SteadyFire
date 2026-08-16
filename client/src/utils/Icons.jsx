@@ -61,6 +61,12 @@
 //                    itself sized off ICON_SIZE_SM, so anything it CONTAINS has
 //                    to sit a rung below it: the Thread repeater pip, the
 //                    group/kit marker on a picklist option.
+//                    ★ THE BOTTOM RUNG, and the disc's floor because of it: a
+//                    pip cannot be shrunk to ICON_SIZE_XS, because that is what
+//                    it HOLDS. A context that needs a smaller pip derives the
+//                    diameter from this rung plus the ring instead of taking a
+//                    lower one — see --pip-size / .card-flow--device in
+//                    index.css, the one place that does.
 //   • ICON_SIZE    — the default: standalone/tappable icons, identity-row
 //                    badges (protocol / thread / wifi / battery), buttons.
 //                    ★ The device family (device / group / kit card) renders
