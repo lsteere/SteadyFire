@@ -14,11 +14,12 @@
 //   Time Format          toggle  12h / 24h
 //   Date Format          select  MDY / DMY / YMD  (BottomSheet)
 //   Timezone             read-only + Edit button  (searchable BottomSheet)
-//   Email Address        notification delivery address (_notificationEmail)
 //   Notification Prefs   per-event/channel delivery matrix (cardNotificationPrefs)
 //
 // Account identity, password, and Sign Out live on the separate Account
-// page (pageAccount.jsx), not here. Developer Mode lives in Preferences below.
+// page (pageAccount.jsx), not here — INCLUDING the email address, which is where
+// notifications are sent and is no longer duplicated here (migration 2043).
+// Developer Mode lives in Preferences below.
 //
 // Props:
 //   open     — whether the page is visible
@@ -33,7 +34,6 @@ import Header          from './_header.jsx';
 import BottomSheet     from './_bottomSheet.jsx';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from './_monitorVisibility.js';
 import CollapseCard    from './_collapseCard.jsx';
-import NotificationEmail        from './_notificationEmail.jsx';
 import NotificationPrefsCard    from './cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 
@@ -234,19 +234,25 @@ export default function UserSettingsPage({ open, send, onClose }) {
                 </CollapseCard>
 
                 {/* ── Notifications ────────────────────────────────────── */}
-                {/* Email delivery address. What actually gets delivered is
-                    governed by the Notification Preferences card below — there
-                    is no master on/off switch.
+                {/* ⚠⚠ THE EMAIL ADDRESS ROW SAT HERE AND IS GONE (migration 2043),
+                    and it is the row that CAUSED the bug rather than a casualty
+                    of fixing it. It wrote a second address into
+                    notification_channel while the account already had one, and
+                    since only a person who visited this card ever got such a row,
+                    the email resolver could reach exactly those people: "Who gets
+                    the email → Everyone" mailed one user out of four.
 
-                    ⚠ QUIET HOURS SAT HERE AND IS GONE (migration 2035). It read
-                    as "do not disturb me at night" and could not deliver that:
-                    the server checked it for EMAIL only, so the siren sounded
-                    at 3am exactly as loud as ever and the silent channel went
-                    quieter. If a real push channel ever lands, its schedule is
-                    written against that channel. */}
-                <CollapseCard title={t('settings.notifications')} persistKey="settings-notifications" defaultExpanded>
-                    <NotificationEmail open={open} send={send} />
-                </CollapseCard>
+                    An address is the ACCOUNT'S — shown on My Account, edited in
+                    User Admin — so there is nothing to duplicate here. What
+                    actually gets delivered is governed by the Notification
+                    Preferences card below; there is no master on/off switch.
+
+                    ⚠ QUIET HOURS SAT HERE AND IS GONE TOO (migration 2035). It
+                    read as "do not disturb me at night" and could not deliver
+                    that: the server checked it for EMAIL only, so the siren
+                    sounded at 3am exactly as loud as ever and the silent channel
+                    went quieter. If a real push channel ever lands, its schedule
+                    is written against that channel. */}
 
                 {/* Per-event/channel delivery preferences (formerly a separate page). */}
                 <NotificationPrefsCard open={open} send={send} />

@@ -46,10 +46,13 @@
 // Deliberately absent, and none of it an oversight:
 //   retention_policy.is_active
 //       server config rows with no UI. Nobody switched them off.
-//   notification_channel.is_active, notification_pref.is_active
-//       per-user settings on one screen the user owns. A checkbox you unticked
+//   notification_pref.is_active
+//       a per-user setting on one screen the user owns. A checkbox you unticked
 //       on your own notification grid is not one you forget — and being
 //       forgettable is the whole value of an inventory.
+//       (Its twin `notification_channel.is_active` was listed here until 2043,
+//       when the table went: it stored a second copy of user_account.email and
+//       an on/off no UI ever set to 0.)
 //   mode.is_active
 //       not a disable at all. It is WHICH MODE IS SELECTED, and counting it
 //       would report every unselected mode as switched off.

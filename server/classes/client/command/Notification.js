@@ -102,30 +102,15 @@ export function notificationHandlers(app) {
             return { targets: [...groups, ...services] };
         },
 
-        [COMMANDS.NOTIFICATION_CHANNEL_LIST]: async (params, user) => {
-            requireParams(params, ['user_id']);
-            requireSelfOrAdmin(params.user_id, user);
-            const channels = await app.Database.all(
-                `SELECT * FROM notification_channel WHERE user_id = ? ORDER BY channel_type`,
-                [params.user_id]
-            );
-            return { channels };
-        },
-
-        [COMMANDS.NOTIFICATION_CHANNEL_SET]: async (params, user) => {
-            requireParams(params, ['user_id', 'channel_type', 'address']);
-            requireSelfOrAdmin(params.user_id, user);
-            const is_active = params.is_active ?? 1;
-            await app.Database.run(
-                `INSERT INTO notification_channel (user_id, channel_type, address, is_active)
-                 VALUES (?, ?, ?, ?)
-                 ON CONFLICT (user_id, channel_type)
-                 DO UPDATE SET address = EXCLUDED.address, is_active = EXCLUDED.is_active`,
-                [params.user_id, params.channel_type, params.address, is_active]
-            );
-            await app.Notification._loadChannels();
-            return {};
-        },
+        // ⚠ NOTIFICATION_CHANNEL_LIST / _SET STOOD HERE AND ARE GONE (2043). They
+        // read and wrote a per-user delivery address in `notification_channel` —
+        // a second copy of `user_account.email`, which is where an address is
+        // already recorded and what the account is created with. Nothing created
+        // a channel row, so an account had a mailbox everywhere except the table
+        // the email resolver read, and "Everyone" meant one person.
+        //
+        // The address is edited where the account is: USER_UPDATE. Do not
+        // reintroduce a second setter — one address, one writer.
 
         [COMMANDS.NOTIFICATION_PREF_LIST]: async (params, user) => {
             requireParams(params, ['user_id']);

@@ -237,3 +237,85 @@ test('★ audio is never withheld from a user preference', () => {
     const N = suppressor({ is_active: 0, channel_type: 'audio' });
     assert.equal(N._isSuppressed('audio', { level: 1 }, 'u1', { event_type: 'system' }), false);
 });
+
+
+// ── who an email actually reaches ───────────────────────────────────────────
+// ⚠⚠ THE BUG THESE PIN WAS NOT IN THE RESOLVER — it was in there being TWO
+// answers to "where does this person get mail". `user_account.email` is set when
+// an account is created; `notification_channel` held a second copy written only
+// by a settings row nobody but the first user ever visited. The editor built its
+// picker from the accounts and the resolver read the channels, so "Who gets the
+// email → Everyone" offered four people and mailed ONE, and a person picked BY
+// NAME was dropped with no log line at all. Migration 2043 dropped the table.
+//
+// These test the resolver against the USERS map alone, which is the whole
+// property: if an address is ever read from anywhere else again, the everyone
+// test goes red because that source is not stubbed here.
+function audience({ users } = {}) {
+    const N = Object.create(Notification.prototype);
+    N.App = {
+        // The ladder lives in Authz — targeting 'admin' reaches 'dev' too.
+        Authz: { roleAtLeast: (held, wanted) =>
+            held === wanted || (wanted === 'admin' && held === 'dev') },
+        config: {},
+    };
+    N.USERS = new Map(users.map(u => [u.user_id, u]));
+    return N;
+}
+
+// The live database's own shape at the time of the bug: four accounts, one
+// channel row. Three of these must be reachable and the agent must not be.
+const HOUSE = [
+    { user_id: 'u-larry',   email: 'larry@example.com',   role: 'dev'   },
+    { user_id: 'u-cynthia', email: 'cynthia@example.com', role: 'admin' },
+    { user_id: 'u-guest',   email: 'guest@example.com',   role: 'user'  },
+    { user_id: 'u-agent',   email: 'ai-agent@local',      role: 'ai'    },
+];
+
+test('★★ "Everyone" means every account with an address, not the one who set up a channel', () => {
+    // THE regression test. Before 2043 this resolved through a channel map that
+    // account creation never wrote to, so the answer was however many people had
+    // once opened a settings card — one.
+    const ids = audience({ users: HOUSE })._resolveAudience(['all']);
+    assert.deepEqual(ids.sort(), ['u-cynthia', 'u-guest', 'u-larry']);
+});
+
+test('★ an agent account is never a recipient, by any route', () => {
+    // 'ai-agent@local' is a routable-looking string on a service identity, and
+    // mailing the thing that edits the house is not an audience. Before 2043 the
+    // server excluded it only by accident (it had no channel row); the editor
+    // has always excluded the role deliberately. Both ends now agree on purpose.
+    const N = audience({ users: HOUSE });
+    assert.equal(N.emailAddressOf('u-agent'), null);
+    assert.ok(!N._resolveAudience(['all']).includes('u-agent'));
+    assert.ok(!N._resolveAudience(['user:u-agent']).includes('u-agent'));
+    assert.ok(!N._resolveAudience(['role:ai']).includes('u-agent'));
+});
+
+test('★ naming a person reaches THAT person — the picker and the resolver see one list', () => {
+    // The silent half of the bug: Cynthia was offered by the editor and dropped
+    // by the resolver, with the routine logging an ordinary success.
+    assert.deepEqual(audience({ users: HOUSE })._resolveAudience(['user:u-cynthia']),
+        ['u-cynthia']);
+});
+
+test('roles and names UNION — naming somebody a role already covers narrows nothing', () => {
+    // "the admins, and also the guest" is one audience. This is what the old
+    // target_users enum could not express, and why the audience is one list.
+    const ids = audience({ users: HOUSE })._resolveAudience(['role:admin', 'user:u-guest']);
+    // admin reaches dev up the ladder, so Larry is in by role, Cynthia by role,
+    // the guest by name — and each appears once.
+    assert.deepEqual(ids.sort(), ['u-cynthia', 'u-guest', 'u-larry']);
+});
+
+test('an account with no address is not a recipient, however it was named', () => {
+    // One predicate for all three arms. A user row with a blank email is the
+    // shape an invite that was never completed leaves behind.
+    const N = audience({ users: [
+        { user_id: 'u-blank', email: '',   role: 'admin' },
+        { user_id: 'u-null',  email: null, role: 'admin' },
+    ] });
+    assert.deepEqual(N._resolveAudience(['all']),            []);
+    assert.deepEqual(N._resolveAudience(['role:admin']),     []);
+    assert.deepEqual(N._resolveAudience(['user:u-blank']),   []);
+});

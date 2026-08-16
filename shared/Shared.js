@@ -223,8 +223,9 @@ export const COMMANDS = {
 
     // Notification
     NOTIFICATION_TEST:         'notification.test',
-    NOTIFICATION_CHANNEL_LIST: 'notification.channel.list',
-    NOTIFICATION_CHANNEL_SET:  'notification.channel.set',
+    // No CHANNEL_LIST / CHANNEL_SET: a person's email address lives on their
+    // account (user_account.email) and is written by USER_UPDATE. See the note
+    // in server/classes/client/command/Notification.js.
     NOTIFICATION_PREF_LIST:    'notification.pref.list',
     NOTIFICATION_PREF_SET:     'notification.pref.set',
     NOTIFICATION_SOUND_LIST:   'notification.sound.list',

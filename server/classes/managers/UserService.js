@@ -53,16 +53,21 @@ export class UserService {
     }
 
     // Notification holds in-memory maps of user rows (role checks, display
-    // settings) and per-user channels/prefs. Every user_account write must
-    // refresh them or delivery decisions run on stale data until restart —
-    // role-targeted email following old roles, deleted users still receiving
-    // mail. Loaders never throw.
+    // settings) and per-user prefs. Every user_account write must refresh them
+    // or delivery decisions run on stale data until restart — role-targeted
+    // email following old roles, deleted users still receiving mail. Loaders
+    // never throw.
+    //
+    // ★ SINCE 2043 THIS ALSO CARRIES THE ADDRESS, and that is the reason the fix
+    // needed no sync code of its own: `emailAddressOf` reads user_account.email
+    // out of the very map every write here already refreshes. A second table
+    // would have needed a write-through on create AND on every email change —
+    // two places to miss, and missing either one reproduces the bug.
     async _refreshNotificationUsers({ deleted = false } = {}) {
         await this.app.Notification?._loadUsers?.();
         if (deleted) {
-            // notification_channel / notification_pref rows cascade on user
-            // delete — drop them from memory too.
-            await this.app.Notification?._loadChannels?.();
+            // notification_pref rows cascade on user delete — drop them from
+            // memory too.
             await this.app.Notification?._loadPrefs?.();
         }
     }

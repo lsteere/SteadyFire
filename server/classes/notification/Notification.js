@@ -12,10 +12,10 @@
 //
 // Memory maps loaded at startup (nothing queries these tables again at runtime):
 //   SYSTEM_ROUTINES — system_key        → routine_cid  (what fireSystem reads)
-//   CHANNELS       — user_id            → [ notification_channel rows ]
 //   PREFS          — user_id            → [ notification_pref rows ]
 //   SOUNDS         — file name          → sound scanned from sounds_dir
-//   USERS          — user_id            → user_account row
+//   USERS          — user_id            → user_account row (and the ONLY place
+//                    an email address is read from — see emailAddressOf)
 //
 // Audio devices are NOT loaded here — they live in config.json under
 // `audio_devices`, and only the speaker TEST reads them now. A notice reaches a
@@ -69,7 +69,6 @@ export class Notification {
 
         // In-memory maps — populated by initialize()
         this.SYSTEM_ROUTINES = new Map();   // key → routine_cid (what fireSystem reads)
-        this.CHANNELS      = new Map();
         this.PREFS         = new Map();
         this.SOUNDS        = new Map();
         this.USERS         = new Map();
@@ -106,7 +105,6 @@ export class Notification {
         try {
             await Promise.all([
                 this._loadSystemRoutines(),
-                this._loadChannels(),
                 this._loadPrefs(),
                 this._loadSounds(),
                 this._loadUsers(),
@@ -163,12 +161,6 @@ export class Notification {
         return this._loadTable('system routine key(s)',
             `SELECT system_key, routine_cid FROM routine WHERE system_key IS NOT NULL`,
             this.SYSTEM_ROUTINES, r => r.system_key, { valOf: r => r.routine_cid });
-    }
-
-    _loadChannels() {
-        return this._loadTable('notification channel(s)',
-            `SELECT * FROM notification_channel WHERE is_active = 1`,
-            this.CHANNELS, r => r.user_id, { grouped: true });
     }
 
     _loadPrefs() {
@@ -577,14 +569,10 @@ export class Notification {
                 throw new Error('Email not configured — check EMAIL_PASSWORD and config.json email section');
             }
 
-            const channels = (this.CHANNELS.get(user_id) || [])
-                .filter(ch => ch.channel_type === 'email');
-
-            if (channels.length === 0) {
-                throw new Error('No email channel configured for this user');
+            const recipient = this.emailAddressOf(user_id);
+            if (!recipient) {
+                throw new Error('No email address on this account');
             }
-
-            const recipient = channels[0].address;
 
             if (!force) return { recipient };
 
@@ -764,15 +752,7 @@ export class Notification {
      * Like _getAllEmailUsers() but pre-filtered to users matching role.
      */
     _getRoleEmailUsers(role) {
-        const role_user_ids = this._getUsersByRole(role);
-        const eligible = [];
-        for (const user_id of role_user_ids) {
-            const channels = this.CHANNELS.get(user_id) || [];
-            if (channels.some(ch => ch.channel_type === 'email')) {
-                eligible.push(user_id);
-            }
-        }
-        return eligible;
+        return this._getUsersByRole(role).filter(id => this.emailAddressOf(id));
     }
 
 
@@ -901,46 +881,63 @@ export class Notification {
                 return;
             }
 
-            const user_channels = (this.CHANNELS.get(user_id) || [])
-                .filter(ch => ch.channel_type === 'email');
+            // One address per person, so this is one send rather than a loop over
+            // rows — _resolveAudience already refused anyone without one.
+            const to = this.emailAddressOf(user_id);
 
-            for (const channel of user_channels) {
-                const to = channel.address;
-
-                try {
-                    await this._emailTransporter.sendMail({ from, to, subject, text: body });
-                    // Real deliveries are the health signal the monitor runs on —
-                    // cheaper and more truthful than any probe, because this is
-                    // the actual thing we need email to do.
-                    this._emailHealthy = true;
-                    await this._logOutcome(Notice_, 'email', 'sent', {
-                        user_id, title: subject, message: body,
-                    });
-                    log(this.App, 'INFO', 'Notification',
-                        `Email sent to ${to} for "${Notice_.name}"`);
-                } catch (error) {
-                    this._emailHealthy = false;
-                    log(this.App, 'ERROR', 'Notification',
-                        `Email failed for ${to}: ${error.message}`);
-                    await this._logOutcome(Notice_, 'email', 'failed', {
-                        user_id, title: subject, message: body, error_msg: error.message,
-                    });
-                }
+            try {
+                await this._emailTransporter.sendMail({ from, to, subject, text: body });
+                // Real deliveries are the health signal the monitor runs on —
+                // cheaper and more truthful than any probe, because this is
+                // the actual thing we need email to do.
+                this._emailHealthy = true;
+                await this._logOutcome(Notice_, 'email', 'sent', {
+                    user_id, title: subject, message: body,
+                });
+                log(this.App, 'INFO', 'Notification',
+                    `Email sent to ${to} for "${Notice_.name}"`);
+            } catch (error) {
+                this._emailHealthy = false;
+                log(this.App, 'ERROR', 'Notification',
+                    `Email failed for ${to}: ${error.message}`);
+                await this._logOutcome(Notice_, 'email', 'failed', {
+                    user_id, title: subject, message: body, error_msg: error.message,
+                });
             }
         }));
     }
 
     /**
-     * Collect all user_ids that have at least one active email channel.
+     * Where this user gets mail, or null when they are not a recipient at all.
+     *
+     * ★★ ONE ADDRESS, ON THE ACCOUNT — and this predicate is the ONLY place that
+     * answers it, for every arm of every audience. It used to be answered from a
+     * second table, `notification_channel`, whose rows were written by a settings
+     * field and by nothing else: creating an account did not create one. So the
+     * editor's picker (built from user_account, via USER_GET_ALL) offered people
+     * the resolver could not reach, and "Everyone" meant "everyone who once
+     * visited that settings row" — one person on the live database. Two answers
+     * to one question, disagreeing in silence. Migration 2043 dropped the table.
+     *
+     * ⚠ AN AGENT IS NOT A RECIPIENT. `ai-agent@local` is a routable-looking
+     * string on an account that is a service identity, and mailing the thing that
+     * edits the house is not an audience. The editor already excludes the `ai`
+     * role when it builds its list; before 2043 the server excluded it only by
+     * accident — the agent happened to have no channel row — so the rule is
+     * stated here now rather than left to a coincidence that has been removed.
+     */
+    emailAddressOf(user_id) {
+        const User_ = this.USERS.get(user_id);
+        if (!User_ || User_.role === 'ai') return null;
+        const address = String(User_.email ?? '').trim();
+        return address || null;
+    }
+
+    /**
+     * Collect all user_ids the house can mail.
      */
     _getAllEmailUsers() {
-        const eligible = [];
-        for (const [user_id, channels] of this.CHANNELS) {
-            if (channels.some(ch => ch.channel_type === 'email')) {
-                eligible.push(user_id);
-            }
-        }
-        return eligible;
+        return [...this.USERS.keys()].filter(id => this.emailAddressOf(id));
     }
 
     /**
@@ -953,20 +950,28 @@ export class Notification {
      * list on the way in (see normalizeAudience) so it cannot arrive here beside
      * a name it contradicts.
      *
-     * ⚠ EVERY ARM STAYS EMAIL-ELIGIBLE. A user with no email channel is not a
-     * recipient however they were named — by role, by name, or by Everyone — so
-     * the filters the other two resolvers already apply are applied to the named
-     * ids too. Without that, picking a person by name would queue a send to an
-     * address that does not exist and log a failure the user cannot act on.
+     * ⚠ EVERY ARM ASKS emailAddressOf, AND ONLY IT. A user the house cannot mail
+     * is not a recipient however they were named — by role, by name, or by
+     * Everyone — and one predicate for all three is what stops the picker and the
+     * resolver disagreeing about who exists.
+     *
+     * ⚠ A NAMED PERSON WHO CANNOT BE REACHED IS LOGGED. Dropping them silently is
+     * half of how the two-table bug hid: the routine ran, the log said sent, and
+     * nothing recorded that somebody the user had explicitly picked was not
+     * among the recipients. Everyone and a role are counts nobody can check by
+     * eye; a NAME is a promise, so its absence is worth a line.
      */
     _resolveAudience(audience) {
         const { everyone, roles, user_ids } = readAudience(audience);
         if (everyone) return this._getAllEmailUsers();
 
-        const eligible = new Set(this._getAllEmailUsers());
-        const chosen   = new Set();
+        const chosen = new Set();
         for (const role of roles) for (const id of this._getRoleEmailUsers(role)) chosen.add(id);
-        for (const id of user_ids) if (eligible.has(id)) chosen.add(id);
+        for (const id of user_ids) {
+            if (this.emailAddressOf(id)) { chosen.add(id); continue; }
+            log(this.App, 'WARN', 'Notification',
+                `Audience names user ${id}, who has no email address — not mailed`);
+        }
         return [...chosen];
     }
 
