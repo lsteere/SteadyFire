@@ -16,7 +16,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { toggleAuto, editAutoName } from '../client/src/components/_autoNameFields.js';
+import { toggleAuto, editAutoName, fieldText } from '../client/src/components/_autoNameFields.js';
 import { isAutoName, stripAutoName, markAutoName, AUTO_NAME_PREFIX } from '../shared/Utils.js';
 
 // The whole point of the button: it moves the marker, it does not edit the text.
@@ -114,6 +114,46 @@ test('every caret position lands unmarked and claimed', () => {
         assert.equal(isAutoName(next.value), false, `left a leading marker on "${typed}"`);
         assert.equal(next.auto, false);
     }
+});
+
+// ============================================================================
+// fieldText — what the box shows, and why the caret stays put
+// ============================================================================
+
+// ⚠⚠ THE ASSERTION THAT WOULD HAVE CAUGHT THE CARET BUG. Place the caret
+// mid-name in a derived name and type one character: what the box shows
+// afterwards has to be byte-identical to what was typed. It was not — the marker
+// came off on that first keystroke, so the string handed back was a character
+// shorter, React rewrote the input, and the browser put the caret at the END.
+// A caret cannot move across a value that did not change, so this equality IS
+// the fix; there is no caret code anywhere to test.
+test('★★ typing into an auto field never changes the text under the caret', () => {
+    const stored = `${AUTO_NAME_PREFIX}Front Door`;
+    const shown  = fieldText({ auto: true, value: stored });
+    assert.equal(shown, 'Front Door');                  // no marker in the box
+
+    // The user drops the caret after "Fr" and types "x".
+    const typed = 'Frxont Door';
+    const next  = editAutoName({ auto: true, value: typed });
+
+    assert.equal(fieldText(next), typed, 'the box was rewritten under the caret');
+    assert.equal(next.value.length, typed.length);
+});
+
+// Every keystroke after the first, which is the whole of an ordinary rename.
+test('an unmarked field is shown exactly as it is', () => {
+    // ⚠ NOT stripAutoName, which also TRIMS: a field that trimmed on every
+    // keystroke would eat the space being typed between two words.
+    assert.equal(fieldText({ auto: false, value: 'Front ' }), 'Front ');
+    assert.equal(fieldText({ auto: false, value: `Volume ${AUTO_NAME_PREFIX} Loud` }),
+                           `Volume ${AUTO_NAME_PREFIX} Loud`);
+});
+
+// A never-named record stores the bare marker as its placeholder, which must
+// read as an empty box so the "the server will name this" placeholder shows.
+test('a bare marker shows as an empty field', () => {
+    assert.equal(fieldText({ auto: true, value: AUTO_NAME_PREFIX }), '');
+    assert.equal(fieldText({ auto: true, value: '' }), '');
 });
 
 // Pressing Auto ON and then typing is the ordinary way to adopt a derived name

@@ -30,6 +30,7 @@
 
 import NameInput from './_nameInput.jsx';
 import { AutoNameToggle, useAutoName } from './_autoNameFields.jsx';
+import { fieldText } from './_autoNameFields.js';
 import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -49,7 +50,8 @@ function HeroNameEditor({ value, onChange, onCommit, onCancel, showEditControls,
                 for something that CAN name itself — everything else has a plain
                 name, and routing it through the hook would strip a leading "·"
                 out of text the server never owned. */}
-            <NameInput value={value} onChange={autoName ? change : onChange} onCommit={onCommit} onCancel={onCancel}
+            <NameInput value={autoName ? fieldText({ auto, value }) : value}
+                       onChange={autoName ? change : onChange} onCommit={onCommit} onCancel={onCancel}
                        autoFocus size="xl" />
             {showEditControls && (<>
                 <button className="btn btn-icon" onClick={onCancel} title={t('common.cancel')}><CancelIcon /></button>

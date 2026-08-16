@@ -14,6 +14,11 @@
 // it there and takes it away; the character never has to be entered by hand,
 // which is why it can be one a keyboard cannot produce.
 //
+// ★ AND IT IS NOT SHOWN IN THE BOX EITHER. The input is bound to fieldText()
+// rather than to the raw value, so the marker is drawn once — on the toggle
+// beside the field — and the text box holds only the wording. That is what keeps
+// the caret still: see fieldText in _autoNameFields.js for the bug it retired.
+//
 // The button ADDS AND REMOVES THE MARKER AND LEAVES THE TEXT ALONE — see
 // _autoNameFields.js for why that is safe.
 //
@@ -21,9 +26,9 @@
 // the only door. An auto field used to be READ-ONLY — the generator owning the
 // whole string, made visible — but on a phone a read-only input may not even
 // raise the keyboard, so the gesture that means "I want to rename this" produced
-// nothing at all and the glyph button had to be learned first. The marker in the
-// text and the filled toggle still say who owns the wording, and nothing is lost
-// by being wrong: press Auto again and the server re-derives the name on save.
+// nothing at all and the glyph button had to be learned first. The filled toggle
+// still says who owns the wording, and nothing is lost by being wrong: press Auto
+// again and the server re-derives the name on save.
 //
 // ⚠ AUTO IS DERIVED FROM THE VALUE, NOT STORED ALONGSIDE IT. `isAutoName(value)`
 // is the same test the server applies, so there is no second flag to drift out
@@ -41,7 +46,7 @@
 
 import { useState } from 'react';
 import { isAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
-import { toggleAuto, editAutoName } from './_autoNameFields.js';
+import { toggleAuto, editAutoName, fieldText } from './_autoNameFields.js';
 import { useT }    from '../context/I18nContext.jsx';
 import NameInput   from './_nameInput.jsx';
 import AutoTextarea from './_autoTextarea.jsx';
@@ -122,10 +127,14 @@ export function useAutoName(value, onChange) {
 export function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline }) {
     const { auto, toggle, change } = useAutoName(value, onChange);
 
+    // The box shows the wording; the button beside it shows the marker. See
+    // fieldText in _autoNameFields.js — this is what holds the caret still.
+    const shown = fieldText({ auto, value });
+
     const Input = multiline ? AutoTextarea : NameInput;
     const inputProps = multiline
-        ? { value, onChange: e => change(e.target.value) }
-        : { value, onChange: change };
+        ? { value: shown, onChange: e => change(e.target.value) }
+        : { value: shown, onChange: change };
 
     return (
         <div className="field">

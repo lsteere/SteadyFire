@@ -12,9 +12,10 @@
 // the prefix and nothing else, and AutoName.pending() stores a bare marker and
 // re-derives the whole string after commit — so text riding behind the marker
 // never reaches the database and cannot round-trip into "··Lamp". The field
-// showing `·Tuna` between the press and the save is displaying something the
-// server will replace, which is what "the generator owns the whole string"
-// means; it is not the field disagreeing with the record.
+// holding `·Tuna` between the press and the save is holding something the server
+// will replace, which is what "the generator owns the whole string" means; it is
+// not the field disagreeing with the record. The marker rides in the VALUE only —
+// fieldText() below keeps it out of the box the user types in.
 //
 // An earlier version CLEARED the field on switch-on and kept the discarded text
 // in a stash to undo it. Correct but worse to use: it destroyed something to say
@@ -75,4 +76,31 @@ export function editAutoName({ auto, value }) {
     return auto
         ? { auto: false, value: stripAutoName(value) }
         : { auto, value };
+}
+
+/**
+ * The text a field SHOWS — the wording without the marker in front of it.
+ *
+ * ★ THE MARKER IS THE TOGGLE'S, NOT THE TEXT BOX'S. It is still stored in the
+ * string (that is the flag, and nothing about the record changes), but the input
+ * is bound to this instead of to the raw value, so the marker is drawn once — on
+ * the Auto button beside the field, which already carries the same glyph.
+ *
+ * ⚠ THIS IS WHAT KEEPS THE CARET STILL, and it is the whole reason the rule
+ * exists. Typing into an auto field takes it back by stripping the marker, so the
+ * string the owner handed back used to be a character SHORTER than the one just
+ * typed. React rewrites a controlled input whose value no longer matches, and the
+ * browser drops the caret at the END — so on the first keystroke of every rename
+ * the caret jumped out from wherever it had been placed. With the marker never in
+ * the box, the take-back has nothing left to remove: what is typed and what is
+ * shown are the same string, and a caret cannot move across an unchanged value.
+ * A repair that put the caret back would have been a second mechanism defending
+ * against the first.
+ *
+ * ⚠ ONLY WHILE AUTO. An unmarked value is shown exactly as it is — stripAutoName
+ * also trims, and trimming a field on every keystroke would eat the space the
+ * user is typing between two words.
+ */
+export function fieldText({ auto, value }) {
+    return auto ? stripAutoName(value) : (value ?? '');
 }
