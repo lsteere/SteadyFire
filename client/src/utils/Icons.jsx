@@ -205,7 +205,7 @@ const _FILE_MAP = {
     Network:             'network',
     Mail:                'mail',
     Volume:              'volume',
-    NodeHardwareOutline: 'node-hardware-outline',
+    Device:              'tablet',
     Save:                'save',
     SliderVertical:      'git-commit-vertical',
     Repeat:              'repeat',
@@ -259,7 +259,7 @@ export const PauseIcon            = (props) => <Glyph d={_d('CirclePause')} {...
 export const ChevyRightIcon       = (props) => <Glyph d={_d('ChevronRightIcon')} {...props} />;
 export const ChevyUpIcon          = (props) => <Glyph d={_d('ChevronUpIcon')} {...props} />;
 export const BeginningIcon        = (props) => <Glyph d={_d('ArrowLeftToLine')} {...props} />;
-export const DeviceIcon           = (props) => <Glyph d={_d('NodeHardwareOutline')} {...props} />;
+export const DeviceIcon           = (props) => <Glyph d={_d('Device')} {...props} />;
 export const GroupIcon            = (props) => <Glyph d={_d('LayoutGrid')} {...props} />;
 export const KitIcon              = (props) => <Glyph d={_d('Group')} {...props} />;
 export const ActionIcon           = (props) => <Glyph d={_d('Clapperboard')} {...props} />;
