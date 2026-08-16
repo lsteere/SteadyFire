@@ -524,23 +524,25 @@ export const ERRORS = {
 // runtime context object.
 
 export const TEMPLATE_TOKENS = [
-    // ★ THE ROUTINE'S OWN MESSAGE, resolved ONCE at the start of the run and
-    // carried as context.message. It is what keeps one statement of what
-    // happened across the app notification, the email and the spoken TTS —
-    // the property alert_.message_template used to hold, now that those are
-    // three separate routine actions that would otherwise each need their own
-    // copy of the sentence.
+    // ⚠⚠ {message} IS NOT IN THIS LIST, AND ITS ABSENCE IS DELIBERATE. It used
+    // to lead it — "the routine's own message", the single sentence a routine
+    // stated once and every channel referenced. Migration 2039 moved the
+    // sentence onto the Tell Someone step that says it, so there is no longer a
+    // routine-level message for the token to name.
     //
-    // Referenced explicitly rather than inherited into a blank field: an empty
-    // box that silently fills from elsewhere is the alsa_override /
-    // start_silence_ms failure mode — a value travelling a path nobody can see.
-    // A token is visible in the editor and greppable. It also composes, which
-    // inheritance does not: "Attention. {message}".
+    // ★ THE DANGER WAS NOT THAT IT WOULD STOP RESOLVING. It was that it would
+    // KEEP resolving, to the wrong thing: context.message fell back to the
+    // routine's NAME, so a {message} left in a Play argument would have had a
+    // speaker announce "Water Leak Detected!" — the routine's title — to a user
+    // who expected a sentence. A token that does not resolve is visible in the
+    // output; one that resolves to a plausible wrong answer is not. The fallback
+    // went with the token.
     //
-    // ⚠ IT DOES NOT RESOLVE INSIDE message_template ITSELF. The template is
-    // resolved while context.message is still unset, so a self-reference is
-    // left as literal text rather than looping.
-    { token: '{message}',            label: 'Message',      description: "The routine's own message, so every channel says the same thing" },
+    // ⚠ STORED TEMPLATES CONTAINING {message} STILL RESOLVE, and must. The
+    // system routines fireSystem drives pass their own `message` in the context
+    // (Server.js hands System Fault its fault text), and _renderText resolves
+    // any key the context holds. This list is the AUTHORING vocabulary, not the
+    // resolver's — which is also why {category} was never in it either.
     { token: '{source_device_name}', label: 'Device Name',  description: 'Name of the device that fired' },
     { token: '{source_group_name}',  label: 'Group Name',   description: 'Name of the group (if group watch)' },
     { token: '{source_value}',       label: 'Watch Value', description: 'The value that fired the watch (e.g. On, Off)' },

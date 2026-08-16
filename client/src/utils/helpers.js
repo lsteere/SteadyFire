@@ -11,6 +11,7 @@ import { qualifyLabel, stripAutoName, productIdentity } from '../../../shared/Ut
 import { parseId, nodeCidOf, isAttrSuffixOf } from '../../../shared/cid.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
 import { referenceValue, runKey } from '../../../shared/RoutineParam.js';
+import { usesSpeaker } from '../../../shared/Notify.js';
 
 // What is WRONG with a watch or routine (dangling / offline target / does
 // nothing) moved to shared/Broken.js once the SERVER needed the same answer for
@@ -782,6 +783,20 @@ export function serviceOnline(device, svc) {
 export function canRunInParallel(action, devices) {
     if (!action?.action_type) return false;
     if (action.action_type === 'delay') return false;
+
+    // ⚠ A TELL SOMEONE STEP THAT SOUNDS IS AIMED AT A NOISEMAKER TOO, and it
+    // does not say so through target_cid — the speaker rides in params, so the
+    // cid check below cannot see it (Routine._executeNotify explains why it must
+    // not). Same rule, asked of the channels: one output has one queue, so the
+    // flag would buy no concurrency and only an ambiguous order.
+    if (action.action_type === 'notify') {
+        // The draft carries `channels`; a stored row carries them inside params.
+        let channels = action.channels;
+        if (!channels && typeof action.params === 'string') {
+            try { channels = JSON.parse(action.params).channels; } catch { channels = null; }
+        }
+        return !usesSpeaker(channels ?? action.params?.channels);
+    }
 
     const target_cid = action.target_cid;
     if (!target_cid) return true;

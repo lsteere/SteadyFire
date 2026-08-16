@@ -6,18 +6,20 @@
 // ============================================================================
 // See RoutineParam.test.js for the convention.
 //
-// ★ ONE MESSAGE, EVERY CHANNEL (migration 2034). alert_.message_template was
-// written once and read by the app notification, the email body and the spoken
-// TTS alike, so the three could not drift. Split across three routine actions,
-// a person would type the same sentence three times.
+// ★ ONE MESSAGE, EVERY CHANNEL — NOW PER STEP (migration 2039). The sentence
+// used to live on the ROUTINE and be referenced as {message}; it now lives on
+// the Tell Someone step that says it. The property being defended is unchanged
+// and the scope is not: the app row, the email and the spoken line of ONE step
+// are one sentence, resolved ONCE, because a step resolves its message before
+// dispatching any channel.
 //
-// The routine states it once, it is resolved ONCE at the top of the run into
-// context.message, and every action references it as {message}. Two properties
-// fall out:
-//
-//   1. The email and the spoken line are the same sentence by construction.
-//   2. A template containing {message} does not recurse — it is resolved before
-//      context.message exists, so a self-reference stays literal text.
+// ★★ SOUND AND SPEECH ARE CHANNELS OF THAT STEP. They used to be a separate
+// `command` row aimed at a speaker, and on the live database every one of them
+// sat immediately after a notify — the pair was already a pair, spelled as two
+// rows that disagreed about is_parallel in every instance. What that buys, and
+// what these tests pin, is that one Play carries both speaker channels: Repeat
+// counts the ANNOUNCEMENT, so two Plays would make "say it twice" mean two
+// chimes and one message.
 //
 // ★ HOW LOUD IS NOT ASKED HERE (migration 2035). A companion `routine.level`
 // shipped alongside the message and was removed eleven days later: a Play
@@ -82,50 +84,85 @@ const play = (extra = {}) => ({
 });
 const notify = (params) => ({ action_type: 'notify', params: JSON.stringify(params) });
 
-test('the message is resolved ONCE and every channel says the same thing', async () => {
-    const H = harness(
-        { message_template: '{source_device_name} has detected a water leak!' },
-        [
-            notify({ channels: ['app_notification'] }),
-            notify({ channels: ['email'], target_users: 'all' }),
-            play({ params: JSON.stringify({ Message: '{message}' }) }),
-        ],
-    );
+test('★ one step, one resolution — every channel says the same sentence', async () => {
+    // The scope moved from the routine to the step; the guarantee did not. All
+    // three channels of ONE step read one resolved string, so the email cannot
+    // name a different sensor than the speaker does.
+    const H = harness({}, [notify({
+        channels:        ['app_notification', 'email', 'tts'],
+        audience:        ['all'],
+        annunciator_cid: 'Local.host.server.2910.6',
+        message:         '{source_device_name} has detected a water leak!',
+    })]);
     try {
         await H.Rt_.executeRoutine('Rout.test', {
             routine_cid: 'Rout.test', depth: 0, run_by: 'test',
             source_device_name: 'Basement Sensor',
         });
-        const spoken = H.Sent_[0].value.Message;
-        assert.equal(spoken, 'Basement Sensor has detected a water leak!');
-        // Both notify actions carry the identical resolved string.
-        assert.equal(H.Notified_.length, 2);
-        for (const n of H.Notified_) assert.equal(n.context.message, spoken);
+        const said = 'Basement Sensor has detected a water leak!';
+        assert.equal(H.Sent_[0].value.Message, said, 'the speaker says it');
+        assert.equal(H.Notified_.length, 2, 'app + email');
+        for (const n of H.Notified_) assert.equal(n.context.message, said);
     } finally { H.restore(); }
 });
 
-test('a routine with no message of its own falls back to its NAME', async () => {
-    // The alert path disagreed with itself here: the dedupe key fell back to
-    // the name, while the TTS site used `|| ''` and then threw "TTS text is
-    // empty". So an alert with no template deduped fine and could not speak.
+test('★★ two Tell Someone steps say their OWN sentences', async () => {
+    // What the routine-level field could not express, and the reason the move is
+    // not merely a relocation: one routine, two announcements, two sentences.
+    const H = harness({}, [
+        notify({ channels: ['app_notification'], message: 'The valve is closing.' }),
+        notify({ channels: ['app_notification'], message: 'The valve is shut.' }),
+    ]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
+        assert.deepEqual(H.Notified_.map(n => n.context.message),
+            ['The valve is closing.', 'The valve is shut.']);
+    } finally { H.restore(); }
+});
+
+test('★★ {message} in a command argument no longer speaks the routine NAME', async () => {
+    // THE RETIRED RULE, PINNED SO IT CANNOT CREEP BACK. context.message used to
+    // fall back to the routine's name, so a {message} argument always resolved
+    // to something. With the sentence moved onto the Tell Someone step there is
+    // no routine-level message left for it to name — and the danger was never
+    // that it would stop resolving, it was that it would keep resolving to the
+    // TITLE. A speaker announcing "Front Door Opened" to a user who expected a
+    // sentence is a plausible wrong answer, which is the kind that survives.
+    //
+    // {message} was removed from TEMPLATE_TOKENS in the same change, so the
+    // editor no longer offers it. This asserts the resolver agrees.
     const H = harness({ name: 'Front Door Opened', message_template: null },
         [play({ params: JSON.stringify({ Message: '{message}' }) })]);
     try {
         await H.Rt_.executeRoutine('Rout.test',
             { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
-        assert.equal(H.Sent_[0].value.Message, 'Front Door Opened');
+        assert.equal(H.Sent_[0].value.Message, '{message}',
+            'unresolved and visible, never the routine name');
     } finally { H.restore(); }
 });
 
-test('★ {message} inside the template itself does not recurse', async () => {
-    // Resolved before context.message exists, so a self-reference is left as
-    // literal text rather than looping or resolving to a previous run's value.
-    const H = harness({ message_template: 'Repeating: {message}' },
-        [play({ params: JSON.stringify({ Message: '{message}' }) })]);
+test('★★ {message} in a step\'s sentence reads what the CALLER passed in', async () => {
+    // The surviving meaning of the token, and the one System Fault depends on.
+    // fireSystem's callers put a `message` in the context — Server.js hands it
+    // the fault text — and a step's own sentence composes around it. It is not
+    // self-reference: the step's template is resolved AGAINST the incoming
+    // context, never against its own output.
+    //
+    // ⚠ THIS IS WHY executeRoutine NO LONGER WRITES context.message. It used to
+    // overwrite the incoming value with the routine's name, which would render
+    // this "System fault in Server: System Fault".
+    const H = harness({ name: 'System Fault' }, [notify({
+        channels: ['app_notification'],
+        message:  'System fault in {category}: {message}',
+    })]);
     try {
-        await H.Rt_.executeRoutine('Rout.test',
-            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
-        assert.equal(H.Sent_[0].value.Message, 'Repeating: {message}');
+        await H.Rt_.executeRoutine('Rout.test', {
+            routine_cid: 'Rout.test', depth: 0, run_by: 'test',
+            category: 'Server', message: 'Fatal: disk full',
+        });
+        assert.equal(H.Notified_[0].context.message,
+            'System fault in Server: Fatal: disk full');
     } finally { H.restore(); }
 });
 
@@ -161,8 +198,8 @@ test('★ a notify is never handed a level below the delivery floor', async () =
     // the email. Every routine on the live box was at 0, so every notify on all
     // twelve of them was being suppressed. SERIOUS is what the field's absence
     // has always meant everywhere else that reads it.
-    const H = harness({ message_template: 'Leak!' },
-        [notify({ channels: ['email'], target_users: 'all' })]);
+    const H = harness({},
+        [notify({ channels: ['email'], audience: ['all'], message: 'Leak!' })]);
     try {
         await H.Rt_.executeRoutine('Rout.test',
             { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
@@ -173,8 +210,8 @@ test('★ a notify is never handed a level below the delivery floor', async () =
 });
 
 test('★ a dry run never sends — an email cannot be recalled', async () => {
-    const H = harness({ message_template: 'Leak!' },
-        [notify({ channels: ['email'], target_users: 'all' })]);
+    const H = harness({},
+        [notify({ channels: ['email'], audience: ['all'], message: 'Leak!' })]);
     try {
         await H.Rt_.executeRoutine('Rout.test',
             { routine_cid: 'Rout.test', depth: 0, run_by: 'test', dry_run: true });
@@ -183,8 +220,9 @@ test('★ a dry run never sends — an email cannot be recalled', async () => {
 });
 
 test('a notify action carries the routine name, not a second query', async () => {
-    const H = harness({ name: 'Water Leak', message_template: 'Leak in {source_device_name}' },
-        [notify({ channels: ['email'], target_users: 'role', target_role: 'admin' })]);
+    const H = harness({ name: 'Water Leak' },
+        [notify({ channels: ['email'], audience: ['role:admin'],
+                  message: 'Leak in {source_device_name}' })]);
     try {
         await H.Rt_.executeRoutine('Rout.test', {
             routine_cid: 'Rout.test', depth: 0, run_by: 'test', source_device_name: 'Basement',
@@ -193,7 +231,7 @@ test('a notify action carries the routine name, not a second query', async () =>
         assert.equal(n.name, 'Water Leak');
         assert.equal(n.source_cid, 'Rout.test');
         assert.equal(n.action.channel, 'email');
-        assert.equal(n.action.target_role, 'admin');
+        assert.deepEqual(n.action.audience, ['role:admin']);
         assert.equal(n.context.message, 'Leak in Basement');
     } finally { H.restore(); }
 });
@@ -205,8 +243,8 @@ test('a notify action carries the routine name, not a second query', async () =>
 // suppression is keyed by channel — the app row must not silence the email.
 
 test('★★ one action reaches BOTH channels, each dispatched separately', async () => {
-    const H = harness({ name: 'Water Leak', message_template: 'Leak!' },
-        [notify({ channels: ['app_notification', 'email'], target_users: 'all' })]);
+    const H = harness({ name: 'Water Leak' },
+        [notify({ channels: ['app_notification', 'email'], audience: ['all'], message: 'Leak!' })]);
     try {
         await H.Rt_.executeRoutine('Rout.test',
             { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
@@ -225,15 +263,13 @@ test('★ an app-only step carries no audience, because it has none', async () =
     // never by user_id. A stored target_role would read as a rule being applied
     // while nothing consults it — the editor used to offer exactly that, and
     // "By role" silently posted to the whole house.
-    const H = harness({ message_template: 'Leak!' },
-        [notify({ channels: ['app_notification'] })]);
+    const H = harness({}, [notify({ channels: ['app_notification'], message: 'Leak!' })]);
     try {
         await H.Rt_.executeRoutine('Rout.test',
             { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
         assert.equal(H.Notified_.length, 1);
         assert.equal(H.Notified_[0].action.channel, 'app_notification');
-        assert.equal(H.Notified_[0].action.target_users, undefined);
-        assert.equal(H.Notified_[0].action.target_role,  undefined);
+        assert.equal(H.Notified_[0].action.audience, undefined);
     } finally { H.restore(); }
 });
 
@@ -250,7 +286,7 @@ test('a notify with no channel at all is an error, not a silent no-op', async ()
         await H.Rt_.executeRoutine('Rout.test',
             { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
         assert.equal(H.Notified_.length, 0, 'nothing may be delivered');
-        assert.ok(H.Lines_.some(l => l.includes('[ERROR]') && l.includes('at least one channel')),
+        assert.ok(H.Lines_.some(l => l.includes('[ERROR]') && l.includes('no_channel')),
             'the failure must be logged, naming the action');
         assert.ok(H.Lines_.some(l => l.includes('No actions succeeded')),
             'and the run must not report itself as completed');
@@ -267,8 +303,8 @@ test('★ a notify action has no target, so the offline skip cannot reach it', a
     // offline. Writing it as a flat `() => false` was the first attempt and it
     // tested nothing true: it asserted a contract the live function does not
     // have, and went red against correct code.
-    const H = harness({ message_template: 'Leak!' }, [
-        notify({ channels: ['email'], target_users: 'all' }),
+    const H = harness({}, [
+        notify({ channels: ['email'], audience: ['all'], message: 'Leak!' }),
         play(),                                    // a real target, and it IS offline
     ]);
     H.Rt_.app.DeviceService.isTargetAvailable = (cid) => !cid;
@@ -278,4 +314,207 @@ test('★ a notify action has no target, so the offline skip cannot reach it', a
         assert.equal(H.Notified_.length, 1, 'the email must still go out');
         assert.deepEqual(H.Sent_, [], 'the offline speaker must still be skipped');
     } finally { H.restore(); }
+});
+
+// ── the speaker channels ────────────────────────────────────────────────────
+// What the merge actually has to get right. These are the properties that were
+// free when speaking was its own row and are earned by construction now.
+
+test('★★ one Play carries BOTH speaker channels, never one each', async () => {
+    // Repeat counts the ANNOUNCEMENT — a sound and the words after it are one
+    // thing said once (Local._buildJobs). Two Plays would queue as two, so a
+    // user who asked for two announcements would count two chimes and hear one
+    // message. The channels choose the PARTS of a single Play.
+    const H = harness({}, [notify({
+        channels:        ['sound', 'tts'],
+        annunciator_cid: 'Local.host.server.2910.6',
+        message:         'Water leak in the basement.',
+        Sound: 'alarm.wav', Volume: 100, Repeat: 2,
+    })]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
+        assert.equal(H.Sent_.length, 1, 'ONE Play, not one per channel');
+        assert.equal(H.Sent_[0].command, 'Play');
+        assert.deepEqual(H.Sent_[0].value,
+            { Sound: 'alarm.wav', Volume: 100, Repeat: 2, Message: 'Water leak in the basement.' });
+    } finally { H.restore(); }
+});
+
+test('★ a tts-only step sends the EMPTY sound, not an absent one', async () => {
+    // The editor's rule, asserted where it actually lands. An absent Sound
+    // resolves to the server default and would drag Duration-vs-Repeat with it;
+    // '' is the answer that keeps Repeat offered for a step that only speaks.
+    const H = harness({}, [notify({
+        channels: ['tts'], annunciator_cid: 'Local.host.server.2910.6',
+        message: 'The door is open.', Sound: 'alarm.wav', Volume: 80,
+    })]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
+        assert.equal(H.Sent_[0].value.Sound, '', 'a stale sound must not sound');
+        assert.equal(H.Sent_[0].value.Message, 'The door is open.');
+    } finally { H.restore(); }
+});
+
+test('★ a sound-only step speaks nothing', async () => {
+    const H = harness({}, [notify({
+        channels: ['sound'], annunciator_cid: 'Local.host.server.2910.6',
+        Sound: 'siren_loop.wav', Duration: 120,
+    })]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
+        assert.equal(H.Sent_[0].value.Message, undefined,
+            'a siren announces without saying anything');
+        assert.equal(H.Sent_[0].value.Duration, 120);
+    } finally { H.restore(); }
+});
+
+test('★★ an OFFLINE speaker does not fail the step — the email still goes', async () => {
+    // ⚠⚠ THE RULE THE MERGE HAD TO PRESERVE, and the one that made giving this
+    // action a target_cid unacceptable. "Any channel failing fails the step" is
+    // deliberate, but a speaker that is merely unplugged has not FAILED — it
+    // carries no severity at its importance, so it is a skip. Without this, an
+    // unplugged speaker in another room would turn a delivered announcement into
+    // a failure, and with on_error='abort' would stop the water-leak routine
+    // from closing the valve.
+    const H = harness({}, [notify({
+        channels: ['email', 'tts'], audience: ['all'],
+        annunciator_cid: 'Local.host.server.2910.6', message: 'Leak!',
+    })]);
+    H.Rt_.app.DeviceService.isTargetAvailable = (cid) => !cid;   // every real target offline
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
+        assert.equal(H.Notified_.length, 1, 'the email must still go out');
+        assert.deepEqual(H.Sent_, [], 'and nothing was sounded');
+        assert.ok(!H.Lines_.some(l => l.includes('[ERROR]')),
+            'an unplugged speaker is not an error');
+    } finally { H.restore(); }
+});
+
+test('★ the annunciator is in params, never in target_cid', async () => {
+    // The offline skip in executeRoutine is keyed on target_cid. Storing the
+    // speaker there would make the test above unreachable-by-construction into
+    // merely-passing, and the step would vanish from the run — email unsent —
+    // because a speaker was unplugged. Asserted on the stored row, because that
+    // is where the mistake would be made.
+    const H = harness({}, [notify({
+        channels: ['tts'], annunciator_cid: 'Local.host.server.2910.6', message: 'Hello.',
+    })]);
+    try {
+        const rows = await H.Rt_.app.Database.all();
+        assert.equal(rows[0].target_cid, null, 'a Tell Someone row has no target');
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });
+        assert.equal(H.Sent_[0].cid, 'Local.host.server.2910.6',
+            'and the speaker is still reached');
+    } finally { H.restore(); }
+});
+
+// ── "don't wait" ────────────────────────────────────────────────────────────
+
+test('★★ a step that sounds may never run beside the next line', async () => {
+    // One output has one queue, so the flag buys no concurrency — only an
+    // ambiguous order that looks like a promise. Before the merge this was
+    // decided from target_cid, which a Tell Someone step does not have; the
+    // channels are what say it now, and BOTH halves must agree or the editor
+    // offers something the executor refuses.
+    const H = harness({}, []);
+    const speaking = { action_type: 'notify', is_parallel: 1, target_cid: null,
+        params: JSON.stringify({ channels: ['app_notification', 'tts'] }) };
+    const silent   = { action_type: 'notify', is_parallel: 1, target_cid: null,
+        params: JSON.stringify({ channels: ['app_notification', 'email'] }) };
+    try {
+        assert.equal(H.Rt_._runsInParallel(speaking), false, 'a speaking step waits');
+        assert.equal(H.Rt_._runsInParallel(silent),   true,  'a screen-only step need not');
+    } finally { H.restore(); }
+});
+
+test("★ '@speaker' is resolved before the noisemaker check, not compared raw", async () => {
+    // THE BUG THIS COMMIT FIXES. The sentinel is a literal string, so
+    // isAnnunciatorService never matched it and a Play aimed at the house's
+    // DEFAULT speaker — the one target guaranteed to be a noisemaker — sailed
+    // through the exclusion. Unreachable while only the editor wrote rows;
+    // migration 2039 stores the sentinel, so it stopped being theoretical.
+    const H = harness({}, []);
+    H.Rt_.app.Local = { annunciatorClusterCid: () => 'Local.host.server.5787.6' };
+    H.Rt_.app.DeviceService.isAnnunciatorService = (cid) => cid === 'Local.host.server.5787.6';
+    try {
+        assert.equal(H.Rt_._runsInParallel(
+            { action_type: 'command', command: 'Play', target_cid: '@speaker', is_parallel: 1 }),
+            false, 'the default speaker is a speaker');
+    } finally { H.restore(); }
+});
+
+// ── parameterization ────────────────────────────────────────────────────────
+// Everything a Play could be asked for, a Tell Someone step can be asked for —
+// plus the sentence, which no Play ever had. See shared/Notify.playArgsOf for
+// why the arguments are leaves rather than a nested object; these are the tests
+// that go red if they ever stop being.
+
+test('★★ a Play argument on a Tell Someone step can carry the mark', async () => {
+    // THE REGRESSION THE FLATTENING FIXES. While the arguments lived under a
+    // `play` object, RoutineParam._marksIn — deliberately shallow — could not
+    // see a "?" among them, so markedKeys found nothing, bindParams bound
+    // nothing, and the literal "?" went to the speaker as a volume.
+    const H = harness({}, [notify({
+        channels: ['sound'], annunciator_cid: 'Local.host.server.2910.6',
+        Sound: 'chime.wav', Volume: '?',
+    })]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' }, 25);
+        assert.equal(H.Sent_[0].value.Volume, 25, "the caller's value reaches the speaker");
+        assert.equal(H.Sent_[0].value.Sound, 'chime.wav', 'and the unmarked argument is untouched');
+    } finally { H.restore(); }
+});
+
+test('★ the SENTENCE can be asked for — "Announce ?"', async () => {
+    // One routine a watch, a schedule and a mode can each drive with their own
+    // words. The routine-level message could not express this at all: it was one
+    // sentence per routine, so saying two things meant two routines.
+    const H = harness({}, [notify({
+        channels: ['app_notification', 'tts'],
+        annunciator_cid: 'Local.host.server.2910.6', message: '?',
+    })]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' }, 'The kettle has boiled.');
+        assert.equal(H.Notified_[0].context.message, 'The kettle has boiled.');
+        assert.equal(H.Sent_[0].value.Message, 'The kettle has boiled.',
+            'and the speaker says the same words as the inbox');
+    } finally { H.restore(); }
+});
+
+test('★★ an UNBOUND mark skips the step — nobody is told "?"', async () => {
+    // The rule that matters most, and the one bindParams exists to enforce: a
+    // parameterized routine run with no value must not announce the literal
+    // question mark, on a screen or out of a speaker.
+    const H = harness({}, [notify({
+        channels: ['app_notification', 'tts'],
+        annunciator_cid: 'Local.host.server.2910.6', message: '?',
+    })]);
+    try {
+        await H.Rt_.executeRoutine('Rout.test',
+            { routine_cid: 'Rout.test', depth: 0, run_by: 'test' });   // no value
+        assert.deepEqual(H.Notified_, [], 'nothing delivered');
+        assert.deepEqual(H.Sent_, [], 'and nothing sounded');
+        assert.ok(H.Lines_.some(l => l.includes('supplied none')),
+            'and the skip is named');
+    } finally { H.restore(); }
+});
+
+test('a routine is parameterized when its Tell Someone step asks', async () => {
+    // hasParam drives the "?" in the routine's name and the value input every
+    // caller renders. It reads the same leaves, so it needed no teaching.
+    const { hasParam } = await import('../shared/RoutineParam.js');
+    assert.equal(hasParam([{ action_type: 'notify',
+        params: JSON.stringify({ channels: ['tts'], message: '?' }) }]), true);
+    assert.equal(hasParam([{ action_type: 'notify',
+        params: JSON.stringify({ channels: ['tts'], Volume: '?' }) }]), true,
+        'an argument asks just as a sentence does');
+    assert.equal(hasParam([{ action_type: 'notify',
+        params: JSON.stringify({ channels: ['tts'], message: 'Fixed.' }) }]), false);
 });

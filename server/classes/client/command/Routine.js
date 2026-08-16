@@ -494,17 +494,22 @@ export function routineHandlers(app) {
                 // in by AutoName after the transaction commits — the actions it
                 // derives from are written below, so there is nothing to read
                 // from yet.
-                // ⚠ 6 columns, 5 placeholders, 5 params (enabled is the literal
+                // ⚠ 5 columns, 4 placeholders, 4 params (enabled is the literal
                 // 1). Counted deliberately — node:sqlite binds a MISSING param
                 // as NULL silently.
+                //
+                // ⚠ NO message_template. A routine holds no sentence: the Tell
+                // Someone step that says something carries its own (migration
+                // 2039, column dropped by 2041). A routine-level one meant the
+                // step could not show what it said, and a routine could say only
+                // one thing however many times it spoke.
                 await tx.run(
                     `INSERT INTO routine (routine_cid, name, description,
-                                          message_template, enabled, created_at)
-                     VALUES (?, ?, ?, ?, 1, ?)`,
+                                          enabled, created_at)
+                     VALUES (?, ?, ?, 1, ?)`,
                     [routine_cid,
                      AutoName.pending(params.name),
                      AutoName.pending(params.description),
-                     params.message_template || null,
                      now]
                 );
                 for (let i = 0; i < (params.actions?.length ?? 0); i++) {
@@ -539,18 +544,24 @@ export function routineHandlers(app) {
                 // its marker if it was auto. One the caller sent is normalized
                 // to a bare marker when marked or blank, then derived below.
                 const existing = await tx.get(
-                    `SELECT name, description, message_template FROM routine WHERE routine_cid = ?`,
+                    `SELECT name, description FROM routine WHERE routine_cid = ?`,
                     [params.routine_cid]
                 );
-                // ⚠ 5 placeholders, 5 params. node:sqlite binds a MISSING param
+                // ⚠ 4 placeholders, 4 params. node:sqlite binds a MISSING param
                 // as NULL silently, so the count is stated rather than trusted.
                 //
                 // A field the caller LEFT OUT keeps whatever it has, matching
-                // name/description above. That matters for system routines,
-                // whose message is not the editor's to blank.
+                // name/description above.
+                //
+                // ⚠ message_template IS GONE, and refusing it here is the point
+                // rather than a consequence. 2039 blanked the column and left it
+                // writable, which is a trap: anything that wrote one would have
+                // resurrected the old behaviour — including executeRoutine
+                // overwriting context.message, the bug that had System Fault
+                // report its own NAME instead of the fault text. 2041 drops it.
                 await tx.run(
                     `UPDATE routine
-                     SET name = ?, description = ?, message_template = ?, enabled = ?
+                     SET name = ?, description = ?, enabled = ?
                      WHERE routine_cid = ?`,
                     [
                         params.name !== undefined
@@ -559,9 +570,6 @@ export function routineHandlers(app) {
                         params.description !== undefined
                             ? AutoName.pending(params.description)
                             : existing?.description ?? null,
-                        params.message_template !== undefined
-                            ? (params.message_template || null)
-                            : existing?.message_template ?? null,
                         params.enabled !== undefined ? (params.enabled ? 1 : 0) : 1,
                         params.routine_cid
                     ]

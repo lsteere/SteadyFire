@@ -24,14 +24,13 @@ import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, ser
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId } from '../../../shared/cid.js';
+import { parseId, TARGET } from '../../../shared/cid.js';
 import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies, canRunInParallel, isSystemRoutine, pickableRoutines } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
 import AutoNameFields from './_autoNameFields.jsx';
 import MessageInput   from './_messageInput.jsx';
-import CollapseCard   from './_collapseCard.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import EditorFooter, { ImpactList } from './_editorFooter.jsx';
 import DisabledBanner  from './_disabledBanner.jsx';
@@ -42,6 +41,9 @@ import AskMark from './_askMark.jsx';
 import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';
 import RoutineValueField from './_routineValue.jsx';
 import { PARAM_MARK, isMark, marksCommand, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
+import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
+         notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,
+         AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../shared/Notify.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
@@ -69,17 +71,10 @@ const ACTION_TYPE_OPTIONS = [
     'command', 'delay', 'run_routine', 'notify', 'set_mode',
 ];
 
-// Channels a `notify` action can address a person through. These ARE the
-// action_type values Notification._dispatch keys its senders off, which is why
-// they are spelled the server's way rather than given friendlier internal names
-// — one word, one meaning, all the way to the outcome row.
-const NOTIFY_CHANNELS = ['app_notification', 'email'];
-
-// Who the EMAIL reaches. 'specific' resolves to a single user_id.
-// ⚠ NOT the app notification, which goes to the whole house by design — the
-// inbox is one shared board and ack clears it for everyone. That is why this
-// picker only appears once 'email' is among the chosen channels.
-const NOTIFY_AUDIENCES = ['all', 'role', 'specific'];
+// ⚠ THE CHANNEL LIST AND ITS RULES LIVE IN shared/Notify.js, not here. The
+// executor reads the same ones, so what the form OFFERS and what the server
+// SENDS cannot drift — which is the failure this whole action was merged to
+// stop. Import them; do not restate them.
 
 // Sentinel option values for the "＋ New …" rows in their pickers.
 const ADD_WATCH = '__add_watch__';
@@ -109,7 +104,7 @@ function toWords(str) {
 //                 different rooms stay apart. Falls back to the base name.
 //   deviceFirst — put the device before the action ("Lamp (Kitchen) — On"
 //                 instead of "On — Lamp (Kitchen)").
-function actionSummary(action, devices, routines, groups, modes, { labelFor = null, deviceFirst = false } = {}, t) {
+function actionSummary(action, devices, routines, groups, modes, { labelFor = null, deviceFirst = false, audienceOptions = [] } = {}, t) {
     function targetLabel() {
         if (action.target_cid?.startsWith('Group.')) {
             return (groups || []).find(g => g.cluster_group_cid === action.target_cid)?.name ?? action.target_cid;
@@ -161,19 +156,27 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             return t('routineedit.summary_run', { name });
         }
         case 'notify': {
-            // The MESSAGE is deliberately absent from this line: it belongs to
-            // the routine, not to any one action, and repeating it on every
-            // notify row would suggest each carries its own.
+            // The MESSAGE is deliberately absent from this line. It is the
+            // step's own now, but a summary that prints the whole sentence stops
+            // being a summary — the row already sits above the form that shows
+            // it, and the routine's list would become a wall of prose.
             const p = tryParse(action.params);
-            const list = p.channels ?? (p.channel ? [p.channel] : []);
+            const list = p.channels ?? [];
             const channel = list.map(c => t(`routineedit.channel_${c}`, {}) || c).join(' + ') || '?';
             // An app-only step stores no audience because it has none — say
             // "everyone" rather than printing a default nothing chose.
             const audience = !list.includes('email')
-                ? t('routineedit.audience_all')
-                : p.target_users === 'role'
-                    ? (p.target_role ?? '?')
-                    : t(`routineedit.audience_${p.target_users || 'all'}`);
+                ? t('routineedit.audience_everyone')
+                : (p.audience?.length
+                    // ⚠ RESOLVED THROUGH THE PICKER'S OWN OPTIONS, never by
+                    // slicing the token. 'user:User.019de…' would otherwise put
+                    // a cid in front of a person, which is the one thing a name
+                    // may never contain.
+                    ? p.audience.map(a =>
+                        audienceOptions.find(o => o.value === a)?.label
+                        ?? (a.startsWith(AUDIENCE_ROLE_PREFIX) ? a.slice(AUDIENCE_ROLE_PREFIX.length) : '?')
+                      ).join(', ')
+                    : t('routineedit.audience_everyone'));
             return t('routineedit.summary_notify', { channel, audience });
         }
         case 'set_mode': {
@@ -317,6 +320,17 @@ export default function RoutineEditPage({
     const [argSchemaLoading, setArgSchemaLoading] = useState(false);
     const [argValues,        setArgValues]        = useState({});
 
+    // ── Tell Someone ─────────────────────────────────────────────────────────
+    // Kept apart from argSchema/argValues above: a Control step and a Tell
+    // Someone step can both be open across an edit, and sharing one slot let the
+    // speaker's Play schema land in the Control form's arguments.
+    const [annunciators,     setAnnunciators]     = useState([]);
+    const [audienceOptions,  setAudienceOptions]  = useState([]);
+    const [playArgSchema,    setPlayArgSchema]    = useState(null);
+    const [playArgsLoading,  setPlayArgsLoading]  = useState(false);
+    const [annunciatorSheetOpen, setAnnunciatorSheetOpen] = useState(false);
+    const [audienceSheetOpen,    setAudienceSheetOpen]    = useState(false);
+
     // The endpoint type of whatever the action picker points at, which is what
     // lets a command be named in this SERVICE's words — an annunciator says
     // Start/Stop where a lamp says On/Off. A group has no one type (its members
@@ -370,7 +384,6 @@ export default function RoutineEditPage({
         // (AUTO_NAME_PREFIX) and server AutoName.js.
         const name = nameValue.trim();
         const description = descValue.trim();
-        const message_template = msgValue.trim() || null;
         const actions = currentActions.map(a => ({
             action_type:          a.action_type,
             target_cid:           a.target_cid           ?? null,
@@ -389,7 +402,7 @@ export default function RoutineEditPage({
             // without a re-fetch.
             let stored;
             if (cid) {
-                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, message_template, enabled: enabled ? 1 : 0, actions });
+                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, enabled: enabled ? 1 : 0, actions });
             } else {
                 stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, actions });
                 cid = stored.routine_cid;
@@ -451,6 +464,33 @@ export default function RoutineEditPage({
         send(COMMANDS.WATCH_GET_ALL).then(r => !cancelled && setWatches(r.watches || [])).catch(() => {});
         send(COMMANDS.GROUP_GET_ALL).then(r => !cancelled && setGroups(r.groups || [])).catch(() => {});
         send(COMMANDS.MODE_GET_ALL).then(r => !cancelled && setModes(r.modes || [])).catch(() => {});
+        // Everything that can be told to Play — the server answers "can it
+        // sound?" from the cluster's own Play declaration, so this list never
+        // needs a device type written down here.
+        send(COMMANDS.NOTIFICATION_ANNUNCIATOR_LIST)
+            .then(r => !cancelled && setAnnunciators(r.targets || [])).catch(() => {});
+        // Who an email can name. ⚠ ROLES ARE DERIVED FROM THE PEOPLE WHO HOLD
+        // THEM, not listed separately, which answers two things at once: a role
+        // nobody holds is an audience of nobody, and the `ai` role disappears
+        // along with the AI account rather than needing a rule of its own.
+        // Mailing the agent that edits the house is not an audience.
+        send(COMMANDS.USER_GET_ALL).then(r => {
+            if (cancelled) return;
+            const people = (r.users || []).filter(u => u.role !== 'ai');
+            const roles  = [...new Set(people.map(u => u.role))].filter(Boolean).sort();
+            // One flat list, grouped by header rows — Everyone, then roles, then
+            // named people — so "the admins, and also Cynthia" is one gesture.
+            setAudienceOptions([
+                { value: AUDIENCE_EVERYONE, label: t('routineedit.audience_everyone') },
+                ...(roles.length ? [{ header: true, label: t('routineedit.audience_roles') }] : []),
+                ...roles.map(role => ({ value: AUDIENCE_ROLE_PREFIX + role, label: role })),
+                ...(people.length ? [{ header: true, label: t('routineedit.audience_people') }] : []),
+                ...people.map(u => ({
+                    value: AUDIENCE_USER_PREFIX + u.user_id,
+                    label: u.display_name || u.email,
+                })),
+            ]);
+        }).catch(() => {});
         (async () => {
             let full = auto;
             if (!isNew) {
@@ -463,13 +503,12 @@ export default function RoutineEditPage({
             const sorted = (full.actions || []).slice().sort((a, b) => a.execution_order - b.execution_order).map(a => ({ ...a, _key: nextActionKey() }));
             setEditAuto(full);
             setNameValue(full.name || '');
-            setMsgValue(full.message_template || '');
             setDescValue(full.description || '');
             setEnabled(full.enabled !== 0);
             setEditActions(sorted);
             setActionForm(null);
             loadedSig.current = `${(full.name || '').trim()}|${(full.description || '').trim()}|`
-                + `${(full.message_template || '').trim()}|${actionsSig(sorted)}`;
+                + `${actionsSig(sorted)}`;
 
             let cids = [];
             if (full.routine_cid) {
@@ -557,7 +596,6 @@ export default function RoutineEditPage({
     // Urgency argument, and a routine that emails AND sounds a siren is
     // visibly louder than one that posts a notification. A number in a field
     // was a second answer to the same question.
-    const [msgValue, setMsgValue] = useState(auto?.message_template || '');
     const onNameChange = (v) => setNameValue(v);
     const onDescChange = (v) => setDescValue(v);
 
@@ -599,7 +637,14 @@ export default function RoutineEditPage({
             target_routine_cid:   '',
             run_params:           null,   // answer to a called routine's "?"
             mode_cid:             '',    // set_mode target; CLEAR_MODE sentinel = clear_mode
-            channels:             [],    // notify: one or both of NOTIFY_CHANNELS
+            // ── Tell Someone ──
+            channels:             [],    // any of NOTIFY_CHANNELS ("How")
+            message:              '',    // the sentence — this step's own, not the routine's
+            audience:             [],    // email only: ['all'] | ['role:x','user:y']
+            annunciator_cid:      '',    // speaker channels only — NEVER action.target_cid
+            // Play args (Sound, Volume, Repeat, Duration) are NOT declared here:
+            // they arrive from the annunciator's own schema and ride on the draft
+            // under their PascalCase names, which is what keeps each a leaf.
         };
     }
 
@@ -610,6 +655,7 @@ export default function RoutineEditPage({
     function onTypeChange(type) {
         setActionForm(prev => ({ ...prev, dirty: true, draft: { ...blankDraft(), action_type: type, on_error: prev.draft.on_error } }));
         setPickerNodeCid(''); setPickerEpCid(''); setPickerGroupCid(''); setActionsList([]); setArgSchema(null); setArgValues({});
+        setPlayArgSchema(null);
     }
 
     function openAddActionForm() {
@@ -644,10 +690,22 @@ export default function RoutineEditPage({
             const p = tryParse(a.params);
             // `channel` is the pre-merge spelling; no stored row uses it, but a
             // row written by a stale tab would otherwise open with no channel.
-            draft.channels     = p.channels ?? (p.channel ? [p.channel] : []);
-            draft.target_users = p.target_users ?? 'all';
-            draft.target_role  = p.target_role  ?? '';
-            draft.user_id      = p.user_id      ?? '';
+            draft.channels        = p.channels ?? [];
+            draft.message         = p.message ?? '';
+            draft.annunciator_cid = p.annunciator_cid ?? '';
+            // The Play arguments ride at the top level so each is a leaf a "?"
+            // can be written on — see playArgsOf. Spread onto the draft the same
+            // way, so AskableArg reads and writes them exactly as a Play row's.
+            Object.assign(draft, playArgsOf(p));
+            // A row from before the audience became one list still carries the
+            // three separate fields. Read forward from them rather than making
+            // the user re-pick an audience that is already stored.
+            draft.audience = p.audience ?? [];
+            // Reopening a step that speaks must show what it says it will play.
+            // The schema is the annunciator's, so it can only be fetched once the
+            // stored cid is known — which is here, not at mount.
+            setPlayArgSchema(null);
+            if (p.annunciator_cid) loadPlayArgs(p.annunciator_cid, playArgsOf(p));
         }
 
         // set_mode and clear_mode share one "Change Mode" draft type: normalize
@@ -730,6 +788,51 @@ export default function RoutineEditPage({
             } else { setArgValues({}); }
         } catch { setArgValues({}); }
         finally { setArgSchemaLoading(false); }
+    }
+
+    /**
+     * The Play argument schema for whichever annunciator a Tell Someone step is
+     * aimed at — Sound, Volume, and exactly one of Repeat / Duration.
+     *
+     * ★★ FETCHED, NEVER RESTATED. The complement rule (a looping sound is bounded
+     * by a Duration, everything else by a Repeat) is computed by
+     * Local.getArgApplies from the LIVE sounds directory and arrives as an
+     * `applies_when` on these args, which the generic argApplies honours. Drop a
+     * `siren_loop.wav` in and Duration starts being offered here with nothing in
+     * this file to change. Deciding it client-side would be the second copy that
+     * one-predicate note warns about, and the copy that drifts is the one that
+     * offers a chime a ten-minute duration.
+     *
+     * ⚠ ASKED OF THE CHOSEN ANNUNCIATOR, not of a fixed protocol. A SpeakerHub's
+     * Play offers an urgency where the host's offers a filename, so a schema
+     * fetched once for "Play" would describe the wrong device half the time.
+     */
+    async function loadPlayArgs(annunciator_cid, initialPlay = null) {
+        if (!annunciator_cid) { setPlayArgSchema(null); return; }
+        setPlayArgsLoading(true); setPlayArgSchema(null);
+        try {
+            const actions = annunciator_cid.startsWith('Group.')
+                ? (await send(ROUTINE_GET_GROUP_ACTIONS, { cluster_group_cid: annunciator_cid })).actions
+                : (await send(ROUTINE_GET_ENDPOINT_ACTIONS,
+                    { endpoint_cid: parseId(annunciator_cid).endpoint_cid })).actions;
+            const play = (actions || []).find(a => a.kind === 'command' && a.action_name === 'Play');
+            if (!play) { setPlayArgSchema(null); return; }
+
+            const { protocol, cluster_id } = parseId(play.cluster_cid ?? annunciator_cid);
+            const schema = await send(COMMAND_GET_ARG_SCHEMA,
+                { cluster_id, command_id: play.command_id, protocol });
+            setPlayArgSchema(schema);
+
+            // Park each argument on what an untouched one would actually do —
+            // getArgDefault answers with the volume the speaker will really use,
+            // so the wheel on screen is the number that comes out of it.
+            if (initialPlay) {
+                setActionForm(prev => prev
+                    ? { ...prev, draft: { ...prev.draft, ...initialPlay } }
+                    : prev);
+            }
+        } catch { setPlayArgSchema(null); }
+        finally { setPlayArgsLoading(false); }
     }
 
     async function restoreActionSelection(cluster_cid, command_name_or_attr_name, existing_params_json) {
@@ -1049,21 +1152,28 @@ export default function RoutineEditPage({
                 action.params             = draft.run_params || null;
                 break;
             case 'notify': {
-                // Only the fields that are actually applied get stored. A
-                // target_role left behind from an earlier 'role' choice would
-                // otherwise ride along on an 'all' row and read as a rule that
-                // is not being applied — the same trap argApplies guards on the
-                // command side.
-                //
-                // ★ THE AUDIENCE IS THE EMAIL'S ALONE. An app notification goes
-                // to the whole house, so an app-only step stores no addressing
-                // at all rather than storing a "Who" nothing consults.
+                // Only the fields that are actually applied get stored. An
+                // annunciator left behind from an earlier choice would otherwise
+                // ride along on an app-only row and read as a rule that is not
+                // being applied — the same trap argApplies guards on the command
+                // side. The visibility rules answer it, so what is stored is by
+                // construction what was on screen.
                 const channels = draft.channels || [];
                 const p = { channels };
-                if (channels.includes('email')) {
-                    p.target_users = draft.target_users || 'all';
-                    if (p.target_users === 'role')     p.target_role = draft.target_role || null;
-                    if (p.target_users === 'specific') p.user_id     = draft.user_id     || null;
+                if (needsMessage(channels))  p.message  = draft.message || '';
+                if (needsAudience(channels)) p.audience = normalizeAudience(draft.audience);
+                if (usesSpeaker(channels)) {
+                    p.annunciator_cid = draft.annunciator_cid || null;
+                    // ⚠ A MARK IS A VALUE AND MUST SURVIVE THE FILTER. '?' is
+                    // neither undefined nor '', so it passes — but an argument
+                    // stranded by a changed channel is dropped even when marked,
+                    // because a question nothing will ask is worse than no
+                    // question at all.
+                    Object.assign(p, Object.fromEntries(Object.entries(playArgsOf(draft))
+                        .filter(([name, v]) => v !== undefined && v !== ''
+                                            && playArgApplies(channels, name)
+                                            && argApplies(playArgSchema?.args?.find(x => x.name === name),
+                                                          draft))));
                 }
                 action.params = JSON.stringify(p);
                 break;
@@ -1113,6 +1223,81 @@ export default function RoutineEditPage({
                 askedElsewhere={askedName !== null && askedName !== arg.name}
             />
         ));
+    }
+
+    // ── Render: Tell Someone ──────────────────────────────────────────────────
+
+    /** What the closed audience picker reads as. */
+    function audienceLabel(audience) {
+        return audience
+            .map(a => audienceOptions.find(o => o.value === a)?.label ?? a)
+            .join(', ');
+    }
+
+    /**
+     * What the closed annunciator picker reads as.
+     *
+     * ⚠ THE SENTINEL IS NAMED, NEVER PRINTED RAW. '@speaker' means "the house's
+     * default speaker, whichever that is when this fires" — it is a real answer,
+     * not a placeholder — but the list this searches holds only concrete
+     * speakers, so it used to fall through and render the literal string. A user
+     * reading "@speaker" in a picker of real device names has every reason to
+     * treat it as junk and replace it, which silently converts "follows the
+     * default" into "this one speaker, forever".
+     */
+    function annunciatorLabel(cid) {
+        if (cid === TARGET.SPEAKER) return t('routineedit.annunciator_default');
+        return annunciators.find(a => a.cid === cid)?.label ?? cid;
+    }
+
+    /**
+     * Sound, Volume, and exactly one of Repeat / Duration.
+     *
+     * ★★ THE COMPLEMENT IS NOT DECIDED HERE. `argApplies` reads the `applies_when`
+     * the server computed from the live sounds directory: a looping sound is
+     * bounded by a Duration, everything else by a Repeat, and the empty sound —
+     * what an unticked "sound" stores — sits on the Repeat side so a step that
+     * only speaks can still be asked to say it twice. Two lists here instead of
+     * that one predicate is how a chime ends up offered ten minutes.
+     */
+    function renderPlayArgs(channels, draft) {
+        if (playArgsLoading) return <p className="status-loading">{t('routineedit.loading_params')}</p>;
+        if (!playArgSchema || !draft.annunciator_cid) return null;
+
+        // What the server will see, so the rule is asked of the value that will
+        // actually be stored rather than of a blank the user has not touched.
+        const values = { ...draft, Sound: soundArg(channels, draft.Sound) };
+
+        return playArgSchema.args
+            .filter(arg => playArgApplies(channels, arg.name) && argApplies(arg, values))
+            .map(arg => (
+                // ★ AskableArg, NOT ArgInput. Every one of these could carry a
+                // "?" while it was a Play row, and a step that absorbed Play had
+                // to absorb that too — a routine that sounds "at ?" volume, or
+                // plays "?" sound, is one routine a schedule can drive at three
+                // settings instead of three routines.
+                <AskableArg
+                    key={arg.argument_id}
+                    arg={arg}
+                    value={draft[arg.name]}
+                    onChange={v => updateDraft(arg.name, v)}
+                    askedElsewhere={askedField(draft) !== null && askedField(draft) !== arg.name}
+                />
+            ));
+    }
+
+    /**
+     * Which field of this Tell Someone step currently carries the "?", if any.
+     *
+     * ⚠ A ROUTINE ASKS ONE QUESTION, so the message and every Play argument
+     * compete for the same mark and the rest render their box disabled. The
+     * message is checked FIRST and by name: it is the one askable field here
+     * that is not an entry in the Play schema, so a scan of the schema alone
+     * would let a second mark be set while one was already on the sentence.
+     */
+    function askedField(draft) {
+        if (isMark(draft.message)) return 'message';
+        return (playArgSchema?.args ?? []).find(a => isMark(draft[a.name]))?.name ?? null;
     }
 
     // ── Render: device + command picker ───────────────────────────────────────
@@ -1292,16 +1477,26 @@ export default function RoutineEditPage({
             }
 
             case 'notify': {
-                // One step, one or both channels — telling somebody is a single
-                // intent, and two rows that always moved together were two
-                // things to order and manage for no gain.
+                // ★★ ONE STEP SAYS IT — ON A SCREEN, IN AN INBOX, OR OUT LOUD.
+                // Speaking used to be a SEPARATE `command` step aimed at a
+                // speaker, and on the live database it always sat immediately
+                // after this one: the pair was already a pair, spelled as two
+                // rows that had to be ordered, held and kept in agreement. They
+                // were not kept in agreement — every notify carried "don't wait"
+                // and every paired Play did not, because those were the defaults.
+                //
+                // ⚠ WHAT IS ON SCREEN IS DECIDED BY shared/Notify.js, and the
+                // executor reads the same rules. A field the server would ignore
+                // is a promise the house will not keep.
                 const channels = draft.channels || [];
                 const toggleChannel = (c) => updateDraft('channels',
                     channels.includes(c) ? channels.filter(x => x !== c) : [...channels, c]);
+                const audience = normalizeAudience(draft.audience);
+
                 return (
                     <>
                         <div className="field">
-                            <label className="dim">{t('routineedit.channel')}</label>
+                            <label className="dim">{t('routineedit.how')}</label>
                             <div className="row-inline gap-sm">
                                 {NOTIFY_CHANNELS.map(c => (
                                     <button key={c}
@@ -1312,40 +1507,77 @@ export default function RoutineEditPage({
                                 ))}
                             </div>
                         </div>
+
+                        {/* ★ THE SENTENCE LIVES HERE NOW, ON THE STEP THAT SAYS
+                            IT. It used to live on the ROUTINE, three sections up
+                            behind a collapsed card, so a step whose whole job was
+                            to say something could not show what it said — the
+                            form printed a note pointing elsewhere. Every channel
+                            of THIS step shares this one sentence (Routine
+                            resolves it once), so the inbox, the email and the
+                            spoken line cannot drift apart.
+
+                            ⚠ NOT SHOWN FOR A SOUND ALONE. A siren announces
+                            something without saying anything, and demanding words
+                            for it would make the one genuinely wordless
+                            announcement in the house unsaveable. */}
+                        {needsMessage(channels) && (
+                            // ★ THE SENTENCE IS ASKABLE TOO, and it is the one
+                            // people will reach for most: "Announce ?" is a
+                            // single routine a watch, a schedule and a mode can
+                            // each drive with their own words, where before it
+                            // was one routine per sentence.
+                            <AskMark
+                                label={t('routineedit.message')}
+                                asking={isMark(draft.message)}
+                                disabled={!isMark(draft.message) && askedField(draft) !== null}
+                                onToggle={next => updateDraft('message', next ? PARAM_MARK : '')}
+                            >
+                                {isMark(draft.message)
+                                    ? <p className="font-sm dim">{t('routineedit.ask_when_used')}</p>
+                                    : <MessageInput
+                                        value={draft.message || ''}
+                                        onChange={v => updateDraft('message', v)}
+                                        placeholder={t('routineedit.message_placeholder')}
+                                      />}
+                            </AskMark>
+                        )}
+
                         {/* ★ ONLY THE EMAIL HAS AN AUDIENCE. The app notification
                             goes to the whole house — one shared inbox, and ack
                             clears it for everyone — so offering a "Who" for an
                             app-only step would promise targeting nothing
                             performs. It used to, and "By role" silently posted
                             to everybody. */}
-                        {channels.includes('email') && <>
+                        {needsAudience(channels) && (
                             <div className="field">
                                 <label className="dim">{t('routineedit.audience')}</label>
-                                <div className="row-inline gap-sm">
-                                    {NOTIFY_AUDIENCES.map(a => (
-                                        <button key={a}
-                                            className={`btn ${(draft.target_users || 'all') === a ? 'btn-primary' : 'btn-secondary'}`}
-                                            onClick={() => updateDraft('target_users', a)}>
-                                            {t(`routineedit.audience_${a}`)}
-                                        </button>
-                                    ))}
-                                </div>
+                                <button className="sheet-trigger" onClick={() => setAudienceSheetOpen(true)}>
+                                    {audience.length
+                                        ? <span>{audienceLabel(audience)}</span>
+                                        : <span className="sheet-trigger-placeholder">{t('routineedit.select_audience')}</span>}
+                                    <span className="sheet-trigger-arrow">▾</span>
+                                </button>
                             </div>
-                            {draft.target_users === 'role' && (
-                                <div className="field">
-                                    <label className="dim">{t('routineedit.role')}</label>
-                                    <input type="text" value={draft.target_role || ''}
-                                        onChange={e => updateDraft('target_role', e.target.value)} />
-                                </div>
-                            )}
+                        )}
+
+                        {/* The speaker block. Annunciator first because the Sound
+                            picklist's CONTENTS depend on it — a host output names
+                            files, a SpeakerHub names an urgency — so asking for
+                            the sound first would be asking before the answer
+                            exists. */}
+                        {usesSpeaker(channels) && <>
+                            <div className="field">
+                                <label className="dim">{t('routineedit.annunciator')}</label>
+                                <button className="sheet-trigger" onClick={() => setAnnunciatorSheetOpen(true)}>
+                                    {draft.annunciator_cid
+                                        ? <span>{annunciatorLabel(draft.annunciator_cid)}</span>
+                                        : <span className="sheet-trigger-placeholder">{t('routineedit.select_annunciator')}</span>}
+                                    <span className="sheet-trigger-arrow">▾</span>
+                                </button>
+                            </div>
+                            {renderPlayArgs(channels, draft)}
                         </>}
-                        {/* ★ NEITHER THE MESSAGE NOR THE SUBJECT IS ASKED FOR
-                            HERE. The message belongs to the routine so the app
-                            notification, the email and anything spoken are one
-                            sentence. The email's subject is the routine's NAME,
-                            for the same reason: a routine already says what it
-                            is about, twice was a chance to disagree. */}
-                        <p className={styles.formNote}>{t('routineedit.notify_message_note')}</p>
                     </>
                 );
             }
@@ -1416,13 +1648,16 @@ export default function RoutineEditPage({
         }
         if (draft.action_type === 'run_routine') canSave = !!draft.target_routine_cid;
         if (draft.action_type === 'notify') {
-            // A role is only required when the email is the thing being
-            // addressed — an app-only step never asks for one.
-            const channels = draft.channels || [];
-            canSave = channels.length > 0
-                && (!channels.includes('email')
-                    || draft.target_users !== 'role'
-                    || !!draft.target_role);
+            // ★ ONE PREDICATE, BOTH ENDS. The executor refuses the same shapes
+            // with the same rule, so a step the editor lets you save is a step
+            // the house can actually perform — and a row written by a stale tab
+            // is refused rather than half-performed.
+            canSave = isDirty && notifyProblem({
+                channels:        draft.channels,
+                audience:        draft.audience,
+                annunciator_cid: draft.annunciator_cid,
+                message:         draft.message,
+            }) === null;
         }
         if (draft.action_type === 'set_mode') canSave = !!draft.mode_cid;
 
@@ -1508,7 +1743,7 @@ export default function RoutineEditPage({
 
     const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
     const isDirty = open && editAuto !== null && (
-        `${nameValue.trim()}|${descValue.trim()}|${msgValue.trim()}|${actionsSig(editActions)}` !== loadedSig.current
+        `${nameValue.trim()}|${descValue.trim()}|${actionsSig(editActions)}` !== loadedSig.current
         || !sameSet(selectedWatchCids, origWatchCids)
         || !!actionForm?.dirty
     );
@@ -1579,38 +1814,22 @@ export default function RoutineEditPage({
                         description={descValue} onDescriptionChange={onDescChange}
                     />
 
-                    {/* ★ ONE MESSAGE, EVERY CHANNEL. Written here rather than on
-                        each action so the app notification, the email body and
-                        anything spoken are the same sentence by construction.
-                        Actions reference it as {message}; MessageInput's Braces
-                        button lists every token including that one.
+                    {/* ★★ THE MESSAGE CARD USED TO BE HERE, AND ITS ABSENCE IS
+                        THE POINT. One sentence per ROUTINE meant the step that
+                        actually said something could not show what it said: the
+                        Tell Someone form printed a note pointing three sections
+                        up at a collapsed card, and a Play spoke by referencing
+                        `{message}` — a token that meant the routine's sentence
+                        inside an argument and an INCOMING context value inside
+                        the routine's own message field. One token, two meanings,
+                        told apart only by which box it was typed in.
 
-                        ★ COLLAPSED, BECAUSE MOST ROUTINES NEVER SAY ANYTHING.
-                        Only a "Tell Someone" step or a {message} argument reads
-                        it, which on the live database is 18 routines of 28 — the
-                        other 10 turn a light off and were being asked, in an
-                        always-open three-row field, what they would like to say.
-                        The header is not mute while shut: it shows the sentence
-                        when one is set, and names the fallback when it is not,
-                        so what the routine says can be read WITHOUT opening it.
-
-                        Not derived from the actions on purpose. The rule would
-                        be simple to write and correct today, but the field would
-                        then come and go while the user edits the steps, and a
-                        Play whose text is typed BEFORE the message exists is a
-                        real order to work in. Collapsed costs one row and is
-                        never wrong. */}
-                    <CollapseCard
-                        title={t('routineedit.message')}
-                        summary={msgValue.trim() || t('routineedit.message_unset')}
-                        summaryBelow
-                    >
-                        <MessageInput
-                            value={msgValue}
-                            onChange={setMsgValue}
-                            placeholder={t('routineedit.message_placeholder')}
-                        />
-                    </CollapseCard>
+                        The sentence now belongs to the Tell Someone step that
+                        says it (migration 2039), which is also what lets two
+                        such steps in one routine say different things. Do not
+                        reintroduce a routine-level message: `context.message` is
+                        still the token every channel of a step resolves, but it
+                        is that STEP's, resolved per action. */}
 
                         {/* Editor section — header always shown when open */}
                         <div className="separator-line">
@@ -1659,7 +1878,7 @@ export default function RoutineEditPage({
                                                     <div className="pl-xs">
                                                         {action.is_dangling
                                                             ? <span className={styles.broken}>{t('common.broken_missing', { refs: action.dangling_cid || t('common.unknown_ref') })}</span>
-                                                            : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid }, t)}</span>
+                                                            : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions }, t)}</span>
                                                         }
                                                         {action.on_error === 'abort' && !action.is_parallel && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
                                                         {/* Structural, not colour-coded — the badge says
@@ -1878,6 +2097,49 @@ export default function RoutineEditPage({
                 onSelect={handlePickWatch}
                 onClose={commitWatchSheet}
                 onCancel={() => setWatchSheetOpen(false)}
+            />
+            <BottomSheet
+                open={annunciatorSheetOpen}
+                title={t('routineedit.annunciator')}
+                options={[
+                    // Pinned at the top and offered FIRST, because "the default
+                    // speaker" is the answer most announcements want: set the
+                    // house's default once in Server Config and every routine
+                    // that names this follows it.
+                    { value: TARGET.SPEAKER, label: t('routineedit.annunciator_default'), atTop: true },
+                    ...annunciators.map(a => ({ value: a.cid, label: a.label })),
+                ]}
+                value={actionForm?.draft?.annunciator_cid || ''}
+                onSelect={cid => {
+                    updateDraft('annunciator_cid', cid);
+                    // The sounds a device offers are the device's own, so the
+                    // schema is re-asked rather than carried over — and the
+                    // arguments already set ride along so switching speakers
+                    // does not silently blank a volume the user chose.
+                    loadPlayArgs(cid, playArgsOf(actionForm?.draft ?? {}));
+                }}
+                onClose={() => setAnnunciatorSheetOpen(false)}
+            />
+            <BottomSheet
+                open={audienceSheetOpen}
+                title={t('routineedit.audience')}
+                options={audienceOptions}
+                multiSelect
+                values={normalizeAudience(actionForm?.draft?.audience)}
+                onSelect={v => {
+                    const cur = normalizeAudience(actionForm?.draft?.audience);
+                    if (cur.includes(v)) { updateDraft('audience', cur.filter(x => x !== v)); return; }
+                    // ★ EVERYONE IS A SUPERSET, NOT A PEER. Picking it clears the
+                    // rest; picking a role or a person clears IT, because a list
+                    // reading "Everyone, and also Larry" promises a narrowing
+                    // that does not happen. normalizeAudience collapses the first
+                    // direction, so only the second needs saying here.
+                    updateDraft('audience', v === AUDIENCE_EVERYONE
+                        ? [AUDIENCE_EVERYONE]
+                        : [...cur.filter(x => x !== AUDIENCE_EVERYONE), v]);
+                }}
+                onClose={() => setAudienceSheetOpen(false)}
+                onCancel={() => setAudienceSheetOpen(false)}
             />
             <BottomSheet
                 open={onErrorSheetOpen}

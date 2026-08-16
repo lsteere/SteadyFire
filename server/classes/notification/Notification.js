@@ -18,7 +18,12 @@
 //   USERS          — user_id            → user_account row
 //
 // Audio devices are NOT loaded here — they live in config.json under
-// `audio_devices` and are read on demand by _dispatch().
+// `audio_devices`, and only the speaker TEST reads them now. A notice reaches a
+// speaker as a routine's Play, dispatched by Routine._announceOnSpeaker through
+// the protocol adapter — never from this class. The routing that used to do it
+// (_sendToDevice → _sendToLocal / _sendToChromecast) lost its last caller when
+// alerts became routines and was removed once the merged Tell Someone step made
+// the replacement path the only one.
 //
 // Does NOT know about:
 //   - Protocol wire formats
@@ -36,6 +41,7 @@ import { ENTITY, isGroupCid } from '../../../shared/cid.js';
 import { EVENTS, ORIGIN, EVENT_TYPE, DEFAULT_EVENT_TYPE } from '../../../shared/Shared.js';
 import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY } from '../../../shared/Severity.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
+import { readAudience }       from '../../../shared/Notify.js';
 
 // The priority ladder that used to live here — { low, normal, high, urgent } —
 // is gone with migration 2030. It existed only to turn two words back into
@@ -300,7 +306,7 @@ export class Notification {
      * @param {object} spec
      * @param {string} spec.source_cid  routine_cid — recorded as the log's subject
      * @param {string} spec.name        routine name — the notification title
-     * @param {object} spec.action      { channel, target_users, target_role, user_id, subject_template }
+     * @param {object} spec.action      { channel, audience } — audience is EMAIL's alone
      * @param {object} spec.context     execution context (carries message, event_type)
      */
     async notify({ source_cid, name, action, context = {} }) {
@@ -393,8 +399,16 @@ export class Notification {
      *
      * ⚠ THE CONTEXT SPREAD COMES LAST so a caller can override event_type; the
      * old fire() did the same. Tokens the caller passes ({source_device_name},
-     * {category}) reach the routine's message_template unchanged, because the
-     * routine resolves its message from this very object.
+     * {category}) reach the announcement's message unchanged, because the Tell
+     * Someone step resolves its sentence from this very object.
+     *
+     * ⚠⚠ {message} IS ONE OF THOSE TOKENS, and it is the reason executeRoutine
+     * no longer overwrites context.message unconditionally. System Fault's
+     * sentence is "System fault in {category}: {message}", where {message} is
+     * the fault text Server.js passes in here. Migration 2039 moved every
+     * routine's sentence onto its step and blanked message_template, so the old
+     * unconditional write would have replaced this caller's text with the
+     * routine's NAME — the loudest thing the house says, reporting its own title.
      *
      * @param {string} key
      * @param {object} [context]
@@ -862,18 +876,12 @@ export class Notification {
             body += `\n\nView device: ${base}/?device=${encodeURIComponent(context.node_cid)}`;
         }
 
-        const target_users = action.target_users || 'specific';
-        let user_ids;
-        if (target_users === 'all') {
-            user_ids = this._getAllEmailUsers();
-        } else if (target_users === 'role') {
-            user_ids = this._getRoleEmailUsers(action.target_role);
-        } else if (target_users === 'ids') {
-            // Explicit list of user_ids set on the notify action
-            user_ids = action.user_ids || [];
-        } else {
-            user_ids = action.user_id ? [action.user_id] : [];
-        }
+        // ⚠ ONE WAY TO NAME RECIPIENTS. This used to fork four ways on a
+        // `target_users` enum — 'all' | 'role' | 'ids' | 'specific' — each with
+        // its own companion field, which is what made "the admins, AND Cynthia"
+        // inexpressible: the enum could only be one of them at a time. The
+        // audience is one list, so the fork went with it (migration 2041).
+        const user_ids = this._resolveAudience(action.audience);
 
         if (user_ids.length === 0) {
             log(this.App, 'WARN', 'Notification',
@@ -935,6 +943,33 @@ export class Notification {
         return eligible;
     }
 
+    /**
+     * Turn a Tell Someone audience — one flat list of Everyone / roles / people —
+     * into the user_ids to mail.
+     *
+     * ★ IT UNIONS, AND THE THREE KINDS ARE NOT RANKED. "the admins, and also
+     * Cynthia" is one audience, so naming somebody who is already covered by a
+     * role adds nothing rather than narrowing anything. Everyone collapses the
+     * list on the way in (see normalizeAudience) so it cannot arrive here beside
+     * a name it contradicts.
+     *
+     * ⚠ EVERY ARM STAYS EMAIL-ELIGIBLE. A user with no email channel is not a
+     * recipient however they were named — by role, by name, or by Everyone — so
+     * the filters the other two resolvers already apply are applied to the named
+     * ids too. Without that, picking a person by name would queue a send to an
+     * address that does not exist and log a failure the user cannot act on.
+     */
+    _resolveAudience(audience) {
+        const { everyone, roles, user_ids } = readAudience(audience);
+        if (everyone) return this._getAllEmailUsers();
+
+        const eligible = new Set(this._getAllEmailUsers());
+        const chosen   = new Set();
+        for (const role of roles) for (const id of this._getRoleEmailUsers(role)) chosen.add(id);
+        for (const id of user_ids) if (eligible.has(id)) chosen.add(id);
+        return [...chosen];
+    }
+
     // ========================================================================
     // STUBS
     // ========================================================================
@@ -986,48 +1021,6 @@ export class Notification {
     }
 
     /**
-     * Route audio to the correct device based on device_type.
-     * Merges the device's ALSA/piper settings into the payload before dispatching.
-     */
-    async _sendToDevice(audio_device, audio_payload) {
-        const payload = {
-            ...audio_payload,
-            alsa_device:      audio_device.alsa_device      ?? audio_payload.alsa_device      ?? null,
-            piper_model:      audio_device.piper_model       ?? audio_payload.piper_model       ?? null,
-            start_silence_ms: audio_device.start_silence_ms ?? audio_payload.start_silence_ms ?? 0,
-        };
-
-        switch (audio_device.device_type) {
-            case 'local':
-                await this._sendToLocal(payload);
-                break;
-            case 'chromecast':
-                await this._sendToChromecast(audio_device.address, payload);
-                break;
-            default:
-                throw new Error(`Unknown audio device_type: "${audio_device.device_type}"`);
-        }
-    }
-
-    /**
-     * Send audio to the local sound device via aplay / piper.
-     */
-    async _sendToLocal(audio_payload) {
-        const { sound_type, sound_id, tts_template, volume, context, alsa_device, piper_model, start_silence_ms } = audio_payload;
-
-        if (sound_type === 'tts') {
-            const text = await this._renderText(tts_template || '', context);
-            if (!text) throw new Error('TTS text is empty after template resolution');
-            await this.Audio.playTts(text, volume, alsa_device ?? null, piper_model ?? null, start_silence_ms ?? 0);
-            return;
-        }
-
-        const Sound_ = this._lookupSound(sound_id);
-        await this.Audio.playFile(this._soundPath(Sound_), volume, alsa_device ?? null,
-            start_silence_ms ?? 0);
-    }
-
-    /**
      * Resolve a sound's name to a scanned sound.
      *
      * ★ THE NAME IS THE FILENAME. Migration 2020 rewrote the last shorthands
@@ -1075,13 +1068,6 @@ export class Notification {
      */
     _soundPath(Sound_) {
         return path.join(this._soundsDir(), Sound_.file_path);
-    }
-
-    /**
-     * Chromecast audio — stub for future implementation.
-     */
-    async _sendToChromecast(address, audio_payload) {
-        throw new Error(`Chromecast audio not yet implemented (address: ${address})`);
     }
 
     // ⚠ QUIET HOURS LIVED HERE AND IS GONE (migration 2035). It gated email and

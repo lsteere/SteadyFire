@@ -61,6 +61,36 @@ export const ENTITY = Object.freeze({
 //           stopped being enough to say which kind was meant
 export const RETIRED_ENTITY_PREFIXES = Object.freeze(['Auto', 'Trig', 'Tsrc', 'Sch']);
 
+/**
+ * Values that occupy a target slot without naming a device — resolved to one at
+ * the moment an action runs, never stored as the answer.
+ *
+ * ★★ THEY ARE NAMED HERE BECAUSE A BARE '@speaker' IN AN EDITOR IS A BUG. Both
+ * were literals scattered across the executor, so the routine editor's
+ * annunciator picker — which lists real speakers — had no way to KNOW one of its
+ * stored values was a sentinel. It rendered the raw string, a user reasonably
+ * read "@speaker" as junk, and every routine that followed the house's default
+ * speaker got hand-edited into naming one specific speaker instead. The
+ * behaviour was not broken by that; it was silently made permanent, which is
+ * worse, because the whole point of the sentinel is that it FOLLOWS the default.
+ *
+ * TARGET.SPEAKER — the house's default speaker (config.default_audio_device),
+ *   resolved at fire time. It exists because that answer cannot be computed in
+ *   SQL; see Routine._resolveActionTarget for the two attempts that were tried
+ *   and deleted before it.
+ * TARGET.WATCH — the device that fired this execution, so one routine can act on
+ *   "whatever tripped" rather than on a fixed device.
+ */
+export const TARGET = Object.freeze({
+    SPEAKER: '@speaker',
+    WATCH:   '@watch',
+});
+
+/** Does this target name a device, or does it stand for one? */
+export function isTargetSentinel(cid) {
+    return cid === TARGET.SPEAKER || cid === TARGET.WATCH;
+}
+
 const _ENTITY_PREFIXES = new Set(Object.values(ENTITY));
 
 /** True when `prefix` is a currently mintable entity prefix. */

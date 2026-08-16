@@ -34,10 +34,11 @@
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
-import { ENTITY, isGroupCid } from '../../../shared/cid.js';
+import { ENTITY, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 import { ORIGIN } from '../../../shared/Shared.js';
 import { bindParams, bindCommand, marksCommand, markedKeys, referenceValue, runKey } from '../../../shared/RoutineParam.js';
+import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 
 const MAX_DEPTH = 10;
 
@@ -151,38 +152,27 @@ export class Routine {
                 `(${actions.length} action(s), depth=${context.depth}, ` +
                 `run_by=${context.run_by})`);
 
-            // ★★ THE MESSAGE IS RESOLVED ONCE, HERE, AND THE ACTIONS READ IT.
-            // Every action that needs words references it as {message}, so the
-            // app notification, the email body and the spoken line are the same
-            // sentence by construction rather than by three people keeping three
-            // copies in step. Three things fall out of doing it once rather than
-            // per action:
+            // ★★ A ROUTINE HOLDS NO SENTENCE, AND NOTHING IS RESOLVED HERE.
+            // This is where routine.message_template used to be rendered into
+            // context.message — one sentence per routine, referenced by every
+            // action as {message}. Migration 2039 moved the sentence onto the
+            // Tell Someone step that says it and 2041 dropped the column.
             //
-            //   · the parallel lines cannot disagree — app and email launch
-            //     together and both read a finished string, not a template and a
-            //     context the loop is still walking;
-            //   · {source_device_name} resolves once, so the email and the TTS
-            //     are guaranteed to name the same sensor;
-            //   · repeat-suppression hashes one canonical resolution.
+            // ★ THE PROPERTY IT DEFENDED SURVIVED THE MOVE, at a truer scope.
+            // "One resolution, every channel" is now per STEP, in
+            // _executeNotify: the app row, the email and the spoken line of one
+            // announcement still come from a single render, so
+            // {source_device_name} cannot name one sensor on a screen and
+            // another out loud. What the routine-level field additionally
+            // enforced — that two announcements in one routine say the SAME
+            // thing — was never a property anybody wanted.
             //
-            // ⚠ RESOLVED BEFORE context.message EXISTS, which is the recursion
-            // guard: a template containing {message} finds no such key and is
-            // left as literal text instead of looping. Do not hoist this.
-            //
-            // ⚠ Falls back to the routine NAME, matching what the alert path
-            // did for its dedupe key. The alert path's OTHER site disagreed —
-            // it used `|| ''` and then threw "TTS text is empty" — so an alert
-            // with no template deduped fine and could not speak. Stated once now.
-            //
-            // ⚠ A NESTED ROUTINE'S MESSAGE IS ITS OWN. _executeRunRoutine builds
-            // a fresh context object, so this overwrites the copy the child
-            // inherited rather than the parent's — and a child with no template
-            // of its own falls back to ITS name, not the parent's sentence. One
-            // rule, no nesting special case: a routine that genuinely needs the
-            // caller's words takes them as a parameter, which is the mechanism
-            // that already exists for exactly that (see RoutineParam).
-            context.message = await this.app.Notification._renderText(
-                routine.message_template || routine.name || '', context);
+            // ⚠⚠ context.message IS NOT WRITTEN HERE, AND MUST NOT BE. It is an
+            // INCOMING value: fireSystem's callers pass one (Server.js hands
+            // System Fault its fault text) and a Tell Someone step's own
+            // template reads it as {message}. The unconditional write that used
+            // to stand here would replace it with the routine's name — which is
+            // how the loudest thing the house says came to report its own title.
             // Read by the notify action, so it does not have to go back to the
             // database for a row this function is already holding.
             context.routine_name = routine.name;
@@ -385,7 +375,21 @@ export class Routine {
         if (!action?.is_parallel) return false;
         if (action.action_type === 'delay') return false;
 
-        const target_cid = action.target_cid;
+        // The client half of this is canRunInParallel, and it now has a third
+        // exclusion to mirror: a Tell Someone step whose channels include a
+        // speaker is aimed at a noisemaker without saying so through target_cid.
+        if (action.action_type === 'notify') {
+            try { return !usesSpeaker(JSON.parse(action.params || '{}').channels); }
+            catch { return true; }
+        }
+
+        // ⚠ THE SENTINEL IS RESOLVED FIRST, AND IT WAS NOT. '@speaker' is a
+        // literal string here, so isAnnunciatorService never matched it and a
+        // Play aimed at the house's default speaker escaped the noisemaker
+        // exclusion entirely — the one target guaranteed to BE a noisemaker. It
+        // was unreachable only because the editor cannot store that sentinel;
+        // migration 2039's folded rows carry it, so it stopped being theoretical.
+        const target_cid = this._resolveActionTarget(action, {});
         if (!target_cid) return true;
 
         if (isGroupCid(target_cid)) {
@@ -571,10 +575,10 @@ export class Routine {
      * @returns {string|null}
      */
     _resolveActionTarget(action, context) {
-        if (action.target_cid === '@watch') {
+        if (action.target_cid === TARGET.WATCH) {
             return context?.source_cluster_cid ?? null;
         }
-        if (action.target_cid === '@speaker') {
+        if (action.target_cid === TARGET.SPEAKER) {
             // Asked of the adapter every time rather than cached: the whole
             // point is that it tracks the CURRENT default.
             return this.app.Local?.annunciatorClusterCid(
@@ -986,9 +990,29 @@ export class Routine {
     /**
      * Tell a PERSON — the routine action that replaces an alert's channels.
      *
-     * params JSON: { channels, target_users, target_role, user_id }
-     *   channels       ['email'] | ['app_notification'] | both
-     *   target_users   'all' | 'role' | 'specific' | 'ids'   — EMAIL ONLY
+     * params JSON: { channels, audience, annunciator_cid, play }
+     *   channels         any of app_notification | email | sound | tts
+     *   audience         ['all'] | ['role:admin', 'user:User.x'] — EMAIL ONLY
+     *   annunciator_cid  the speaker, group or '@speaker' — SPEAKER CHANNELS ONLY
+     *   Sound/Volume/…   the Play arguments, at the TOP LEVEL and PascalCase so
+     *                    each is a leaf a "?" can be written on (see playArgsOf)
+     *
+     * ★★ SOUND AND SPEECH ARE CHANNELS, NOT A SEPARATE STEP. They used to be a
+     * `command` row aimed at an annunciator, sitting immediately after this one:
+     * every Play on the live database did, nine of ten as steps #1 and #2, and
+     * the pair disagreed about is_parallel in every instance because those were
+     * the two defaults rather than anyone's decision. Announcing one thing is one
+     * step. `Play` itself is untouched and still reachable from a Control step —
+     * this composes it, the way the email channel composes SMTP.
+     *
+     * ⚠ ONE SENTENCE, EVERY CHANNEL, AND IT LIVES ON THIS ACTION. It used to live
+     * on the routine, which meant a step that said something could not show what
+     * it said — the editor pointed at a collapsed card three sections up, and a
+     * Play spoke by referencing `{message}`, a token that meant the routine's
+     * sentence there and an incoming context value inside the routine's own
+     * message field. One token, two meanings, told apart by which box it was
+     * typed in. Migration 2039 moved the sentence here and the second meaning
+     * went with it.
      *
      * ★ NO subject_template. The email's subject is the ROUTINE'S NAME —
      * _sendEmail already falls back to `alert.name`, which notify() fills with
@@ -1014,38 +1038,140 @@ export class Routine {
      * so "the email was skipped because a speaker was unplugged" is not merely
      * avoided here — it is unreachable. Do not give this action a target.
      *
+     * ⚠⚠ THAT RULE SURVIVED GAINING A SPEAKER, WHICH IS WHY THE CID IS IN params.
+     * The obvious shape for the merged step — put the annunciator in target_cid,
+     * it is what the action aims at — reintroduces exactly the outcome above, and
+     * silently: the step would vanish from the run with the email unsent because
+     * a speaker in another room was unplugged. `annunciator_cid` lives in params
+     * and its reachability is asked in _announceOnSpeaker, for that channel only.
+     *
      * @param {object} action
      * @param {object} context
      */
     async _executeNotify(action, context) {
         const params = this._parseParams(action, 'notify');
-        // A single `channel` is the pre-merge spelling. No stored row has ever
-        // used it — there were zero notify rows on the live database when this
-        // shipped — so this is here for a stale client mid-deploy, not for data.
-        const channels = params.channels ?? (params.channel ? [params.channel] : []);
-        if (channels.length === 0) throw new Error(`notify action requires at least one channel in params`);
+        const channels = params.channels ?? [];
+
+        // One predicate, asked here and by the editor's Save button, so a row
+        // written by a stale tab is refused by the same rule that would have
+        // stopped it being written.
+        // ★ RESOLVED ONCE, HERE, FOR EVERY CHANNEL OF THIS ANNOUNCEMENT. The app
+        // row, the email and the spoken line then come from ONE resolution, so
+        // {source_device_name} cannot name one sensor on screen and another out
+        // loud. It is also why the resolution is per ACTION rather than per
+        // routine: two Tell Someone steps are two announcements and may say
+        // different things, which the routine-level field could not express.
+        //
+        // ⚠ RESOLVED AGAINST THE CONTEXT AS IT ARRIVED, so a template containing
+        // {message} still reads what fireSystem passed in (System Fault's fault
+        // text). The local copy below is what every channel then sees.
+        const message = await this.app.Notification._renderText(
+            params.message ?? '', context);
+
+        const problem = notifyProblem({
+            channels,
+            audience:        params.audience,
+            annunciator_cid: params.annunciator_cid,
+            message,
+        });
+        if (problem) throw new Error(`notify action is not deliverable: ${problem}`);
+
+        // ⚠ A COPY, NOT AN ASSIGNMENT INTO context. Two Tell Someone steps in one
+        // routine must not overwrite each other's sentence, and a step that says
+        // nothing must not blank what a later {message} argument reads.
+        const Said_ = { ...context, message };
 
         // ★ A DRY RUN MUST NOT SEND. This is the one action whose side effect
         // leaves the building — an email cannot be recalled after the fact —
         // so the guard sits before anything reaches Notification, not inside it.
         if (context.dry_run) {
             log(this.app, 'INFO', 'Routine',
-                `[DRY RUN] Would notify via ${channels.join(' + ')}: "${context.message ?? ''}"`);
+                `[DRY RUN] Would notify via ${channels.join(' + ')}: "${message}"`);
             return;
         }
 
-        // Concurrent, because neither channel depends on the other and email can
-        // block for as long as an SMTP round-trip takes. The app notification is
-        // the delivery that always works; queueing it behind a hung mail server
-        // would be the one arrangement with nothing to recommend it.
-        await Promise.all(channels.map(channel =>
-            this.app.Notification.notify({
+        // Concurrent, because no channel depends on another and email can block
+        // for as long as an SMTP round-trip takes. The app notification is the
+        // delivery that always works; queueing it behind a hung mail server would
+        // be the one arrangement with nothing to recommend it.
+        //
+        // ⚠ ONE PLAY CARRIES BOTH SPEAKER CHANNELS, NOT ONE EACH. A sound and the
+        // words after it are ONE announcement — that is what Repeat counts (see
+        // Local._buildJobs) — so sending two Plays would queue them as two, and a
+        // user who asked for two announcements would hear two chimes and one
+        // message. The channels choose the PARTS of a single Play.
+        const Sends_ = channels
+            .filter(c => !SPEAKER_CHANNELS.includes(c))
+            .map(channel => this.app.Notification.notify({
                 source_cid: context.routine_cid,
                 name:       context.routine_name ?? '',
                 action:     { ...params, channel },
-                context,
-            })
-        ));
+                context:    Said_,
+            }));
+
+        if (usesSpeaker(channels)) Sends_.push(this._announceOnSpeaker(channels, params, Said_));
+
+        // ⚠ Promise.all, SO ANY CHANNEL FAILING FAILS THE STEP. Deliberate, and
+        // narrower than it looks: an annunciator that is merely OFFLINE never
+        // rejects (see _announceOnSpeaker), so the thing this actually reports is
+        // a channel that tried and could not — never a speaker someone unplugged.
+        await Promise.all(Sends_);
+    }
+
+    /**
+     * Say and/or sound this routine's announcement on the chosen annunciator.
+     *
+     * ⚠ THE ANNUNCIATOR RIDES IN params, NEVER IN action.target_cid, and the
+     * reason is written on _executeNotify: the offline-target skip in
+     * executeRoutine is keyed on target_cid, so giving this action one would let
+     * an unplugged speaker skip the EMAIL. Keeping the cid in params is what
+     * keeps that outcome unreachable rather than merely unlikely — the speaker's
+     * reachability is answered here, for the speaker channels alone.
+     *
+     * ★ IT BUILDS A Play AND HANDS IT TO _executeCommand, which is the whole
+     * point of the merge. Group fan-out, the '@speaker' sentinel, dry-run and
+     * "not done until the noise is" all already live there; a second dispatch
+     * path would be a second set of those rules to keep in agreement.
+     */
+    async _announceOnSpeaker(channels, params, context) {
+        const target_cid = params.annunciator_cid;
+
+        // The same question executeRoutine asks of a normal action's target,
+        // asked of this one channel. A speaker that is off carries no severity
+        // at its importance, so it is a SKIP: the announcement still reached
+        // every screen it was addressed to, and reporting a failure would spend
+        // an abort on a house where nothing is wrong.
+        if (this._targetUnavailable({ target_cid })) {
+            log(this.app, 'WARN', 'Routine',
+                `Tell Someone: speaker ${target_cid} is offline — sounded nothing, ` +
+                `other channels unaffected`);
+            return;
+        }
+
+        // Read by case, not from a nested object — see playArgsOf for why the
+        // arguments are leaves. By the time this runs any "?" among them has
+        // already been bound by executeRoutine, exactly as on a Play row.
+        const Args_ = playArgsOf(params);
+        Args_.Sound = soundArg(channels, Args_.Sound);
+        // '{message}' rather than the resolved text: _executeCommand resolves arg
+        // tokens against the same context, so the spoken line and the emailed one
+        // come from one resolution instead of two that can disagree.
+        if (channels.includes('tts')) Args_.Message = '{message}';
+        else delete Args_.Message;
+
+        try {
+            await this._executeCommand(
+                { target_cid, command: 'Play', params: JSON.stringify(Args_) }, context);
+        } catch (error) {
+            // The race the pre-check cannot close: reachable when asked, gone by
+            // the time it was told. Same verdict, so the two cannot disagree.
+            if (this._isExpectedOfflineSkip(error)) {
+                log(this.app, 'WARN', 'Routine',
+                    `Tell Someone: speaker ${target_cid} went offline mid-step — sounded nothing`);
+                return;
+            }
+            throw error;
+        }
     }
 
     /**
