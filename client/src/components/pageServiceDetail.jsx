@@ -1400,7 +1400,14 @@ export default function ServiceDetailPage({
                     thing on this page with nowhere to be seen or named — the
                     hero was the device, and the service it was scoped to went
                     unmentioned. The label is all that changes: "Service:" for
-                    one, "Siblings:" when there are others to switch between.
+                    one, "Services:" when there are others to switch between.
+
+                    ⚠ THE KEY IS STILL detail.siblings_label. "Siblings" was the
+                    word on screen and it was the wrong register — the user has
+                    services, the code has siblings, exactly the split the
+                    Naming Conventions table draws for Node/Device. The key,
+                    .siblingRow and serviceTabs are developer-facing and stay;
+                    only the sentence the user reads changed.
 
                     The rename button sits OUTSIDE .siblingTabs deliberately —
                     that div is the horizontal scroller, and anything inside it

@@ -329,7 +329,7 @@
   "detail.type_kit": "Kit",
   "detail.editor_group": "Edit Group",
   "detail.editor_kit": "Edit Kit",
-  "detail.siblings_label": "Siblings:",
+  "detail.siblings_label": "Services:",
   "detail.service_label": "Service:",
   "detail.rename_service": "Rename service",
   "detail.location": "Location",
