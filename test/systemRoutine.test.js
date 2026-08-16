@@ -288,6 +288,23 @@ test('★ every routine picklist asks — the rule is worthless in one of two', 
     }
 });
 
+test('★ a system routine card shows no menu, and still reads as disabled', () => {
+    const src = fs.readFileSync(
+        path.join(ROOT, 'client', 'src', 'components', 'cardRoutine.jsx'), 'utf8');
+
+    // The hamburger opened onto Duplicate alone once delete and disable were
+    // withheld, so it goes too.
+    assert.match(src, /const showCardMenu = showMenu && !isSystem/);
+    assert.match(src, /showMenu=\{showCardMenu\}/);
+
+    // ⚠ AND NOT BY WITHHOLDING THE TOGGLE. EditableCard gates the slid-open
+    // pause row on canToggle, which does not consult showMenu — that is what
+    // keeps a disabled system routine looking disabled with no menu on the card.
+    // If this ever becomes `onToggle={isSystem ? undefined : …}` the display
+    // starts lying, which is the bug the one-way rule above already fixed once.
+    assert.match(src, /onToggle=\{canDisable \? handleToggle : undefined\}/);
+});
+
 test('★ the routines list does not swallow a refusal', () => {
     // Both catches were empty (`catch {}` / a catch that opened the dialog
     // anyway), which is what turned a refused delete into a gesture that

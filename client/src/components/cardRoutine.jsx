@@ -26,8 +26,9 @@
 //   dragHandle   — optional drag-handle element
 //
 // A SYSTEM routine (one carrying a system_key) withholds its own delete and
-// disable affordances — see the note beside `isSystem` below. Callers pass
-// nothing extra for that; the card reads it off the routine.
+// disable affordances, and its card menu with them — see the note beside
+// `isSystem` below. Callers pass nothing extra for that; the card reads it off
+// the routine, so no page can render one with the controls back on.
 
 import { COMMANDS } from '../../../shared/Shared.js';
 import { RunIcon }  from '../utils/Icons.jsx';
@@ -71,9 +72,16 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
     // EditableCard already gates each affordance on its callback being present
     // (`canDelete`/`canToggle`), so withholding them removes the slide gestures
     // AND the menu items together — no new prop, and no chance of the two
-    // disagreeing. Run and Duplicate stay: running one is how you test it, and
-    // a duplicate carries no system_key, which makes it the honest way to get an
-    // editable copy of a system routine.
+    // disagreeing. Run stays: running one is how you test it.
+    //
+    // ★ AND THE MENU ITSELF IS WITHHELD. What is left in it for a system routine
+    // is not a menu — the toggle is gone in the direction that matters and
+    // delete never appears, so the hamburger opened onto Duplicate alone, an
+    // affordance the card offers nowhere else and one the user has to open a
+    // menu to discover is all that remains. A control that leads to one item
+    // reads as a control that is broken. Duplicate goes with it: it was the
+    // honest way to get an editable copy of a system routine, and there is now
+    // no path to one from this card.
     //
     // ⚠⚠ THE TOGGLE IS WITHHELD ONE WAY, EXACTLY AS THE SERVER REFUSES IT. The
     // refusal is about SILENCING, so re-enabling stays allowed at both ends —
@@ -86,6 +94,15 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
     // the display cannot lie if one ever is.
     const isSystem = isSystemRoutine(auto);
     const canDisable = !isSystem || !auto.enabled;
+    // ⚠ THE MENU ONLY. `showMenu` gates the counts line as well, and a system
+    // routine's action and watch counts are as worth reading as any other's —
+    // it is the hamburger that has nothing behind it, not the summary.
+    //
+    // ⚠ RE-ENABLING SURVIVES THIS. EditableCard's canToggle is `swipe && saved
+    // && !!onToggle`, independent of showMenu, so a disabled system routine
+    // still slides open on its Enable action and still READS as disabled. The
+    // menu was the second way to reach that toggle, never the only one.
+    const showCardMenu = showMenu && !isSystem;
 
     async function handleToggle() {
         const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
@@ -128,10 +145,14 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
             onOpen={() => { if (auto.routine_cid) onOpenEdit(auto.routine_cid); }}
             onDelete={isSystem ? undefined : () => onDelete(auto.routine_cid)}
             onToggle={canDisable ? handleToggle : undefined}
-            onDuplicate={duplicate}
+            // Withheld at the callback as well as by showCardMenu — the menu
+            // button is gone either way, but EditableCard also mounts a
+            // duplicate-confirm modal off this prop, and a modal nothing can
+            // open is a control left lying around.
+            onDuplicate={isSystem ? undefined : duplicate}
             duplicateTitle={t('cardroutine.duplicate_title')}
             duplicateBody={t('watch.duplicate_body', { name: auto.name })}
-            showMenu={showMenu}
+            showMenu={showCardMenu}
             swipe={swipe}
             rightActions={auto.routine_cid && (<>
                 <button className="btn btn-icon" title={t('cardroutine.run')} onClick={() => onRun(auto.routine_cid)}><RunIcon/></button>
