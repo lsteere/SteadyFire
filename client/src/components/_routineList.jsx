@@ -33,7 +33,7 @@ import RoutineValueField    from './_routineValue.jsx';
 // routineDisplayName is used directly for the PICKER label, which names a
 // routine rather than a link: there is no caller yet, so no value to show.
 import { routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
-import { newKey } from '../utils/helpers.js';
+import { newKey, pickableRoutines } from '../utils/helpers.js';
 import { itemKind, itemId, encodeItem, linkedName } from './_routineLink.js';
 import { useT }             from '../context/I18nContext.jsx';
 
@@ -220,6 +220,11 @@ export default function RoutineList({
         return refs.length > 0 ? refs.join(', ') : t('common.unknown_ref');
     }
 
+    // What this list already points at. Read from `linked` rather than from the
+    // picker's own state so it is true before the sheet has ever been opened —
+    // pickableRoutines uses it to keep an existing link offerable.
+    const linkedRoutineCids = linked.filter(it => itemKind(it) === 'routine').map(itemId);
+
     const options = [
         // One-tap quick actions first (hoisted): "Lamp — On" / "Lamp — Off".
         // action:true so a tap fires immediately (find-or-create + link) instead
@@ -229,7 +234,11 @@ export default function RoutineList({
         })),
         // A parameterized routine wears its "?" in the picker too — you can see
         // it will ask for something before you choose it.
-        ...(routines || [])
+        //
+        // System routines are not offered (see pickableRoutines) — except any
+        // this list ALREADY holds, so an existing link keeps its checkmark and
+        // can still be unchecked here.
+        ...pickableRoutines(routines, linkedRoutineCids)
             .map(r => ({
                 value: `r:${r.routine_cid}`,
                 label: routineDisplayName(r.name || r.routine_cid, !!r.is_parameterized),

@@ -1500,3 +1500,30 @@ export function applyClusterStateToEndpoints(endpoints, data, parsed) {
 export function isSystemRoutine(routine) {
     return routine?.system_key != null;
 }
+
+/**
+ * The routines a PICKLIST may offer.
+ *
+ * ★ A SYSTEM ROUTINE IS NOT A CHOICE. The house reaches these by name — a
+ * string in HealthMonitor, in SyncService, in the fault handler — and they
+ * exist to report on the house, not to be composed into somebody's watch. They
+ * cannot be deleted or switched off for the same reason, so offering one in a
+ * picker only ever ended in a link the user could not later reason about.
+ * Listing them is fine and stays: the Routines page has a tab for exactly that,
+ * and the behaviour lenses name them where they act. Choosing them is what
+ * stops here.
+ *
+ * ⚠ ALREADY-CHOSEN ONES ARE KEPT, and this is the whole reason the function
+ * takes a second argument. A picker that hides a value the record ALREADY holds
+ * does not decline the choice — it silently unmakes it: the trigger renders an
+ * empty placeholder over a target_routine_cid that is still stored, and the
+ * multi-select sheet drops the row's checkmark so the one control that could
+ * remove the link cannot see it. Filter what may be ADDED, never what is set.
+ *
+ * @param {Array}           routines  full routine list
+ * @param {string|string[]} chosen    cid(s) the record already points at
+ */
+export function pickableRoutines(routines, chosen = []) {
+    const keep = new Set([chosen].flat().filter(Boolean));
+    return (routines || []).filter(r => !isSystemRoutine(r) || keep.has(r.routine_cid));
+}

@@ -25,7 +25,7 @@ import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } f
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
-import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies, canRunInParallel, isSystemRoutine } from '../utils/helpers.js';
+import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies, canRunInParallel, isSystemRoutine, pickableRoutines } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';
@@ -1227,6 +1227,20 @@ export default function RoutineEditPage({
         );
     }
 
+    // The routines a "Run Routine" step may point at: never this one (a routine
+    // cannot call itself), and never a system routine — those are the house's
+    // own, reached by name, and not a person's to compose with. Whatever the
+    // step ALREADY targets is kept regardless, so an action written before this
+    // rule still names its target instead of reading as unset.
+    //
+    // ⚠ ONE LIST, TWO CONSUMERS. The trigger's label and the sheet's options are
+    // rendered from different scopes and each filtered for itself; the
+    // self-exclusion was written twice, and a second rule would have been
+    // written twice too — the exact shape in which the two quietly disagree.
+    const runnableRoutines = pickableRoutines(
+        (routines || []).filter(r => r.routine_cid !== editAuto?.routine_cid),
+        actionForm?.draft?.target_routine_cid);
+
     // ── Render: action type-specific fields ───────────────────────────────────
 
     function renderActionFields() {
@@ -1247,8 +1261,7 @@ export default function RoutineEditPage({
                 );
 
             case 'run_routine': {
-                const others = routines.filter(r => r.routine_cid !== editAuto?.routine_cid);
-                const selectedRoutine = others.find(r => r.routine_cid === draft.target_routine_cid);
+                const selectedRoutine = runnableRoutines.find(r => r.routine_cid === draft.target_routine_cid);
                 return (
                     <>
                         <div className="field">
@@ -1847,7 +1860,7 @@ export default function RoutineEditPage({
             <BottomSheet
                 open={routineSheetOpen}
                 title={t('routineedit.routine')}
-                options={(routines || []).filter(r => r.routine_cid !== editAuto?.routine_cid)
+                options={runnableRoutines
                     .map(r => ({ value: r.routine_cid, label: routineDisplayName(r.name, !!r.is_parameterized) }))}
                 value={actionForm?.draft?.target_routine_cid || ''}
                 onSelect={v => updateDraft('target_routine_cid', v)}

@@ -49,7 +49,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Notification }     from '../server/classes/notification/Notification.js';
 import { COMMANDS, ERRORS } from '../shared/Shared.js';
-import { isSystemRoutine }  from '../client/src/utils/helpers.js';
+import { isSystemRoutine, pickableRoutines } from '../client/src/utils/helpers.js';
 import { routineHandlers }  from '../server/classes/client/command/Routine.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -244,6 +244,48 @@ test('★★ the card withholds disable ONE WAY, so a disabled one still reads a
 
     // And it is that value, not isSystem, that reaches onToggle.
     assert.match(src, /onToggle=\{canDisable \? handleToggle : undefined\}/);
+});
+
+// ── and does not offer one as a CHOICE ──────────────────────────────────────
+
+test('★★ a picklist does not offer a system routine', () => {
+    const list = [
+        { routine_cid: 'Rout.a', name: 'Evening Lights' },
+        { routine_cid: 'Rout.b', name: 'Device Offline', system_key: 'node.offline' },
+    ];
+    assert.deepEqual(pickableRoutines(list).map(r => r.routine_cid), ['Rout.a']);
+});
+
+test('★★ but it keeps one the record ALREADY points at', () => {
+    // The trap this argument exists for. A picker that drops a value the record
+    // holds does not decline the choice, it misreports the record: the trigger
+    // renders its placeholder over a target_routine_cid that is still stored,
+    // and the multi-select sheet has no row to carry the checkmark, so the one
+    // control that could remove the link cannot see it.
+    const list = [
+        { routine_cid: 'Rout.a', name: 'Evening Lights' },
+        { routine_cid: 'Rout.b', name: 'Device Offline', system_key: 'node.offline' },
+    ];
+    assert.deepEqual(pickableRoutines(list, 'Rout.b').map(r => r.routine_cid),
+                     ['Rout.a', 'Rout.b']);
+    // Both call shapes: one cid (the run_routine step) and a list of them (a
+    // Run list's existing links).
+    assert.deepEqual(pickableRoutines(list, ['Rout.b']).map(r => r.routine_cid),
+                     ['Rout.a', 'Rout.b']);
+    // A blank "chosen" must not read as a kept cid.
+    assert.deepEqual(pickableRoutines(list, '').map(r => r.routine_cid), ['Rout.a']);
+});
+
+test('★ every routine picklist asks — the rule is worthless in one of two', () => {
+    // Both pickers filtered for themselves before this, and the run_routine one
+    // wrote its self-exclusion twice. A second rule applied to one site and not
+    // the other is the shape in which the two quietly disagree.
+    for (const file of ['_routineList.jsx', 'pageRoutineEdit.jsx']) {
+        const src = fs.readFileSync(
+            path.join(ROOT, 'client', 'src', 'components', file), 'utf8');
+        assert.match(src, /pickableRoutines/,
+            `${file} builds routine options without asking pickableRoutines`);
+    }
 });
 
 test('★ the routines list does not swallow a refusal', () => {
