@@ -308,6 +308,63 @@ test('roles and names UNION — naming somebody a role already covers narrows no
     assert.deepEqual(ids.sort(), ['u-cynthia', 'u-guest', 'u-larry']);
 });
 
+// ⚠⚠ THE TESTS ABOVE STUB `USERS` AND THAT IS THEIR BLIND SPOT — it is the one
+// this test exists to close, because the fix for the audience bug shipped with
+// nobody receiving anything at all. `_loadUsers` projects a NARROW column list
+// (`user_id, role, settings`), written when the address still lived in another
+// table, and moving the address onto the account did not widen it. So
+// `emailAddressOf` read `undefined` off every row and answered "not a recipient"
+// for the whole house — with no error anywhere, because a column that was not
+// selected is not a column that failed.
+//
+// Same family as the notification_log test above: a value has to arrive under
+// the name its reader uses, and the two ends are in different files. The stub
+// projects the row THROUGH the captured SELECT, exactly as SQLite would, so a
+// column the query omits cannot reach the map here either.
+function loaded(Row_) {
+    const N = Object.create(Notification.prototype);
+    N.USERS = new Map();
+    N.App = {
+        Authz:  { roleAtLeast: (held, wanted) => held === wanted },
+        config: {},
+        Database: { all: async (sql) => {
+            const columns = sql.match(/SELECT\s+(.+?)\s+FROM/is)[1]
+                .split(',').map(s => s.trim());
+            return [Object.fromEntries(columns.map(c => [c, Row_[c]]))];
+        } },
+    };
+    return N;
+}
+
+test('★★ the USERS map is loaded with the address the resolver reads off it', async () => {
+    // A whole user_account row. Whether the person is reachable must depend on
+    // the row having an address — never on the query having remembered to ask
+    // for one.
+    const N = loaded({
+        user_id:       'u-cynthia',
+        role:          'admin',
+        email:         'cynthia@example.com',
+        settings:      '{}',
+        display_name:  'Cynthia',
+        password_hash: '$2b$12$secret',
+    });
+    await N._loadUsers();
+
+    assert.equal(N.emailAddressOf('u-cynthia'), 'cynthia@example.com',
+        '_loadUsers must SELECT every column emailAddressOf reads');
+    assert.deepEqual(N._resolveAudience(['all']), ['u-cynthia']);
+});
+
+test('★ and still carries no secret — the map stays narrow, it just stopped being too narrow', async () => {
+    // The rule the projection was protecting is real and survives: a long-lived
+    // in-memory map holds no password hash. Widening it for `email` is not
+    // licence to select the row.
+    const N = loaded({ user_id: 'u1', role: 'user', email: 'u1@example.com',
+                       settings: '{}', password_hash: '$2b$12$secret' });
+    await N._loadUsers();
+    assert.equal(N.USERS.get('u1').password_hash, undefined);
+});
+
 test('an account with no address is not a recipient, however it was named', () => {
     // One predicate for all three arms. A user row with a blank email is the
     // shape an invite that was never completed leaves behind.

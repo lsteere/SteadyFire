@@ -245,11 +245,23 @@ export class Notification {
         return this.App.config?.default_sound ?? 'chime.wav';
     }
 
+    /**
+     * Only what delivery decisions need (role checks, display settings, and
+     * WHERE TO SEND). Deliberately excludes password_hash — no secrets in a
+     * long-lived map.
+     *
+     * ⚠⚠ `email` IS A DELIVERY DECISION, and leaving it out is how migration
+     * 2043 shipped with nobody receiving anything. This projection was written
+     * when the address lived in `notification_channel`, so it correctly carried
+     * only role and settings; moving the address onto the account made the
+     * missing column silent — `emailAddressOf` read `undefined` off every row and
+     * answered "not a recipient" for the whole house. A narrow SELECT and a new
+     * reader of the same map are a pair, and only one of them is visible from
+     * the other. Add the column with the reader.
+     */
     _loadUsers() {
-        // Only what delivery decisions need (role checks, display settings).
-        // Deliberately excludes password_hash — no secrets in a long-lived map.
         return this._loadTable('user(s)',
-            `SELECT user_id, role, settings FROM user_account`,
+            `SELECT user_id, role, email, settings FROM user_account`,
             this.USERS, r => r.user_id);
     }
 
