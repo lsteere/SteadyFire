@@ -413,6 +413,79 @@ export function isOrigin(value) {
 }
 
 // ========================================================================
+// COMMAND OUTCOME
+// ========================================================================
+// What DeviceService answers when asked to drive a service. Every gate and
+// every send in processClusterCommand / writeClusterAttribute resolves to one
+// of these, and the routine engine, the PWA and the console all read them.
+//
+// Declared here because the vocabulary was a set of bare string literals
+// produced in one file and consumed in another, with nothing naming the whole
+// set — and the cost of that showed up as documentation that had quietly gone
+// wrong: PwaServer described the answer as "'sent' | 'already_in_state' |
+// 'suppressed_override'" while VERIFIED and COMMAND_PENDING also existed and
+// were never mentioned. A vocabulary nobody can enumerate is one nobody can
+// classify, which is exactly what isStepFailure below has to do.
+//
+// ⚠ These are a WIRE contract, not just an internal one: the PWA returns the
+// object verbatim to the client. Renaming one means changing it here and in
+// whatever the client matches on.
+export const COMMAND_STATUS = Object.freeze({
+    SENT:                 'sent',                 // handed to the adapter, acked
+    VERIFIED:             'verified',             // acked AND read back (state_verification)
+    ALREADY_IN_STATE:     'already_in_state',     // nothing to do; the device is there
+    COMMAND_PENDING:      'command_pending',      // coalesced — one send per cluster in flight
+    SUPPRESSED_DISABLED:  'suppressed_disabled',  // service or device taken out of service
+    SUPPRESSED_OVERRIDE:  'suppressed_override',  // a hand-set hold outranks this caller
+    SUPPRESSED_INTERLOCK: 'suppressed_interlock', // a safety interlock refused it
+});
+
+// The outcomes that are NOT a failed routine step.
+//
+// ★ THIS IS WHERE "If this fails" (routine_action.on_error) GETS ITS MEANING,
+// and until now that meaning was implicit: Routine._executeCommand logged
+// ALREADY_IN_STATE and let every other outcome fall through as a step that ran.
+// Nothing anywhere stated which outcomes count.
+//
+// The line drawn here: the three above the interlock all mean THE USER SAID
+// DON'T — a service deliberately taken out of service, a hold they set by hand,
+// a device already where it was asked to be, a send already in flight. Those
+// are skips, the same way an offline device at low importance is a skip. An
+// interlock means THE HOUSE SAYS CAN'T: the routine did not do what it claimed,
+// and the user's answer (2026-08-18) is that this is a failure and must obey
+// whatever they chose in "If this fails".
+const _STEP_NON_FAILURES = new Set([
+    COMMAND_STATUS.SENT,
+    COMMAND_STATUS.VERIFIED,
+    COMMAND_STATUS.ALREADY_IN_STATE,
+    COMMAND_STATUS.COMMAND_PENDING,
+    COMMAND_STATUS.SUPPRESSED_DISABLED,
+    COMMAND_STATUS.SUPPRESSED_OVERRIDE,
+]);
+
+/**
+ * Does this command outcome fail the routine step that produced it?
+ *
+ * ⚠ UNRECOGNISED MEANS FAILURE, deliberately. A gate added later is a failure
+ * until somebody classifies it, which is the same fail-closed reading the
+ * interlock itself uses: the dangerous mistake is a refused command recorded as
+ * a step that ran. That only works because every status is enumerated above —
+ * leaving VERIFIED out of the set would silently start failing every
+ * state-verified command.
+ *
+ * A missing status is NOT a failure: the paths that produce none (a dry run, a
+ * group fan-out that reports through its own settling) never sent anything to
+ * classify.
+ *
+ * @param {string|null|undefined} status - a COMMAND_STATUS value
+ * @returns {boolean}
+ */
+export function isStepFailure(status) {
+    if (status === null || status === undefined) return false;
+    return !_STEP_NON_FAILURES.has(status);
+}
+
+// ========================================================================
 // NOTIFICATION EVENT TYPE
 // ========================================================================
 // What KIND of news a notification carries. The same shape as ORIGIN above and

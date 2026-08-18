@@ -120,7 +120,7 @@
 // ============================================================================
 
 import { log, cidName, customName } from '../../../shared/Utils.js';
-import { ENTITY, nodeCidOf } from '../../../shared/cid.js';
+import { ENTITY, nodeCidOf, parseId } from '../../../shared/cid.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
 import { inheritResponse, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
 
@@ -159,6 +159,7 @@ export const LEVEL = Object.freeze({
     ON_SELECT:   'on_select',     // Mode → On Select
     ON_DESELECT: 'on_deselect',   // Mode → On Deselect
     SERVICE:     'service',       // Device → one service of a multi-service device
+    INTERLOCK:   'interlock',     // Device → a safety interlock guarding one service
 });
 
 // ============================================================================
@@ -366,6 +367,29 @@ export const DISABLEABLE = Object.freeze([
         self_cid:  row => row.id,
         label_join: 'JOIN device_service p ON p.endpoint_cid = t.endpoint_cid',
         parent_cids: row => [nodeCidOf(row.id)].filter(Boolean),
+    },
+    // ── Safety interlock ────────────────────────────────────────────────────
+    {
+        // ⚠ SWITCHING ONE OFF DISARMS A SAFETY GUARD, which is exactly why it
+        // has to appear in this inventory. An interlock that is merely absent
+        // and one that a person switched off look identical from the command
+        // path — both simply do not refuse — so the only place the difference
+        // can be seen is here.
+        //
+        // The join matches on cid PREFIX because the row holds a cluster_cid and
+        // services are keyed by endpoint_cid, one level up. LIKE with || is the
+        // portable spelling of that (INSTR is not portable to PostgreSQL), and
+        // it drops orphans the same way the service_settings entry does.
+        table:     'service_interlock',
+        column:    'enabled',
+        id_column: 'interlock_cid',
+        function:  FUNCTION.DEVICE,
+        level:     LEVEL.INTERLOCK,
+        owner_sql: 't.cluster_cid',
+        owner_cid: row => parseId(row.owner).endpoint_cid,
+        label_sql: 'p.name',
+        label_join: "JOIN device_service p ON t.cluster_cid LIKE p.endpoint_cid || '.%'",
+        parent_cids: row => [nodeCidOf(row.owner)].filter(Boolean),
     },
 ]);
 

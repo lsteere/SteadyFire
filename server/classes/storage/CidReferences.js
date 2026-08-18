@@ -198,6 +198,43 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'null_out', accepts: ['curve'],
       note: 'reference to a removed curve' },
 
+    // ---- safety interlocks -------------------------------------------------
+    // ⚠ THE TWO COLUMNS TAKE OPPOSITE POLICIES, and mixing them up disarms a
+    // safety guard, so both are spelled out.
+    //
+    // The GUARDED service going away makes the rule meaningless — there is
+    // nothing left to refuse a command to — so the row goes with it.
+    { table: 'service_interlock', column: 'cluster_cid', keys: ['interlock_cid'],
+      policy: 'delete',   accepts: ['endpoint'],
+      note: 'interlock guarding a removed service' },
+
+    // ★★ THE CONDITION'S TARGET IS `keep`, AND MUST NEVER BE `delete`. Deleting
+    // the row when the sensor is removed would silently UNGUARD the lock — the
+    // watch_mod or_member mistake running in reverse, and far worse here,
+    // because the failure is a bolt thrown into an open door frame rather than
+    // a watch that stops firing.
+    //
+    // It is not `flag` either, which is what the rest of this file would lead
+    // you to expect. A flag means "the engine skips this" everywhere else (see
+    // the or_member note above: a flag is a shutdown, not a note) and skipping
+    // is the one outcome a safety guard must never reach by losing track of a
+    // sensor. Making a flag mean the OPPOSITE here — still loaded, always
+    // refuse — would have inverted the word inside one table.
+    //
+    // ⚠ A `keep` note is normally a claim to verify rather than a decision on
+    // record. THIS ONE IS VERIFIED: shared/Interlock.js permits only when the
+    // condition MATCHES, and matchesCondition answers false for a null value,
+    // so a deleted target is refused by the same path as an offline one, with
+    // no flag involved. test/Interlock.test.js asserts exactly that, and it was
+    // checked by breaking it. See migration 2044 for the full argument.
+    { table: 'service_interlock', column: 'target_cid',
+      policy: 'keep',
+      note: 'fail-closed by construction — an unresolvable target REFUSES the ' +
+            'command (shared/Interlock.js); deleting the row would disarm the guard' },
+
+    { table: 'service_interlock', column: 'interlock_cid',
+      policy: 'keep', note: 'identity of the interlock row itself' },
+
     // ---- containers -------------------------------------------------------
     { table: 'cluster_group_member', column: 'cluster_cid',
       keys: ['cluster_group_cid', 'cluster_cid'],

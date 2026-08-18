@@ -36,7 +36,7 @@
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
-import { ORIGIN } from '../../../shared/Shared.js';
+import { ORIGIN, COMMAND_STATUS, isStepFailure } from '../../../shared/Shared.js';
 import { bindParams, bindCommand, marksCommand, markedKeys, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 
@@ -638,10 +638,21 @@ export class Routine {
         const cmdResult = await this.app.DeviceService.processClusterCommand(
             action.target_cid, action.command, value, 'routine', context
         );
-        if (cmdResult?.status === 'already_in_state') {
+        if (cmdResult?.status === COMMAND_STATUS.ALREADY_IN_STATE) {
             log(this.app, 'INFO', 'Routine',
                 `Command "${action.command}" skipped — already in state on ${action.target_cid}`);
         }
+
+        // ★ AN OUTCOME THE ENGINE COUNTS AS A FAILURE MUST BE THROWN, because
+        // the catch in run() is the ONLY thing that reads the user's "If this
+        // fails" (routine_action.on_error). A returned status walks straight
+        // past it and is tallied as a step that ran — which for a refused
+        // interlock would report a lock as latched when the bolt never moved.
+        //
+        // isStepFailure holds the whole policy (shared/Shared.js). Every status
+        // that existed before it keeps its old path; only a safety refusal is
+        // new, and anything unrecognised fails closed.
+        this._throwIfStepFailed(cmdResult, `Command "${action.command}"`, action.target_cid);
 
         // ⚠ A STEP THAT MAKES A NOISE IS NOT DONE UNTIL THE NOISE IS. Sending
         // only starts a sound, so without this the next step ran while the
@@ -691,12 +702,42 @@ export class Routine {
                 const result = await this.app.DeviceService.processClusterCommand(
                     cluster_cid, action.command, value, 'routine', context
                 );
+                // One member refused is one member that did not act, and
+                // _settleGroupResults tallies REJECTIONS — a resolved status
+                // object counts as a success there however it reads. Same
+                // conversion as the single-target path, applied per member.
+                this._throwIfStepFailed(result, `Command "${action.command}"`, cluster_cid);
                 await this.app.DeviceService.whenSilent(cluster_cid);
                 return result;
             })
         );
 
         this._settleGroupResults(results, group, `Command "${action.command}"`);
+    }
+
+    /**
+     * Turn a failing command outcome into a rejection, so the action-level
+     * on_error policy is respected by the caller.
+     *
+     * ⚠ THE ENGINE ONLY LEARNS ABOUT FAILURES THAT THROW. run() classifies a
+     * step by whether _executeAction rejected; _settleGroupResults counts only
+     * rejected members. Both are blind to a resolved object no matter what it
+     * says, which is why a refusal has to be converted here rather than
+     * inspected at each of the places that care.
+     *
+     * The message is the device's own reason ("Blocked by a safety interlock on
+     * Front Door Contact"), because the routine log is where a person goes to
+     * ask why the house did not do what they told it to.
+     *
+     * @param {{status?: string, message?: string}|null|undefined} result
+     * @param {string} what        - human label for the step, for the log line
+     * @param {string} target_cid
+     */
+    _throwIfStepFailed(result, what, target_cid) {
+        if (!isStepFailure(result?.status)) return;
+        throw new Error(
+            `${what} on ${target_cid} did not run — ` +
+            `${result.message ?? result.status}`);
     }
 
     /**
@@ -823,10 +864,12 @@ export class Routine {
         const writeResult = await this.app.DeviceService.writeClusterAttribute(
             action.target_cid, attribute_id, value, 'routine', context
         );
-        if (writeResult?.status === 'already_in_state') {
+        if (writeResult?.status === COMMAND_STATUS.ALREADY_IN_STATE) {
             log(this.app, 'INFO', 'Routine',
                 `Write attribute ${attribute_id}=${value} skipped — already in state on ${action.target_cid}`);
         }
+
+        this._throwIfStepFailed(writeResult, `Write attribute ${attribute_id}`, action.target_cid);
     }
 
     /**
@@ -858,11 +901,13 @@ export class Routine {
         }
 
         const results = await Promise.allSettled(
-            group.members.map(cluster_cid =>
-                this.app.DeviceService.writeClusterAttribute(
+            group.members.map(async cluster_cid => {
+                const result = await this.app.DeviceService.writeClusterAttribute(
                     cluster_cid, attribute_id, value, 'routine', context
-                )
-            )
+                );
+                this._throwIfStepFailed(result, `Write attribute ${attribute_id}`, cluster_cid);
+                return result;
+            })
         );
 
         this._settleGroupResults(results, group, `Write attribute ${attribute_id}=${value}`);

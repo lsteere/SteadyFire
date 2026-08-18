@@ -22,7 +22,8 @@
 //   - Sync traversal (that's SyncService)
 // ============================================================================
 
-import { EVENTS, ORIGIN } from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN, COMMAND_STATUS } from '../../../shared/Shared.js';
+import { evaluateInterlocks } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
@@ -1626,6 +1627,115 @@ export class DeviceService {
         return this.isServiceDisabled(endpoint_cid);
     }
 
+    // ── Safety interlocks (migration 2044) ───────────────────────────────────
+    // A rule that REFUSES a command unless another service's condition holds:
+    // never lock a door that is not closed, never open the valve while the leak
+    // sensor is wet. See shared/Interlock.js for why this cannot live on a
+    // watch, and migration 2044 for the shape of a rule.
+    //
+    // Held in memory for the same reason DISABLED_SERVICES is: the gate sits on
+    // the command hot path and a per-command SELECT to decide whether to send a
+    // command is not a trade worth making. Absence of a key means nothing
+    // guards that command, which is also what a house with no rules at all
+    // must mean.
+    //
+    // ⚠⚠ THE COMMAND PATH IS GUARDED; writeClusterAttribute IS NOT, and that is
+    // a KNOWN GAP rather than an oversight. A rule is keyed on (cluster_cid,
+    // command_name), and a raw attribute write has no command_name to key on —
+    // it names an attribute_id instead. Reusing the same column for both would
+    // put Matter command names and numeric attribute ids in one text field,
+    // which reads as a mistake the first time anybody sees it; guarding a write
+    // with every rule on the cluster would be worse, because an interlock on
+    // LockDoor would then also refuse the UNLOCK that gets somebody out.
+    //
+    // It is not a hole under the door lock: Matter's LockState is read-only and
+    // locking is the LockDoor/UnlockDoor command, so nothing reaches a lock this
+    // way. Closing it properly means letting a rule NAME a write as the thing it
+    // guards, which is a decision about the editor, not about this gate.
+
+    /** Load every interlock rule, at startup, keyed by what it guards. */
+    async loadInterlocks() {
+        const rows = await this.app.Database.all(
+            `SELECT interlock_cid, cluster_cid, command_name, target_cid,
+                    comparison_operator, internal_value, threshold_value, enabled
+               FROM service_interlock
+              ORDER BY evaluation_order, interlock_cid`,
+            []
+        );
+
+        // Rows are AND-ed, so this ordering is COSMETIC — it decides only which
+        // refusal gets reported when more than one rule would block, never
+        // whether the command is blocked. That is why the dialects disagreeing
+        // about where NULLs sort does not matter here.
+        this.INTERLOCKS = {};
+        for (const row of rows) {
+            const key = this._interlockKey(row.cluster_cid, row.command_name);
+            (this.INTERLOCKS[key] ??= []).push(row);
+        }
+
+        log(this.app, 'INFO', 'DeviceService',
+            `${rows.length} safety interlock(s) loaded`);
+    }
+
+    /** One guarded operation: a command on a cluster. */
+    _interlockKey(cluster_cid, command_name) {
+        return `${cluster_cid}|${command_name}`;
+    }
+
+    /**
+     * The current value of an interlock's own sensor, or null when unknown.
+     *
+     * ★★ THIS IS WHERE FAIL-CLOSED IS EARNED, and it is why the reader is here
+     * rather than inside shared/Interlock.js. The last value a sensor reported
+     * stays in CLUSTERS after the sensor goes offline or is taken out of
+     * service, so reading the index alone would hand the guard a STALE answer
+     * and let it permit a lock on the strength of a contact sensor that has
+     * been dead for a week. Not knowing must read as null, and null refuses.
+     *
+     * ⚠ The node offline check further down processClusterCommand is about the
+     * WRONG NODE — the lock's, not the sensor's. Nothing else asks whether the
+     * guard's own sensor is alive.
+     *
+     * @param {string} target_cid - attribute cid the rule points at
+     * @returns {*} the value, or null when it cannot be trusted
+     */
+    _readInterlockTarget(target_cid) {
+        if (!target_cid) return null;
+        if (!this.isTargetAvailable(target_cid)) return null;   // offline
+        if (this.isMuted(target_cid)) return null;              // out of service
+
+        const { cluster_cid, attribute_id } = parseId(target_cid);
+        // Never reported, or the sensor was DELETED and its cluster is gone —
+        // both land here, and both refuse. That single path is the reason this
+        // feature stores no dangling flag; see migration 2044.
+        return this.CLUSTERS[cluster_cid]?.getAttribute(attribute_id) ?? null;
+    }
+
+    /**
+     * Is a safety interlock refusing this command right now?
+     *
+     * @param {string} cluster_cid  - PRE-swap cluster, matching how rules are keyed
+     * @param {string} command_name
+     * @returns {Promise<{status: string, message: string}|null>} null when permitted
+     */
+    async interlockRefusal(cluster_cid, command_name) {
+        const rules = this.INTERLOCKS?.[this._interlockKey(cluster_cid, command_name)];
+        if (!rules?.length) return null;
+
+        const verdict = evaluateInterlocks(rules, cid => this._readInterlockTarget(cid));
+        if (!verdict.blocked) return null;
+
+        // A blocked tap needs a REASON, not silence — the status object is what
+        // carries it back to the card. Named through cidName so it reads
+        // "Front Door Contact", never a raw cid: a name a person can act on is
+        // the whole difference between a refusal and an unexplained dead button.
+        const target = await cidName(this.app, verdict.target_cid);
+        return {
+            status:  COMMAND_STATUS.SUPPRESSED_INTERLOCK,
+            message: `Blocked by a safety interlock on ${target}`,
+        };
+    }
+
     // ── Reachability, per target ─────────────────────────────────────────────
 
     /**
@@ -1857,7 +1967,28 @@ export class DeviceService {
         // to one line: every path that reaches a device passes through this
         // method, so there is no second place for a caller to forget.
         if (this.isMuted(cluster_cid)) {
-            return { status: 'suppressed_disabled' };
+            return { status: COMMAND_STATUS.SUPPRESSED_DISABLED };
+        }
+
+        // Safety interlock: refuse a command the house is not in a state to
+        // accept — locking a door that is not closed, opening a valve while the
+        // leak sensor is wet (migration 2044).
+        //
+        // ★ UNLIKE THE OVERRIDE GUARD BELOW, IT DOES NOT EXEMPT MANUAL INPUT.
+        // A hand-set hold outranks a routine because the person is present and
+        // means it; an interlock outranks the person too, because "I tapped it"
+        // is not evidence that the door is shut. That difference is the entire
+        // reason this could not be a fourth kind of override.
+        //
+        // Checked BEFORE the adapter's command swap below, exactly like the
+        // override guard and for the same reason: resolveCommand can retarget a
+        // command to a sibling cluster, which would slip past a rule keyed on
+        // the original. Rules are keyed pre-swap, so this must ask pre-swap.
+        const refusal = await this.interlockRefusal(cluster_cid, command_name);
+        if (refusal) {
+            log(this.app, 'INFO', 'DeviceService.processClusterCommand',
+                `Command "${command_name}" on ${cluster_cid} — ${refusal.message}`);
+            return refusal;
         }
 
         // Who is driving this command — needed both for the override guard below
@@ -1871,7 +2002,7 @@ export class DeviceService {
         // MoveToLevelWithOnOff on LevelControl), which would slip past an override
         // keyed on the on/off cluster. Suppress on the original target instead.
         if (this._isSuppressedByOverride(cluster_cid, initiated_by)) {
-            return { status: 'suppressed_override' };
+            return { status: COMMAND_STATUS.SUPPRESSED_OVERRIDE };
         }
 
         // Normalize the command up front, in two layers, so the confirmation tracks
@@ -1902,7 +2033,7 @@ export class DeviceService {
         if (expected && !this.isRepeatableCommand(cluster_cid, command_name)) {
             const current = this.CLUSTERS[cluster_cid]?.getAttribute(expected.attribute_id);
             if (String(current) === expected.expected_value) {
-                return { status: 'already_in_state', message: `Already at desired value: ${expected.expected_value}` };
+                return { status: COMMAND_STATUS.ALREADY_IN_STATE, message: `Already at desired value: ${expected.expected_value}` };
             }
         }
 
@@ -1913,7 +2044,7 @@ export class DeviceService {
         // pending to gate on. A coalescing adapter (YoLink level) returns at once,
         // so the window is tiny.
         if (this._fireAndForgetInFlight.has(cluster_cid)) {
-            return { status: 'command_pending' };
+            return { status: COMMAND_STATUS.COMMAND_PENDING };
         }
         this._fireAndForgetInFlight.add(cluster_cid);
 
@@ -1988,10 +2119,10 @@ export class DeviceService {
             if (!confirmed) {
                 throw new Error(`Command "${command_name}" was accepted but ${cluster_cid} did not confirm the expected state within ${VERIFY_TIMEOUT_MS / 1000}s`);
             }
-            return { status: 'verified' };
+            return { status: COMMAND_STATUS.VERIFIED };
         }
 
-        return { status: 'sent' };
+        return { status: COMMAND_STATUS.SENT };
     }
 
     /**
@@ -2030,7 +2161,7 @@ export class DeviceService {
         const current = this.CLUSTERS[cluster_cid]?.getAttribute(attribute_id);
         const target  = String(value);
         if (String(current) === target) {
-            return { status: 'already_in_state', message: `Already at desired value: ${target}` };
+            return { status: COMMAND_STATUS.ALREADY_IN_STATE, message: `Already at desired value: ${target}` };
         }
 
         // Generate event_id now so it can be linked to the pending confirmation.
@@ -2040,7 +2171,7 @@ export class DeviceService {
         // User override: on/off can also be driven by writing the attribute (not
         // just the On/Off command), so the same suppression applies here.
         if (this._isSuppressedByOverride(cluster_cid, initiated_by)) {
-            return { status: 'suppressed_override' };
+            return { status: COMMAND_STATUS.SUPPRESSED_OVERRIDE };
         }
 
         // Stamp the attribute before the write so its echo is attributed to this
@@ -2076,7 +2207,7 @@ export class DeviceService {
             metadata:        { action: 'write_attribute' },
         });
 
-        return { status: 'sent' };
+        return { status: COMMAND_STATUS.SENT };
     }
 
 }

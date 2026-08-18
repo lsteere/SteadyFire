@@ -285,6 +285,7 @@ export const NAMELESS_ENTITIES = Object.freeze({
     [ENTITY.ACTION]:    'a step inside an alert, named by the alert that holds it',
     [ENTITY.EVENT]:     'an event-log row — a correlation handle, never prose',
     [ENTITY.HOLIDAY]:   'a date row; the SET is what carries a name',
+    [ENTITY.INTERLOCK]: 'a rule on a service, named by what it guards and what it reads',
     [ENTITY.INVITE]:    'a single-use token, deliberately opaque',
     [ENTITY.ITEM]:      'a line inside a note — the item IS its own text',
     [ENTITY.MESSAGE]:   'a chat message — the message IS its own text',

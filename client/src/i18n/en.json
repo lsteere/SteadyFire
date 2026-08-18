@@ -682,6 +682,7 @@
   "monitor.lvl_on_select": "On Select",
   "monitor.lvl_on_deselect": "On Deselect",
   "monitor.lvl_service": "Service",
+  "monitor.lvl_interlock": "Interlock",
   "monitor.directly_disabled": "Switched off here, not inherited",
   "watchedit.any_mode": "— Any mode —",
   "watchedit.all_modes_held": "Every mode is held — this watch fires in all of them",

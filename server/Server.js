@@ -488,6 +488,13 @@ class AutoServer {
             await this.DeviceService.loadStateVerification();
             await this.DeviceService.loadDisabledServices();
 
+            // ⚠ BEFORE ANY CLIENT CONNECTS, and before the curve follower can
+            // send anything. An interlock that is not loaded yet does not
+            // refuse — it is simply absent — so the window between "commands
+            // are possible" and "the rules are in memory" is a window in which
+            // a lock is unguarded. Keep this ahead of everything that commands.
+            await this.DeviceService.loadInterlocks();
+
             // Arm the curve follower now that both the device index and each
             // service's curve assignment are loaded — it re-asserts a service's
             // curve level as the clock crosses each curve row while it is on.

@@ -34,6 +34,7 @@ export const ENTITY = Object.freeze({
     EVENT:        'Event',
     GROUP:        'Group',
     HOLIDAY:      'Hol',
+    INTERLOCK:    'Ilock',   // a safety interlock rule (service_interlock)
     INVITE:       'Invite',
     ITEM:         'Item',      // note item
     KIT:          'Kit',

@@ -72,6 +72,7 @@ const ENTITY_ID_COLUMNS = [
     ['note_item',      'item_id',           ENTITY.ITEM],
     ['note_message',   'message_id',        ENTITY.MESSAGE],
     ['routine',        'routine_cid',       ENTITY.ROUTINE],
+    ['service_interlock', 'interlock_cid',  ENTITY.INTERLOCK],
     ['session_token',  'token_id',          ENTITY.TOKEN],
     ['timer',          'timer_cid',         ENTITY.TIMER],
     ['user_account',   'user_id',           ENTITY.USER],
