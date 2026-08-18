@@ -1,0 +1,34 @@
+[Unit]
+Description=Piper Text-to-Speech (RapidFyer speech service)
+After=network.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__PREFIX__/voices
+# ★ WHY A RESIDENT SERVICE INSTEAD OF A PROCESS PER SENTENCE. Loading a voice
+# costs ~0.9s and synthesizing a sentence only ~0.5s, so spawning per utterance
+# pays the expensive half every time. Measured on a Pi 5: ~1.5s to first audio
+# spawning the old standalone binary, ~0.48s through this. The 63MB model stays
+# resident (~220MB RSS) — that memory IS the speed.
+#
+# ⚠ 127.0.0.1 ON PURPOSE. Piper's own default is 0.0.0.0, which on this box
+# would publish an unauthenticated synthesis endpoint to the LAN and over
+# Tailscale. Nothing outside this host has any business speaking through it.
+#
+# ⚠ The port is duplicated in the server's `piper_url` config default. If you
+# move one, move both.
+#
+# PIPER_VOICE only decides which voice is PRELOADED. Every request names its own
+# voice, so a stale value here costs one lazy load on first use — never a wrong
+# voice, and never a restart when the voice is changed in Server Config.
+EnvironmentFile=__PREFIX__/piper.env
+ExecStart=__PREFIX__/piper-venv/bin/python -m piper.http_server \
+    --host 127.0.0.1 --port 5000 \
+    --data-dir __PREFIX__/voices \
+    -m ${PIPER_VOICE}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

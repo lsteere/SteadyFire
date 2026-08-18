@@ -80,6 +80,7 @@ fi
 # service user comes from the unit rather than SUDO_USER — the person running
 # the updater is not necessarily the account the service runs as.
 refresh_server_unit "$RELEASE_DIR"
+refresh_piper_unit  "$RELEASE_DIR"
 install_sudoers "$(awk -F= '/^User=/{print $2; exit}' \
     /etc/systemd/system/rapidfyer-server.service 2>/dev/null)"
 

@@ -36,26 +36,48 @@ in the troubleshooting guide first — it affects Thread and quiet Wi-Fi devices
 ## Text-to-speech voice alerts (Piper)
 
 Notifications can be spoken aloud through a connected speaker using
-[Piper](https://github.com/rhasspy/piper), a local neural TTS engine. Only two
-prerequisites aren't automated (they depend on your hardware and
-voice-licensing choices):
+[piper1-gpl](https://github.com/OHF-Voice/piper1-gpl), a local neural TTS
+engine. Nothing leaves the machine — synthesis is entirely on-device.
 
-1. **Install the Piper binary** on the server — RapidFyer looks for it at
-   `/usr/local/bin/piper` by default (override with `"piper_bin"` in
-   `config.json`). Builds: [Piper releases](https://github.com/OHF-Voice/piper1-gpl/releases).
-2. **Download one or more voice models** (`.onnx` + `.onnx.json`) onto the
-   server. Prefer a **permissively-licensed** voice — `en_US-ljspeech` is
-   public domain. Check each voice's MODEL_CARD at
-   <https://huggingface.co/rhasspy/piper-voices>, as some are research-only or
-   non-commercial.
+It isn't installed by default, because a headless server may have no audio
+output at all. One command sets it up:
+
+```bash
+sudo bash /opt/rapidfyer/current/deploy/setup-tts.sh
+```
+
+That creates a Python venv, installs `piper-tts` from upstream, downloads the
+`en_US-ljspeech-medium` voice, and starts **`piper-tts.service`**. Budget about
+190MB of disk and 220MB of RAM.
+
+Pass `--voice NAME` to fetch a different voice. Prefer a
+**permissively-licensed** one — `en_US-ljspeech` is public domain — and check
+each voice's MODEL_CARD at <https://huggingface.co/rhasspy/piper-voices>, as
+some are research-only or non-commercial. Voices are two files, `<name>.onnx`
+and `<name>.onnx.json`, and must sit in `<prefix>/voices` for the service to
+find them by name.
 
 Everything after that is in the app under **Server Config → Voice / TTS**: pick
 your installed voice, choose the output under **Audio Devices**, and hit the
-built-in test phrase to confirm sound comes out. If Piper isn't installed,
-audio alerts are simply skipped with a clear "Piper not installed" message —
-nothing else breaks.
+built-in test phrase to confirm sound comes out. Changing the voice there takes
+effect on the next sentence — no restart. If the service isn't set up, spoken
+alerts are skipped with a message saying so; nothing else breaks.
 
-*Config-file equivalent:* `piper_model`, `piper_bin`, `sounds_dir` in `config.json`.
+**Why it runs as a service.** Loading a voice costs about 0.9s and synthesizing
+a sentence only about 0.5s, so a process started per sentence pays the expensive
+half every time. Measured on a Raspberry Pi 5, a one-sentence announcement took
+~1.5s to first audio when spawning a standalone binary and ~0.48s through the
+resident service. The service listens on **127.0.0.1 only** — it is not exposed
+to your network.
+
+*Config-file equivalent:* `piper_model`, `piper_voices_dir`, `piper_url`,
+`sounds_dir` in `config.json`.
+
+> Upgrading from the old standalone binary? It was `rhasspy/piper`, now
+> unmaintained and archived. Remove `/usr/local/bin/piper` and its libraries
+> (`libespeak-ng.so*`, `libpiper_phonemize.so*`, `libonnxruntime.so*` in
+> `/usr/local/lib`) after `setup-tts.sh` succeeds; your existing voice files are
+> unchanged and keep working.
 
 ---
 

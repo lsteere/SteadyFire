@@ -33,13 +33,16 @@
 
 import { spawn, exec } from 'child_process';
 import { promisify }   from 'util';
-import { Transform }   from 'stream';
 import fs              from 'fs';
+import path            from 'path';
 import { log }         from '../../../shared/Utils.js';
 import { LEVEL }       from '../../../shared/Severity.js';
 import { playPlan, loopCount, preempts, parseAplayOutputs, silenceSpec } from '../../../shared/Audio.js';
 
 const execAsync = promisify(exec);
+
+// How long to wait for the speech service to return one utterance.
+const _SYNTH_TIMEOUT_MS = 20000;
 
 // aplay exits non-zero on a real failure. A process we killed ourselves exits
 // with a null code and a signal instead — that is a successful stop, not an
@@ -51,7 +54,14 @@ function _isClean(code) {
 export class AudioPlayer {
     constructor(App) {
         this.App = App;
-        this._PIPER_BIN = this.App.config?.piper_bin || '/usr/local/bin/piper';
+
+        // The local Piper speech service (piper-tts.service). ★ A URL, not a
+        // binary path, and that is the whole point: loading a voice costs ~0.9s
+        // and inference only ~0.5s, so a process spawned per utterance pays the
+        // expensive half every time. Measured on a Pi 5, one sentence took
+        // ~1.5s through the old spawn-per-utterance binary and ~0.48s through a
+        // resident service — see optional-features.md.
+        this._PIPER_URL = (this.App.config?.piper_url || 'http://127.0.0.1:5000').replace(/\/+$/, '');
 
         // output key -> { Playing_, queue: [Job_] }. The key is the resolved
         // ALSA device, or '' for "whatever the system default is" — two payloads
@@ -371,17 +381,26 @@ export class AudioPlayer {
         return byte_rate > 0 ? (Wav_.pcm.length / byte_rate) * 1000 : 0;
     }
 
+    /** Read a WAV file into { channels, sampleRate, bitDepth, pcm }. */
+    async _readWav(file_path) {
+        return this._parseWav(await fs.promises.readFile(file_path), file_path);
+    }
+
     /**
-     * Read a WAV into { channels, sampleRate, bitDepth, pcm }.
+     * Parse WAV bytes into { channels, sampleRate, bitDepth, pcm }.
      * Walks the RIFF chunk list rather than assuming a canonical 44-byte header —
      * editor-exported WAVs often carry LIST/fact chunks before the data chunk.
+     *
+     * ★ Takes BYTES, not a path, because speech arrives over a socket and a
+     * sound effect arrives from disk, and everything after this point is
+     * identical for both. The header is also where the sample rate comes from,
+     * which is why neither caller has to know what rate a voice was trained at.
      */
-    async _readWav(file_path) {
-        const wav = await fs.promises.readFile(file_path);
+    _parseWav(wav, source) {
         if (wav.length < 12
             || wav.toString('ascii', 0, 4) !== 'RIFF'
             || wav.toString('ascii', 8, 12) !== 'WAVE') {
-            throw new Error(`Not a WAV file: ${file_path}`);
+            throw new Error(`Not a WAV file: ${source}`);
         }
 
         let channels = null, sampleRate = null, bitDepth = null;
@@ -400,7 +419,7 @@ export class AudioPlayer {
             offset += 8 + size + (size % 2);   // RIFF chunks are word-aligned
         }
         if (!channels || !sampleRate || !bitDepth || !pcm) {
-            throw new Error(`WAV missing fmt/data chunk: ${file_path}`);
+            throw new Error(`WAV missing fmt/data chunk: ${source}`);
         }
         return { channels, sampleRate, bitDepth, pcm };
     }
@@ -410,7 +429,18 @@ export class AudioPlayer {
      * Unqueued single shot — the behaviour Notification has always had.
      */
     async playFile(file_path, volume, alsa_device = null, start_silence_ms = 0, Queued_ = null) {
-        const Wav_    = await this._readWav(file_path);
+        return await this._playWav(await this._readWav(file_path),
+            volume, alsa_device, start_silence_ms, Queued_);
+    }
+
+    /**
+     * Send one parsed clip to an ALSA device at the requested volume.
+     *
+     * The single place a clip becomes sound, whether it came off the disk or out
+     * of the speech service. Gain is applied to 16-bit PCM only; anything else
+     * goes through untouched rather than being corrupted by an Int16 view.
+     */
+    async _playWav(Wav_, volume, alsa_device, start_silence_ms, Queued_) {
         const Stream_ = this._spawnAplay(Wav_, alsa_device, start_silence_ms);
         if (Queued_) Queued_.Proc_ = Stream_.Proc_;
         await Stream_.write(Wav_.bitDepth === 16 ? this._applyGain(Wav_.pcm, volume) : Wav_.pcm);
@@ -419,105 +449,74 @@ export class AudioPlayer {
     }
 
     /**
-     * Synthesize text via Piper, apply JS gain, and pipe raw PCM to aplay.
+     * Speak text through the local Piper service and play the result.
+     *
+     * ⚠ TTS IS AN OPTIONAL OPERATOR INSTALL, so every way it can be absent has
+     * to arrive as a sentence a person can act on: no voice chosen, service not
+     * installed, service not running. This was a spawned binary once, where
+     * absence surfaced as a raw "spawn /usr/local/bin/piper ENOENT" — the
+     * failure modes moved with the transport, that requirement did not.
      */
     async playTts(text, volume, alsa_device = null, piper_model = null, start_silence_ms = 0, Queued_ = null) {
-        const model_path = piper_model || this.App.config?.piper_model;
+        const Wav_ = this._parseWav(
+            await this._synthesize(text, piper_model || this.App.config?.piper_model),
+            'the speech service');
+        return await this._playWav(Wav_, volume, alsa_device, start_silence_ms, Queued_);
+    }
 
-        // Preflight the optional Piper toolchain so a missing install surfaces as a
-        // clear, actionable message instead of a raw "spawn ... ENOENT" further down.
-        // TTS is not installed by default — the binary and a voice model are set up
-        // by the operator (see config.example.json "piper_model").
-        if (!fs.existsSync(this._PIPER_BIN)) {
-            throw new Error(`Text-to-speech is not available: Piper is not installed at ${this._PIPER_BIN}. See the README for how to set up TTS voices.`);
-        }
+    /**
+     * Ask the speech service for one utterance, as WAV bytes.
+     *
+     * ★ THE VOICE GOES ON THE WIRE AS A NAME, NOT A PATH. `piper_model` is an
+     * absolute .onnx path because that is what the config and the voice picker
+     * have always held, but the service resolves voices by name against its own
+     * --data-dir. That indirection is what lets the voice be changed in Server
+     * Config and take effect on the next sentence: the service lazily loads and
+     * caches whatever name it is asked for, so nothing has to be restarted.
+     */
+    async _synthesize(text, model_path) {
         if (!model_path) {
             throw new Error('Text-to-speech is not available: no Piper voice model is configured. Set "piper_model" in the server config.');
         }
-        if (!fs.existsSync(model_path)) {
-            throw new Error(`Text-to-speech is not available: Piper voice model not found at ${model_path}.`);
+
+        const voice = path.basename(model_path).replace(/\.onnx$/, '');
+
+        // ⚠ A voice outside the service's --data-dir cannot be resolved by name,
+        // and the service answers an unknown name with its DEFAULT voice rather
+        // than an error — so the only symptom would be speech in the wrong voice.
+        // The picker only offers voices from this directory; a hand-edited config
+        // can still point elsewhere.
+        const voices_dir = this.App.config?.piper_voices_dir;
+        if (voices_dir && path.resolve(path.dirname(model_path)) !== path.resolve(voices_dir)) {
+            log(this.App, 'WARN', 'AudioPlayer',
+                `Voice "${voice}" is not in piper_voices_dir (${voices_dir}); the speech service resolves voices by name from that directory and will fall back to its default voice.`);
         }
 
-        // Read sample rate from the model's sidecar JSON — different models vary (16000 or 22050 Hz).
-        // Mismatched rate causes wrong playback pitch.
-        let sample_rate = 22050;
+        let Res_;
         try {
-            const meta = JSON.parse(fs.readFileSync(`${model_path}.json`, 'utf8'));
-            sample_rate = meta?.audio?.sample_rate ?? 22050;
-        } catch { /* fall back to 22050 */ }
-
-        const self = this;
-        return new Promise((resolve, reject) => {
-            const piper = spawn(this._PIPER_BIN, [
-                '--model', model_path,
-                '--output_raw',
-            ]);
-
-            // Stream chunks from piper are not sample-aligned: an odd-length
-            // chunk would shift every later sample by one byte (loud static).
-            // Carry the odd byte into the next chunk so gain always sees whole
-            // 16-bit samples.
-            let carry = null;
-            const gainTransform = new Transform({
-                transform(chunk, _enc, cb) {
-                    if (carry) {
-                        chunk = Buffer.concat([carry, chunk]);
-                        carry = null;
-                    }
-                    if (chunk.length % 2 !== 0) {
-                        carry = Buffer.from(chunk.subarray(chunk.length - 1));
-                        chunk = chunk.subarray(0, chunk.length - 1);
-                    }
-                    cb(null, self._applyGain(chunk, volume));
-                },
-                flush(cb) {
-                    cb(null, carry ?? undefined);   // trailing odd byte (malformed stream) — pass through
-                },
+            Res_ = await fetch(`${this._PIPER_URL}/synthesize`, {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body:    JSON.stringify({ text, voice }),
+                // A wedged service must never hold an announcement open forever.
+                // Generous beside the ~0.5s a sentence costs, and beside the few
+                // seconds a voice it has not been asked for before takes to load.
+                signal:  AbortSignal.timeout(_SYNTH_TIMEOUT_MS),
             });
+        }
+        catch (err) {
+            // Nothing listening is the ordinary "not set up" case rather than a
+            // fault — TTS is optional and its unit is installed by hand.
+            const why = err?.name === 'TimeoutError'
+                ? `the speech service did not answer within ${_SYNTH_TIMEOUT_MS / 1000}s`
+                : `nothing is listening at ${this._PIPER_URL} (is piper-tts.service running?)`;
+            throw new Error(`Text-to-speech is not available: ${why}. See optional-features.md for how to set up TTS.`);
+        }
 
-            const aplay = spawn('aplay', [
-                '-q', '-f', 'S16_LE', '-r', String(sample_rate), '-c', '1',
-                ...(alsa_device ? ['-D', this._resolveDevice(alsa_device)] : []),
-            ]);
-            if (Queued_) Queued_.Proc_ = aplay;
-
-            // The pad goes in before piper is piped through, so the device has
-            // spent its wake-up latency on silence by the time the first
-            // syllable arrives. Piper's output is always S16_LE mono.
-            this._padSilence(aplay, { sample_rate, channels: 1, bit_depth: 16 },
-                start_silence_ms);
-
-            piper.stdout.pipe(gainTransform).pipe(aplay.stdin);
-
-            piper.stdin.write(text);
-            piper.stdin.end();
-
-            let piper_error = '';
-            let aplay_error = '';
-
-            piper.stderr.on('data', chunk => { piper_error += chunk.toString(); });
-            aplay.stderr.on('data', chunk => { aplay_error += chunk.toString(); });
-
-            piper.on('error', reject);
-            aplay.on('error', reject);
-            aplay.stdin.on('error', () => {}); // suppress EPIPE if piper exits early
-
-            aplay.on('close', code => {
-                if (Queued_) Queued_.Proc_ = null;
-                if (!_isClean(code)) {
-                    reject(new Error(`aplay exited ${code}: ${aplay_error.trim()}`));
-                } else {
-                    resolve();
-                }
-            });
-
-            piper.on('close', code => {
-                if (code !== 0) {
-                    log(this.App, 'WARN', 'AudioPlayer',
-                        `piper exited ${code}: ${piper_error.trim()}`);
-                }
-            });
-        });
+        if (!Res_.ok) {
+            throw new Error(`Text-to-speech failed: the speech service returned ${Res_.status} for voice "${voice}".`);
+        }
+        return Buffer.from(await Res_.arrayBuffer());
     }
 
     /**

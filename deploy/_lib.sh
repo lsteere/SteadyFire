@@ -283,6 +283,37 @@ refresh_server_unit() {
 }
 
 # ----------------------------------------------------------------------------
+# refresh_piper_unit <release-dir> — re-render the speech unit, IF installed
+#
+# Same lesson as refresh_server_unit: a template fix that only reaches new
+# installs is not shipped. Absent unit = TTS was never set up here, which is the
+# ordinary case and not a failure — setup-tts.sh is what creates it.
+#
+# Safe to re-render for the same reason the server unit is: nothing in it is
+# hand-tuned. The one host-specific value, which voice to preload, lives in
+# <prefix>/piper.env and is not touched here.
+# ----------------------------------------------------------------------------
+refresh_piper_unit() {
+    local release_dir="$1"
+    local unit=/etc/systemd/system/piper-tts.service
+
+    command -v systemctl >/dev/null 2>&1 || return 0
+    [ -f "$unit" ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — leaving $unit untouched."; return 0; }
+
+    local user
+    user=$(awk -F= '/^User=/ {print $2; exit}' "$unit")
+    [ -n "$user" ] || { say "WARNING: could not parse $unit — leaving it untouched."; return 0; }
+
+    render_unit piper-tts.service "$release_dir" "" "$user" "$PREFIX/voices"
+    systemctl daemon-reload
+    # Restarted, not just reloaded: the running process still holds the old
+    # command line until it is replaced.
+    systemctl try-restart piper-tts.service
+    say "Refreshed piper-tts.service from this release's template."
+}
+
+# ----------------------------------------------------------------------------
 # need <command> [hint] — preflight: fail with instructions if a tool is missing
 # ----------------------------------------------------------------------------
 need() {

@@ -37,8 +37,10 @@
         "from":   "RapidFyer <you@proton.me>"
     },
 
-    "piper_model": "/opt/rapidfyer/voices/en_US-ljspeech-medium.onnx",
-    "sounds_dir":  "./sounds",
+    "piper_model":       "/opt/rapidfyer/voices/en_US-ljspeech-medium.onnx",
+    "piper_voices_dir":  "/opt/rapidfyer/voices",
+    "piper_url":         "http://127.0.0.1:5000",
+    "sounds_dir":        "./sounds",
 
     "user_override_default_seconds": 0,
 

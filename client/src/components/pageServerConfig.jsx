@@ -141,8 +141,8 @@ function CommandFixBox({ msg, commands }) {
 }
 
 // Inline test-result error (email/TTS test buttons). minWidth:0 lets it shrink
-// inside a flex row and overflowWrap breaks long unbreakable strings (e.g. paths
-// like /usr/local/bin/piper) so the message never runs off the right edge.
+// inside a flex row and overflowWrap breaks long unbreakable strings (paths and
+// URLs like http://127.0.0.1:5000) so the message never runs off the right edge.
 function InlineTestError({ msg }) {
     if (!msg) return null;
     return (

@@ -61,6 +61,23 @@ carries its own license. See `piper_model` in `config.json`.
 
 ---
 
+## Piper (speech synthesis) — GPL-3.0, not distributed
+
+Spoken alerts are produced by [piper1-gpl](https://github.com/OHF-Voice/piper1-gpl),
+which is **GPL-3.0**. It links espeak-ng (also GPL-3.0) — that linkage is why the
+maintained fork carries `gpl` in its name, and it was equally true of the older
+`rhasspy/piper` binary whose own source was labelled MIT.
+
+**This project does not redistribute it.** `deploy/setup-tts.sh` installs it from
+PyPI on the operator's machine at the operator's direction, and only if they ask
+for text-to-speech at all. RapidFyer invokes it over a loopback HTTP socket as a
+separate program — no linking, no combined work.
+
+RapidFyer is AGPL-3.0, so GPL-3.0 would be compatible even in a closer
+arrangement than this one. Bundling it into a release would nonetheless add
+distributor obligations (offering its source, shipping its notices) for no
+benefit, which is a deliberate reason not to.
+
 ## React, React DOM & Scheduler
 
 The UI is built with [React](https://react.dev) (`react`, `react-dom`, and
