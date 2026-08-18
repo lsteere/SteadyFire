@@ -124,6 +124,13 @@ export const COMMANDS = {
     SCHEDULE_ALLOW_STATUS:  'schedule_allow.status',
 
     // Curves (reusable time-lookup definitions — brightness by time of day, etc.)
+    // Safety interlocks. `set` is one upsert rather than create+update: a rule
+    // is identified by what it guards and what it reads, and the editor always
+    // holds the whole row, so there is no partial-update shape to express.
+    INTERLOCK_GET_ALL:      'interlock.getAll',
+    INTERLOCK_SET:          'interlock.set',
+    INTERLOCK_DELETE:       'interlock.delete',
+
     CURVE_GET_ALL:          'curve.getAll',
     CURVE_GET:              'curve.get',
     CURVE_CREATE:           'curve.create',

@@ -90,6 +90,7 @@ import CollapseCard  from './_collapseCard.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
 import CurvePicker   from './_curvePicker.jsx';
 import OverrideCard  from './_overrideCard.jsx';
+import InterlockCard from './_interlockCard.jsx';
 import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
@@ -520,6 +521,22 @@ export default function ServiceBehaviorsPage({
                     <OverrideCard
                         service={liveService}
                         device_cid={ownerDevice?.device_cid}
+                        devices={devices}
+                        send={send}
+                        active={active}
+                    />
+                )}
+
+                {/* Safety Interlocks — the OTHER arbiter, and the stronger one.
+                    An override suppresses the drivers listed below but steps
+                    aside for the person standing there; an interlock refuses
+                    everyone alike, a card tap included, because "I tapped it"
+                    is not evidence that the door is shut. Below the override
+                    card because a hold is a live, transient thing a person is
+                    looking for, while these are standing rules. */}
+                {!isGroup && (
+                    <InterlockCard
+                        service={liveService}
                         devices={devices}
                         send={send}
                         active={active}

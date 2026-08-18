@@ -23,7 +23,7 @@
 // ============================================================================
 
 import { EVENTS, ORIGIN, COMMAND_STATUS } from '../../../shared/Shared.js';
-import { evaluateInterlocks } from '../../../shared/Interlock.js';
+import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
@@ -1639,25 +1639,23 @@ export class DeviceService {
     // guards that command, which is also what a house with no rules at all
     // must mean.
     //
-    // ⚠⚠ THE COMMAND PATH IS GUARDED; writeClusterAttribute IS NOT, and that is
-    // a KNOWN GAP rather than an oversight. A rule is keyed on (cluster_cid,
-    // command_name), and a raw attribute write has no command_name to key on —
-    // it names an attribute_id instead. Reusing the same column for both would
-    // put Matter command names and numeric attribute ids in one text field,
-    // which reads as a mistake the first time anybody sees it; guarding a write
-    // with every rule on the cluster would be worse, because an interlock on
-    // LockDoor would then also refuse the UNLOCK that gets somebody out.
+    // ★ BOTH CHOKEPOINTS ARE GUARDED — processClusterCommand and
+    // writeClusterAttribute — because a service can be driven either way and a
+    // guard with one door open is not a guard. Migration 2044 shipped the
+    // command half alone and said so here; 2045 added `guard_kind` once the
+    // editor showed how a write could be NAMED (ROUTINE_GET_ENDPOINT_ACTIONS
+    // already offers commands and writable attributes as one list, each tagged
+    // with its kind, so the rule just records which one the user chose).
     //
-    // It is not a hole under the door lock: Matter's LockState is read-only and
-    // locking is the LockDoor/UnlockDoor command, so nothing reaches a lock this
-    // way. Closing it properly means letting a rule NAME a write as the thing it
-    // guards, which is a decision about the editor, not about this gate.
+    // ⚠ THE TWO KINDS ARE SEPARATE NAMESPACES IN THE MAP. That is what stops an
+    // interlock on LockDoor from also refusing an attribute write, and it is
+    // the reason _interlockKey takes the kind rather than just the name.
 
     /** Load every interlock rule, at startup, keyed by what it guards. */
     async loadInterlocks() {
         const rows = await this.app.Database.all(
-            `SELECT interlock_cid, cluster_cid, command_name, target_cid,
-                    comparison_operator, internal_value, threshold_value, enabled
+            `SELECT interlock_cid, cluster_cid, guard_kind, command_name, attribute_id,
+                    target_cid, comparison_operator, internal_value, threshold_value, enabled
                FROM service_interlock
               ORDER BY evaluation_order, interlock_cid`,
             []
@@ -1669,7 +1667,7 @@ export class DeviceService {
         // about where NULLs sort does not matter here.
         this.INTERLOCKS = {};
         for (const row of rows) {
-            const key = this._interlockKey(row.cluster_cid, row.command_name);
+            const key = interlockKey(row.cluster_cid, row.guard_kind, guardOp(row));
             (this.INTERLOCKS[key] ??= []).push(row);
         }
 
@@ -1677,9 +1675,66 @@ export class DeviceService {
             `${rows.length} safety interlock(s) loaded`);
     }
 
-    /** One guarded operation: a command on a cluster. */
-    _interlockKey(cluster_cid, command_name) {
-        return `${cluster_cid}|${command_name}`;
+    /** Every rule guarding one service, for its editor. */
+    async getInterlocksFor(endpoint_cid) {
+        return await this.app.Database.all(
+            `SELECT * FROM service_interlock
+              WHERE cluster_cid LIKE ? || '.%'
+              ORDER BY evaluation_order, interlock_cid`,
+            [endpoint_cid]
+        );
+    }
+
+    /**
+     * Write a rule and put it into effect, or remove one.
+     *
+     * ★★ BOTH GO THROUGH loadInterlocks() RATHER THAN PATCHING THE MAP. Patching
+     * is what every other in-memory index here does, and it is wrong for this
+     * one: the map is keyed by what a rule GUARDS, so editing a rule can move it
+     * between keys, and a patch that removes it from the old key and fails to
+     * add it to the new one leaves a lock unguarded with the row still sitting
+     * in the table looking correct. A full reload is a single small query on a
+     * table with one row per rule in the house, and it cannot half-apply.
+     *
+     * ⚠ THE RELOAD IS AWAITED BEFORE RETURNING, so the client that saved a rule
+     * cannot command the service back before the rule it just wrote is live.
+     */
+    async saveInterlock(row) {
+        const interlock_cid = row.interlock_cid ?? buildCid(ENTITY.INTERLOCK);
+        await this.app.Database.run(
+            `INSERT INTO service_interlock
+                 (interlock_cid, cluster_cid, guard_kind, command_name, attribute_id,
+                  target_cid, target_type, comparison_operator, internal_value,
+                  threshold_value, enabled, evaluation_order, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (interlock_cid) DO UPDATE SET
+                 cluster_cid         = excluded.cluster_cid,
+                 guard_kind          = excluded.guard_kind,
+                 command_name        = excluded.command_name,
+                 attribute_id        = excluded.attribute_id,
+                 target_cid          = excluded.target_cid,
+                 target_type         = excluded.target_type,
+                 comparison_operator = excluded.comparison_operator,
+                 internal_value      = excluded.internal_value,
+                 threshold_value     = excluded.threshold_value,
+                 enabled             = excluded.enabled,
+                 evaluation_order    = excluded.evaluation_order`,
+            [interlock_cid, row.cluster_cid, row.guard_kind ?? 'command',
+             row.command_name ?? null, row.attribute_id ?? null,
+             row.target_cid, row.target_type ?? 'cluster',
+             row.comparison_operator ?? 'eq', row.internal_value ?? null,
+             row.threshold_value ?? null, row.enabled ?? 1,
+             row.evaluation_order ?? null, new Date().toISOString()]
+        );
+        await this.loadInterlocks();
+        return interlock_cid;
+    }
+
+    /** Remove a rule and stop enforcing it. */
+    async deleteInterlock(interlock_cid) {
+        await this.app.Database.run(
+            `DELETE FROM service_interlock WHERE interlock_cid = ?`, [interlock_cid]);
+        await this.loadInterlocks();
     }
 
     /**
@@ -1714,12 +1769,13 @@ export class DeviceService {
     /**
      * Is a safety interlock refusing this command right now?
      *
-     * @param {string} cluster_cid  - PRE-swap cluster, matching how rules are keyed
-     * @param {string} command_name
+     * @param {string} cluster_cid - PRE-swap cluster, matching how rules are keyed
+     * @param {string} guard_kind  - 'command' | 'attribute'
+     * @param {string} op          - the command's name, or the attribute's id
      * @returns {Promise<{status: string, message: string}|null>} null when permitted
      */
-    async interlockRefusal(cluster_cid, command_name) {
-        const rules = this.INTERLOCKS?.[this._interlockKey(cluster_cid, command_name)];
+    async interlockRefusal(cluster_cid, guard_kind, op) {
+        const rules = this.INTERLOCKS?.[interlockKey(cluster_cid, guard_kind, op)];
         if (!rules?.length) return null;
 
         const verdict = evaluateInterlocks(rules, cid => this._readInterlockTarget(cid));
@@ -1984,7 +2040,7 @@ export class DeviceService {
         // override guard and for the same reason: resolveCommand can retarget a
         // command to a sibling cluster, which would slip past a rule keyed on
         // the original. Rules are keyed pre-swap, so this must ask pre-swap.
-        const refusal = await this.interlockRefusal(cluster_cid, command_name);
+        const refusal = await this.interlockRefusal(cluster_cid, 'command', command_name);
         if (refusal) {
             log(this.app, 'INFO', 'DeviceService.processClusterCommand',
                 `Command "${command_name}" on ${cluster_cid} — ${refusal.message}`);
@@ -2150,6 +2206,22 @@ export class DeviceService {
 
         if (!Adapter) {
             throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
+        }
+
+        // Safety interlock, the write half. A rule guarding an ATTRIBUTE keys on
+        // its id, because that is what this method is given — the guarded
+        // COMMANDS of the same cluster are a separate namespace in the map, so
+        // an interlock on LockDoor cannot leak onto a write and refuse the
+        // unlock that gets somebody out (see _interlockKey).
+        //
+        // Asked before the node-offline throw on purpose: both end the call, and
+        // "the door is open" is a more useful answer than "that device is
+        // unreachable" when the rule would have refused either way.
+        const writeRefusal = await this.interlockRefusal(cluster_cid, 'attribute', String(attribute_id));
+        if (writeRefusal) {
+            log(this.app, 'INFO', 'DeviceService.writeClusterAttribute',
+                `Write of attribute ${attribute_id} on ${cluster_cid} — ${writeRefusal.message}`);
+            return writeRefusal;
         }
 
         const Node = this.getNode(node_cid);

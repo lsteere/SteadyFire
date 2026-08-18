@@ -19,7 +19,8 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { evaluateInterlocks } from '../shared/Interlock.js';
+import { evaluateInterlocks, interlockKey, guardOp, invalidInterlockReason }
+    from '../shared/Interlock.js';
 import { COMMAND_STATUS, isStepFailure } from '../shared/Shared.js';
 
 /** "The door must read Closed." */
@@ -128,4 +129,78 @@ test('an unrecognised status FAILS, but a missing one does not', () => {
     // classify, and must not be turned into failures by this.
     assert.equal(isStepFailure(undefined), false);
     assert.equal(isStepFailure(null),      false);
+});
+
+// ── What a rule guards ──────────────────────────────────────────────────────
+
+test('★ a command and an attribute of the same name are DIFFERENT guards', () => {
+    // ⚠ The trap the kind exists to close: without it, an interlock written
+    // about a command would key identically to one about a same-named
+    // attribute. In one direction that silently guards the wrong operation; in
+    // the other it lets an interlock on LockDoor reach an attribute write and
+    // refuse the unlock that gets somebody out of the house.
+    const cluster = 'Matter.1.5.1.6';
+    assert.notEqual(
+        interlockKey(cluster, 'command',   'On'),
+        interlockKey(cluster, 'attribute', 'On'));
+
+    // ...and the same guard is still the same key, or nothing would ever match.
+    assert.equal(interlockKey(cluster, 'command', 'On'),
+                 interlockKey(cluster, 'command', 'On'));
+});
+
+test('an attribute guard is keyed by ID, a command guard by NAME', () => {
+    // writeClusterAttribute is handed an attribute_id and never a name, so a
+    // rule that stored only the name could not be found on the write path.
+    assert.equal(guardOp({ guard_kind: 'attribute', attribute_id: 16385, command_name: 'CurrentLevel' }),
+                 '16385');
+    assert.equal(guardOp({ guard_kind: 'command', command_name: 'LockDoor' }), 'LockDoor');
+
+    // Stringified, because the map key is a string either way and a numeric 0
+    // must not come back as something that reads false.
+    assert.equal(guardOp({ guard_kind: 'attribute', attribute_id: 0 }), '0');
+});
+
+// ── What a valid rule is ────────────────────────────────────────────────────
+
+test('★ a service cannot be interlocked on its own state', () => {
+    // The condition is read at the moment the command is sent, against the very
+    // state the command exists to CHANGE. "Permit On only while On" refuses
+    // every time; "permit On only while Off" can never fire. Neither is visible
+    // in the saved row afterwards, which is why it is refused at the door.
+    const self = invalidInterlockReason({
+        cluster_cid: 'Matter.1.5.1.6', command_name: 'On',
+        target_cid:  'Matter.1.5.1.6.0',
+    });
+    assert.match(self, /its own state/);
+
+    // A different service on the SAME DEVICE is fine — a two-endpoint device
+    // whose sensor guards its own actuator is the ordinary case, not the trap.
+    assert.equal(invalidInterlockReason({
+        cluster_cid: 'Matter.1.5.1.6', command_name: 'On',
+        target_cid:  'Matter.1.5.2.69.0',
+    }), null);
+});
+
+test('a rule that says nothing about what it guards is refused', () => {
+    // Saved, such a rule keys on the string "undefined", matches nothing, and
+    // sits in the editor looking like a guard that is switched on.
+    const base = { cluster_cid: 'Matter.1.5.1.257', target_cid: 'Matter.1.6.1.69.0' };
+    assert.match(invalidInterlockReason({ ...base }),                          /command_name/);
+    assert.match(invalidInterlockReason({ ...base, guard_kind: 'attribute' }), /attribute_id/);
+    assert.match(invalidInterlockReason({ ...base, guard_kind: 'sideways', command_name: 'X' }),
+                 /guard_kind/);
+
+    // attribute_id 0 is a real attribute id, not an absence.
+    assert.equal(invalidInterlockReason({ ...base, guard_kind: 'attribute', attribute_id: 0 }), null);
+});
+
+test('an operator typo is refused with a sentence, not stored', () => {
+    // ⚠ Stored, it would make matchesCondition answer false forever — a service
+    // that can never be commanded again, presenting as broken hardware to
+    // anyone who did not write the rule.
+    assert.match(invalidInterlockReason({
+        cluster_cid: 'Matter.1.5.1.257', command_name: 'LockDoor',
+        target_cid: 'Matter.1.6.1.69.0', comparison_operator: 'equals',
+    }), /comparison operator/);
 });

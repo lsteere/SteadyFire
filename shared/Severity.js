@@ -355,8 +355,16 @@ export function situationsForRecord(record, targets, nodesOf) {
 // second, subtly different comparison language anywhere else in the product.
 
 /**
- * The one comparison vocabulary. Mirrored by the CHECK constraint on
- * watch_source.comparison_operator.
+ * The one comparison vocabulary.
+ *
+ * ⚠ ENFORCED IN THE SCHEMA ONLY ON service_interlock.comparison_operator.
+ * This used to claim watch_source carried the same CHECK; it does not, and has
+ * not for as long as the baseline goes back — the column is a bare
+ * `text DEFAULT 'eq'`. Believing otherwise is how an operator this set does not
+ * contain gets stored on a watch source, where matchesCondition answers false
+ * for it and the watch simply stops firing with nothing anywhere saying why.
+ * Treat the set below as the authority and validate on the way in; the schema
+ * is a backstop on one table, not on both.
  */
 export const COMPARISON_OPERATORS = new Set([
     'eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'outside',

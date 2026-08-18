@@ -42,7 +42,8 @@
 // the grouping IS the operator — not a second boolean shape in here.
 // ============================================================================
 
-import { matchesCondition } from './Severity.js';
+import { matchesCondition, COMPARISON_OPERATORS } from './Severity.js';
+import { parseId } from './cid.js';
 
 /**
  * Evaluate every interlock guarding one command.
@@ -74,4 +75,82 @@ export function evaluateInterlocks(rules, readValue) {
     }
 
     return { blocked: false, rule: null, target_cid: null };
+}
+
+/**
+ * What a rule guards: a command by name, or an attribute by id.
+ *
+ * @param {{guard_kind?: string, command_name?: string, attribute_id?: number}} rule
+ * @returns {string}
+ */
+export function guardOp(rule) {
+    return rule.guard_kind === 'attribute' ? String(rule.attribute_id) : rule.command_name;
+}
+
+/**
+ * The map key for one guarded operation on a cluster.
+ *
+ * ⚠ THE KIND IS PART OF THE KEY, not decoration. A cluster can carry a command
+ * and an attribute whose names collide, and without the kind a rule written
+ * about one would silently guard the other — in whichever direction the
+ * collision happened to fall. It is also what stops an interlock on LockDoor
+ * from reaching an attribute write and refusing the unlock that gets somebody
+ * out of the house.
+ *
+ * @param {string} cluster_cid
+ * @param {string} guard_kind - 'command' | 'attribute'
+ * @param {string} op         - the command's name, or the attribute's id
+ * @returns {string}
+ */
+export function interlockKey(cluster_cid, guard_kind, op) {
+    return `${guard_kind}|${cluster_cid}|${op}`;
+}
+
+/**
+ * Why this rule cannot be saved, or null when it can.
+ *
+ * ★ VALIDATED HERE RATHER THAN ONLY IN THE SCHEMA, because every way of getting
+ * a rule wrong produces the same symptom — a service that refuses forever —
+ * and a service that refuses forever is indistinguishable from broken hardware
+ * by anyone who did not write the rule. The CHECK constraint on
+ * service_interlock is a backstop on one column of one table; this is the
+ * sentence a person can act on.
+ *
+ * @param {object} rule
+ * @returns {string|null}
+ */
+export function invalidInterlockReason(rule) {
+    if (!rule?.cluster_cid) return 'A rule must say what it guards';
+    if (!rule?.target_cid)  return 'A rule must say what condition it reads';
+
+    const kind = rule.guard_kind ?? 'command';
+    if (kind !== 'command' && kind !== 'attribute') {
+        return `guard_kind must be 'command' or 'attribute', got "${kind}"`;
+    }
+
+    // ⚠ The two kinds need different halves of the row. A rule saved with
+    // neither would key on the string "undefined", match nothing, and sit in
+    // the editor looking like a guard that is switched on.
+    if (kind === 'command'   && !rule.command_name) {
+        return 'command_name is required when guarding a command';
+    }
+    if (kind === 'attribute' && rule.attribute_id == null) {
+        return 'attribute_id is required when guarding an attribute write';
+    }
+
+    const op = rule.comparison_operator ?? 'eq';
+    if (!COMPARISON_OPERATORS.has(op)) return `Unknown comparison operator "${op}"`;
+
+    // ★ A SERVICE MAY NOT INTERLOCK ON ITSELF. The condition is read at the
+    // moment the command is sent, and judged against the very state the command
+    // exists to CHANGE — so "permit On only while On" refuses every time, and
+    // "permit On only while Off" is a guard that can never fire. Both are traps
+    // a person writes once and cannot see from the row afterwards.
+    const guarded = parseId(rule.cluster_cid).endpoint_cid;
+    const target  = parseId(rule.target_cid).endpoint_cid;
+    if (guarded && guarded === target) {
+        return 'A service cannot be interlocked on its own state';
+    }
+
+    return null;
 }
