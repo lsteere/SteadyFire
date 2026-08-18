@@ -4,7 +4,7 @@
 
 What is SteadyFyer? A home automation platform built on Node.js, React, and Javascript that connects to and controls your smart-home devices - Matter and YoLink(Web), Why Matter and Yolink? Because those are the two we currently use in our home. Others will be added if enough people ask - the software architecture is deliberatly protocol agnostic so adding other protocols is relatively straight-forward . As a bonus SteadyFyer also comes with a notes page which allows you to create and use to-do lists and notes with the same app you use to control your home. That tool was created and integrated into the SteadyFyer app to track this project during development, so we figured, why not leave it in.
 
-SteadyFyer server runs on a Raspberry Pi 4 or 5 or any mainstream Linux machine. The user interface is a phone-friendly web app - no install needed for the app since it uses a PWA architecture. Just point your browser at your SteadyFyer server and you're good to go. The app also works well on larger screens but is designed and optimized for the small screen - even the server admin features. 
+SteadyFyer server runs on a Raspberry Pi 4 or 5 — running the **64-bit** Raspberry Pi OS — or any mainstream 64-bit Linux machine. The user interface is a phone-friendly web app - no install needed for the app since it uses a PWA architecture. Just point your browser at your SteadyFyer server and you're good to go. The app also works well on larger screens but is designed and optimized for the small screen - even the server admin features. 
 
 Beyond basic on/off, it gives you:
 
@@ -26,10 +26,30 @@ Beyond basic on/off, it gives you:
 
 | | |
 |---|---|
+| **Architecture** | **64-bit only** — `aarch64` (arm64) or `x86_64`. 32-bit is not supported and the installer will refuse to run |
 | OS | Raspberry Pi OS (64-bit), Debian 12+, Ubuntu 22.04+ (other systemd Linux likely works) — no Docker required or supported |
-| Architecture | arm64, x86_64 |
 | Node.js | **22+ required, 24.x recommended — install this before installing SteadyFyer** |
 | Hardware | Raspberry Pi 4/5 or any comparable box |
+
+Check your machine before you start — this must print `aarch64` or `x86_64`:
+
+```bash
+uname -m
+```
+
+> **⚠️ Raspberry Pi owners, read this one.** A Pi 3, 4, 5 or Zero 2 W is 64-bit
+> *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry
+> Pi OS onto it, and then `uname -m` prints `armv7l` and SteadyFyer won't install.
+> Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS
+> (other)* if the 64-bit build isn't offered as the default). There is no way to
+> convert an existing 32-bit install — it needs a fresh card. The Pi 1, Pi 2 and
+> original Pi Zero are 32-bit only and cannot run SteadyFyer at all.
+
+This isn't an arbitrary limit: Node.js ships no 32-bit Linux build for Intel at
+any version, and dropped 32-bit ARM after Node 22 — so a 32-bit install would be
+stranded on a Node release already heading for end-of-life. The installer checks
+`uname -m` up front and stops with an explanation rather than failing halfway
+through.
 
 Install Node.js 24 if you don't have it (Debian-family):
 
