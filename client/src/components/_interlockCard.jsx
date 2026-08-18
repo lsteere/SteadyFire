@@ -44,14 +44,22 @@ import CollapseCard from './_collapseCard.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import SwipeRow     from './_swipeRow.jsx';
 import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';
-import { AddIcon, serviceImageKey } from '../utils/Icons.jsx';
+import { AddIcon } from '../utils/Icons.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useUser }  from '../context/UserContext.js';
 
 // Which sheet of the add-a-rule walk is open. One at a time, in the order a
 // person says the rule out loud: don't DO THIS unless THAT reads THIS.
-const STEP = { NONE: 0, GUARD: 1, DEVICE: 2, ATTR: 3, VALUE: 4 };
+//
+// A discrete attribute ends at VALUE — its rows carry the value, so one tap
+// says "Closed" and the operator is `eq` and never asked. A numeric one needs
+// the comparison spelled out first, which is why OPERATOR and NUMBER are two
+// steps and not one sheet: BottomSheet renders `children` INSTEAD of `options`
+// (`{children ?? visibleOptions.map(…)}`), so a sheet trying to be both shows
+// only the children — and children gated on an operator the hidden options
+// were supposed to set is a dead end that renders as an empty sheet.
+const STEP = { NONE: 0, GUARD: 1, DEVICE: 2, ATTR: 3, VALUE: 4, OPERATOR: 5, NUMBER: 6 };
 
 // Operators offered for a numeric condition, in the order a picklist reads
 // best. Sourced from the shared set so this cannot drift from what the server
@@ -117,7 +125,12 @@ export default function InterlockCard({ service, devices, send, active }) {
             await send(COMMANDS.INTERLOCK_SET, rule);
             setStep(STEP.NONE); setDraft(null);
             await refresh();
-        } catch (e) { setError(e?.message ?? String(e)); }
+        } catch (e) {
+            // Closed on failure too: the reason renders on the card, and an
+            // error painted behind an open sheet is an error nobody reads.
+            setStep(STEP.NONE);
+            setError(e?.message ?? String(e));
+        }
     }
 
     async function remove(interlock_cid) {
@@ -126,13 +139,23 @@ export default function InterlockCard({ service, devices, send, active }) {
     }
 
     // ---- Picklist options ---------------------------------------------------
+    // ⚠ THE PAYLOAD IS `guarded`, NOT `action`. `action` is BottomSheet's OWN
+    // reserved field, marking a row as an "＋ New…" affordance rather than a
+    // choice — it restyles the row and suppresses the sheet's auto-close.
+    // Carrying the picked action under that name made every row here render as
+    // an action row, and masked the chaining bug below by accidentally
+    // suppressing the onClose that would otherwise have cancelled the walk.
+    //
+    // The value is the same triple the server keys a rule on (kind, cluster,
+    // operation), so what the user tapped is recoverable without a lookup by
+    // identity — two clusters on one service can offer the same command name.
     const guardOptions = actions
         .map(a => ({
             value: `${a.kind}|${a.cluster_cid}|${a.kind === 'attribute' ? a.attribute_id : a.action_name}`,
             label: a.cluster_name
                 ? `${formatPascalCase(a.action_name)} (${formatPascalCase(a.cluster_name)})`
                 : formatPascalCase(a.action_name),
-            action: a,
+            guarded: a,
         }))
         .sort((a, b) => compareLabels(a.label, b.label));
 
@@ -151,7 +174,6 @@ export default function InterlockCard({ service, devices, send, active }) {
                 return {
                     value: s.endpoint_cid,
                     label: location ? `${label} (${location})` : label,
-                    image_key: serviceImageKey(s),
                 };
             }))
         .sort((a, b) => compareLabels(a.label, b.label));
@@ -170,7 +192,6 @@ export default function InterlockCard({ service, devices, send, active }) {
         .filter(a => a.attribute_cid === draft?.target_cid && a.internal_value !== null)
         .map(a => ({ value: a.internal_value, label: a.display_name || a.internal_value }));
 
-    const targetCategory = attrs.find(a => a.attribute_cid === draft?.target_cid)?.value_category ?? 'discrete';
 
     // ---- Rendering a saved rule as a sentence -------------------------------
     // A rule read back as columns is a rule nobody audits. The sentence is the
@@ -231,12 +252,28 @@ export default function InterlockCard({ service, devices, send, active }) {
                 {error && <p className="detail-empty">{error}</p>}
             </CollapseCard>
 
+            {/* ⚠ EVERY SHEET IN THIS WALK DISMISSES THROUGH onCancel, NOT
+                onClose, and that is load-bearing. BottomSheet calls
+                `onSelect(value)` and then `onClose()` in the SAME click handler
+                (see its option button), so a chained flow that advances the step
+                in onSelect and clears it in onClose batches both and the clear
+                wins — the next sheet never opens and the walk dies silently on
+                the tap that should have moved it forward. onCancel exists for
+                exactly this: it is called INSTEAD of onClose for Cancel and
+                overlay dismissals, so advancing and abandoning stop sharing a
+                callback. onClose stays a no-op because advancing is onSelect's
+                job; it cannot be omitted, as the sheet calls it unconditionally.
+
+                Only the device step was accidentally immune, because its
+                handler awaits and so lands its setStep after onClose has
+                already run — a race that looked like working code. */}
+
             {/* 1 — what to block */}
             <BottomSheet
                 open={step === STEP.GUARD} title={t('interlock.pick_guard')}
                 options={guardOptions} searchable
                 onSelect={v => {
-                    const picked = guardOptions.find(o => o.value === v)?.action;
+                    const picked = guardOptions.find(o => o.value === v)?.guarded;
                     if (!picked) return;
                     setDraft({
                         cluster_cid:  picked.cluster_cid,
@@ -246,55 +283,74 @@ export default function InterlockCard({ service, devices, send, active }) {
                     });
                     setStep(STEP.DEVICE);
                 }}
-                onClose={() => setStep(STEP.NONE)} />
+                onClose={() => {}}
+                onCancel={() => setStep(STEP.NONE)} />
 
             {/* 2 — whose state decides */}
             <BottomSheet
                 open={step === STEP.DEVICE} title={t('interlock.pick_device')}
                 options={targetServices} searchable
                 onSelect={async v => { await loadAttrs(v); setStep(STEP.ATTR); }}
-                onClose={() => setStep(STEP.NONE)} />
+                onClose={() => {}}
+                onCancel={() => setStep(STEP.NONE)} />
 
-            {/* 3 — which reading */}
+            {/* 3 — which reading. The fork is decided HERE, from the attribute
+                just picked, rather than in the render of a single value sheet:
+                the category has to be read off the row that was chosen, and
+                choosing the next step is what that answer is for. */}
             <BottomSheet
                 open={step === STEP.ATTR} title={t('interlock.pick_attr')}
                 options={attrOptions} searchable
-                onSelect={v => { setDraft(d => ({ ...d, target_cid: v })); setStep(STEP.VALUE); }}
-                onClose={() => setStep(STEP.NONE)} />
+                onSelect={v => {
+                    setDraft(d => ({ ...d, target_cid: v }));
+                    const discrete = attrs.some(a => a.attribute_cid === v && a.internal_value !== null);
+                    setStep(discrete ? STEP.VALUE : STEP.OPERATOR);
+                }}
+                onClose={() => {}}
+                onCancel={() => setStep(STEP.NONE)} />
 
-            {/* 4 — what it must read. A discrete attribute is one tap: the row
-                carries the value, so the operator is `eq` and never asked. A
-                numeric one needs the comparison spelled out. */}
+            {/* 4a — a discrete attribute is one tap. The row carries the value,
+                so the operator is `eq` and is never asked. */}
             <BottomSheet
-                open={step === STEP.VALUE && targetCategory === 'discrete'}
-                title={t('interlock.pick_value')} options={valueOptions}
+                open={step === STEP.VALUE} title={t('interlock.pick_value')}
+                options={valueOptions}
                 onSelect={v => save({ ...draft, comparison_operator: 'eq', internal_value: v })}
-                onClose={() => setStep(STEP.NONE)} />
+                onClose={() => {}}
+                onCancel={() => setStep(STEP.NONE)} />
+
+            {/* 4b — a numeric attribute: the comparison, then the number. */}
+            <BottomSheet
+                open={step === STEP.OPERATOR} title={t('interlock.pick_operator')}
+                options={NUMERIC_OPS.map(op => ({ value: op, label: t(`interlock.op_${op}`) }))}
+                onSelect={op => { setDraft(d => ({ ...d, comparison_operator: op })); setStep(STEP.NUMBER); }}
+                onClose={() => {}}
+                onCancel={() => setStep(STEP.NONE)} />
 
             <BottomSheet
-                open={step === STEP.VALUE && targetCategory !== 'discrete'}
-                title={t('interlock.pick_value')}
-                options={NUMERIC_OPS.map(op => ({ value: op, label: t(`interlock.op_${op}`) }))}
-                onSelect={op => setDraft(d => ({ ...d, comparison_operator: op }))}
-                onClose={() => setStep(STEP.NONE)}>
-                {draft?.comparison_operator && (
-                    <div className="drawer-item drawer-item--spread">
+                open={step === STEP.NUMBER} title={t('interlock.pick_value')}
+                onClose={() => {}}
+                onCancel={() => setStep(STEP.NONE)}>
+                <div className="drawer-item drawer-item--spread">
+                    <input className="input" type="number" inputMode="decimal"
+                           placeholder={t('interlock.value_placeholder')}
+                           value={draft?.internal_value ?? ''}
+                           onChange={e => setDraft(d => ({ ...d, internal_value: e.target.value }))} />
+                    {(draft?.comparison_operator === 'between' || draft?.comparison_operator === 'outside') && (
                         <input className="input" type="number" inputMode="decimal"
-                               value={draft.internal_value ?? ''}
-                               onChange={e => setDraft(d => ({ ...d, internal_value: e.target.value }))} />
-                        {(draft.comparison_operator === 'between' || draft.comparison_operator === 'outside') && (
-                            <input className="input" type="number" inputMode="decimal"
-                                   value={draft.threshold_value ?? ''}
-                                   onChange={e => setDraft(d => ({ ...d, threshold_value: e.target.value }))} />
-                        )}
-                        <button className="btn btn-secondary font-sm shrink-0 py-xs px-md"
-                                disabled={draft.internal_value == null || draft.internal_value === ''}
-                                onClick={() => save(draft)}>
-                            {t('common.save')}
-                        </button>
-                    </div>
-                )}
+                               placeholder={t('interlock.value_placeholder_upper')}
+                               value={draft?.threshold_value ?? ''}
+                               onChange={e => setDraft(d => ({ ...d, threshold_value: e.target.value }))} />
+                    )}
+                    <button className="btn btn-secondary font-sm shrink-0 py-xs px-md"
+                            disabled={!draft?.internal_value
+                                || ((draft.comparison_operator === 'between'
+                                  || draft.comparison_operator === 'outside') && !draft.threshold_value)}
+                            onClick={() => save(draft)}>
+                        {t('common.save')}
+                    </button>
+                </div>
             </BottomSheet>
+
         </>
     );
 }
