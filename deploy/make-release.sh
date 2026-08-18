@@ -13,7 +13,7 @@
 #   -o      output directory (default: releases/<version>/). All three assets
 #           for a release land together in that per-version subdirectory.
 #
-# Produces rapidfyer-<version>.tar.gz where <version> comes from
+# Produces auto-<version>.tar.gz where <version> comes from
 # server/package.json at the packaged ref. The tarball contains only runtime
 # files: server/, shared/, client/dist/ (built here, so users never need the
 # client toolchain), deploy/, config.example.json, README.md,
@@ -82,7 +82,7 @@ rm -rf "$STAGE/package.json" "$STAGE/package-lock.json"
 for f in server/Server.js server/package.json \
          shared/Shared.js client/dist/index.html config.example.json \
          deploy/install.sh deploy/update.sh deploy/_lib.sh deploy/Preflight.js \
-         deploy/systemd/rapidfyer-server.service.template; do
+         deploy/systemd/auto-server.service.template; do
     [ -e "$STAGE/$f" ] || fail "Manifest check failed: $f missing from release."
 done
 
@@ -108,7 +108,7 @@ got=$(find "$STAGE/$YOLINK_DIR" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l)
 node --check "$STAGE/server/Server.js" || fail "server/Server.js does not parse."
 
 # --- Pack --------------------------------------------------------------------
-OUT="$OUTDIR/rapidfyer-$VERSION.tar.gz"
+OUT="$OUTDIR/auto-$VERSION.tar.gz"
 tar -czf "$OUT" -C "$STAGE" .
 say "Wrote $OUT ($(du -h "$OUT" | cut -f1))"
 

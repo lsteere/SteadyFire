@@ -1,10 +1,10 @@
-# RapidFyer
+# SteadyFyer
 
-> **⏳ Please hold off on installing for now — the installer is still being tested.** If you've stumbled across this repo, you're early. The end-to-end install is being tested and verified right now, and until that's done a fresh install probably won't work cleanly - especially matter Ble commissioning. Check back in a week or two (from **02 August 2026**) — by then this notice should be gone and the install steps below should be trustworthy. Reading and starring is very welcome in the meantime.
+> **⏳ Please hold off on installing for now — the installer is still being tested.** If you've stumbled across this repo, you're early. The end-to-end install is being tested and verified right now, and until that's done a fresh install probably won't work cleanly - especially matter Ble commissioning. Check back in a week or two (from **17 August 2026**) — by then this notice should be gone and the install steps below should be trustworthy. Reading and starring is very welcome in the meantime.
 
-What is RapidFyer? A home automation platform built on Node.js, React, and Javascript that connects to and controls your smart-home devices - Matter and YoLink(Web), Why Matter and Yolink? Because those are the two we currently use in our home. Others will be added if enough people ask - the software architecture is deliberatly protocol agnostic so adding other protocols is relatively straight-forward . As a bonus RapidFyer also comes with a notes page which allows you to create and use to-do lists and notes with the same app you use to control your home. That tool was created and integrated into the RapidFyer app to track this project during development, so we figured, why not leave it in.
+What is SteadyFyer? A home automation platform built on Node.js, React, and Javascript that connects to and controls your smart-home devices - Matter and YoLink(Web), Why Matter and Yolink? Because those are the two we currently use in our home. Others will be added if enough people ask - the software architecture is deliberatly protocol agnostic so adding other protocols is relatively straight-forward . As a bonus SteadyFyer also comes with a notes page which allows you to create and use to-do lists and notes with the same app you use to control your home. That tool was created and integrated into the SteadyFyer app to track this project during development, so we figured, why not leave it in.
 
-RapidFyer server runs on a Raspberry Pi 4 or 5 or any mainstream Linux machine. The user interface is a phone-friendly web app - no install needed for the app since it uses a PWA architecture. Just point your browser at your RapidFyer server and you're good to go. The app also works well on larger screens but is designed and optimized for the small screen - even the server admin features. 
+SteadyFyer server runs on a Raspberry Pi 4 or 5 or any mainstream Linux machine. The user interface is a phone-friendly web app - no install needed for the app since it uses a PWA architecture. Just point your browser at your SteadyFyer server and you're good to go. The app also works well on larger screens but is designed and optimized for the small screen - even the server admin features. 
 
 Beyond basic on/off, it gives you:
 
@@ -20,7 +20,7 @@ Beyond basic on/off, it gives you:
 - Automatic naming of routines and watches (alpha stage - but shows promise) - I hate naming stuff!
 > **Alpha software!!** Expect quite a few rough edges. Please report problems via GitHub Issues and include the versions shown on the app's System card.
 
-> **⚠️ Read the [Disclaimer](DISCLAIMER.md) before connecting anything safety- or security-related** (locks, valves, sirens, leak/smoke sensors). RapidFyer is not a certified life-safety or security system — see the disclaimer for what that means and why it matters.
+> **⚠️ Read the [Disclaimer](DISCLAIMER.md) before connecting anything safety- or security-related** (locks, valves, sirens, leak/smoke sensors). SteadyFyer is not a certified life-safety or security system — see the disclaimer for what that means and why it matters.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ Beyond basic on/off, it gives you:
 |---|---|
 | OS | Raspberry Pi OS (64-bit), Debian 12+, Ubuntu 22.04+ (other systemd Linux likely works) — no Docker required or supported |
 | Architecture | arm64, x86_64 |
-| Node.js | **22+ required, 24.x recommended — install this before installing RapidFyer** |
+| Node.js | **22+ required, 24.x recommended — install this before installing SteadyFyer** |
 | Hardware | Raspberry Pi 4/5 or any comparable box |
 
 Install Node.js 24 if you don't have it (Debian-family):
@@ -43,11 +43,11 @@ sudo apt install -y nodejs git curl
 Download the install script from the latest release and run it:
 
 ```bash
-curl -fsSL https://github.com/lsteere/RapidFyer/releases/latest/download/install.sh -o install.sh
+curl -fsSL https://github.com/lsteere/SteadyFyer/releases/latest/download/install.sh -o install.sh
 sudo bash install.sh
 ```
 
-The script checks your machine meets the requirements, downloads the latest release to `/opt/rapidfyer/`, creates the SQLite database, and sets up and starts the `rapidfyer-server` and `matterjs-server` systemd services.
+The script checks your machine meets the requirements, downloads the latest release to `/opt/auto/`, creates the SQLite database, and sets up and starts the `auto-server` and `matterjs-server` systemd services.
 
 **Matter is included by default.** The installer clones and sets up [matterjs-server](https://github.com/matter-js/matterjs-server) (the Matter protocol bridge) for you — you don't need to install it yourself. If you only use YoLink, install with `sudo bash install.sh --no-matter` to skip the whole Matter stack; it then shows as "not configured" rather than down. To add Matter later, re-run the installer *without* that flag, then turn Matter on under **Server Config → Matter** — the in-app toggle alone won't work if the middleware was never installed.
 
@@ -56,7 +56,7 @@ After the install completes, open `http://<your-server-ip>:8443` in a browser. *
 Service logs, if you need them:
 
 ```bash
-journalctl -u rapidfyer-server -f
+journalctl -u auto-server -f
 journalctl -u matterjs-server -f
 ```
 
@@ -69,20 +69,20 @@ In the app: **Server Config → Protocol Adapters → YoLink** — switch Enable
 The System card in the app shows a notice when a new release is available. To install it:
 
 ```bash
-sudo bash /opt/rapidfyer/current/deploy/update.sh
+sudo bash /opt/auto/current/deploy/update.sh
 ```
 
-Updates are safe by design: the new version is unpacked next to the old one, the database is backed up automatically before any schema migration, and the previous release stays on disk. To roll back, point the `current` symlink at the previous release directory, restore the matching `auto.db.bak-*` file from `/opt/rapidfyer/data/`, and restart the service.
+Updates are safe by design: the new version is unpacked next to the old one, the database is backed up automatically before any schema migration, and the previous release stays on disk. To roll back, point the `current` symlink at the previous release directory, restore the matching `auto.db.bak-*` file from `/opt/auto/data/`, and restart the service.
 
-Disk cleanup is automatic — RapidFyer keeps the **3 most recent releases** and the **3 most recent database backups**, pruning anything older on each update.
+Disk cleanup is automatic — SteadyFyer keeps the **3 most recent releases** and the **3 most recent database backups**, pruning anything older on each update.
 
 ## Uninstall
 
 ```bash
-sudo systemctl disable --now rapidfyer-server matterjs-server
-sudo rm /etc/systemd/system/rapidfyer-server.service /etc/systemd/system/matterjs-server.service
+sudo systemctl disable --now auto-server matterjs-server
+sudo rm /etc/systemd/system/auto-server.service /etc/systemd/system/matterjs-server.service
 sudo systemctl daemon-reload
-sudo rm -rf /opt/rapidfyer        # removes the database too — back it up first if you care
+sudo rm -rf /opt/auto        # removes the database too — back it up first if you care
 ```
 
 ## More
@@ -106,17 +106,19 @@ sudo rm -rf /opt/rapidfyer        # removes the database too — back it up firs
 
 Copyright © 2026 Larry Steere.
 
-RapidFyer is free software: you can redistribute it and/or modify it under the
+SteadyFyer is free software: you can redistribute it and/or modify it under the
 terms of the [GNU Affero General Public License](LICENSE) as published by the
 Free Software Foundation, either version 3 of the License, or (at your option)
 any later version. It is distributed in the hope that it will be useful, but
 **WITHOUT ANY WARRANTY** — without even the implied warranty of merchantability
 or fitness for a particular purpose. See the license for details.
 
-Because RapidFyer is a network-facing application, AGPL section 13 applies: if
+Because SteadyFyer is a network-facing application, AGPL section 13 applies: if
 you run a modified version and let others interact with it over a network, you
 must offer those users the corresponding source. The app links to its source
-from **Server Config → System** to make that straightforward.
+from **Server Config → System** to make that straightforward. A fork should
+point that link at its own repository by setting `update_check.repo` in
+`config.json`; left unset, it follows this project.
 
 Third-party code, artwork, and data bundled with the project are attributed in
 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). See the

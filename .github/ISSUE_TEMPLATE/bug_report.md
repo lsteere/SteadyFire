@@ -5,7 +5,7 @@ labels: bug
 ---
 
 **Versions** (from the app: hamburger menu → Matter/System page, System card)
-- RapidFyer server: v
+- SteadyFyer server: v
 - Schema: v
 - matterjs-server:
 
@@ -26,5 +26,5 @@ A clear description of the problem.
 **Logs**
 If relevant, paste output from:
 ```
-journalctl -u rapidfyer-server --since "-15 min"
+journalctl -u auto-server --since "-15 min"
 ```

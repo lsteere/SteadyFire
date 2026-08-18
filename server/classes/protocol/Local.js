@@ -39,6 +39,7 @@ import { ProtocolAdapter } from './ProtocolAdapter.js';
 import { log }             from '../../../shared/Utils.js';
 import { buildId, parseId } from '../../../shared/cid.js';
 import { outputEndpointId, playParts, playCount } from '../../../shared/Audio.js';
+import { NAME as BRAND }  from '../../../shared/Brand.js';
 import { Fabric }          from '../domain/Fabric.js';
 
 export class Local extends ProtocolAdapter {
@@ -808,9 +809,14 @@ export class Local extends ProtocolAdapter {
             // ★ vendor + product IS the card's label when the user has not named
             // the device — deviceLabel falls through to _productIdentity, which
             // joins these two. So they read together or not at all: "This
-            // Server" made the card say "RapidFyer This Server". Neither is
+            // Server" made the card say "<brand> This Server". Neither is
             // stored, so changing them costs nothing but the next sync.
-            vendor_name:       'RapidFyer',
+            //
+            // A rebrand therefore needs no migration even though the DERIVED
+            // device name IS stored: that row carries the "·" marker, so the
+            // AutoName sweep this node's rebuild schedules re-derives it from
+            // the vendor identity below on the next boot.
+            vendor_name:       BRAND,
             vendor_id:         null,
             product_name:      'Server',
             product_id:        'host',

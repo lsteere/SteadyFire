@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// sw.js — RapidFyer app-shell service worker
+// sw.js — app-shell service worker
 // ============================================================================
 // Hand-rolled (no build step / no Workbox) offline + fast-load cache. Only
 // runs in a secure context — see the guarded registration in main.jsx; plain
@@ -20,7 +20,10 @@
 // re-checks it on every load and picks up an update the moment its bytes change.
 // ============================================================================
 
-const CACHE = 'rapidfyer-v3';   // bump this string to purge every cached entry
+// Named from the FROZEN slug in shared/Brand.js, not the brand — public/ is
+// copied verbatim (no build step reaches it), so this literal cannot import.
+// A rename must never land here: it would silently orphan every cached entry.
+const CACHE = 'auto-v3';        // bump this string to purge every cached entry
 const SHELL = '/index.html';
 
 // On install, precache the shell AND the assets it references (entry bundle,

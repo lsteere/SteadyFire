@@ -10,7 +10,7 @@ hardcoded here.
 ## One-time setup
 
 The examples below use the default **SQLite** database (`config.json` → `db.path`,
-`./data/auto.db` in a source checkout, `/opt/rapidfyer/data/auto.db` on an
+`./data/auto.db` in a source checkout, `/opt/auto/data/auto.db` on an
 install) via the `sqlite3` CLI. For a PostgreSQL install run the same SQL through
 `psql` instead — the statements are DB-neutral.
 

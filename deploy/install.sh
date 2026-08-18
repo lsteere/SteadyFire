@@ -3,17 +3,17 @@
 # Copyright (C) 2026 Larry Steere
 
 # ============================================================================
-# deploy/install.sh — install RapidFyer from a release tarball
+# deploy/install.sh — install the server from a release tarball
 # ============================================================================
 # Typical use (fresh Raspberry Pi OS / Debian-family box):
 #
 #   sudo bash install.sh
 #
-# Downloads the latest GitHub release, installs to /opt/rapidfyer, sets up
+# Downloads the latest GitHub release, installs to /opt/auto, sets up
 # the matterjs-server middleware, and creates + starts the systemd services.
 #
 # Options:
-#   --prefix DIR      install root (default /opt/rapidfyer)
+#   --prefix DIR      install root (default /opt/auto)
 #   --tarball FILE    install from a local tarball instead of GitHub
 #   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --user NAME       user the services run as (default: the invoking user)
@@ -37,8 +37,8 @@
 # ============================================================================
 set -euo pipefail
 
-REPO="lsteere/RapidFyer"
-PREFIX="/opt/rapidfyer"
+REPO="lsteere/SteadyFyer"
+PREFIX="/opt/auto"
 TARBALL=""
 SERVICE_USER="${SUDO_USER:-$USER}"
 MATTER_REPO="https://github.com/matter-js/matterjs-server.git"
@@ -72,7 +72,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # ============================================================================
 say "Preflight checks..."
 
-[ "$(uname -s)" = "Linux" ] || fail "RapidFyer runs on Linux (found $(uname -s))."
+[ "$(uname -s)" = "Linux" ] || fail "$BRAND runs on Linux (found $(uname -s))."
 case "$(uname -m)" in
     aarch64|x86_64) ;;
     *) fail "64-bit OS required (found $(uname -m)). On a Raspberry Pi, install the 64-bit Raspberry Pi OS." ;;
@@ -117,7 +117,7 @@ fi
 
 for port in 8080 8443; do
     if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":$port "; then
-        say "WARNING: port $port is already in use — RapidFyer needs it. Continuing, but the server may fail to start."
+        say "WARNING: port $port is already in use — $BRAND needs it. Continuing, but the server may fail to start."
     fi
 done
 
@@ -144,7 +144,7 @@ if [ -z "$TARBALL" ]; then
     say "Looking up the latest release of $REPO..."
     read -r TAG URL <<< "$(github_latest_release)"
     say "Latest release: $TAG"
-    TARBALL=$(mktemp /tmp/rapidfyer-release-XXXX.tar.gz)
+    TARBALL=$(mktemp /tmp/auto-release-XXXX.tar.gz)
     trap 'rm -f "$TARBALL"' EXIT
     say "Downloading $URL"
     download_release_asset "$URL" "$TARBALL"
@@ -162,7 +162,7 @@ mkdir -p "$PREFIX/data" "$PREFIX/logs" "$PREFIX/certs" "$PREFIX/matter_data"
 
 if [ ! -f "$PREFIX/.env" ]; then
     cat > "$PREFIX/.env" <<'EOF'
-# RapidFyer secrets — referenced from config.json, never stored there.
+# Secrets — referenced from config.json, never stored there.
 # EMAIL_PASSWORD=
 # YOLINK_UAC_SECRET=
 EOF
@@ -240,7 +240,7 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     # too — see refresh_server_unit(). A unit rendered once at install and never
     # again means template fixes only ever reach new installs.
     unit() { render_unit "$1" "$RELEASE_DIR" "$NODE_BIN" "$SERVICE_USER" "$PREFIX/current/server"; }
-    unit rapidfyer-server.service
+    unit auto-server.service
     if [ "$NO_MATTER" -eq 0 ]; then unit matterjs-server.service; fi
     systemctl daemon-reload
 
@@ -262,7 +262,7 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
 
     if [ "$NO_START" -eq 0 ]; then
         if [ "$NO_MATTER" -eq 0 ]; then systemctl enable --now matterjs-server.service; fi
-        systemctl enable --now rapidfyer-server.service
+        systemctl enable --now auto-server.service
         say "Services started."
     else
         say "Units created (not started; --no-start)."
@@ -274,10 +274,10 @@ fi
 # ============================================================================
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 say ""
-say "RapidFyer $VERSION installed at $PREFIX"
+say "$BRAND $VERSION installed at $PREFIX"
 say "Open http://${IP:-<this-machine>}:8443 in a browser."
 say "The first login creates the admin account — pick your email and password there."
-say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u rapidfyer-server -f"
+say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u auto-server -f"
 
 # Report what this install can actually DO, not just what got copied. Every
 # failure of the last two releases was silent at runtime — discovery returns

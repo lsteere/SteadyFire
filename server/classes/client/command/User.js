@@ -4,6 +4,7 @@
 import { CommandError, requireParams, requireSelfOrAdmin, isBootstrapWindow, validateNewPassword } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS, CAP, DISCLAIMER_VERSION } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
+import { NAME as BRAND } from '../../../../shared/Brand.js';
 import bcrypt from 'bcrypt';
 import path from 'path';
 
@@ -41,11 +42,11 @@ async function _sendInviteEmail(app, recipient, token, kind) {
     const link    = _buildInviteLink(app, token);
     const isReset = kind === 'reset';
     const subject = isReset
-        ? 'RapidFyer — reset your password'
-        : 'RapidFyer — you have been invited';
+        ? `${BRAND} — reset your password`
+        : `${BRAND} — you have been invited`;
     const intro = isReset
-        ? 'An administrator has reset your RapidFyer password. Use the link below to set a new one:'
-        : 'You have been invited to RapidFyer home automation. Use the link below to set your password and sign in:';
+        ? `An administrator has reset your ${BRAND} password. Use the link below to set a new one:`
+        : `You have been invited to ${BRAND} home automation. Use the link below to set your password and sign in:`;
     const text = `${intro}\n\n${link}\n\nThis link will expire. If you did not expect this email, you can safely ignore it.`;
     await app.Notification.sendDirectEmail({ to: recipient, subject, text });
 }

@@ -1,5 +1,5 @@
 [Unit]
-Description=Matter.js Server (RapidFyer Matter middleware)
+Description=Matter.js Server (__BRAND__ Matter middleware)
 After=network-online.target
 Wants=network-online.target
 

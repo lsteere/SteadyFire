@@ -6,12 +6,12 @@ Everything here is opt-in — a fresh install runs happily with none of it.
 **Server Config** from the menu and you'll find cards for Protocol Adapters
 (Matter, YoLink), Email (SMTP), Voice / TTS, Audio Devices, and Network /
 Ports. The app writes any secrets (passwords, API keys) to
-`/opt/rapidfyer/.env` for you and restarts the server when a change needs it.
+`/opt/auto/.env` for you and restarts the server when a change needs it.
 
 Editing `config.json` / `.env` by hand is only the fallback for headless or
 scripted setups; the config-file equivalents are noted below for reference. If
 you do edit a file directly, apply it with
-`sudo systemctl restart rapidfyer-server`.
+`sudo systemctl restart auto-server`.
 
 ---
 
@@ -43,7 +43,7 @@ It isn't installed by default, because a headless server may have no audio
 output at all. One command sets it up:
 
 ```bash
-sudo bash /opt/rapidfyer/current/deploy/setup-tts.sh
+sudo bash /opt/auto/current/deploy/setup-tts.sh
 ```
 
 That creates a Python venv, installs `piper-tts` from upstream, downloads the

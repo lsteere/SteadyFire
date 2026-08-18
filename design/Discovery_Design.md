@@ -37,9 +37,9 @@ mDNS commissionable discovery is not novel; it is what every hub-based ecosystem
 already does. SmartThings, Apple Home hubs, Google, and Alexa all continuously
 browse mDNS and proactively surface already-networked commissionable devices —
 that "it found the device by itself" experience is mDNS on an always-on hub, **not
-BLE**. Phase 1 simply gives RapidFyer the same table-stakes behavior.
+BLE**. Phase 1 simply gives SteadyFyer the same table-stakes behavior.
 
-Observed in the field (2026-07): removing a node from RapidFyer's fabric caused
+Observed in the field (2026-07): removing a node from SteadyFyer's fabric caused
 SmartThings to surface it for commissioning **within seconds**. The mechanism
 confirms the design: a WiFi/Ethernet device removed from its last fabric keeps its
 network link, re-opens a `CM=1` basic commissioning window, and immediately
@@ -250,7 +250,7 @@ controller are not reliably identifiable from the advertisement alone — see
 Open Question 3. Every card is dismissible, which bounds the damage.
 
 **A node we just removed correctly reappears — do not suppress it.** When
-RapidFyer removes a node from its last fabric, the device self-opens its own
+SteadyFyer removes a node from its last fabric, the device self-opens its own
 `CM=1` basic window and re-advertises commissionable over mDNS (see §1.1). Our own
 Discovery will then surface the device we just removed as "waiting to be added" —
 which is **correct**: it genuinely is addable again. This is distinct from the
@@ -259,7 +259,7 @@ which is **correct**: it genuinely is addable again. This is distinct from the
 discriminator we recorded, and must not be filtered. The only caveat is cosmetic:
 after a removal, expect the freed device to appear in New Devices within a scan or
 two — and note two controllers can race to offer the same freed device (both
-RapidFyer and, as observed, SmartThings).
+SteadyFyer and, as observed, SmartThings).
 
 ### 3.7 Commands, events, authz
 

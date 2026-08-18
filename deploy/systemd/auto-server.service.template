@@ -1,5 +1,5 @@
 [Unit]
-Description=RapidFyer Home Automation Server
+Description=__BRAND__ Home Automation Server
 Wants=network-online.target
 After=network-online.target matterjs-server.service
 # A backstop for a fatal we have not classified as EX_CONFIG yet: without this,

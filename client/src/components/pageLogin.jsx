@@ -11,6 +11,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT } from '../context/I18nContext.jsx';
 import PasswordInput from './_passwordInput.jsx';
+import { NAME as BRAND } from '../../../shared/Brand.js';
 
 export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
     const { t, tError, lang, changeLang, LANGUAGES } = useT();
@@ -69,7 +70,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
             <div className="card" style={{ width: '100%', maxWidth: 360 }}>
                 <div className="text-center mb-xl">
                     <div style={{ fontSize: 'var(--font-size-2xl)', fontWeight: 'var(--font-weight-bold)', color: 'var(--text-bright)' }}>
-                        RapidFyer
+                        {BRAND}
                     </div>
                     <div className="font-md dim mt-xs">
                         {t('app.tagline')}

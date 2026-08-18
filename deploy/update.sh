@@ -3,11 +3,11 @@
 # Copyright (C) 2026 Larry Steere
 
 # ============================================================================
-# deploy/update.sh — update an installed RapidFyer to the latest release
+# deploy/update.sh — update an installed server to the latest release
 # ============================================================================
 # Typical use:
 #
-#   sudo bash /opt/rapidfyer/current/deploy/update.sh
+#   sudo bash /opt/auto/current/deploy/update.sh
 #
 # Downloads the newest GitHub release, unpacks it NEXT TO the running version,
 # flips the 'current' symlink, and restarts the service. The database is
@@ -19,18 +19,18 @@
 #
 # Options:
 #   --prefix DIR      install root (default: derived from this script's path,
-#                     falling back to /opt/rapidfyer)
+#                     falling back to /opt/auto)
 #   --tarball FILE    update from a local tarball instead of GitHub
 #   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --no-restart      flip the symlink but do not restart the service
 # ============================================================================
 set -euo pipefail
 
-REPO="lsteere/RapidFyer"
+REPO="lsteere/SteadyFyer"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # Default prefix: this script normally lives at <prefix>/releases/<v>/deploy/.
-PREFIX="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd || echo /opt/rapidfyer)"
-[ -d "$PREFIX/releases" ] || PREFIX="/opt/rapidfyer"
+PREFIX="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd || echo /opt/auto)"
+[ -d "$PREFIX/releases" ] || PREFIX="/opt/auto"
 TARBALL=""
 NO_RESTART=0
 
@@ -47,7 +47,7 @@ done
 # shellcheck source=deploy/_lib.sh
 . "$SCRIPT_DIR/_lib.sh"
 
-[ -d "$PREFIX/releases" ] || fail "No RapidFyer install found at $PREFIX (use --prefix)."
+[ -d "$PREFIX/releases" ] || fail "No $BRAND install found at $PREFIX (use --prefix)."
 
 CURRENT=$(current_version)
 say "Installed version: ${CURRENT:-none}"
@@ -60,7 +60,7 @@ if [ -z "$TARBALL" ]; then
         exit 0
     fi
     say "Updating to $TAG"
-    TARBALL=$(mktemp /tmp/rapidfyer-release-XXXX.tar.gz)
+    TARBALL=$(mktemp /tmp/auto-release-XXXX.tar.gz)
     trap 'rm -f "$TARBALL"' EXIT
     download_release_asset "$URL" "$TARBALL"
 fi
@@ -82,7 +82,7 @@ fi
 refresh_server_unit "$RELEASE_DIR"
 refresh_piper_unit  "$RELEASE_DIR"
 install_sudoers "$(awk -F= '/^User=/{print $2; exit}' \
-    /etc/systemd/system/rapidfyer-server.service 2>/dev/null)"
+    /etc/systemd/system/auto-server.service 2>/dev/null)"
 
 # Re-grant on every update, not just at install: a node upgrade replaces the
 # binary and silently drops its capabilities, taking BLE commissioning with it
@@ -96,25 +96,25 @@ grant_ble_capability "$(awk -F'=' '/^ExecStart=/{print $2; exit}' \
 # migrations on startup; its downgrade guard refuses to run old code against
 # a newer schema, so a failed flip can always be reverted safely.
 if [ "$NO_RESTART" -eq 0 ] && command -v systemctl >/dev/null 2>&1 \
-   && systemctl is-active --quiet rapidfyer-server.service; then
-    say "Stopping rapidfyer-server..."
-    systemctl stop rapidfyer-server.service
+   && systemctl is-active --quiet auto-server.service; then
+    say "Stopping auto-server..."
+    systemctl stop auto-server.service
     activate_release "$VERSION"
-    say "Starting rapidfyer-server..."
-    systemctl start rapidfyer-server.service
+    say "Starting auto-server..."
+    systemctl start auto-server.service
 else
     activate_release "$VERSION"
     if [ "$NO_RESTART" -eq 1 ]; then say "Symlink flipped; restart skipped (--no-restart)."; fi
 fi
 
 # Bring matterjs-server into line with the version this release is pegged to.
-# matterjs-server tracks the RapidFyer release (a tested pair), so it converges
+# matterjs-server tracks the release (a tested pair), so it converges
 # here rather than through any user-facing action. No-op when Matter isn't
 # installed/enabled or is already at the peg; a failed build never blocks the
-# RapidFyer update that just completed.
+# update that just completed.
 MATTER_PEG="$(node -p "require('$RELEASE_DIR/server/package.json').matterjsServer || ''" 2>/dev/null || echo "")"
 converge_matterjs "$PREFIX" "$MATTER_PEG" "${SUDO_USER:-$USER}" \
-    || say "matterjs-server not converged (see warning above); RapidFyer update itself is complete."
+    || say "matterjs-server not converged (see warning above); the update itself is complete."
 
 prune_releases 3
 say "Updated: ${CURRENT:-none} -> $VERSION"

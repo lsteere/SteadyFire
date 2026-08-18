@@ -50,9 +50,9 @@ account directly, then restart (`Authz` caches the policy, not the accounts, but
 open sessions hold resolved capabilities):
 
 ```bash
-sqlite3 /opt/rapidfyer/data/auto.db \
+sqlite3 /opt/auto/data/auto.db \
   "UPDATE user_account SET role = 'dev' WHERE email = 'you@example.com';"
-sudo systemctl restart rapidfyer-server
+sudo systemctl restart auto-server
 ```
 
 From then on that account can grant `dev` through the UI like any other role.

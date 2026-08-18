@@ -35,7 +35,7 @@ import {
 
 // The installer's seeded .env, verbatim from deploy/install.sh.
 const SEEDED_ENV = [
-    '# RapidFyer secrets — referenced from config.json, never stored there.',
+    '# Secrets — referenced from config.json, never stored there.',
     '# EMAIL_PASSWORD=',
     '# YOLINK_UAC_SECRET=',
     '',

@@ -1,8 +1,8 @@
 # Disclaimer
 
-**Read this before using RapidFyer to control anything you depend on.**
+**Read this before using SteadyFyer to control anything you depend on.**
 
-RapidFyer connects to and controls real physical devices — locks, garage
+SteadyFyer connects to and controls real physical devices — locks, garage
 doors, water valves, sirens, lighting, sensors, and more. This document
 explains, in plain language, the limits of what the software can promise you.
 It supplements, and does not replace, the formal warranty disclaimer and
@@ -11,13 +11,13 @@ limitation of liability in Sections 15–16 of the [LICENSE](LICENSE)
 
 ## No warranty
 
-RapidFyer is provided **"as is," with no warranty of any kind**, express or
+SteadyFyer is provided **"as is," with no warranty of any kind**, express or
 implied — including no warranty of merchantability, fitness for a particular
 purpose, or non-infringement. You use it entirely at your own risk.
 
 ## Not a life-safety, security, or fire/gas-detection system
 
-RapidFyer is **not certified** to any life-safety, security, fire, smoke,
+SteadyFyer is **not certified** to any life-safety, security, fire, smoke,
 carbon-monoxide, or flood-detection standard (e.g. UL, EN, or equivalent), and
 must not be relied upon as your sole means of:
 
@@ -29,10 +29,10 @@ must not be relied upon as your sole means of:
 - any other application where a software or hardware failure could
   reasonably lead to injury, death, or substantial property loss.
 
-If you use RapidFyer alongside sensors or actuators that touch any of the
+If you use SteadyFyer alongside sensors or actuators that touch any of the
 above (a leak sensor tied to a shutoff valve, a smart lock, a siren), keep an
 **independent, purpose-built, certified system** in place for that function.
-RapidFyer's Watches, Routines, and notifications are conveniences layered on
+SteadyFyer's Watches, Routines, and notifications are conveniences layered on
 top of your devices — never your only line of defense.
 
 ## No guarantee of availability or timely action
@@ -40,7 +40,7 @@ top of your devices — never your only line of defense.
 Routines and Watches depend on your network, power, third-party device
 firmware, third-party protocol middleware, and the underlying hardware all
 working correctly at the moment they're needed. Any of these can fail
-silently. RapidFyer does not guarantee that a Watch will fire, a Routine will
+silently. SteadyFyer does not guarantee that a Watch will fire, a Routine will
 run, or a notification will arrive in time — or at all.
 
 ## Alpha / pre-release status
@@ -53,7 +53,7 @@ not intended.
 ## Limitation of liability
 
 To the maximum extent permitted by applicable law, the authors and
-contributors of RapidFyer shall not be liable for any claim, damages, or
+contributors of SteadyFyer shall not be liable for any claim, damages, or
 other liability — whether in an action of contract, tort, or otherwise —
 arising from, out of, or in connection with the software or its use,
 including but not limited to injury, death, or property damage, and
@@ -65,5 +65,5 @@ project.
 
 You are solely responsible for the safe selection, installation,
 configuration, and ongoing monitoring of any device you connect to
-RapidFyer, and for complying with any building code, insurance requirement,
+SteadyFyer, and for complying with any building code, insurance requirement,
 or local regulation that applies to those devices.

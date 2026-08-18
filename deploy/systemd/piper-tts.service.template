@@ -1,5 +1,5 @@
 [Unit]
-Description=Piper Text-to-Speech (RapidFyer speech service)
+Description=Piper Text-to-Speech (__BRAND__ speech service)
 After=network.target
 
 [Service]

@@ -4,7 +4,7 @@
 // ============================================================================
 // SESSION
 // ============================================================================
-// Manages session tokens for the RapidFyer home automation server.
+// Manages session tokens for the home automation server.
 //
 // Mounted on App.Session. Each token row links a long-lived token string to
 // a user_account row and an expiration timestamp. Expired tokens are pruned

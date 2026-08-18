@@ -3,10 +3,20 @@
 
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { NAME as BRAND } from '../shared/Brand.js';
 // import fs from 'fs';
 
+// index.html is static — it cannot import shared/Brand.js the way a component
+// can, and the <title> is the first branded thing a user sees (tab, bookmark,
+// PWA install name). Substituting a token at build time keeps it on the same
+// single source as the rest of the UI instead of drifting on the next rename.
+const brandHtml = {
+    name: 'brand-html',
+    transformIndexHtml: (html) => html.replaceAll('%BRAND%', BRAND),
+};
+
 export default defineConfig({
-    plugins: [react()],
+    plugins: [react(), brandHtml],
     build: {
         rollupOptions: {
             output: {

@@ -31,6 +31,7 @@ import assert from 'node:assert/strict';
 
 import { Local } from '../server/classes/protocol/Local.js';
 import { deviceLabel } from '../client/src/utils/helpers.js';
+import { NAME as BRAND } from '../shared/Brand.js';
 
 // A Local adapter over the given config outputs, with a stubbed ALSA answer.
 // `outputs` is what listOutputs() reports; reassign Audio.outputs to simulate a
@@ -202,9 +203,12 @@ test('an unknown or absent id is present, never missing', async () => {
 test('★ vendor_name and product_name are JOINED, so they must read as a phrase', () => {
     // Nothing in Local.js says these two are concatenated — deviceLabel does it,
     // a repo away, and only when the user has not named the device. That is how
-    // "This Server" beside the vendor came to make the card read "RapidFyer This
+    // "This Server" beside the vendor came to make the card read "<brand> This
     // Server". Asserted through the REAL label resolver, because a golden string
     // in isolation would not have caught it either.
+    //
+    // Against BRAND, never a literal: the invariant is that the two fields JOIN
+    // into a phrase, not what the vendor happens to be called this month.
     const info = new Local({ config: {} }, {})._buildNodeInfo();
     const device = {
         vendor_name:  info.vendor_name,
@@ -212,7 +216,7 @@ test('★ vendor_name and product_name are JOINED, so they must read as a phrase
         services: [{ endpoint_type_name: 'Annunciator' },
                    { endpoint_type_name: 'Annunciator' }],
     };
-    assert.equal(deviceLabel(device), 'RapidFyer Server');
+    assert.equal(deviceLabel(device), `${BRAND} Server`);
 });
 
 // ── The Sound picklist's "None" ─────────────────────────────────────────────

@@ -6,10 +6,24 @@
 # ============================================================================
 # Sourced, not executed. Requires bash. All functions use the globals
 # REPO and PREFIX set by the calling script.
+#
+# NAMES — the same two-kind split as shared/Brand.js, which is the source of
+# truth. Shell cannot import it: install.sh prints messages and resolves paths
+# before any release tarball has been unpacked, so there is nothing to read yet.
+# These are therefore a deliberate SECOND COPY.
+#
+#   SLUG  — ⚠ FROZEN at `auto`. Install prefix, systemd unit, sudoers file,
+#           release asset. Changing it orphans every existing install, because
+#           the update.sh doing the changing runs from the user's OLD copy.
+#   BRAND — display only. ⚠ If you change it in shared/Brand.js, change it here
+#           too; nothing checks that they agree.
 # ============================================================================
 
-say()  { echo "[rapidfyer] $*"; }
-fail() { echo "[rapidfyer] ERROR: $*" >&2; exit 1; }
+SLUG="auto"
+BRAND="SteadyFyer"
+
+say()  { echo "[$SLUG] $*"; }
+fail() { echo "[$SLUG] ERROR: $*" >&2; exit 1; }
 
 # ----------------------------------------------------------------------------
 # run_as <user> <command-string> — run a shell command as another user.
@@ -29,7 +43,7 @@ run_as() {
 # ----------------------------------------------------------------------------
 # converge_matterjs <prefix> <target-ref> <service-user>
 #
-# Bring an installed matterjs-server checkout to the version THIS RapidFyer
+# Bring an installed matterjs-server checkout to the version THIS
 # release is pegged to. matterjs-server is a pegged implementation detail of the
 # release, so it is kept in step automatically by the installer/updater — there
 # is no user-facing "update middleware" action.
@@ -41,7 +55,7 @@ run_as() {
 # Build-before-restart: the restart happens only after a successful build, so a
 # failed convergence never restarts into broken middleware — the running process
 # keeps its old code in memory. Returns non-zero on failure; callers warn and
-# continue (a failed middleware build must not block the RapidFyer update).
+# continue (a failed middleware build must not block the update).
 # ----------------------------------------------------------------------------
 converge_matterjs() {
     local prefix="$1" target="$2" user="$3"
@@ -128,7 +142,7 @@ converge_matterjs() {
 render_unit() {
     local unit="$1" release_dir="$2" node_bin="$3" user="$4" workdir="$5"
     sed -e "s|__PREFIX__|$PREFIX|g" -e "s|__NODE__|$node_bin|g" -e "s|__USER__|$user|g" \
-        -e "s|__WORKDIR__|$workdir|g" \
+        -e "s|__WORKDIR__|$workdir|g" -e "s|__BRAND__|$BRAND|g" \
         "$release_dir/deploy/systemd/$unit.template" > "/etc/systemd/system/$unit"
 }
 
@@ -160,7 +174,7 @@ render_unit() {
 # ----------------------------------------------------------------------------
 install_sudoers() {
     local user="$1"
-    local dest=/etc/sudoers.d/rapidfyer
+    local dest=/etc/sudoers.d/$SLUG
     local tmp
 
     [ "$(id -u)" -eq 0 ] || { say "Not root — skipping sudoers rule."; return 0; }
@@ -168,8 +182,8 @@ install_sudoers() {
 
     tmp=$(mktemp)
     cat > "$tmp" <<EOF
-# Installed by RapidFyer. Do not edit by hand — reinstalling overwrites it.
-# Grants the RapidFyer server the exact privileged commands it invokes:
+# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it.
+# Grants the server the exact privileged commands it invokes:
 #   Matter.restartServer()  — apply a Bluetooth adapter change
 #   Host.reboot()           — Server Config -> Reboot
 #   Host.shutdown()         — Server Config -> Shut Down
@@ -241,7 +255,7 @@ grant_ble_capability() {
 }
 
 # ----------------------------------------------------------------------------
-# refresh_server_unit <release-dir> — re-render the installed rapidfyer unit
+# refresh_server_unit <release-dir> — re-render the installed server unit
 #
 # ★ Units were rendered by install.sh and NEVER AGAIN. A fix to the unit — the
 # Restart=always that makes an in-app restart actually come back, say — shipped
@@ -256,12 +270,12 @@ grant_ble_capability() {
 #
 # Deliberately does NOT touch matterjs-server.service. That unit is legitimately
 # hand-tuned after install (BLE adapter index, log level), so re-rendering it
-# would silently revert the user's Bluetooth selection. rapidfyer-server.service
+# would silently revert the user's Bluetooth selection. The server unit
 # has no user-tunable content — every value in it is derived here.
 # ----------------------------------------------------------------------------
 refresh_server_unit() {
     local release_dir="$1"
-    local unit=/etc/systemd/system/rapidfyer-server.service
+    local unit=/etc/systemd/system/$SLUG-server.service
 
     command -v systemctl >/dev/null 2>&1 || return 0
     [ -f "$unit" ] || return 0
@@ -277,9 +291,9 @@ refresh_server_unit() {
         return 0
     fi
 
-    render_unit rapidfyer-server.service "$release_dir" "$node_bin" "$user" "$workdir"
+    render_unit $SLUG-server.service "$release_dir" "$node_bin" "$user" "$workdir"
     systemctl daemon-reload
-    say "Refreshed rapidfyer-server.service from this release's template."
+    say "Refreshed $SLUG-server.service from this release's template."
 }
 
 # ----------------------------------------------------------------------------
@@ -347,11 +361,12 @@ github_latest_release() {
         process.stdin.on("data", d => raw += d);
         process.stdin.on("end", () => {
             const rel   = JSON.parse(raw);
-            const asset = (rel.assets || []).find(a => /^rapidfyer-.*\.tar\.gz$/.test(a.name));
-            if (!asset) { console.error("No rapidfyer-*.tar.gz asset on release " + rel.tag_name); process.exit(1); }
+            const slug  = process.argv[1];
+            const asset = (rel.assets || []).find(a => a.name.startsWith(slug + "-") && a.name.endsWith(".tar.gz"));
+            if (!asset) { console.error("No " + slug + "-*.tar.gz asset on release " + rel.tag_name); process.exit(1); }
             console.log(rel.tag_name + " " + asset.url);
         });
-    '
+    ' "$SLUG"
 }
 
 # download_release_asset <asset-api-url> <dest-file>
@@ -369,7 +384,7 @@ unpack_release() {
     stage=$(mktemp -d)
     tar -xzf "$tarball" -C "$stage"
     # Tarball content is at the stage root (no wrapper dir).
-    [ -f "$stage/server/package.json" ] || fail "Tarball is missing server/package.json — not a RapidFyer release."
+    [ -f "$stage/server/package.json" ] || fail "Tarball is missing server/package.json — not a $BRAND release."
     version=$(node -p "require('$stage/server/package.json').version")
     dest="$PREFIX/releases/$version"
 

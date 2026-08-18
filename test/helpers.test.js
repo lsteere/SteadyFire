@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 
 import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, stateCommandPressable, removeBlockReason, argApplies, compareLabels, canRunInParallel, isSystemRoutine, toDisplayTemp, fromDisplayTemp } from '../client/src/utils/helpers.js';
 import { AUTO_NAME_PREFIX, markAutoName, stripAutoName, productIdentity } from '../shared/Utils.js';
+import { NAME as BRAND } from '../shared/Brand.js';
 
 // The i18n lookup returns the key back when a string is unmapped, which is what
 // makes commandLabel fall through to its spaced-words rule.
@@ -461,17 +462,17 @@ test('an unnamed device reads as its vendor and product together', () => {
     // ★ These two strings ARE the card's label when the user has not named the
     // device — deviceLabel falls through to the product identity, which joins
     // them. So they have to read as a phrase: "This Server" beside the vendor
-    // made the card say "RapidFyer This Server".
+    // made the card say "<brand> This Server".
     assert.equal(
-        deviceLabel({ vendor_name: 'RapidFyer', product_name: 'Server',
+        deviceLabel({ vendor_name: BRAND, product_name: 'Server',
                       services: [{ endpoint_type_name: 'Annunciator' },
                                  { endpoint_type_name: 'Annunciator' }] }),
-        'RapidFyer Server');
+        `${BRAND} Server`);
 });
 
 test("a user's own name still beats the product identity", () => {
     assert.equal(
-        deviceLabel({ name: 'Hall', vendor_name: 'RapidFyer', product_name: 'Server',
+        deviceLabel({ name: 'Hall', vendor_name: BRAND, product_name: 'Server',
                       services: [{ endpoint_type_name: 'Annunciator' },
                                  { endpoint_type_name: 'Annunciator' }] }),
         'Hall');

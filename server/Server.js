@@ -47,6 +47,7 @@ import os   from 'os';
 import { fileURLToPath } from 'url';
 
 import { log, setDebug }     from '../shared/Utils.js';
+import { NAME as BRAND }      from '../shared/Brand.js';
 import { Matter }            from './classes/protocol/Matter.js';
 import { YoLink }            from './classes/protocol/YoLink.js';
 import { Local }             from './classes/protocol/Local.js';
@@ -223,7 +224,7 @@ class AutoServer {
         const _pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
         this.version = _pkg.version;
 
-        // matterjs-server version this RapidFyer release is tested against — the
+        // matterjs-server version this release is tested against — the
         // pin that the installer clones and the in-app updater targets. Kept here
         // (ships with the release) rather than in config.json (per-install, would
         // drift). GitHub's actual latest is surfaced separately, as info only.
@@ -642,7 +643,7 @@ class AutoServer {
             // DB-backed logging waits for this: on a fresh install system_log
             // doesn't exist until the baseline migration above has run.
             this.Database.schema_ready = true;
-            this.log('INFO', 'Server', `RapidFyer server v${this.version} · schema v${this.Migrator.schemaVersionLabel}`);
+            this.log('INFO', 'Server', `${BRAND} server v${this.version} · schema v${this.Migrator.schemaVersionLabel}`);
         } catch (err) {
             this.log('ERROR', 'Database', 'Failed to connect', err);
             throw err;

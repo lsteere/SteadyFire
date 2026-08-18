@@ -29,9 +29,9 @@ import { parseEnvironmentFiles, parseMainPid } from '../server/classes/Systemd.j
 test('the ignore_errors annotation is not part of the path', () => {
     // Verbatim from `systemctl show matterjs-server -p EnvironmentFiles --value`
     // on a real install. The `-` prefix in the unit becomes this annotation.
-    const out = parseEnvironmentFiles('/opt/rapidfyer/matter_data/matterjs.env (ignore_errors=yes)\n');
+    const out = parseEnvironmentFiles('/opt/auto/matter_data/matterjs.env (ignore_errors=yes)\n');
 
-    assert.equal(out, '/opt/rapidfyer/matter_data/matterjs.env');
+    assert.equal(out, '/opt/auto/matter_data/matterjs.env');
 });
 
 test('a unit with no EnvironmentFile yields null, not a guess', () => {
@@ -48,10 +48,10 @@ test('the LAST env file wins when a drop-in adds another', () => {
     // BLUETOOTH_ADAPTER is the one in effect. Writing to the first would be
     // silently overridden — the same class of failure all over again.
     const out = parseEnvironmentFiles(
-        '/opt/rapidfyer/matter_data/matterjs.env (ignore_errors=yes)\n'
-        + '/etc/rapidfyer/override.env (ignore_errors=no)\n');
+        '/opt/auto/matter_data/matterjs.env (ignore_errors=yes)\n'
+        + '/etc/auto/override.env (ignore_errors=no)\n');
 
-    assert.equal(out, '/etc/rapidfyer/override.env');
+    assert.equal(out, '/etc/auto/override.env');
 });
 
 test('a path without an annotation still parses', () => {

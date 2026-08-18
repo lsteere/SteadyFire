@@ -5,11 +5,11 @@
 // BOOT PREFLIGHT
 // ============================================================================
 // Runs before Server.js (systemd ExecStartPre) and waits until the services
-// RapidFyer depends on are actually accepting connections.
+// the server depends on are actually accepting connections.
 //
 // systemd's After= is not enough on its own: matterjs-server is Type=simple, so
 // systemd calls it "started" the instant it forks — seconds before its socket
-// answers. RapidFyer then started against a middleware that was not up yet.
+// answers. The server then started against a middleware that was not up yet.
 //
 // Every wait is bounded and this ALWAYS exits 0. A dependency that never comes
 // up must delay the server, never block it — YoLink, the PWA and the schedule

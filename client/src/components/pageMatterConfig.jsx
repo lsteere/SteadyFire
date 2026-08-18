@@ -36,7 +36,7 @@ function RestartBadge() {
     );
 }
 
-// Passive drift note — matterjs-server is pegged to the RapidFyer release and
+// Passive drift note — matterjs-server is pegged to the release and
 // converges automatically on the next update, so this is informational only,
 // NOT an actionable "update now" control.
 function MiddlewareDriftBadge({ version }) {

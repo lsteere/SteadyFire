@@ -47,7 +47,7 @@ export async function unitProperty(unit, property, { timeout_ms = 4000 } = {}) {
  * Pull the env-file path out of a `-p EnvironmentFiles --value` reading.
  *
  * systemd prints one per line, each annotated with how a missing file is
- * treated: `/opt/rapidfyer/matter_data/matterjs.env (ignore_errors=yes)`. The
+ * treated: `/opt/auto/matter_data/matterjs.env (ignore_errors=yes)`. The
  * annotation is not part of the path.
  *
  * ⚠ The LAST entry wins. systemd applies environment files in order, so when a

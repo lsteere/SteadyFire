@@ -42,6 +42,7 @@ import { EVENTS, ORIGIN, EVENT_TYPE, DEFAULT_EVENT_TYPE } from '../../../shared/
 import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY } from '../../../shared/Severity.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
 import { readAudience }       from '../../../shared/Notify.js';
+import { NAME as BRAND }      from '../../../shared/Brand.js';
 
 // The priority ladder that used to live here — { low, normal, high, urgent } —
 // is gone with migration 2030. It existed only to turn two words back into
@@ -592,8 +593,8 @@ export class Notification {
             await this._emailTransporter.sendMail({
                 from:    cfg.from || cfg.user,
                 to:      recipient,
-                subject: 'RapidFyer Test Notification',
-                text:    'This is a test notification from your RapidFyer home automation system.',
+                subject: `${BRAND} Test Notification`,
+                text:    `This is a test notification from your ${BRAND} home automation system.`,
             });
 
             log(this.App, 'INFO', 'Notification', `Test email sent to ${recipient}`);
@@ -611,7 +612,7 @@ export class Notification {
             const start_silence_ms = this._outputSilenceMs(alsa_device);
 
             if (sound_type === 'tts') {
-                const message = (text || '').trim() || 'RapidFyer test notification';
+                const message = (text || '').trim() || `${BRAND} test notification`;
                 log(this.App, 'INFO', 'Notification', `Audio test: TTS "${message}"`);
                 await this.Audio.playTts(message, volume, alsa_device, piper_model, start_silence_ms);
                 return {};

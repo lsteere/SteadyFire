@@ -12,6 +12,7 @@
 //   t(key, vars)   — look up key for the active language; interpolate {tokens};
 //                    auto-selects "<key>_plural" when vars.count !== 1.
 //                    Falls back: active lang → English → the raw key.
+//                    {brand} and {prefix} need no vars — see FREE_TOKENS.
 //   tError(err)    — translate a thrown/rejected error by its .code
 //                    (error.<CODE>), falling back to err.message then a
 //                    generic message. This is the server→client i18n path:
@@ -28,6 +29,15 @@
 import { createContext, useContext, useState, useCallback } from 'react';
 import en from '../i18n/en.json';
 import es from '../i18n/es.json';
+import { NAME, PREFIX } from '../../../shared/Brand.js';
+
+// Tokens every string may use without its call site passing anything. The
+// strings that mention the product name or the install path are scattered
+// (disclaimer, emails, version lines, copy-paste shell hints) and any one call
+// site forgetting would render an empty word mid-sentence — or, worse, a shell
+// command with a hole in the path. An explicit vars.<token> still wins, so
+// these are defaults, not locks.
+const FREE_TOKENS = { brand: NAME, prefix: PREFIX };
 
 // UPPERCASE memory map — loaded once at startup, never re-fetched (mirrors the
 // server's dictionary-in-memory rule).
@@ -58,8 +68,11 @@ export function I18nProvider({ children }) {
             ? key + '_plural'
             : key;
         const str = dict[realKey] ?? DICTIONARIES.en[realKey] ?? key;
-        // Interpolation: replace {token} with vars.token.
-        return str.replace(/\{(\w+)\}/g, (_, name) => (vars[name] ?? ''));
+        // Interpolation: replace {token} with vars.token, falling back to the
+        // free tokens above before giving up and rendering nothing.
+        return str.replace(/\{(\w+)\}/g, (_, name) => (
+            vars[name] ?? FREE_TOKENS[name] ?? ''
+        ));
     }, [dict]);
 
     const tError = useCallback((err) => {

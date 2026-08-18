@@ -12,6 +12,7 @@ import MenuHamburger from './_menuHamburger.jsx';
 import { AddIcon, BackIcon, HomeIcon, NotesIcon }  from '../utils/Icons.jsx';
 import { useNav } from '../context/NavContext.js';
 import { useT } from '../context/I18nContext.jsx';
+import { NAME as BRAND } from '../../../shared/Brand.js';
 
 export default function Header({ title, onClose, actions, onAdd }) {
     const { onFavorites, onNotes } = useNav();
@@ -44,7 +45,7 @@ export default function Header({ title, onClose, actions, onAdd }) {
     return (
         <header ref={barRef}>
             <div className="header-center">
-                <h1 className="font-xl">RapidFyer</h1>
+                <h1 className="font-xl">{BRAND}</h1>
             </div>
             <button className="btn btn-icon" onClick={onNotes} title={t('menu.notes')}><NotesIcon/></button>
             {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('devices.add_device')}><AddIcon/></button>}

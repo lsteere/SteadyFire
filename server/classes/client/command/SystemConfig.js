@@ -11,6 +11,7 @@ import { listAdapters, adapterPresent } from '../../Bluetooth.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
+import { NAME as BRAND, REPO } from '../../../../shared/Brand.js';
 import os from 'os';
 import { exec } from 'child_process';
 import { promises as fsp } from 'fs';
@@ -62,7 +63,7 @@ export function systemConfigHandlers(app) {
             const update_check       = app.config.update_check ?? {};
             const app_latest_version = update_check.enabled === false
                 ? null
-                : await getLatestRelease(update_check.repo ?? 'lsteere/RapidFyer');
+                : await getLatestRelease(update_check.repo ?? REPO);
 
             return {
                 config: safe_config,
@@ -89,7 +90,7 @@ export function systemConfigHandlers(app) {
                 app_update_available: isNewerVersion(app.version, app_latest_version),
                 schema_version:   app.Migrator?.schemaVersionLabel ?? null,
                 matterjs_server_version,
-                // The version THIS RapidFyer release is pegged to (tested against);
+                // The version THIS release is pegged to (tested against);
                 // the update target and the basis for the "update available" prompt.
                 matterjs_server_recommended_version: app.matterjsServerRecommended ?? null,
                 matterjs_server_update_available: isNewerVersion(matterjs_server_version, app.matterjsServerRecommended),
@@ -156,7 +157,7 @@ export function systemConfigHandlers(app) {
             await app.Notification._emailTransporter.sendMail({
                 from:    cfg.from || cfg.user,
                 to:      cfg.user,
-                subject: 'RapidFyer SMTP Test',
+                subject: `${BRAND} SMTP Test`,
                 text:    'SMTP configuration is working correctly.',
             });
             return { sent_to: cfg.user };

@@ -31,6 +31,7 @@ import SubsystemStatusStrip    from './_subsystemStatusStrip.jsx';
 import { appliedAdapter, isAdapterDirty, isAdapterActive } from './_bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
+import { NAME as BRAND, REPO, SUDOERS_FILE } from '../../../shared/Brand.js';
 
 // Browser geolocation is only exposed in a secure context (HTTPS or localhost).
 // Over plain HTTP the "Use My Location" button is a dead end, so hide it there.
@@ -391,7 +392,10 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     // that installs it is built here. Hand-writing the rule client-side is how
     // a hint ends up authorising something other than what sudo is refusing.
     const sudoRule    = sudoersRule || `${osUser || '<your-user>'} ALL=(root) NOPASSWD: …`;
-    const sudoSetupCmd = `echo "${sudoRule}" | sudo tee /etc/sudoers.d/rapidfyer && sudo chmod 0440 /etc/sudoers.d/rapidfyer`;
+    // SUDOERS_FILE, not a literal — this string is copy-pasted into a terminal,
+    // so a drift from the path deploy/_lib.sh actually installs would only
+    // surface as a second, ignored sudoers file on someone else's machine.
+    const sudoSetupCmd = `echo "${sudoRule}" | sudo tee ${SUDOERS_FILE} && sudo chmod 0440 ${SUDOERS_FILE}`;
 
     // Power — restart the server, reboot or shut down the machine.
     const [powerConfirm, setPowerConfirm] = useState(null); // 'restart' | 'reboot' | 'shutdown' | null
@@ -406,7 +410,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
     // TTS test
     const [ttsTestText,   setTtsTestText]   = useState(() =>
-        localStorage.getItem('tts_test_phrase') ?? 'RapidFyer notification system is working.'
+        localStorage.getItem('tts_test_phrase') ?? `${BRAND} notification system is working.`
     );
     const [ttsTestStatus, setTtsTestStatus] = useState(null); // null | 'sending' | 'ok' | 'error'
     const [ttsTestError,  setTtsTestError]  = useState(null);
@@ -486,7 +490,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     schemaVersion:   result.schema_version       ?? null,
                     // AGPL s13 source link — a fork running modified code points
                     // this at its own repo via update_check.repo.
-                    sourceRepo:      c.update_check?.repo ?? 'lsteere/RapidFyer',
+                    sourceRepo:      c.update_check?.repo ?? REPO,
                 });
                 setDbDraft     ({
                     host:     c.db?.host     ?? '',

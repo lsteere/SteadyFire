@@ -18,14 +18,14 @@
 # expensive part (see the unit template for the measurements).
 #
 # Options:
-#   --prefix DIR   install root (default /opt/rapidfyer)
+#   --prefix DIR   install root (default /opt/auto)
 #   --user NAME    user the service runs as (default: the invoking user)
 #   --voice NAME   voice to ensure is present (default: en_US-ljspeech-medium)
 #   --no-start     create the unit but do not enable/start it
 #
 # ⚠ piper1-gpl is GPL-3.0 (it links espeak-ng, which is why the fork exists and
 # why it is named that way). It is installed HERE, from upstream, at the
-# operator's direction — RapidFyer never redistributes it, and runs it as a
+# operator's direction — this project never redistributes it, and runs it as a
 # separate process. See THIRD_PARTY_LICENSES.md.
 # ============================================================================
 set -euo pipefail
@@ -34,7 +34,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=deploy/_lib.sh
 . "$SCRIPT_DIR/_lib.sh"
 
-PREFIX="/opt/rapidfyer"
+PREFIX="/opt/auto"
 SERVICE_USER="${SUDO_USER:-$USER}"
 VOICE="en_US-ljspeech-medium"
 NO_START=0

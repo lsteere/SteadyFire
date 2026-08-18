@@ -7,7 +7,7 @@ skipping it cost us something once.
 
 | Asset | What it is |
 |---|---|
-| `rapidfyer-<version>.tar.gz` | the release itself: server, shared, **pre-built** client, deploy scripts |
+| `auto-<version>.tar.gz` | the release itself: server, shared, **pre-built** client, deploy scripts |
 | `install.sh` | standalone installer (`deploy/_lib.sh` inlined) — testers download this one file |
 | `CHANGELOG-<version>.md` | one bullet per commit since the last tag |
 
@@ -107,7 +107,7 @@ the changelog.
 ## Step 5 — Tag it
 
 ```bash
-git tag -a v0.2.0-alpha -m "RapidFyer v0.2.0-alpha"
+git tag -a v0.2.0-alpha -m "SteadyFyer v0.2.0-alpha"
 git describe --tags     # should print the tag exactly
 ```
 
@@ -164,7 +164,7 @@ range you expect (previous tag → this tag).
 Sanity-check the tarball while you're here:
 
 ```bash
-tar -tzf releases/0.2.0-alpha/rapidfyer-0.2.0-alpha.tar.gz \
+tar -tzf releases/0.2.0-alpha/auto-0.2.0-alpha.tar.gz \
     | grep -E 'client/dist/index.html|migrations/.*baseline'
 ```
 
@@ -200,7 +200,7 @@ which is why the first two releases were published from the web UI.)
 
 ```bash
 gh release create v0.2.0-alpha \
-  releases/0.2.0-alpha/rapidfyer-0.2.0-alpha.tar.gz \
+  releases/0.2.0-alpha/auto-0.2.0-alpha.tar.gz \
   releases/0.2.0-alpha/install.sh \
   --title v0.2.0-alpha \
   --notes-file releases/0.2.0-alpha/CHANGELOG-0.2.0-alpha.md
@@ -210,7 +210,7 @@ gh release create v0.2.0-alpha \
 most recent non-prerelease*, and two things read exactly that URL:
 
 - the install command in `README.md` —
-  `https://github.com/lsteere/RapidFyer/releases/latest/download/install.sh`
+  `https://github.com/lsteere/auto/releases/latest/download/install.sh`
 - the update badge, via `getLatestRelease()` in `_shared.js`
 
 Flag the release as a prerelease and both go quiet, with no error anywhere. The
@@ -229,7 +229,7 @@ running dev server:
 
 ```bash
 sudo bash releases/0.2.0-alpha/install.sh \
-     --tarball releases/0.2.0-alpha/rapidfyer-0.2.0-alpha.tar.gz \
+     --tarball releases/0.2.0-alpha/auto-0.2.0-alpha.tar.gz \
      --prefix /tmp/rf-test --no-systemd --no-matter
 ```
 
@@ -266,7 +266,7 @@ git switch main && git status && npm test           # 1
 (cd server && npm version --no-git-tag-version X)   # 3
 (cd client && npm version --no-git-tag-version X)
 git commit -am "Release vX"                         # 4
-git tag -a vX -m "RapidFyer vX"                     # 5
+git tag -a vX -m "SteadyFyer vX"                     # 5
 deploy/make-release.sh vX                           # 6
 git push origin main vX                             # 8
 # gh release create ... (not from the Pi)           # 9
