@@ -198,6 +198,19 @@ export class YoLink extends ProtocolAdapter {
         humidity_c100: (v)    => { const n = _num(v); return n == null ? null : Math.round(n * 100); },
         // YoLink battery 0-4 level -> Matter BatPercentRemaining 0-200 (level×50).
         battery_50:    (v)    => { const n = _num(v); return n == null ? null : Math.max(0, Math.min(200, n * 50)); },
+        // YoLink battery 0-4 level -> Matter BatReplacementNeeded (boolean).
+        //
+        // The SAME source field as battery_50, asked a different question. A
+        // percentage cannot be watched for "getting low" — a watch matches a
+        // VALUE, not a slope — so the threshold has to become a state of its own
+        // before anyone can be told about it. That is what this is for.
+        //
+        // arg.at_or_below is the level that counts as needing replacement, in
+        // YoLink's own 0-4 units, and lives in the definition file rather than
+        // here: which level is "low" is a judgement about a device, not a
+        // property of the conversion. 1 (25%) is the shipped answer — 2 would
+        // cry wolf for months on a cell that is still half full.
+        bat_low:       (v, a) => { const n = _num(v); return n == null ? null : n <= (a?.at_or_below ?? 1); },
         // YoLink brightness 0-100 -> Matter CurrentLevel raw 0-254.
         level:         (v)    => { const n = _num(v); return n == null ? null : Math.round((n / 100) * 254); },
         // RF signal: read loraInfo.signal (RSSI dBm) straight off the blob — it's

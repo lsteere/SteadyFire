@@ -14,6 +14,24 @@
           }
         },
         {
+          "cluster_id": 128,
+          "attribute_id": 7,
+          "source_field": "state.alarmState.detectorError",
+          "transform": "bool_token",
+          "transform_arg": {
+            "true": true
+          }
+        },
+        {
+          "cluster_id": 47,
+          "attribute_id": 15,
+          "source_field": "state.battery",
+          "transform": "bat_low",
+          "transform_arg": {
+            "at_or_below": 1
+          }
+        },
+        {
           "cluster_id": 47,
           "attribute_id": 12,
           "source_field": "state.battery",

@@ -15,6 +15,15 @@
         },
         {
           "cluster_id": 47,
+          "attribute_id": 15,
+          "source_field": "battery",
+          "transform": "bat_low",
+          "transform_arg": {
+            "at_or_below": 1
+          }
+        },
+        {
+          "cluster_id": 47,
           "attribute_id": 12,
           "source_field": "battery",
           "transform": "battery_50"

@@ -177,3 +177,107 @@ test('a busy device is retried to the budget, then the failure is told', async (
         YoLink.busyBackoffMs = backoff;
     }
 });
+
+// ── battery threshold and sensor fault (migration 2046) ─────────────────────
+// Both facts were arriving in every report and being dropped, because the
+// adapter had nowhere to put them. What makes them worth pinning is that each
+// one fails SILENTLY and in a way no log line would show: a transform that
+// returns null leaves the attribute present and permanently unknown, which
+// looks exactly like a sensor that has not reported yet.
+
+const batLow = YoLink._TRANSFORMS.bat_low;
+
+test('bat_low turns a level into the question a watch can actually ask', () => {
+    // ★ THE POINT OF THE ATTRIBUTE. 47.12 already carries the percentage, and a
+    // watch cannot match "is getting low" against it — a watch matches a VALUE.
+    // So the threshold has to be crossed here, once, into a boolean.
+    const arg = { at_or_below: 1 };
+    assert.equal(batLow(0, arg), true);
+    assert.equal(batLow(1, arg), true);
+    assert.equal(batLow(2, arg), false);
+    assert.equal(batLow(4, arg), false);
+});
+
+test('bat_low never guesses when the level is absent', () => {
+    // ⚠ null is NOT false. Structure must not depend on a value being present
+    // (the rule stated over _TRANSFORMS), and a missing reading reported as
+    // "battery fine" is the one wrong answer a low-battery alert can give.
+    assert.equal(batLow(null,      { at_or_below: 1 }), null);
+    assert.equal(batLow(undefined, { at_or_below: 1 }), null);
+    assert.equal(batLow('nonsense',{ at_or_below: 1 }), null);
+});
+
+test('the threshold comes from the definition, never from this file', () => {
+    // Which level counts as low is a judgement about a device, so it lives in
+    // the type JSON. A definition that forgets to say still has to be safe.
+    assert.equal(batLow(2, { at_or_below: 3 }), true);
+    assert.equal(batLow(2, {}),                 false);
+    assert.equal(batLow(1, undefined),          true);
+});
+
+test('★ bool_token passes a REAL boolean through, which is why SensorFault reuses it', () => {
+    // detectorError arrives as a JSON boolean, not a status token, so no new
+    // primitive was added for it — `{"true": true}` makes the existing token
+    // comparison an identity. If bool_token is ever "simplified" to assume a
+    // string, LeakSensor's fault flag goes null forever and nothing complains.
+    const f = YoLink._TRANSFORMS.bool_token;
+    assert.equal(f(true,  { true: true }), true);
+    assert.equal(f(false, { true: true }), false);
+    assert.equal(f(null,  { true: true }), null);
+    // and the original string-token use is untouched
+    assert.equal(f('alert',  { true: 'alert' }), true);
+    assert.equal(f('normal', { true: 'alert' }), false);
+});
+
+// The two wire shapes, verbatim from the live account (LeakSensor.getState) and
+// from the report path the header over _stateObj describes: getState nests the
+// readings under `state`, MQTT reports send `state` as a bare status string and
+// hoist the readings to the root. `state.alarmState.detectorError` has to be
+// found in BOTH. Note the leading `state.` is STRIPPED before the walk, so the
+// leaf actually resolved is `alarmState.detectorError` — depth is not the risk
+// here, the two shapes are: _stateObj picks which object holds the readings,
+// and getting that wrong drops the flag on one path while the other looks fine.
+const GET_STATE_SHAPE = {
+    online: true,
+    state: {
+        alarmState: { stayError: false, detectorError: true, freezeError: false, reminder: false },
+        battery: 1, state: 'normal', devTemperature: 23,
+    },
+};
+const MQTT_REPORT_SHAPE = {
+    state: 'alert',
+    alarmState: { stayError: false, detectorError: true, freezeError: false, reminder: false },
+    battery: 1,
+    loraInfo: { signal: -46 },
+};
+
+function adapter() {
+    return new YoLink({ log() {} }, {});
+}
+
+test('★★ a nested reading is found in BOTH wire shapes', () => {
+    // ⚠ THE FAILURE THIS PREVENTS IS SILENT. _resolveField reading undefined
+    // yields null, the attribute stays present and permanently unknown, and a
+    // fault the device IS reporting reads as "nothing wrong" forever.
+    const A_ = adapter();
+    assert.equal(A_._resolveField(GET_STATE_SHAPE,   'state.alarmState.detectorError'), true);
+    assert.equal(A_._resolveField(MQTT_REPORT_SHAPE, 'state.alarmState.detectorError'), true);
+    // the battery the threshold reads comes off both shapes too
+    assert.equal(A_._resolveField(GET_STATE_SHAPE,   'state.battery'), 1);
+    assert.equal(A_._resolveField(MQTT_REPORT_SHAPE, 'state.battery'), 1);
+});
+
+test('the leak state still reads correctly in both shapes', () => {
+    // Guarding the thing the new path sits next to: 'state.state' is special-
+    // cased to the status enum, and a nested-path change must not disturb it.
+    const A_ = adapter();
+    assert.equal(A_._resolveField(GET_STATE_SHAPE,   'state.state'), 'normal');
+    assert.equal(A_._resolveField(MQTT_REPORT_SHAPE, 'state.state'), 'alert');
+});
+
+test('a fault flag that is absent stays unknown rather than reading as OK', () => {
+    const A_ = adapter();
+    assert.equal(A_._resolveField({ state: { battery: 4 } }, 'state.alarmState.detectorError'), undefined);
+    // ...and the transform turns that into null, never false
+    assert.equal(YoLink._TRANSFORMS.bool_token(undefined, { true: true }), null);
+});
