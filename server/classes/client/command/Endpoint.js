@@ -120,26 +120,19 @@ export function endpointHandlers(app) {
 
             const { cluster_id, protocol, cluster_cid } = params;
 
-            // Retrieve active features from the in-memory cluster record if
-            // cluster_cid was provided. Empty array = show only always-available commands.
-            const cluster = cluster_cid ? app.DeviceService.getCluster(cluster_cid) : null;
-            const active_features = cluster?.active_features ?? [];
-
-//            const EXCLUDED = new Set(['ArmFailSafe', 'CommissioningComplete', 'SetRegulatoryConfig']);
-
-            const dictCmds = Object.values(
-                app.Dictionaries?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {}
-            );
+            // With a cluster_cid there is a real device to ask, so this answers
+            // what THAT cluster accepts. Without one there is no instance and no
+            // FeatureMap, so it can only answer what the cluster TYPE defines —
+            // a weaker question, and feature-gated commands are dropped because
+            // nothing can confirm the feature is present.
+            const dictCmds = cluster_cid
+                ? app.DeviceService.eligibleCommands(cluster_cid)
+                : Object.values(app.Dictionaries?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {})
+                    .filter(c => c.direction === 'client' && !c.is_provisional && c.required_feature == null)
+                    .sort((a, b) => a.command_id - b.command_id);
 
             const commands = dictCmds
-                .filter(c =>
-                    c.direction === 'client' &&
-                    !c.is_provisional &&
-                    !c.suppress_routine &&
-//                    !EXCLUDED.has(c.name) &&
-                    (c.required_feature == null || active_features.includes(c.required_feature))
-                )
-                .sort((a, b) => a.command_id - b.command_id)
+                .filter(c => !c.suppress_routine)
                 .map(c => ({
                     command_id:  c.command_id,
                     system_name: c.name,
@@ -158,7 +151,6 @@ export function endpointHandlers(app) {
             const { endpoint_cid } = params;
             const { protocol }     = parseId(endpoint_cid);
             const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
-            const commandDict      = app.Dictionaries?.CLUSTER_COMMAND_DICT;
 //            const EXCLUDED         = new Set(['ArmFailSafe', 'CommissioningComplete', 'SetRegulatoryConfig']);
 
             const allClusters = app.DeviceService.getAllClusters();
@@ -169,13 +161,9 @@ export function endpointHandlers(app) {
             for (const cl of clusters) {
                 const clusterEntry   = clusterDict?.[protocol]?.[cl.cluster_id];
                 const cluster_name   = clusterEntry?.name ?? null;
-                const active_features = cl.active_features ?? [];
-                const dictCmds       = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
+                const dictCmds       = app.DeviceService.eligibleCommands(cl.cluster_cid);
                 for (const cmd of dictCmds) {
-//                    if (cmd.direction !== 'client' || cmd.is_provisional || EXCLUDED.has(cmd.name)) continue;
-                    if (cmd.direction !== 'client' || cmd.is_provisional) continue;
                     if (cmd.suppress_routine) continue;
-                    if (cmd.required_feature != null && !active_features.includes(cmd.required_feature)) continue;
                     commands.push({
                         cluster_cid:  cl.cluster_cid,
                         cluster_name,

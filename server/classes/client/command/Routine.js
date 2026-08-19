@@ -320,7 +320,6 @@ export function routineHandlers(app) {
             const { endpoint_cid } = params;
             const { protocol }     = parseId(endpoint_cid);
             const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
-            const commandDict      = app.Dictionaries?.CLUSTER_COMMAND_DICT;
             const attrDict         = app.Dictionaries?.ATTRIBUTE_DICT;
 
             const allClusters = app.DeviceService.getAllClusters();
@@ -348,21 +347,18 @@ export function routineHandlers(app) {
             for (const cl of epClusters) {
                 const clusterEntry = clusterDict?.[protocol]?.[cl.cluster_id];
                 const cluster_name    = clusterEntry?.name ?? null;
-                const active_features = cl.active_features ?? [];
-                const dictCmds        = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
+                const dictCmds        = app.DeviceService.eligibleCommands(cl.cluster_cid);
                 // Which of this cluster's commands reach a named STATE — the same
                 // set the device page's buttons are built from. A command with a
                 // sibling here is one of a mutually exclusive pair (Lock/Unlock,
                 // On/Off), which is what makes "let the caller choose" meaningful:
                 // there is a picklist to choose FROM.
                 const stateCommands = Object.values(
-                    app.DeviceService.getStateCommandsByAttribute(cl.cluster_cid, active_features)).flat();
+                    app.DeviceService.getStateCommandsByAttribute(cl.cluster_cid)).flat();
                 const stateValueOf = (name) =>
                     stateCommands.find(sc => sc.command_name === name)?.state_value ?? null;
                 for (const cmd of dictCmds) {
-                    if (cmd.direction !== 'client' || cmd.is_provisional) continue;
                     if (cmd.suppress_routine) continue;
-                    if (cmd.required_feature != null && !active_features.includes(cmd.required_feature)) continue;
                     commandActions.push({
                         kind:        'command',
                         cluster_cid: cl.cluster_cid,
@@ -438,7 +434,6 @@ export function routineHandlers(app) {
 
             const memberSet    = new Set(group.members);
             const clusterDict  = app.Dictionaries?.CLUSTER_DICT;
-            const commandDict  = app.Dictionaries?.CLUSTER_COMMAND_DICT;
             const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
             const allClusters  = app.DeviceService.getAllClusters();
 
@@ -470,12 +465,12 @@ export function routineHandlers(app) {
                     // Commands
                     const clusterEntry    = clusterDict?.[protocol]?.[cl.cluster_id];
                     const cluster_name    = clusterEntry?.name ?? null;
-                    const active_features = cl.active_features ?? [];
-                    const dictCmds        = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
+                    // Per MEMBER, so the intersection below is over what each
+                    // device actually accepts rather than what their shared type
+                    // declares — two bulbs of one type can differ.
+                    const dictCmds        = app.DeviceService.eligibleCommands(cl.cluster_cid);
                     for (const cmd of dictCmds) {
-                        if (cmd.direction !== 'client' || cmd.is_provisional) continue;
                         if (cmd.suppress_routine) continue;
-                        if (cmd.required_feature != null && !active_features.includes(cmd.required_feature)) continue;
                         names.add(cmd.name);
                         if (!actionByName.has(cmd.name)) {
                             actionByName.set(cmd.name, {

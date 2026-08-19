@@ -589,7 +589,7 @@ export class Device {
             // Resolved once per cluster, and only for the primary cluster — the
             // headline state is the one the service page controls.
             const state_commands_by_attr = in_primary_cluster
-                ? this.App.DeviceService.getStateCommandsByAttribute(cl.cluster_cid, cl.active_features ?? [])
+                ? this.App.DeviceService.getStateCommandsByAttribute(cl.cluster_cid)
                 : {};
 
             // One payload entry per attribute — shape is identical for attr 0

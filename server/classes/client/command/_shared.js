@@ -713,8 +713,7 @@ function _describeCommandChoice(app, action) {
     if (!Cluster) return null;
 
     const { protocol, cluster_id } = parseId(action.target_cid);
-    const byAttribute = app.DeviceService.getStateCommandsByAttribute(
-        action.target_cid, Cluster.active_features ?? []);
+    const byAttribute = app.DeviceService.getStateCommandsByAttribute(action.target_cid);
 
     // One cluster, one commanded state in every case built so far; if a cluster
     // ever commands two different attributes, the first is the one the routine

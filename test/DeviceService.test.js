@@ -19,6 +19,7 @@ import test   from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DeviceService } from '../server/classes/domain/DeviceService.js';
+import { Cluster }       from '../server/classes/domain/Cluster.js';
 import { ORIGIN } from '../shared/Shared.js';
 import { Dictionaries } from '../server/classes/storage/Dictionaries.js';
 
@@ -61,9 +62,22 @@ function dictionaries(CLUSTER_COMMAND_DICT, generic = {}, override = {}) {
     });
 }
 
+// The eligible-command rule reads the LIVE cluster — its FeatureMap-derived
+// features and, where the protocol publishes one, its AcceptedCommandList — so
+// every case here has to index one rather than pass features in.
+function indexCluster(Svc_, cluster_cid, active_features, accepted_command_ids = null) {
+    const Cl_ = new Cluster({ cluster_cid, cluster_id: 6 });
+    Cl_.active_features = active_features;
+    if (accepted_command_ids) Cl_.setAttribute(65529, accepted_command_ids);
+    Svc_.indexCluster(Cl_);
+    return Svc_;
+}
+
 function service(active_features) {
-    const Svc_ = new DeviceService({ Dictionaries: dictionaries(CLUSTER_COMMAND_DICT) });
-    return Svc_.getStateCommandsByAttribute('YoLink.fab.node.1.6', active_features)[0] ?? [];
+    const Svc_ = indexCluster(
+        new DeviceService({ Dictionaries: dictionaries(CLUSTER_COMMAND_DICT) }),
+        'YoLink.fab.node.1.6', active_features);
+    return Svc_.getStateCommandsByAttribute('YoLink.fab.node.1.6')[0] ?? [];
 }
 
 test('a switch offers both directions', () => {
@@ -92,9 +106,10 @@ test('the type-specific command wins even when it sorts first', () => {
         1:  { command_id: 1,  name: 'Sound',   direction: 'client', result_type: 'static', result_value: 'True', result_attribute_id: 0, required_feature: 'ANN' },
         64: { command_id: 64, name: 'Generic', direction: 'client', result_type: 'static', result_value: 'True', result_attribute_id: 0, required_feature: null },
     } } };
-    const Svc_ = new DeviceService({ Dictionaries: dictionaries(dict) });
+    const Svc_ = indexCluster(
+        new DeviceService({ Dictionaries: dictionaries(dict) }), 'Fake.fab.node.1.6', ['ANN']);
     assert.deepEqual(
-        Svc_.getStateCommandsByAttribute('Fake.fab.node.1.6', ['ANN'])[0],
+        Svc_.getStateCommandsByAttribute('Fake.fab.node.1.6')[0],
         [{ command_name: 'Sound', state_value: 'True', is_repeatable: false }],
     );
 });
@@ -106,9 +121,10 @@ test('a repeatable command says so to the control that draws its button', () => 
     const dict = { Fake: { 6: {
         64: { command_id: 64, name: 'Play', direction: 'client', result_type: 'static', result_value: 'True', result_attribute_id: 0, required_feature: 'ANN', is_repeatable: 1 },
     } } };
-    const Svc_ = new DeviceService({ Dictionaries: dictionaries(dict) });
+    const Svc_ = indexCluster(
+        new DeviceService({ Dictionaries: dictionaries(dict) }), 'Fake.fab.node.1.6', ['ANN']);
     assert.deepEqual(
-        Svc_.getStateCommandsByAttribute('Fake.fab.node.1.6', ['ANN'])[0],
+        Svc_.getStateCommandsByAttribute('Fake.fab.node.1.6')[0],
         [{ command_name: 'Play', state_value: 'True', is_repeatable: true }],
     );
 });
@@ -146,7 +162,7 @@ function garageService(endpoint_type_id) {
         Dictionaries: dictionaries(CLUSTER_COMMAND_DICT, GENERIC_ONOFF, GARAGE_ONOFF),
     });
     Svc_.indexEndpoint({ endpoint_cid: 'YoLink.fab.node.1', endpoint_type_id });
-    return Svc_;
+    return indexCluster(Svc_, 'YoLink.fab.node.1.6', ['SW']);
 }
 
 test('a command on a type that renames its states expects the renamed one', () => {
@@ -172,7 +188,7 @@ test('the state button is labelled by the command and selected by the renamed st
     // stateCommandPressable). A garage door's commands are ordinary, so both are
     // false — pressing "Open" on an open door is nothing to do.
     assert.deepEqual(
-        garageService(61006).getStateCommandsByAttribute('YoLink.fab.node.1.6', ['SW'])[0],
+        garageService(61006).getStateCommandsByAttribute('YoLink.fab.node.1.6')[0],
         [{ command_name: 'Off', state_value: 'Closed', is_repeatable: false },
          { command_name: 'On',  state_value: 'Open',   is_repeatable: false }],
     );

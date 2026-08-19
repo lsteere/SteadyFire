@@ -189,6 +189,20 @@ export class Cluster {
     /** attribute_id 65532 — the universal Matter FeatureMap attribute */
     getFeatureMap()         { return this.getAttribute(65532); }
 
+    /**
+     * attribute_id 65529 — AcceptedCommandList: the command ids THIS DEVICE says
+     * it accepts on this cluster, as opposed to the ones its endpoint type
+     * declares in the catalog. The device's own answer, and the more specific of
+     * the two.
+     *
+     * null when the protocol publishes no such list (YoLink, Local), which every
+     * caller must read as "no opinion" rather than "accepts nothing".
+     */
+    getAcceptedCommandIds() {
+        const ids = this.getAttribute(65529);
+        return Array.isArray(ids) ? ids : null;
+    }
+
     // ========================================================================
     // FACTORY
     // ========================================================================

@@ -156,8 +156,8 @@ export function nodeHandlers(app) {
             const allEndpoints  = app.DeviceService.getAllEndpoints();
             const allClusters   = app.DeviceService.getAllClusters();
             const clusterDict   = app.Dictionaries?.CLUSTER_DICT;
-            const attrDict      = app.Dictionaries?.ATTRIBUTE_DICT;
             const commandDict   = app.Dictionaries?.CLUSTER_COMMAND_DICT;
+            const attrDict      = app.Dictionaries?.ATTRIBUTE_DICT;
             const epTypeDict    = app.Dictionaries?.ENDPOINT_TYPE_DICT;
             const bitDict       = app.Dictionaries?.CLUSTER_BIT_DICT;
 
@@ -198,10 +198,14 @@ export function nodeHandlers(app) {
                                         feature_names,
                                     };
                                 });
-                            const acceptedIds    = cl.Attributes.get(65529); // AcceptedCommandList
-                            const dictCmds       = Object.values(commandDict?.[node.protocol]?.[cl.cluster_id] ?? {});
-                            const commands = dictCmds
-                                .filter(c => !Array.isArray(acceptedIds) || acceptedIds.includes(c.command_id))
+                            // ⚠ A NAME LOOKUP, NOT A CONTROL SURFACE — this is
+                            // what the properties page resolves the ids inside
+                            // AcceptedCommandList and GeneratedCommandList
+                            // against, so it must NOT be narrowed to the
+                            // eligible set the way every other command list is.
+                            const acceptedIds = cl.getAcceptedCommandIds();
+                            const commands = Object.values(commandDict?.[node.protocol]?.[cl.cluster_id] ?? {})
+                                .filter(c => acceptedIds === null || acceptedIds.includes(c.command_id))
                                 .sort((a, b) => a.command_id - b.command_id)
                                 .map(c => ({ command_id: c.command_id, system_name: c.name }));
                             return {
@@ -260,7 +264,6 @@ export function nodeHandlers(app) {
             const { protocol } = node;
             const allEndpoints = app.DeviceService.getAllEndpoints();
             const allClusters  = app.DeviceService.getAllClusters();
-            const commandDict  = app.Dictionaries?.CLUSTER_COMMAND_DICT;
             const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
             const typeDefDict  = app.Dictionaries?.CLUSTER_TYPE_DEF_DICT;
             const clusterDict  = app.Dictionaries?.CLUSTER_DICT;
@@ -284,17 +287,9 @@ export function nodeHandlers(app) {
 
                 for (const cl of epClusters) {
                     const cluster_id      = cl.cluster_id;
-                    const active_features = cl.active_features ?? [];
 
                     // ── Commands ──────────────────────────────────────────────
-                    const acceptedIds = cl.Attributes.get(65529); // AcceptedCommandList
-                    const dictCmds = Object.values(commandDict?.[protocol]?.[cluster_id] ?? {});
-                    const eligibleCmds = dictCmds.filter(c =>
-                        c.direction === 'client' &&
-                        !c.is_provisional &&
-                        (c.required_feature == null || active_features.includes(c.required_feature)) &&
-                        (!Array.isArray(acceptedIds) || acceptedIds.includes(c.command_id))
-                    ).sort((a, b) => a.command_id - b.command_id);
+                    const eligibleCmds = app.DeviceService.eligibleCommands(cl.cluster_cid);
 
                     // Fetch all arg rows for this cluster in one query
                     const argRows = eligibleCmds.length > 0

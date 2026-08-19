@@ -627,6 +627,51 @@ export class DeviceService {
     }
 
     /**
+     * The commands this cluster can actually be asked to run — the catalog rows,
+     * narrowed by everything that is knowably true before anyone presses
+     * anything.
+     *
+     * ★ THE LAST CLAUSE IS THE POINT: ASK THE DEVICE, NOT THE CATALOG.
+     * `endpoint_type_cluster_dict` says what an ExtendedColorLight *type* has, and
+     * that is 29 commands. AcceptedCommandList says what THIS BULB takes. The
+     * device's answer is the more specific one, it costs nothing (it is synced
+     * onto the cluster already), and it self-heals on the next sync.
+     *
+     * It is not a lie detector — a device can list a command and ignore it, which
+     * is a separate problem — but it is the whole of what can be known for free,
+     * and it was previously asked in only two of the seven places that enumerate
+     * commands (both diagnostic pages), while the routine editor and every
+     * control surface offered the catalog's full list.
+     *
+     * ⚠ `suppress_routine` IS DELIBERATELY NOT APPLIED HERE. It says "don't offer
+     * this in an authoring picker" — a presentation choice belonging to the
+     * callers that show one, not a fact about whether the device can run it. The
+     * two are folded together at exactly one's peril: Local's `On` carries
+     * suppress_routine AND reaches a state, so an eligibility helper that honored
+     * it would silently strip a state command.
+     *
+     * @param {string} cluster_cid
+     * @returns {object[]} cluster_command_dict rows, ordered by command_id
+     */
+    eligibleCommands(cluster_cid) {
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        const cmdDict = this.app.Dictionaries?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {};
+
+        const Cluster         = this.getCluster(cluster_cid);
+        const active_features = Cluster?.active_features ?? [];
+        const accepted        = Cluster?.getAcceptedCommandIds() ?? null;
+
+        return Object.values(cmdDict)
+            .filter(cmd =>
+                cmd.direction === 'client' &&
+                !cmd.is_provisional &&
+                (cmd.required_feature == null || active_features.includes(cmd.required_feature)) &&
+                (accepted === null || accepted.includes(cmd.command_id))
+            )
+            .sort((a, b) => a.command_id - b.command_id);
+    }
+
+    /**
      * Every STATE the cluster's commands can put an attribute into, keyed by the
      * attribute they land on.
      *
@@ -642,13 +687,9 @@ export class DeviceService {
      * user could pick.
      *
      * @param {string} cluster_cid
-     * @param {string[]} active_features - the cluster's live feature list
      * @returns {Object<number, Array<{command_name: string, state_value: string}>>}
      */
-    getStateCommandsByAttribute(cluster_cid, active_features = []) {
-        const { protocol, cluster_id } = parseId(cluster_cid);
-        const cmdDict = this.app.Dictionaries.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {};
-
+    getStateCommandsByAttribute(cluster_cid) {
         // ⚠ ONE BUTTON PER STATE, NOT PER COMMAND. This offers the STATES a user
         // can put the service in, so two commands that land on the same one are
         // two spellings of a single button. An annunciator has exactly that: On
@@ -662,12 +703,11 @@ export class DeviceService {
         // "On", which is what a light does. Ties fall to the higher command id:
         // the private extension over the standard command it specializes.
         const Winner_ = new Map();          // `${attribute_id}|${state}` -> cmd + resolved
-        for (const cmd of Object.values(cmdDict)) {
-            if (cmd.direction !== 'client' || cmd.is_provisional) continue;
+        // A command the device doesn't implement — UnboltDoor without UBOLT, or
+        // anything absent from its AcceptedCommandList — must not become a button
+        // that fails when pressed. eligibleCommands is what answers that.
+        for (const cmd of this.eligibleCommands(cluster_cid)) {
             if (cmd.result_type !== 'static') continue;
-            // A command the device doesn't implement (UnboltDoor without UBOLT)
-            // must not become a button that fails when pressed.
-            if (cmd.required_feature != null && !active_features.includes(cmd.required_feature)) continue;
 
             const resolved = this.resolveCommandExpectedValue(cluster_cid, cmd.name);
             if (!resolved || resolved.expected_value == null) continue;

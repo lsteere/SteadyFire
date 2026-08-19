@@ -15,7 +15,6 @@ export function groupHandlers(app) {
 
         [COMMANDS.GROUP_GET_ALL]: async (_params, user) => {
             const clusterDict  = app.Dictionaries?.CLUSTER_DICT;
-            const commandDict  = app.Dictionaries?.CLUSTER_COMMAND_DICT;
             const allClusters  = app.DeviceService.getAllClusters();
 
             // Annotate each group with:
@@ -25,19 +24,10 @@ export function groupHandlers(app) {
             //                           'BooleanState'). Lets the watch editor decide whether
             //                           to offer Turn On / Turn Off as actions.
             const groups = Object.values(app.Group.getAllGroups()).map(g => {
-                const has_commands = g.members.some(cluster_cid => {
-                    const cl = allClusters[cluster_cid];
-                    if (!cl) return false;
-                    const { protocol } = parseId(cluster_cid);
-                    const active_features = cl.active_features ?? [];
-                    const dictCmds = Object.values(commandDict?.[protocol]?.[cl.cluster_id] ?? {});
-                    return dictCmds.some(cmd =>
-                        cmd.direction === 'client' &&
-                        !cmd.is_provisional &&
-                        !cmd.suppress_routine &&
-                        (cmd.required_feature == null || active_features.includes(cmd.required_feature))
-                    );
-                });
+                const has_commands = g.members.some(cluster_cid =>
+                    allClusters[cluster_cid] &&
+                    app.DeviceService.eligibleCommands(cluster_cid)
+                        .some(cmd => !cmd.suppress_routine));
 
                 let cluster_system_name = null;
                 const firstMember = g.members?.[0];
