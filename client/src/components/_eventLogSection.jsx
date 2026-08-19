@@ -4,23 +4,41 @@
 // ============================================================================
 // _eventLogSection.jsx
 // ============================================================================
-// Reusable on-demand event log for a SUBJECT — a service or a group. One TAB
-// per member/service; the list is filtered to the selected service (a single-
-// service subject shows no tab bar). Collapsed to a "Show events" button until
-// the user expands it (no auto-fetch, no polling); loads 30 at a time.
+// Reusable on-demand event log for a SUBJECT — a service, a group or a kit.
+// ONE COMBINED LIST over every service of the subject, newest first, each row
+// naming the service it came from. Collapsed to a "Show events" button until
+// the user expands it; loads 30 at a time.
 //
 //   <EventLogSection send services={[...]} resetKey={device_cid} />
 //
-//   services — the subject's services. Each becomes a tab; the event log queries
-//              the selected service's endpoint. Defaults to the first service.
+//   services — the subject's services. ALL of them are queried together.
 //   resetKey — identifies the subject; when it changes the log collapses back to
 //              the on-demand button (mirrors switching devices).
+//
+// ★ ONE LIST, NOT A TAB PER SERVICE. A container exists because someone
+// declared these services belong together, and tabs re-separated exactly what
+// it unified. The chronology is the point: a door/lock kit's story is "lock
+// unlocked 3:01, door opened 3:02", and that relationship is invisible when the
+// two halves live in different tabs. DEVICE_GET_EVENTS already took an array of
+// endpoints and ordered the union by time, so this removes a client-side
+// narrowing rather than adding a server feature.
+//
+// The row label comes from useLabel().fromCid — THE cid resolver, which walks
+// any depth (attribute, cluster, or the bare node_cid that node_status rows
+// carry) and returns the minimally disambiguating form, so two same-named
+// members in different rooms are told apart and a unique one stays short.
+//
+// The whole card hides when the subject has no events at all: a probe (limit 1)
+// asks the same query the list uses, so "is there anything to show" can never
+// disagree with what would be shown. An empty log is a device that never
+// reports, and an empty card teaches the user their app is broken.
 
 import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS, formatPascalCase, ORIGIN } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
-import { formatAttributeValue, serviceLabel, locationPathFull } from '../utils/helpers.js';
+import { formatAttributeValue } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
+import { useLabel } from '../context/LabelContext.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from './pageServiceDetail.module.css';
@@ -136,44 +154,83 @@ function groupEventsByDate(events, t) {
     return [...groups.entries()];
 }
 
-export default function EventLogSection({ send, resetKey, services = [], locations = [] }) {
+// ---- EventRow ---------------------------------------------------------------
+// The row frame, so the two row kinds (attribute change, override hold) can
+// never lay themselves out differently.
+//
+// With no service to name it stays one line — [time][body] — which is what a
+// single-service subject has always looked like. With one, the service name
+// sits beside the timestamp and the body drops beneath, because the body is the
+// variable-width part: attribute, old → new value and the cause chain together
+// leave no room for a name on a phone, and text running off the right edge is
+// the failure this layout exists to avoid.
+
+function EventRow({ timeStr, service, children }) {
+    if (!service) {
+        return (
+            <div className={styles.eventRow}>
+                <span className={styles.eventTime}>{timeStr}</span>
+                {children}
+            </div>
+        );
+    }
+    return (
+        <div className={`${styles.eventRow} ${styles.eventRowStacked}`}>
+            <div className={styles.eventHead}>
+                <span className={styles.eventTime}>{timeStr}</span>
+                <span className={styles.eventService}>{service}</span>
+            </div>
+            <div className={styles.eventBody}>{children}</div>
+        </div>
+    );
+}
+
+export default function EventLogSection({ send, resetKey, services = [] }) {
     const { settings } = useUser();
+    const { fromCid } = useLabel();
     const { t } = useT();
 
-    // One tab per service/member; the event list is filtered to the selected
-    // service. A single-service subject has one tab (so no tab bar is shown); a
-    // group / multi-service subject shows the bar.
-    const tabs       = (services || []).filter(s => s.endpoint_cid);
-    const serviceKey = tabs.map(s => s.endpoint_cid).join(',');
+    // Every service of the subject, queried as one union. serviceKey is the
+    // identity of that set — the effects below rerun when the membership
+    // changes, not when a member's live state ticks.
+    const cids       = (services || []).filter(s => s.endpoint_cid).map(s => s.endpoint_cid);
+    const serviceKey = cids.join(',');
+    // A single-service subject needs no per-row label — every row is that one
+    // service, and repeating its name down the page is noise. This is the same
+    // condition the tab bar used to render on.
+    const showService = cids.length > 1;
 
-    const [events,    setEvents]    = useState([]);
-    const [total,     setTotal]     = useState(0);
-    const [loading,   setLoading]   = useState(false);
-    const [loaded,    setLoaded]    = useState(false);
-    const [activeTab, setActiveTab] = useState(null);
+    const [events,  setEvents]  = useState([]);
+    const [total,   setTotal]   = useState(0);
+    const [loading, setLoading] = useState(false);
+    const [loaded,  setLoaded]  = useState(false);
+    // null = not yet probed. The card renders nothing until the answer is known,
+    // so a subject with no events never flashes a card that then disappears.
+    const [hasAny,  setHasAny]  = useState(null);
 
-    // Default the active tab to the first service; repair it if the service set
-    // changes (or arrives after an async load).
+    // Subject changed → collapse back to the on-demand button and re-probe.
     useEffect(() => {
-        if (tabs.length === 0) { setActiveTab(null); return; }
-        setActiveTab(prev => (prev && tabs.some(s => s.endpoint_cid === prev)) ? prev : tabs[0].endpoint_cid);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [serviceKey]);
-
-    // Subject changed → collapse back to the on-demand button.
-    useEffect(() => {
-        setEvents([]); setTotal(0); setLoaded(false);
+        setEvents([]); setTotal(0); setLoaded(false); setHasAny(null);
     }, [resetKey]);
 
-    // Selected service changed while already expanded → refetch the first page.
+    // Emptiness probe. Deliberately the SAME command the list uses, with
+    // limit 1 — the handler returns the full count alongside, so one cheap
+    // round trip answers "is there anything here" without a second query that
+    // could drift from the first.
     useEffect(() => {
-        if (loaded) fetchPage(0, true);
+        let cancelled = false;
+        if (cids.length === 0) { setHasAny(false); return; }
+        send(COMMANDS.DEVICE_GET_EVENTS, { endpoint_cids: cids, limit: 1, offset: 0 })
+            .then(r => { if (!cancelled) setHasAny((r?.total ?? 0) > 0); })
+            // A failed probe must not hide a log that may well have content —
+            // show the card and let the expand report the real error.
+            .catch(() => { if (!cancelled) setHasAny(true); });
+        return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeTab]);
+    }, [serviceKey, resetKey]);
 
     async function fetchPage(offset, replace) {
-        const cids = activeTab ? [activeTab] : [];
-        // No selected service (memberless group / no endpoints) → nothing to query.
+        // No endpoints (memberless group) → nothing to query.
         if (cids.length === 0) { setEvents([]); setTotal(0); setLoaded(true); return; }
         setLoading(true);
         try {
@@ -199,6 +256,12 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
 
     const eventGroups = groupEventsByDate(events, t);
     const hasMore     = events.length < total;
+
+    // Probed empty (or still probing) → no card at all. An electrical sensor
+    // whose only cluster is Identify can never produce a row this list shows,
+    // and an empty "View Events" reads as a broken app rather than a quiet
+    // device.
+    if (!hasAny) return null;
 
     return (
         <div className={styles.eventLog}>
@@ -227,24 +290,6 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                 {/* Event list — directly on the card when expanded. */}
                 {loaded && (
                     <div className="mt-sm">
-                        {/* One tab per service; the list filters to the selected one. */}
-                        {tabs.length > 1 && (
-                            <div className={styles.tabBar}>
-                                {tabs.map(svc => {
-                                    const loc = locationPathFull(svc.location_id, locations);
-                                    return (
-                                    <button
-                                        key={svc.endpoint_cid}
-                                        className={`${styles.tab} ${svc.endpoint_cid === activeTab ? 'tab-active' : ''}`}
-                                        onClick={() => setActiveTab(svc.endpoint_cid)}
-                                    >
-                                        <span className={styles.tabName}>{serviceLabel(svc)}</span>
-                                        {loc && <span className={styles.tabLoc}>{loc}</span>}
-                                    </button>
-                                    );
-                                })}
-                            </div>
-                        )}
                         {eventGroups.length === 0 ? (
                             <div className={styles.emptyEvents}>{t('detail.no_events')}</div>
                         ) : (
@@ -254,6 +299,16 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                                         <div className={styles.dateHeader}>{dateLabel}</div>
                                         {dateEvents.map(ev => {
                                             const timeStr  = formatEventTime(ev.timestamp, settings);
+                                            // Which member this row came from. `qualified` is the
+                                            // minimally disambiguating form, so two same-named
+                                            // members in different rooms are told apart while a
+                                            // unique one stays short. Resolved from the row's own
+                                            // target_cid rather than a passed-in service, so the
+                                            // node-level rows (online/offline) name their device
+                                            // instead of coming out blank.
+                                            const svcName = showService
+                                                ? (fromCid(ev.target_cid)?.qualified || null)
+                                                : null;
                                             // Override-hold rows read as their own line ("Hold engaged
                                             // — held On" / "Hold released — timer expired"), not an
                                             // attribute:value pair. Text carries the state (glyph is
@@ -266,15 +321,14 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                                                     : ((ev.hold_reason === 'expired' || ev.hold_reason === 'cancelled')
                                                         ? t(`detail.hold_reason_${ev.hold_reason}`) : null);
                                                 return (
-                                                    <div key={ev.event_id} className={styles.eventRow}>
-                                                        <span className={styles.eventTime}>{timeStr}</span>
+                                                    <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}>
                                                         <span className={styles.eventAttr}>
                                                             {label}{suffix ? ` — ${suffix}` : ''}
                                                         </span>
                                                         <span className={styles.eventSource} title={label}>
                                                             <HandIcon size={ICON_SIZE_SM} />
                                                         </span>
-                                                    </div>
+                                                    </EventRow>
                                                 );
                                             }
                                             const cidParts = ev.target_cid ? parseId(ev.target_cid) : null;
@@ -291,8 +345,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                                                 : (ev.attr_type ? (formatAttributeValue(ev.old_value, ev.attr_type, settings) ?? rawOld) : rawOld);
                                             const showRange = dispOld != null && dispVal != null && dispOld !== dispVal;
                                             return (
-                                                <div key={ev.event_id} className={styles.eventRow}>
-                                                    <span className={styles.eventTime}>{timeStr}</span>
+                                                <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}>
                                                     <span className={styles.eventAttr}>
                                                         {formatPascalCase(attrName)}
                                                         {dispVal != null && (
@@ -305,7 +358,7 @@ export default function EventLogSection({ send, resetKey, services = [], locatio
                                                     {/* Cause chain is the last element so its right edge
                                                         pins to the row's fixed right padding (rigid column). */}
                                                     <EventOrigin cause={ev.cause} initiated_by={ev.initiated_by} is_level={ev.attr_name === 'CurrentLevel'} t={t} />
-                                                </div>
+                                                </EventRow>
                                             );
                                         })}
                                     </div>

@@ -1522,12 +1522,13 @@ export default function ServiceDetailPage({
                 <TelemetrySection attrs={telemetryAttrs} send={send} />
 
                 {/* Event Log — the page is scoped to one service (ep_filter), so
-                    this is a single tab over that endpoint. */}
+                    the list covers that single endpoint and rows carry no
+                    service name. Hides itself entirely when there is nothing to
+                    show. */}
                 <EventLogSection
                     send={send}
                     services={scopedServices}
                     resetKey={activeEp ?? device_cid ?? node_cid ?? null}
-                    locations={locations}
                 />
 
                 {/* Service Settings — what this service IS and how far we trust

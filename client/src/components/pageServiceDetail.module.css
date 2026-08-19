@@ -133,15 +133,6 @@
     line-height: 1.2;
 }
 
-/* Location stays muted even on the active tab (explicit colour beats the
-   inherited active colour/weight). */
-.tabLoc {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-normal);
-    color: var(--text-muted);
-    line-height: 1.2;
-}
-
 .tab:hover {
     color: var(--text);
 }
@@ -166,6 +157,40 @@
     padding: var(--space-sm) 0;
     border-bottom: 1px solid var(--border);
     font-size: var(--font-size-md);
+}
+
+/* Multi-service subject (group / kit): the row becomes two lines — the
+   timestamp and the service name on top, the event itself beneath. The name
+   only rides along when the list combines several services, so a single-service
+   log keeps the original one-line row. */
+.eventRowStacked {
+    flex-direction: column;
+    gap: var(--space-xs);
+}
+
+.eventHead {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-sm);
+    width: 100%;
+    min-width: 0;
+}
+
+.eventBody {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-sm);
+    width: 100%;
+    min-width: 0;
+}
+
+/* Wraps rather than truncating — a long "Name (Location)" must never push the
+   row off the right edge. min-width:0 above is what lets it. */
+.eventService {
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .eventTime {

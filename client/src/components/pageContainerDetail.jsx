@@ -551,7 +551,7 @@ export default function ContainerDetailPage({
                         self-gate (TelemetrySection hides when there are no telemetry
                         members), so they don't make a kit an operational subject. */}
                     <TelemetrySection attrs={telemetryAttrs} send={send} />
-                    <EventLogSection send={send} resetKey={device_cid ?? null} services={device?.services || []} locations={locations} />
+                    <EventLogSection send={send} resetKey={device_cid ?? null} services={device?.services || []} />
 
                     {memberError && <p className="status-error">{memberError}</p>}
                 </main>
