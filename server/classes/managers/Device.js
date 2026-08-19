@@ -594,7 +594,29 @@ export class Device {
 
             // One payload entry per attribute — shape is identical for attr 0
             // and the extras; only the role flags differ per attribute.
-            const buildEntry = (attrDef, value, display_name, hot_value, is_active) => ({
+            const buildEntry = (attrDef, value, display_name, hot_value, is_active) => {
+            // ★ DECLARED IS NOT REPORTED. Most devices over-declare, and the
+            // worst offenders are the commonest: a smart plug advertises
+            // sixteen ElectricalPowerMeasurement attributes and reports three.
+            // The other thirteen render an empty chart and a chip pinned at 0,
+            // which reads as a broken app rather than a lying device.
+            //
+            // So an attribute the catalog calls telemetry must also have a
+            // reading somewhere in the telemetry store before it may claim a
+            // chart or a chip. Nothing else is touched: the attribute still
+            // ships (custom controls read arbitrary attributes off
+            // primary_attrs), it simply stops advertising a history it does
+            // not have.
+            //
+            // Scoped to telemetry attributes ON PURPOSE. A display_in_ui
+            // DESCRIPTOR (PowerMode AC/DC and its like) is a constant by
+            // nature, writes no time series, and could never clear an
+            // evidence bar meant for measurements — so it is left alone.
+            const declares_telemetry = this.App.TelemetryLog.isTelemetry(attrDef);
+            const has_reported       = !declares_telemetry
+                || this.App.TelemetryLog.hasReported(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`);
+
+            return {
                 cluster_cid:         cl.cluster_cid,
                 cluster_id:          cl.cluster_id,
                 cluster_system_name,
@@ -605,9 +627,9 @@ export class Device {
                 // Role facets — the client switches on these, never on names.
                 is_primary:          in_primary_cluster && (attrDef.attribute_id ?? 0) === headline_attr_id,
                 is_identity:         in_primary_cluster && (attrDef.attribute_id ?? 0) === identity_attr_id,
-                is_telemetry:        this.App.TelemetryLog.isTelemetry(attrDef),
+                is_telemetry:        declares_telemetry && has_reported,
                 user_interactive:    !!attrDef.user_interactive,
-                display_in_ui:       !!attrDef.display_in_ui,
+                display_in_ui:       !!attrDef.display_in_ui && has_reported,
                 value_category:      attrDef.value_category ?? null,
                 type:                attrDef.type ?? null,
                 precision:           attrDef.precision ?? null,
@@ -624,7 +646,8 @@ export class Device {
                 // []) when there are none, so the client's pick is a plain
                 // presence test.
                 state_commands:      state_commands_by_attr[attrDef.attribute_id ?? 0] ?? null,
-            });
+            };
+            };
 
             // Primary attribute entry — only when the cluster actually exposes
             // attribute 0. Diagnostic clusters (e.g. Wi-Fi RSSI, cluster 54 attr 4)

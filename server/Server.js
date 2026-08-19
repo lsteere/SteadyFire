@@ -391,6 +391,11 @@ class AutoServer {
             this.EventLog = new EventLog(this);
             this.TelemetryLog = new TelemetryLog(this);
 
+            // Which attributes have ever actually reported. Must run before the
+            // first sync builds service payloads, since it gates the chart and
+            // chip flags on those payloads.
+            await this.TelemetryLog.load();
+
             // Restore active timers from DB. Runs before any client connects so
             // clients always see the correct timer state on first connection.
             await this.Timer.load();

@@ -14,6 +14,10 @@
 //
 // record() is fire-and-forget, mirroring EventLog: deferred via setImmediate so
 // it never blocks the hot path; errors are logged and swallowed — never throws.
+//
+// It also answers "has this attribute ever actually reported?" — see REPORTED
+// below. A device DECLARING an attribute is not evidence it reports one, and
+// the telemetry store is the only place that knows the difference.
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
@@ -21,6 +25,52 @@ import { log } from '../../../shared/Utils.js';
 export class TelemetryLog {
     constructor(app) {
         this.app = app;
+
+        // target_cids that have ever recorded a reading.
+        //
+        // ★ Most devices over-declare. A smart plug advertises sixteen
+        // electrical measurements and honours three; the other thirteen sit at
+        // zero forever. Declared-but-silent is exactly what renders an empty
+        // chart and a chip stuck at 0, and it reads to the user as a broken
+        // app rather than a lying device. This set is the evidence that
+        // separates the two, so the UI can show what a device DOES rather than
+        // what it CLAIMS.
+        this.REPORTED = new Set();
+    }
+
+    // ========================================================================
+    // STARTUP
+    // ========================================================================
+
+    /**
+     * Load the set of target_cids that have ever recorded a reading.
+     *
+     * Both tables, because they cover different windows: raw telemetry is
+     * pruned at 14 days and the hourly rollup kept ~2 years (retention_policy),
+     * so their union is the full evidence horizon. A sensor that reported once
+     * and went quiet keeps its chart for as long as any trace of it survives —
+     * silence is only ever inferred from a total absence of history.
+     */
+    async load() {
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT target_cid FROM telemetry
+             UNION
+             SELECT DISTINCT target_cid FROM telemetry_rollup`,
+            []
+        );
+        this.REPORTED = new Set(rows.map(r => r.target_cid));
+        log(this.app, 'INFO', 'TelemetryLog',
+            `${this.REPORTED.size} attribute(s) have reported telemetry`);
+    }
+
+    /**
+     * Has this attribute ever actually reported a reading?
+     *
+     * @param {string} target_cid  cluster_cid.attribute_id
+     * @returns {boolean}
+     */
+    hasReported(target_cid) {
+        return this.REPORTED.has(target_cid);
     }
 
     // ========================================================================
@@ -57,6 +107,10 @@ export class TelemetryLog {
      */
     record(entry) {
         const recorded_at = new Date().toISOString();
+        // Marked reported NOW, not in _write: the insert is deferred and may
+        // fail, but the device has demonstrably spoken either way, and that is
+        // what the flag means.
+        this.REPORTED.add(entry.target_cid);
         setImmediate(() => this._write(entry, recorded_at));
     }
 
