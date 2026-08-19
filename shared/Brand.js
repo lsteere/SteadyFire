@@ -38,7 +38,7 @@
 // change NAME, change it there too — they are a PAIR.
 
 // What a person reads. Safe to change.
-export const NAME = 'SteadyFyer';
+export const NAME = 'SteadyFire';
 
 // What the OS remembers. ⚠ FROZEN — see the warning above.
 export const SLUG = 'auto';
@@ -61,7 +61,7 @@ export const SLUG = 'auto';
 //
 // update_check.repo remains a per-install OVERRIDE, which is its AGPL s13
 // purpose: a fork running modified code points it at its own repository.
-export const REPO = 'lsteere/SteadyFyer';
+export const REPO = 'lsteere/SteadyFire';
 
 // Derived OS-level names. Everything that needs one of these must read it from
 // here rather than spelling it out, so a stray literal can never drift from the

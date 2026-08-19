@@ -26,7 +26,7 @@
 # ============================================================================
 set -euo pipefail
 
-REPO="lsteere/SteadyFyer"
+REPO="lsteere/SteadyFire"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # Default prefix: this script normally lives at <prefix>/releases/<v>/deploy/.
 PREFIX="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd || echo /opt/auto)"

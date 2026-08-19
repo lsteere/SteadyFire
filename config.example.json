@@ -33,7 +33,7 @@
         "port":   587,
         "secure": false,
         "user":   "you@proton.me",
-        "from":   "SteadyFyer <you@proton.me>"
+        "from":   "SteadyFire <you@proton.me>"
     },
 
     "piper_model":       "/opt/auto/voices/en_US-ljspeech-medium.onnx",

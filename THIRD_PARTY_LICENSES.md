@@ -70,10 +70,10 @@ maintained fork carries `gpl` in its name, and it was equally true of the older
 
 **This project does not redistribute it.** `deploy/setup-tts.sh` installs it from
 PyPI on the operator's machine at the operator's direction, and only if they ask
-for text-to-speech at all. SteadyFyer invokes it over a loopback HTTP socket as a
+for text-to-speech at all. SteadyFire invokes it over a loopback HTTP socket as a
 separate program — no linking, no combined work.
 
-SteadyFyer is AGPL-3.0, so GPL-3.0 would be compatible even in a closer
+SteadyFire is AGPL-3.0, so GPL-3.0 would be compatible even in a closer
 arrangement than this one. Bundling it into a release would nonetheless add
 distributor obligations (offering its source, shipping its notices) for no
 benefit, which is a deliberate reason not to.

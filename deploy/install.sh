@@ -37,7 +37,7 @@
 # ============================================================================
 set -euo pipefail
 
-REPO="lsteere/SteadyFyer"
+REPO="lsteere/SteadyFire"
 PREFIX="/opt/auto"
 TARBALL=""
 SERVICE_USER="${SUDO_USER:-$USER}"

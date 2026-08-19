@@ -20,7 +20,7 @@
 # ============================================================================
 
 SLUG="auto"
-BRAND="SteadyFyer"
+BRAND="SteadyFire"
 
 say()  { echo "[$SLUG] $*"; }
 fail() { echo "[$SLUG] ERROR: $*" >&2; exit 1; }

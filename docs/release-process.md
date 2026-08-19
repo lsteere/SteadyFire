@@ -107,7 +107,7 @@ the changelog.
 ## Step 5 — Tag it
 
 ```bash
-git tag -a v0.2.0-alpha -m "SteadyFyer v0.2.0-alpha"
+git tag -a v0.2.0-alpha -m "SteadyFire v0.2.0-alpha"
 git describe --tags     # should print the tag exactly
 ```
 
@@ -266,7 +266,7 @@ git switch main && git status && npm test           # 1
 (cd server && npm version --no-git-tag-version X)   # 3
 (cd client && npm version --no-git-tag-version X)
 git commit -am "Release vX"                         # 4
-git tag -a vX -m "SteadyFyer vX"                     # 5
+git tag -a vX -m "SteadyFire vX"                     # 5
 deploy/make-release.sh vX                           # 6
 git push origin main vX                             # 8
 # gh release create ... (not from the Pi)           # 9

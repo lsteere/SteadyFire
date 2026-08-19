@@ -5,7 +5,7 @@ labels: bug
 ---
 
 **Versions** (from the app: hamburger menu → Matter/System page, System card)
-- SteadyFyer server: v
+- SteadyFire server: v
 - Schema: v
 - matterjs-server:
 
