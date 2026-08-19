@@ -18,6 +18,15 @@ import { formatAttributeValue } from '../../utils/helpers.js';
 import { ServiceImage, CARD_ICON_HEIGHT }   from '../_deviceComponents.jsx';
 import { COMMANDS }                         from '../../../../shared/Shared.js';
 
+// ⚠ THESE COORDINATES ARE PINNED TO THE TYPE'S ARTWORK. The picture comes from
+// endpoint_type_dict.service_image for this endpoint type (via ServiceImage →
+// Icons.serviceImageKey), but the overlay positions below are literals measured
+// against that one drawing. Point the catalog row at a differently-proportioned
+// image and the overlays land in the wrong places — a picture with numbers on
+// it, no error. Changing the image for a type with a custom control means
+// re-measuring here. Per-SERVICE overrides can't do this: pageServiceDetail
+// withholds that setting for types a control renders (canPickServiceImage).
+
 const SVG_W = 260;
 const SVG_H = 200;
 

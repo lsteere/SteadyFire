@@ -721,10 +721,18 @@ export class Device {
         const level_curve_name = level_curve_cid
             ? (this.App.Curve?.getById(level_curve_cid)?.name ?? null)
             : null;
-        // Three-level override for service image:
-        // 1. s.service_image (per-instance override)
-        // 2. endpoint_type_dict.service_image (device-type default)
-        // 3. (client falls back to name-based icon_name)
+        // The per-instance service-image OVERRIDE, shipped RAW — never collapsed
+        // with the type default below it.
+        //
+        // ★ It goes over the wire meaning exactly what the device_service column,
+        // the DEVICE_UPDATE param and the DEVICE_UPDATED broadcast mean by it: the
+        // override, or null for "no override". This used to ship pre-collapsed
+        // with endpoint_type_dict.service_image, which made one field mean the
+        // resolved image here and the override in the three places above — so the
+        // Service Settings row and its picker, which are EDITORS, read a type
+        // default as if the user had pinned it. The collapse now happens in one
+        // place on the client (Icons.serviceImageKey), where every renderer
+        // already goes; `service_image_default` below is the other half it needs.
         const service_image = s.service_image ?? null;
 
         const override = {
@@ -769,6 +777,10 @@ export class Device {
                 has_watch_attrs:  false,
                 on_off_cluster_cid: null,
                 service_image,
+                // No indexed endpoint, so no type entry to read a default from.
+                // Present anyway: the field's absence and its null must not be
+                // two different things to a client.
+                service_image_default: null,
                 ...override,
             };
         }
@@ -805,11 +817,16 @@ export class Device {
             // service is unplugged. Reachability, never intent: a service the
             // user switched off is `enabled: 0` and still perfectly available.
             available:              this.App.DeviceService.isServiceAvailable(ep.endpoint_cid),
-            icon_name:              dict_type_name,  // canonical type key for CONTROL_REGISTRY/icon lookup
+            // Canonical type key for CONTROL_REGISTRY lookup and type tests
+            // (pageContainerDetail's 'Aggregator' skip). NOT an image name — see
+            // Icons.serviceImageKey for why the type key stopped standing in for
+            // one; `service_image_default` below is the type's image, or null.
+            icon_name:              dict_type_name,
             primary_attrs:          this.buildPrimaryAttrs(ep, allClusters, attrDict),
             has_watch_attrs,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
-            service_image:          service_image ?? dict_type_image ?? null,  // Three-level override
+            service_image,                                   // the OVERRIDE (raw, may be null)
+            service_image_default:  dict_type_image,         // the TYPE default under it
             // Type-level flag (endpoint_type_dict): pin the hot icon variant
             // whenever online, regardless of the primary attribute's hot_value.
             icon_always_hot:        !!dict_type_entry?.icon_always_hot,

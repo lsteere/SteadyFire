@@ -16,6 +16,8 @@ import styles from './_serviceImagePicker.module.css';
 export default function ServiceImagePicker({
     open,
     currentImage,
+    defaultImage = null,
+    defaultLabel = 'Default',
     onSelect,
     onClose,
 }) {
@@ -35,15 +37,40 @@ export default function ServiceImagePicker({
         onClose();
     }
 
+    // The default's own artwork, looked up among the scanned choices rather than
+    // built into a URL — a type whose image file is missing then shows no preview
+    // instead of a broken one.
+    const defaultChoice = defaultImage ? choices.find(c => c.name === defaultImage) : null;
+
     return (
         <Sheet open={open} onClose={onClose} title="Service Image">
             <div className={styles.container}>
-                {/* Default option */}
+                {/* Default option — clears the override. Its label names what
+                    the default IS at this level (a device type's image, or a
+                    name-based lookup for the type itself), and it previews the
+                    artwork that would take over, so "Default" is not a blind
+                    choice next to rows that all show their picture. */}
                 <div
                     className={`${styles.row} ${!currentImage ? styles.selected : ''}`}
                     onClick={handleClear}
                 >
-                    <div className={styles.rowLabel}>Default (by type)</div>
+                    <div className={styles.rowLabel}>{defaultLabel}</div>
+                    {defaultChoice && (
+                        <div className="row">
+                            <img
+                                src={defaultChoice.coldUrl}
+                                alt={`${defaultChoice.name} (cold)`}
+                                className={styles.previewImg}
+                                title="Cold variant"
+                            />
+                            <img
+                                src={defaultChoice.hotUrl}
+                                alt={`${defaultChoice.name} (hot)`}
+                                className={styles.previewImg}
+                                title="Hot variant"
+                            />
+                        </div>
+                    )}
                     {!currentImage && <span className={styles.check}>✓</span>}
                 </div>
 

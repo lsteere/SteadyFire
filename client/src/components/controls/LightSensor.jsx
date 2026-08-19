@@ -7,10 +7,19 @@
 // Custom control for light sensor services, on the card leaf and the service page.
 // Props: service, online, variant ('card' | 'detail'), iconHeight?
 //
-// SVG viewBox: 260 × 260. Default rendered height: 150px.
+// SVG viewBox: 150 × 150. Default rendered height: 150px.
 // Overlay position expressed as percentage of the SVG viewBox.
 
 import { ServiceImage, CARD_ICON_HEIGHT } from '../_deviceComponents.jsx';
+
+// ⚠ THESE COORDINATES ARE PINNED TO THE TYPE'S ARTWORK. The picture comes from
+// endpoint_type_dict.service_image for this endpoint type (via ServiceImage →
+// Icons.serviceImageKey), but the overlay positions below are literals measured
+// against that one drawing. Point the catalog row at a differently-proportioned
+// image and the overlays land in the wrong places — a picture with numbers on
+// it, no error. Changing the image for a type with a custom control means
+// re-measuring here. Per-SERVICE overrides can't do this: pageServiceDetail
+// withholds that setting for types a control renders (canPickServiceImage).
 
 const SVG_W = 150;
 const SVG_H = 150;

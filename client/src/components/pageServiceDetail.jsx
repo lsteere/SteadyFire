@@ -836,6 +836,18 @@ export default function ServiceDetailPage({
         : device.services?.[0]) : null;
     const targetPrimaryAttr = pickPrimaryAttr(targetService?.primary_attrs);
 
+    // May THIS service's image be overridden per instance?
+    //
+    // Not when a custom control renders the type. A control is chosen by
+    // (protocol, endpoint_type_id) and paints its live values at coordinates
+    // pinned to that type's artwork — Thermostat's setpoints sit at fixed points
+    // of a 260x200 drawing. An instance override cannot change which control
+    // runs, so picking a different picture here would leave the overlays over
+    // artwork they do not fit, silently. The setting has no meaning it can keep,
+    // so it is not offered. The TYPE's image stays editable in the Device
+    // Catalog, where it is 1:1 with the control and applies everywhere at once.
+    const canPickServiceImage = !!targetService && !controlFor(targetService);
+
     // What this page calls its subject: THE DEVICE, at every service count.
     //
     // ⚠ THE HERO NEVER CHANGES WHEN YOU SWITCH SERVICES. It used to: a page
@@ -1601,8 +1613,10 @@ export default function ServiceDetailPage({
                             </div>
 
                             {/* Service image — per-service override of the service's icon.
-                                Only shown when viewing a single service (scoped by ep_filter). */}
-                            {targetService && (
+                                Only shown when viewing a single service (scoped by
+                                ep_filter), and never for a type a custom control
+                                renders — see canPickServiceImage. */}
+                            {canPickServiceImage && (
                                 <>
                                 <div className="drawer-divider" />
                                 <div
@@ -1626,8 +1640,10 @@ export default function ServiceDetailPage({
                         </CollapseCard>
 
                         <ServiceImagePicker
-                            open={imageSheetOpen}
+                            open={imageSheetOpen && canPickServiceImage}
                             currentImage={targetService?.service_image ?? null}
+                            defaultImage={targetService?.service_image_default ?? null}
+                            defaultLabel={t('detail.service_image_default')}
                             onSelect={setServiceImage}
                             onClose={() => setImageSheetOpen(false)}
                         />

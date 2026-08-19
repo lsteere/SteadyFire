@@ -501,19 +501,38 @@ export function getEndpointIcon(typeKey, variant) {
 /**
  * The image key a service wears — the only place this is decided.
  *
- * The server sends service_image already collapsed from the first two levels
- * (service.service_image instance override → endpoint_type_dict.service_image
- * type default); icon_name (the canonical type key) is the final fallback.
+ * TWO levels, most specific first:
+ *   1. service_image         — the per-service override the user picked
+ *   2. service_image_default — endpoint_type_dict's image for the device type
+ *
+ * ★ THERE IS NO THIRD LEVEL. A type key was once tried as a filename when both
+ * of these were null — DimmableLight the type finding DimmableLight-hot.svg by
+ * spelling alone. That was an unwritten contract between a text column and a
+ * directory listing, and it failed silently in both directions: 78 of 103 types
+ * matched nothing (and paid the _missingIcons 404 round trip to find out), while
+ * four complete image pairs — CeilingFan, ColorLight, Garage, GarageRemote —
+ * could not be reached by ANY device, because `Fan`, `ColorTemperatureLight` and
+ * `GarageDoor` are not spelled like their own artwork. Nobody noticed for the
+ * same reason the override bug went unnoticed: a missing picture is not an error.
+ * endpoint_type_dict.service_image is now the whole type-level answer, set in the
+ * Device Catalog; null there means NO ARTWORK, and callers render their fallback.
+ *
+ * The server ships both levels SEPARATELY and collapses neither, so that
+ * `service_image` means the override and nothing else — an editor (the Service
+ * Settings row, the image picker) has to be able to tell "no override, showing
+ * the type default" from "pinned to this image", and a single pre-collapsed
+ * field cannot say which it is.
  *
  * Anything that shows a service image — a card, a picklist row, a collapsed
  * picker trigger — must go through this, never `svc.icon_name` on its own.
- * Reading the bare type key is exactly how overrides got lost in picklists.
+ * icon_name remains on the service POJO, but it is a TYPE KEY, not an image:
+ * reading it as one is exactly how overrides got lost in picklists.
  *
  * @param {object|null} svc - service POJO
  * @returns {string|null} bare image name (no variant suffix), or null
  */
 export function serviceImageKey(svc) {
-    return svc?.service_image ?? svc?.icon_name ?? null;
+    return svc?.service_image ?? svc?.service_image_default ?? null;
 }
 
 export function getServiceIcon(svc, variant) {

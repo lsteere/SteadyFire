@@ -449,7 +449,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                             onClick={() => setImageSheetKey(k)}>
                                             <span className="dim">{t('devicecatalog.service_image')}</span>
                                             <span className="font-md">
-                                                {et?.service_image || t('devicecatalog.service_image_default')}
+                                                {et?.service_image || t('devicecatalog.service_image_none')}
                                             </span>
                                         </div>
                                         {/* Type-level booleans. Each carries a hint row under
@@ -581,6 +581,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             <ServiceImagePicker
                 open={!!imageSheetKey}
                 currentImage={imageSheetKey ? (etState[imageSheetKey]?.service_image ?? null) : null}
+                defaultLabel={t('devicecatalog.service_image_none')}
                 onSelect={img => { if (imageSheetKey) patchET(imageSheetKey, { service_image: img || null }); setImageSheetKey(null); }}
                 onClose={() => setImageSheetKey(null)}
             />

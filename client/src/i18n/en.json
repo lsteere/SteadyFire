@@ -1147,7 +1147,7 @@
   "devicecatalog.title": "Device Catalog",
   "devicecatalog.search": "Search device types…",
   "devicecatalog.service_image": "Service image",
-  "devicecatalog.service_image_default": "Default (by name)",
+  "devicecatalog.service_image_none": "None",
   "devicecatalog.icon_always_hot": "Hot icon while online",
   "devicecatalog.icon_always_hot_hint": "Ignore the attribute's hot/cold value — show the hot image whenever the service is reachable, the cold image when it isn't.",
   "devicecatalog.is_overridable": "User override can hold it",
