@@ -96,3 +96,43 @@ export default function ErrorBoundary({ children }) {
     const { t } = useT();
     return <Boundary t={t}>{children}</Boundary>;
 }
+
+// ----------------------------------------------------------------------------
+// FallbackBoundary — a boundary that SWALLOWS the crash and renders `fallback`
+// in place of its children, instead of taking over the screen.
+//
+// ★ The crash screen above is right for a page and wrong for a widget. A custom
+// control in controls/ renders N-per-page on a device list, and it is the most
+// geometric, least-tested code in the client — a single bad attribute shape in
+// one leaf must not blank the whole app. Wrapped here, that leaf degrades to its
+// generic icon and the other twenty keep working.
+//
+// Deliberately NOT a general-purpose retry: state is not reset when props
+// change, because a control that threw once on this service's data will throw
+// again on the same data, and a boundary that keeps re-rendering it is an
+// infinite loop. A remount (navigating away and back) is the reset.
+//
+// Lives here because "only a class component can catch a render error" is a fact
+// worth knowing in exactly one file.
+// ----------------------------------------------------------------------------
+export class FallbackBoundary extends Component {
+    constructor(props) {
+        super(props);
+        this.state = { failed: false };
+    }
+
+    static getDerivedStateFromError() {
+        return { failed: true };
+    }
+
+    componentDidCatch(error, info) {
+        // The user sees the fallback and nothing else, so the console is the
+        // only record this happened — say WHICH widget, or it is unfindable.
+        console.error(`[FallbackBoundary${this.props.label ? ' ' + this.props.label : ''}]`,
+            error, info?.componentStack);
+    }
+
+    render() {
+        return this.state.failed ? (this.props.fallback ?? null) : this.props.children;
+    }
+}

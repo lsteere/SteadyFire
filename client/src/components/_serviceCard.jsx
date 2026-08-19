@@ -46,7 +46,8 @@ import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton } from '../utils/Icons.jsx';
 import { EndpointIcon, DeviceBadges, ServiceArtwork } from './_deviceComponents.jsx';
-import { CONTROL_REGISTRY } from './controls/index.js';
+import { controlFor } from './controls/index.js';
+import { FallbackBoundary } from './_errorBoundary.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import OfflineLabel from './_offlineLabel.jsx';
 
@@ -55,7 +56,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     const { t } = useT();
     const { forDevice } = useSeverity();
 
-    const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
+    const CustomControl = controlFor(svc);
     const isOn = onOffAttr?.is_active === true;
 
     // Value line — identical in both modes: brightness % (for dimmables) +
@@ -114,8 +115,16 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                 data-no-activate={CustomControl ? '' : undefined}
             >
                 <ServiceArtwork online={online}>
+                    {/* A control that throws degrades to the generic icon for
+                        THIS leaf only. Without the boundary a single bad
+                        attribute shape in one of twenty cards takes the whole
+                        app to the crash screen. */}
                     {CustomControl
-                        ? <CustomControl service={svc} online={online} iconHeight={45} send={send} />
+                        ? <FallbackBoundary
+                              label={svc.endpoint_cid}
+                              fallback={<EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} showValue />}>
+                              <CustomControl service={svc} online={online} variant="card" send={send} />
+                          </FallbackBoundary>
                         : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} showValue />}
                 </ServiceArtwork>
             </div>

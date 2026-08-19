@@ -16,11 +16,14 @@
 // caption below, matching the default sensor-icon treatment.
 //
 // SVG viewBox: 116 × 200 (offset origin 150,60). Default rendered height: 95px.
+//
+// Props: service, online, send, variant ('card' | 'detail'), iconHeight?
 
 import { useState, useEffect } from 'react';
 import { useUser }             from '../../context/UserContext.js';
 import { primaryAttrText }     from '../../utils/helpers.js';
 import { COMMANDS }            from '../../../../shared/Shared.js';
+import { CARD_ICON_HEIGHT }    from '../_deviceComponents.jsx';
 
 const SVG_VIEWBOX = '150 60 116 200';
 const SVG_W = 116;
@@ -41,11 +44,12 @@ function mercuryPath(topY) {
     return `m 200,${topY} a 8,8 0 0 1 16,0 v ${(COLUMN_JOIN_Y - topY).toFixed(2)} a 18,18 0 1 1 -16,0 z`;
 }
 
-export default function TemperatureSensorControl({ service, online, iconHeight = 95, send }) {
+export default function TemperatureSensorControl({ service, online, variant = 'detail', iconHeight, send }) {
     const { settings } = useUser();
     const [range, setRange] = useState(null);   // { lo, hi } in °C, or null until loaded
 
-    const attrs = service.primary_attrs ?? [];
+    const isDetail = variant !== 'card';
+    const attrs    = service.primary_attrs ?? [];
     const attr  = attrs.find(a => a.system_name === 'MeasuredValue') ?? null;
     const target_cid = attr ? `${attr.cluster_cid}.${attr.attribute_id}` : null;
 
@@ -75,12 +79,12 @@ export default function TemperatureSensorControl({ service, online, iconHeight =
         ? TOP_EMPTY_Y - fraction * (TOP_EMPTY_Y - TOP_FULL_Y)
         : TOP_DEFAULT_Y;
 
-    const height  = iconHeight;
+    const height  = iconHeight ?? (isDetail ? 95 : CARD_ICON_HEIGHT);
     const width   = Math.round(height * (SVG_W / SVG_H));
     const caption = attr && attr.value != null ? primaryAttrText(attr, settings) : '';
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-xs)', padding: iconHeight >= 100 ? '12px 0 16px' : 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-xs)', padding: isDetail ? '12px 0 16px' : 0 }}>
             <svg viewBox={SVG_VIEWBOX} width={width} height={height} style={{ opacity: online ? 1 : 0.4 }}>
                 <defs>
                     <filter id="tsGlow" x="-0.16666667" y="-0.044077292" width="1.3333333" height="1.0881546">

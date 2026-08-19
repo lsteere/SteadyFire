@@ -51,7 +51,8 @@ import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';
 import PageHero                     from './_pageHero.jsx';
 import { AutoField }                from './_autoNameFields.jsx';
 import DisabledBanner               from './_disabledBanner.jsx';
-import { CONTROL_REGISTRY }           from './controls/index.js';
+import { controlFor }                from './controls/index.js';
+import { FallbackBoundary }          from './_errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns, formatCountdown } from './_activeTimerCard.jsx';
 import OfflineLabel                 from './_offlineLabel.jsx';
@@ -1124,7 +1125,7 @@ export default function ServiceDetailPage({
                 {serviceRows.length > 0 && (
                     <div className={styles.servicesSection}>
                         {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, stateAttr, thermoDisplay }) => {
-                            const CustomControl = CONTROL_REGISTRY[svc.icon_name] ?? null;
+                            const CustomControl = controlFor(svc);
                             if (CustomControl) {
                                 // The headline attribute's OWN change time; falls back
                                 // to the device's first-seen ("Added …") when it has
@@ -1133,11 +1134,19 @@ export default function ServiceDetailPage({
                                 return (
                                     <div key={svc.endpoint_cid} className={styles.serviceColumn}>
                                         <ServiceArtwork online={online}>
-                                            <CustomControl
-                                                service={svc}
-                                                online={online}
-                                                send={send}
-                                            />
+                                            {/* Contained, so a throw in the hero
+                                                control costs the artwork and not
+                                                the whole service page. */}
+                                            <FallbackBoundary
+                                                label={svc.endpoint_cid}
+                                                fallback={<EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} iconHeight={150} showValue />}>
+                                                <CustomControl
+                                                    service={svc}
+                                                    online={online}
+                                                    variant="detail"
+                                                    send={send}
+                                                />
+                                            </FallbackBoundary>
                                         </ServiceArtwork>
                                         {lastChanged && (
                                             <span className="font-md dim">

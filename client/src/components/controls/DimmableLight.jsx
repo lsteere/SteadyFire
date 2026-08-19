@@ -8,6 +8,16 @@
 // OnOff cluster         — large toggle
 // LevelControl cluster  — brightness slider (server resolves wire value → %)
 // Everything else       — generic ClusterSection fallback
+//
+// ⚠ NOT REGISTERED, and not a one-line fix to register. It predates the control
+// contract in index.js and still speaks the older editor-style one:
+//     here:     (service, dirtyAttrs, offline, onAttrChange, onAttrSave,
+//                onAttrCancel, onCommand), reading service.clusters[].writable_attrs
+//     contract: (service, online, send, variant, iconHeight?),
+//                reading service.primary_attrs
+// Added to CONTROL_REGISTRY as-is it would render blank or throw. Reviving it
+// means porting it to the contract first — and worth asking whether it earns its
+// place at all, since the generic path already covers on/off plus brightness.
 
 import { ClusterSection } from '../pageDeviceControl.jsx';
 import { levelToPercent, percentToLevel } from '../../utils/level.js';

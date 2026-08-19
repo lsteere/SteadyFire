@@ -4,15 +4,18 @@
 // ============================================================================
 // controls/Thermostat.jsx
 // ============================================================================
-// Custom control for thermostat devices on pageServiceDetail.jsx.
-// Props: service, online, send, iconHeight
+// Custom control for thermostat services, on the card leaf and the service page.
+// Props: service, online, send, variant ('card' | 'detail'), iconHeight?
+//
+// The setpoint arrows are DETAIL-ONLY: a 45px card leaf has no room to hit them,
+// and the card is a summary. That gate reads `variant`, never a pixel height.
 //
 // SVG viewBox: 260 × 200. Default rendered height: 150px (width: 195px).
 // Overlay positions are expressed as percentages of the SVG viewBox.
 
 import { useUser }                          from '../../context/UserContext.js';
 import { formatAttributeValue } from '../../utils/helpers.js';
-import { getServiceIcon }       from '../../utils/Icons.jsx';
+import { ServiceImage, CARD_ICON_HEIGHT }   from '../_deviceComponents.jsx';
 import { COMMANDS }                         from '../../../../shared/Shared.js';
 
 const SVG_W = 260;
@@ -31,12 +34,13 @@ const SETPOINT_CONTROLS = [
     { system_name: 'OccupiedCoolingSetpoint', x: 235, y: 52, color: 'var(--palette-blue-bright)' },
 ];
 
-export default function ThermostatControl({ service, online, iconHeight = 150, send }) {
+export default function ThermostatControl({ service, online, variant = 'detail', iconHeight, send }) {
     const { settings } = useUser();
 
-    const attrs  = service.primary_attrs ?? [];
-    const height = iconHeight;
-    const width  = Math.round(height * (SVG_W / SVG_H));
+    const isDetail = variant !== 'card';
+    const attrs    = service.primary_attrs ?? [];
+    const height   = iconHeight ?? (isDetail ? 150 : CARD_ICON_HEIGHT);
+    const width    = Math.round(height * (SVG_W / SVG_H));
 
     function getAttrValue(system_name) {
         return attrs.find(a => a.system_name === system_name)?.value ?? null;
@@ -81,20 +85,16 @@ export default function ThermostatControl({ service, online, iconHeight = 150, s
         border:       'none',
         cursor:       online ? 'pointer' : 'default',
         color,
-        fontSize:     iconHeight >= 100 ? '1.65rem' : '0.75rem',
+        fontSize:     isDetail ? '1.65rem' : '0.75rem',
         lineHeight:   1,
         padding:      0,
         opacity:      online ? 1 : 0.4,
     });
 
     return (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: iconHeight >= 100 ? '12px 0 16px' : 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'center', padding: isDetail ? '12px 0 16px' : 0 }}>
             <div style={{ position: 'relative', width, height }}>
-                <img
-                    src={getServiceIcon(service, online ? 1 : 0)}
-                    alt=""
-                    style={{ width, height, objectFit: 'contain' }}
-                />
+                <ServiceImage svc={service} online={online} width={width} height={height} />
 
                 {/* ── Attribute value overlays ── */}
                 {OVERLAYS.map(({ system_name, x, y, fontSize, color, label }) => {
@@ -117,13 +117,13 @@ export default function ThermostatControl({ service, online, iconHeight = 150, s
                                 pointerEvents: 'none',
                             }}
                         >
-                            <span style={{ color, fontSize: iconHeight >= 100 ? fontSize : `calc(${fontSize} * 0.4)`, fontWeight: 600 }}>
+                            <span style={{ color, fontSize: isDetail ? fontSize : `calc(${fontSize} * 0.4)`, fontWeight: 600 }}>
                                 {display.replace(/[°℃℉].*/, '')}
                                 <span style={{ fontSize: '55%', verticalAlign: 'super' }}>
                                     {display.match(/[°℃℉].*/)?.[0] ?? ''}
                                 </span>
                             </span>
-                            {iconHeight >= 100 && (
+                            {isDetail && (
                                 <span style={{ color, fontSize: '0.65rem', fontWeight: 400 }}>
                                     {label}
                                 </span>
@@ -132,13 +132,13 @@ export default function ThermostatControl({ service, online, iconHeight = 150, s
                     );
                 })}
 
-                {/* ── Up/down arrow controls — page only (the full-size render),
-                    never on the compact card leaf. Gated on iconHeight, not just
-                    send, since the card now passes send too for other controls. ── */}
-                {send && iconHeight >= 100 && SETPOINT_CONTROLS.map(({ system_name, x, y, color }) => {
+                {/* ── Up/down arrow controls — detail page only, never on the
+                    compact card leaf. Gated on `variant`, not just `send`: the
+                    card passes send too, for other controls. ── */}
+                {send && isDetail && SETPOINT_CONTROLS.map(({ system_name, x, y, color }) => {
                     const attr = attrs.find(a => a.system_name === system_name);
                     if (!attr) return null;
-                    const gap = iconHeight >= 100 ? 11 : 5;
+                    const gap = isDetail ? 11 : 5;
                     const pctX = `${(x / SVG_W) * 100}%`;
                     return (
                         <div

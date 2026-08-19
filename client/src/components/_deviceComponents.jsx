@@ -62,6 +62,81 @@ export function deviceOrGroupOption(entry) {
 // that's actually missing.
 const _missingIcons = new Set();
 
+// Rendered height of service artwork in a card's icon column. ONE constant for
+// the generic EndpointIcon and every custom control alike, so the compact size
+// cannot be 45 in one path and something else in the other.
+//
+// It lives here rather than in controls/index.js because the controls already
+// import from this file, and importing it back out of the registry they are
+// registered IN would be a module cycle.
+export const CARD_ICON_HEIGHT = 45;
+
+// useServiceImage — THE resolution of "which image file does this service wear
+// right now", plus the onError that retires a variant that 404s.
+//
+// ★ ONE PLACE, because there are two kinds of caller and they must not diverge:
+// the generic EndpointIcon below, and every custom control in controls/. The
+// controls used to call getServiceIcon(svc, online ? 1 : 0) themselves — the
+// legacy numeric-flag path — which quietly skipped BOTH halves of this:
+//   • iconVariantSuffixes: mapped variants (PowerMode 'AC' -> -ac.svg), an
+//     explicit hot_value, icon_always_hot, and the offline-reads-cold rule.
+//   • the _missingIcons 404 cache, which is module-private to this file and so
+//     was literally unreachable from a control — a missing SVG rendered as the
+//     browser's broken-image glyph, with no text fallback and no memory of it.
+// Neither omission showed on the two controls that had it, because thermostat
+// artwork is always-hot and its files exist. It would have shown on the third
+// one written by copying them.
+//
+// `fallbackAttr` covers EndpointIcon's case, where the headline attribute stands
+// in for an identity attribute the type has not seeded.
+//
+// Returns { src, onError }. A null src means every variant is missing; the
+// caller decides what to show instead, because that answer differs (EndpointIcon
+// prints the value as text, a control declines and lets its caller fall back).
+export function useServiceImage(svc, online, fallbackAttr = null) {
+    const [, bumpMissing] = useState(0);   // re-render when an image URL is marked missing
+
+    // The IMAGE follows the identity attribute (is_identity — defaults to the
+    // headline pick for unseeded types), never the headline reading on its own.
+    const identityAttr = pickIdentityAttr(svc?.primary_attrs) ?? fallbackAttr;
+    const suffixes     = iconVariantSuffixes(identityAttr,
+        { iconAlwaysHot: !!svc?.icon_always_hot, online });
+
+    // Resolve EXACT image URLs per variant and key the missing-image cache by
+    // URL, so a missing variant only falls back for its own state (see the
+    // _missingIcons note above). The first candidate not known to 404 wins.
+    const candidates = serviceImageKey(svc) ? suffixes.map(sfx => getServiceIcon(svc, sfx)) : [];
+    const src        = candidates.find(u => !_missingIcons.has(u)) ?? null;
+
+    return {
+        src,
+        onError() {
+            if (src) _missingIcons.add(src);
+            bumpMissing(n => n + 1);
+        },
+    };
+}
+
+// ServiceImage — the service's type artwork as a plain sized <img>, resolved and
+// 404-guarded by useServiceImage. This is what a custom control in controls/
+// renders when it overlays live values on the type image; a control must never
+// build its own <img src> from getServiceIcon.
+//
+// Renders `fallback` (null by default) when every image variant is missing, so
+// the control can decline rather than show a broken image under its overlays.
+export function ServiceImage({ svc, online = true, width, height, fallback = null, style }) {
+    const { src, onError } = useServiceImage(svc, online);
+    if (!src) return fallback;
+    return (
+        <img
+            src={src}
+            alt=""
+            style={{ width, height, objectFit: 'contain', ...style }}
+            onError={onError}
+        />
+    );
+}
+
 // ServiceOptionIcon — small picklist image of a service, mirroring the device
 // card's icon. `image_key` is the resolved image name (Icons.serviceImageKey),
 // so an overridden service wears its override here too. Falls back to
@@ -144,35 +219,19 @@ export function ServiceArtwork({ online = true, children }) {
     );
 }
 
-export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeight = 45, online, showValue = false }) {
+export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeight = CARD_ICON_HEIGHT, online, showValue = false }) {
     const { settings } = useUser();
-    const [, bumpMissing] = useState(0);   // re-render when an image URL is marked missing
 
-    // The IMAGE follows the identity attribute (is_identity — defaults to the
-    // headline pick for unseeded types), while the value text below keeps
-    // following primaryAttr (the headline). iconVariantSuffixes turns the
-    // identity value into ordered variant candidates: a mapped symbol first
-    // (PowerMode 'AC' → '-ac.svg'), then the classic hot/cold axis (explicit
-    // hot_value, or online-hot for stateless / icon_always_hot types).
-    const identityAttr = pickIdentityAttr(svc.primary_attrs) ?? primaryAttr;
-    const suffixes     = iconVariantSuffixes(identityAttr,
-        { iconAlwaysHot: !!svc.icon_always_hot, online });
-
-    // Resolve EXACT image URLs per variant and key the missing-image cache by
-    // URL, so a missing variant only falls back for its own state (see
-    // _missingIcons note). The first candidate not known to 404 wins; when all
-    // variants are missing we fall through to the text rendering.
-    const candidates = serviceImageKey(svc) ? suffixes.map(sfx => getServiceIcon(svc, sfx)) : [];
-    const src        = candidates.find(u => !_missingIcons.has(u)) ?? null;
-    const showText   = !src;
-
-    function handleError() {
-        _missingIcons.add(src);
-        bumpMissing(n => n + 1);
-    }
+    // Variant resolution and the 404 cache live in useServiceImage, shared with
+    // every custom control. The value text below keeps following primaryAttr
+    // (the headline reading), which is a separate axis from the image — hence
+    // primaryAttr as the identity fallback rather than as the image's source.
+    // When all variants are missing we fall through to the text rendering.
+    const { src, onError } = useServiceImage(svc, online, primaryAttr);
+    const showText         = !src;
 
     const toggleable = !!onToggle && !showText;
-    const custom     = iconHeight !== 45;
+    const custom     = iconHeight !== CARD_ICON_HEIGHT;
 
     // No device-type image available → show the service's attribute value(s) in
     // place of the image (e.g. "72°", "45%", "Open"), coloured hot/cold like the
@@ -214,7 +273,7 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
                     className="endpoint-icon"
                     style={custom ? { height: iconHeight } : undefined}
                     alt=""
-                    onError={handleError}
+                    onError={onError}
                   />
             }
             {!showText && overlayText &&
