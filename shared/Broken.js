@@ -210,14 +210,14 @@ function _allDisabled(list) {
     return Array.isArray(list) && list.length > 0 && list.every(x => x.enabled === 0);
 }
 
-// Whether every routine/alert a watch runs is disabled, across both payload
+// Whether every routine a watch runs is disabled, across both payload
 // shapes: the list projection (WATCH_GET_ALL) carries the counts, the detail
 // projection (WATCH_GET) carries the arrays. Per-source runs are folded into
 // the counts server-side, so the list shape covers Do schedules too.
 function _watchRunsAllDisabled(record) {
     if (typeof record.enabled_routine_count === 'number')
         return (record.routine_count ?? 0) > 0 && record.enabled_routine_count === 0;
-    return _allDisabled([...(record.routines || []), ...(record.alerts || [])]);
+    return _allDisabled(record.routines || []);
 }
 
 // Whether every source of a watch is individually disabled, across both payload

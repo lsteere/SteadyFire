@@ -210,7 +210,7 @@ function annunciator({ sounding, commandDict = CLUSTER_COMMAND_DICT, endpoint_ty
 
 test('a Play reaches a speaker that is ALREADY sounding, so the queue can hold it', async () => {
     const { Svc_, sent, cluster_cid } = annunciator({ sounding: true });
-    const result = await Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'alert', { origin: ORIGIN.ALERT });
+    const result = await Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'routine', { origin: ORIGIN.ROUTINE });
 
     assert.notEqual(result.status, 'already_in_state');
     assert.deepEqual(sent.map(s => s.name), ['Play']);
@@ -221,7 +221,7 @@ test('a switch already in the state it was asked for is still skipped', () => {
     // state, and turning it off wholesale would send a command to every light
     // that is already on. Only a command the catalog marks repeatable escapes.
     const { Svc_, sent, cluster_cid } = annunciator({ sounding: true });
-    return Svc_.processClusterCommand(cluster_cid, 'On', {}, 'alert', { origin: ORIGIN.ALERT }).then(result => {
+    return Svc_.processClusterCommand(cluster_cid, 'On', {}, 'routine', { origin: ORIGIN.ROUTINE }).then(result => {
         assert.equal(result.status, 'already_in_state');
         assert.deepEqual(sent, []);
     });
@@ -250,7 +250,7 @@ test('a user override silences a routine on a light', async () => {
     assert.deepEqual(sent, []);
 });
 
-test('a held speaker still sounds — for a ROUTINE, not just an alert', async () => {
+test('a held speaker still sounds, whichever autonomous origin asks', async () => {
     // ★★ THIS IS THE RULE THAT SURVIVES ALERTS BECOMING ROUTINES.
     //
     // It used to be spelled as an origin: 'alert' was absent from
@@ -261,7 +261,9 @@ test('a held speaker still sounds — for a ROUTINE, not just an alert', async (
     // Migration 2032 moved the fact onto the TYPE, where it was always true: an
     // override protects a durable state a person chose, and a speaker has none.
     // So the assertion is now the stronger one — a held annunciator sounds for
-    // ANY origin, and nothing has to recognise the caller as an alert.
+    // ANY origin, and nothing has to recognise the caller as an alert. Both
+    // origins below are suppressed ones (_AUTONOMOUS_ORIGINS); the type is what
+    // lets them through, which is why neither needs to be special-cased.
     const { Svc_, sent, cluster_cid } = annunciator({ sounding: false });
     Svc_.OVERRIDE_HELD[cluster_cid] = { held_state: 'off', held_since: Date.now() };
 
@@ -269,8 +271,8 @@ test('a held speaker still sounds — for a ROUTINE, not just an alert', async (
     assert.notEqual(asRoutine.status, 'suppressed_override');
     assert.deepEqual(sent.map(s => s.name), ['Play']);
 
-    const asAlert = await Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'alert', { origin: ORIGIN.ALERT });
-    assert.notEqual(asAlert.status, 'suppressed_override');
+    const asWatch = await Svc_.processClusterCommand(cluster_cid, 'Play', {}, 'watch', { origin: ORIGIN.WATCH });
+    assert.notEqual(asWatch.status, 'suppressed_override');
     assert.deepEqual(sent.map(s => s.name), ['Play', 'Play']);
 });
 

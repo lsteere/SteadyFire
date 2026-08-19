@@ -28,7 +28,7 @@
 // (Learned the hard way: a rename that updated the DB but missed a mint site
 // left code and data disagreeing for weeks, silently.)
 export const ENTITY = Object.freeze({
-    ACTION:       'Action',    // alert action (notification package step)
+    ACTION:       'Action',    // a link row: what a watch / mode / source runs
     CURVE:        'Curve',
     DEVICE:       'Device',
     EVENT:        'Event',

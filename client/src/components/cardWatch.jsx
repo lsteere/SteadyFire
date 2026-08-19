@@ -78,7 +78,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
             time_spec:                  s.time_spec ?? null,
             actions: (s.run || []).map(r => ({ kind: r.kind, id: r.action_cid })),
         }));
-        // Merge routines + alerts into one ordered watch-default action list.
+        // The routines, as one ordered watch-default action list.
         const actions = [
             ...(full.routines || []).map(r => ({ order: r.execution_order ?? 0, kind: 'routine', id: r.routine_cid })),
         ].sort((x, y) => x.order - y.order).map(({ kind, id }) => ({ kind, id }));
@@ -106,7 +106,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                 is_dangling:   0,
                 sources:       full.sources || [],
                 mode_modifier: full.mode_modifier || null,
-                routine_count: (full.routines || []).length + (full.alerts || []).length,
+                routine_count: (full.routines || []).length,
             });
         }
     }

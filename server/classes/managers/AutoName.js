@@ -353,13 +353,6 @@ export class AutoName {
         return this._label(routine_cid, row?.name);
     }
 
-    /**
-     * Name of an alert. Not routed through _label: an alert cid is untracked by
-     * CID_REFERENCES, so the registry has no opinion on whether it exists — but
-     * `alert_` is its own authority and we just asked it, so a missing row means
-     * deleted and says so. What it must never do is fall back to the id, which
-     * is how a raw cid used to reach a user reading a routine's description.
-     */
     /** Name of a mode — see _label for what an empty lookup means. */
     async _modeName(mode_cid) {
         if (!mode_cid) return '?';

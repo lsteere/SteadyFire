@@ -20,7 +20,7 @@
 //   mode           — mode summary to edit (mode_cid null for a new draft)
 //   active         — pane-active flag (drives the RoutineList "＋ New …" return)
 //   send           — server comms function
-//   routines, alerts — picker context for the action lists
+//   routines — picker context for the action lists
 //   onSaved(mode)  — persist callback; upserts the mode into the parent list
 //   onClose()      — dismiss the page (pop the nav stack)
 //   navGuardRef    — ref the page populates while dirty so back-navigation prompts
@@ -42,7 +42,7 @@ import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
 export default function ModeEditPage({
-    open, mode, active, send, routines = [], alerts = [],
+    open, mode, active, send, routines = [],
     onSaved, onClose, navGuardRef,
     onCreateRoutine, newRoutineId,
     onConsumeNewRoutine, onOpenItem,
@@ -57,7 +57,7 @@ export default function ModeEditPage({
     const [descValue, setDescValue] = useState(editing.description || '');
     const [iconValue, setIconValue] = useState(editing.icon || null);
 
-    // Linked actions per event (routines + alerts share the unified `action`
+    // Linked actions per event (routines are held in the unified `action`
     // table). orig* is the as-loaded snapshot, diffed against on save.
     const [selectActions,   setSelectActions]   = useState([]);
     const [deselectActions, setDeselectActions] = useState([]);
@@ -180,7 +180,7 @@ export default function ModeEditPage({
     // Everything both action lists share: the picker's "＋ New routine / alert…"
     // wiring and the tap that opens an already-linked row.
     const actionListProps = {
-        alerts, active, onOpenItem,
+        active, onOpenItem,
         onCreateRoutine, newRoutineId,
         onConsumeNewRoutine,
     };
@@ -207,7 +207,7 @@ export default function ModeEditPage({
 
                     <IconPicker value={iconValue} onChange={setIconValue} label={t('modeedit.icon_label')} />
 
-                    {/* Linked actions — routines + alerts, one ordered list per event.
+                    {/* Linked actions — the routines, one ordered list per event.
                         `holdable`: these are `action` rows like the watch editor's Run
                         list, so an entry can be parked instead of unlinked and retyped. */}
                     <RoutineList

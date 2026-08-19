@@ -340,7 +340,7 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'action',         column: 'owner_cid',
       policy: 'keep', note: 'owned — deleted with its watch / source' },
     { table: 'action',         column: 'action_cid',
-      policy: 'keep', note: 'the routine or alert it runs — deleted with that record' },
+      policy: 'keep', note: 'the routine it runs — deleted with that record' },
 
     // ---- history: never touched ------------------------------------------
     // Scrubbing a cid out of the log would rewrite what happened. Age these out

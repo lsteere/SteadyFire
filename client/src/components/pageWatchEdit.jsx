@@ -16,7 +16,7 @@
 // changing, with per-source change/hold; 'do' = run on a schedule, shown as
 // a Time→Run grid); on edit it is derived from the saved sources' fire_mode.
 // Owns: name, source condition(s) with per-source fire mode + hold, the Do grid,
-// mode modifier, Allow gating modifier, and linked routines/alerts.
+// mode modifier, Allow gating modifier, and linked routines.
 //
 // HEADS UP: in Do mode this page IS the "New/Edit Schedule" screen — a Schedule
 // of the Do kind is a watch, so it is edited here. pageScheduleAllowEdit.jsx is the
@@ -134,7 +134,7 @@ export default function WatchEditPage({
     // on this service — the only thing linking the Do schedule to the device.
     controlTarget = null,
     send,
-    devices = [], endpoints = [], locations = [], modes = [], routines = [], alerts = [],
+    devices = [], endpoints = [], locations = [], modes = [], routines = [],
     onSaved,
     // Add a quick-action-created routine into App's shared list so it is reusable
     // and appears everywhere (the run picker's "Lamp — On" one-tap flow).
@@ -397,7 +397,7 @@ export default function WatchEditPage({
                 try {
                     const result = await send(COMMANDS.WATCH_GET, { watch_cid: watch.watch_cid });
                     const full = result.watch;
-                    // Merge linked routines + alerts into one ordered action list.
+                    // The linked routines, as one ordered action list.
                     // Through RoutineList's own converter, not a mapping of its
                     // own: hand-copying the fields here is what dropped `params`
                     // and made a saved routine value read "?" on reopen.
@@ -1559,7 +1559,7 @@ export default function WatchEditPage({
                     {/* Hold is now a per-source refinement inside the condition
                         form; there is no watch-level hold section. */}
 
-                    {/* ── Run: linked routines + alerts (one ordered list). Hidden
+                    {/* ── Run: the linked routines, one ordered list. Hidden
                         in Do mode — each Do row carries its own run. ── */}
                     {!isScheduleDo && (
                         <RoutineList

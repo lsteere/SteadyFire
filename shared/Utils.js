@@ -282,7 +282,7 @@ const _ENTITY_SOURCES = {
  * another entry here.
  */
 export const NAMELESS_ENTITIES = Object.freeze({
-    [ENTITY.ACTION]:    'a step inside an alert, named by the alert that holds it',
+    [ENTITY.ACTION]:    'a link row, named by the routine it points at',
     [ENTITY.EVENT]:     'an event-log row — a correlation handle, never prose',
     [ENTITY.HOLIDAY]:   'a date row; the SET is what carries a name',
     [ENTITY.INTERLOCK]: 'a rule on a service, named by what it guards and what it reads',
