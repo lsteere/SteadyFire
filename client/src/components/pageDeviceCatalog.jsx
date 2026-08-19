@@ -6,9 +6,9 @@
 // ============================================================================
 // Developer editor for the device catalog — the runtime dictionary tables
 // endpoint_type_dict (per device type: service_image, icon_always_hot, and the
-// identity/headline attribute pointers) and attribute_dict (per attribute:
-// behaviour flags). Pushed from Server Config; the route guard keys it to
-// catalog.get (dev.tools).
+// identity/headline attribute pointers), attribute_dict (per attribute:
+// behaviour flags) and cluster_command_dict (per command: suppress_routine).
+// Pushed from Server Config; the route guard keys it to catalog.get (dev.tools).
 //
 // Fully BUFFERED like the Security Policy editor: edits land in local state and
 // nothing is sent until the header Save, which submits ONLY the changed rows
@@ -41,6 +41,12 @@ const _ATTR_FLAGS = [
     'user_interactive', 'is_telemetry', 'display_in_ui',
 ];
 
+// The editable cluster_command_dict flags. Same label as the attribute flag of
+// the same name — it means the same thing — but a DIFFERENT ROW: the routine
+// action picker offers COMMANDS, so excluding every attribute of a cluster
+// leaves its commands on offer. That is why "Identify" kept appearing.
+const _CMD_FLAGS = ['suppress_routine'];
+
 // The editable endpoint_type_dict boolean flags, in display order (label and
 // hint via i18n as `devicecatalog.<flag>` / `devicecatalog.<flag>_hint`).
 //
@@ -58,14 +64,40 @@ const _GLOBAL_ATTR_FLOOR = 65000;
 
 const etKey   = (p, id)          => `${p}/${id}`;
 const attrKey = (p, cid, aid)    => `${p}/${cid}/${aid}`;
+const cmdKey  = (p, cid, cmdid)  => `${p}/${cid}/${cmdid}`;
+
+// One named row (attribute or command) with its flag toggles. Both slices carry
+// booleans off `devicecatalog.flag.<name>`, so one renderer serves both and the
+// two can never drift apart on styling or label lookup.
+function FlagRows({ label, flags, values, onToggle, t }) {
+    return (
+        <div className="pl-sm">
+            <div className="drawer-item"><span className="font-sm dim">{label}</span></div>
+            {flags.map(flag => (
+                <label key={flag} className="drawer-item drawer-item--spread">
+                    <span className="font-sm">{t(`devicecatalog.flag.${flag}`)}</span>
+                    <span className="toggle-switch">
+                        <input type="checkbox" checked={!!values[flag]}
+                            onChange={() => onToggle(flag)} />
+                        <span className="toggle-slider" />
+                    </span>
+                </label>
+            ))}
+        </div>
+    );
+}
 
 // One cluster's editable block: header (name + shared-count badge) followed by
-// its attribute flag rows. Shared by the pinned "Common Clusters" card and the
-// per-device-type cards so the two renderings can never drift.
-function ClusterSection({ protocol, cid, meta, attrState, toggleAttr, t }) {
-    const ck   = `${protocol}/${cid}`;
-    const rows = meta.attrsByCluster[ck] ?? [];
-    if (!rows.length) return null;
+// its attribute flag rows, then its command flag rows. Shared by the pinned
+// "Common Clusters" card and the per-device-type cards so the two renderings can
+// never drift.
+function ClusterSection({ protocol, cid, meta, attrState, toggleAttr, cmdState, toggleCmd, t }) {
+    const ck       = `${protocol}/${cid}`;
+    const rows     = meta.attrsByCluster[ck] ?? [];
+    const cmd_rows = meta.cmdsByCluster[ck] ?? [];
+    // A cluster with commands but no editable attributes (Groups, Scenes) still
+    // has something to edit, so both lists gate the section.
+    if (!rows.length && !cmd_rows.length) return null;
     const count = meta.clusterCount[ck];
     return (
         <div>
@@ -84,22 +116,21 @@ function ClusterSection({ protocol, cid, meta, attrState, toggleAttr, t }) {
                 const ak = attrKey(r.protocol, r.cluster_id, r.attribute_id);
                 const a = attrState[ak];
                 if (!a) return null;
-                return (
-                    <div key={ak} className="pl-sm">
-                        <div className="drawer-item"><span className="font-sm dim">{r.name}</span></div>
-                        {_ATTR_FLAGS.map(flag => (
-                            <label key={flag} className="drawer-item drawer-item--spread">
-                                <span className="font-sm">{t(`devicecatalog.flag.${flag}`)}</span>
-                                <span className="toggle-switch">
-                                    <input type="checkbox" checked={!!a[flag]}
-                                        onChange={() => toggleAttr(ak, flag)} />
-                                    <span className="toggle-slider" />
-                                </span>
-                            </label>
-                        ))}
-                    </div>
-                );
+                return <FlagRows key={ak} label={r.name} flags={_ATTR_FLAGS} values={a}
+                    onToggle={flag => toggleAttr(ak, flag)} t={t} />;
             })}
+            {cmd_rows.length > 0 && <>
+                <div className="drawer-item pl-sm">
+                    <span className="font-sm name">{t('devicecatalog.commands')}</span>
+                </div>
+                {cmd_rows.map(r => {
+                    const ckey = cmdKey(r.protocol, r.cluster_id, r.command_id);
+                    const c = cmdState[ckey];
+                    if (!c) return null;
+                    return <FlagRows key={ckey} label={r.name} flags={_CMD_FLAGS} values={c}
+                        onToggle={flag => toggleCmd(ckey, flag)} t={t} />;
+                })}
+            </>}
         </div>
     );
 }
@@ -111,6 +142,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     const [meta,      setMeta]      = useState(null);   // { typeClusters, clusterName, clusterCount, attrsByCluster, types }
     const [etState,   setEtState]   = useState({});     // key → { protocol, endpoint_type_id, service_image, icon_always_hot }
     const [attrState, setAttrState] = useState({});     // key → { protocol, cluster_id, attribute_id, ...flags }
+    const [cmdState,  setCmdState]  = useState({});     // key → { protocol, cluster_id, command_id, ...flags }
     const [hotState,  setHotState]  = useState({});     // et key → { ...server hot_state, hot_inbound_value }
     const [loaded,    setLoaded]    = useState(false);
     const [loadError, setLoadError] = useState(false);
@@ -118,19 +150,20 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     const [filter,    setFilter]    = useState('');
 
     const loadedSig = useRef('');
-    const baseline  = useRef({ et: {}, attr: {}, hot: {} });   // as-loaded values, for change diffing
+    const baseline  = useRef({ et: {}, attr: {}, cmd: {}, hot: {} });   // as-loaded values, for change diffing
 
-    const sigOf = (et, attr, hot) => JSON.stringify({
+    const sigOf = (et, attr, cmd, hot) => JSON.stringify({
         et: Object.entries(et).map(([k, v]) => [k, v.service_image ?? null,
             ..._ET_FLAGS.map(f => (v[f] ? 1 : 0)),
             v.primary_attribute_id ?? 0, v.identity_attribute_id ?? 0]).sort(),
         attr: Object.entries(attr).map(([k, v]) => [k, ..._ATTR_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
+        cmd: Object.entries(cmd).map(([k, v]) => [k, ..._CMD_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
         hot: Object.entries(hot).map(([k, v]) => [k, v.hot_inbound_value ?? '']).sort(),
     });
 
     // Fold a catalog.get / catalog.update payload into the buffers + baseline.
     function ingest(cat) {
-        const et = {}, attr = {}, hot = {};
+        const et = {}, attr = {}, cmd = {}, hot = {};
         for (const r of (cat.endpoint_types || [])) {
             et[etKey(r.protocol, r.endpoint_type_id)] = {
                 protocol: r.protocol, endpoint_type_id: r.endpoint_type_id,
@@ -147,6 +180,11 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             for (const f of _ATTR_FLAGS) v[f] = r[f] ? 1 : 0;
             attr[attrKey(r.protocol, r.cluster_id, r.attribute_id)] = v;
         }
+        for (const r of (cat.commands || [])) {
+            const v = { protocol: r.protocol, cluster_id: r.cluster_id, command_id: r.command_id };
+            for (const f of _CMD_FLAGS) v[f] = r[f] ? 1 : 0;
+            cmd[cmdKey(r.protocol, r.cluster_id, r.command_id)] = v;
+        }
         // Polarity is carried as "which value is hot", not a flag per value —
         // a two-valued attribute has exactly one hot state (or none yet, when
         // neither row was ever given a hot_value).
@@ -158,7 +196,8 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
         }
 
         // Structure used only for rendering the type→cluster→attribute tree.
-        const clusterName = {}, clusterCount = {}, attrsByCluster = {}, typeClusters = {}, commonClusters = {};
+        const clusterName = {}, clusterCount = {}, attrsByCluster = {}, cmdsByCluster = {},
+              typeClusters = {}, commonClusters = {};
         for (const c of (cat.cluster_names || [])) {
             clusterName[`${c.protocol}/${c.cluster_id}`] = c.name;
             // cluster_dict.is_common → rendered once in the pinned "Common
@@ -174,15 +213,20 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             const ck = `${r.protocol}/${r.cluster_id}`;
             (attrsByCluster[ck] ??= []).push(r);
         }
+        for (const r of (cat.commands || [])) {
+            (cmdsByCluster[`${r.protocol}/${r.cluster_id}`] ??= []).push(r);
+        }
 
-        setMeta({ clusterName, clusterCount, attrsByCluster, typeClusters, commonClusters, types: cat.endpoint_types || [] });
-        setEtState(et); setAttrState(attr); setHotState(hot);
+        setMeta({ clusterName, clusterCount, attrsByCluster, cmdsByCluster, typeClusters,
+                  commonClusters, types: cat.endpoint_types || [] });
+        setEtState(et); setAttrState(attr); setCmdState(cmd); setHotState(hot);
         baseline.current = {
             et:   JSON.parse(JSON.stringify(et)),
             attr: JSON.parse(JSON.stringify(attr)),
+            cmd:  JSON.parse(JSON.stringify(cmd)),
             hot:  JSON.parse(JSON.stringify(hot)),
         };
-        loadedSig.current = sigOf(et, attr, hot);
+        loadedSig.current = sigOf(et, attr, cmd, hot);
     }
 
     useEffect(() => {
@@ -230,6 +274,17 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 return row;
             });
 
+        const changedCmd = Object.entries(cmdState)
+            .filter(([k, v]) => {
+                const b = base.cmd[k];
+                return !b || _CMD_FLAGS.some(f => (b[f] ? 1 : 0) !== (v[f] ? 1 : 0));
+            })
+            .map(([, v]) => {
+                const row = { protocol: v.protocol, cluster_id: v.cluster_id, command_id: v.command_id };
+                for (const f of _CMD_FLAGS) row[f] = v[f] ? 1 : 0;
+                return row;
+            });
+
         // Only types whose hot state actually moved — an unchanged type must not
         // be sent, or the server would mint an override row for a type that is
         // perfectly happy inheriting the generic one.
@@ -245,7 +300,8 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
         setSaving(true);
         try {
             const result = await send(COMMANDS.CATALOG_UPDATE, {
-                endpoint_types: changedET, attributes: changedAttr, hot_states: changedHot,
+                endpoint_types: changedET, attributes: changedAttr,
+                commands: changedCmd, hot_states: changedHot,
             });
             ingest(result);
             showToast?.(t('devicecatalog.saved'));
@@ -255,7 +311,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     }
 
     // ── Dirty tracking + unsaved-changes guard (shared editor pattern) ────────
-    const isDirty = open && loaded && sigOf(etState, attrState, hotState) !== loadedSig.current;
+    const isDirty = open && loaded && sigOf(etState, attrState, cmdState, hotState) !== loadedSig.current;
 
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
@@ -269,6 +325,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     // ── Edit helpers ──────────────────────────────────────────────────────────
     const patchET   = (k, patch) => setEtState(prev => ({ ...prev, [k]: { ...prev[k], ...patch } }));
     const toggleAttr = (k, flag) => setAttrState(prev => ({ ...prev, [k]: { ...prev[k], [flag]: prev[k][flag] ? 0 : 1 } }));
+    const toggleCmd  = (k, flag) => setCmdState(prev => ({ ...prev, [k]: { ...prev[k], [flag]: prev[k][flag] ? 0 : 1 } }));
     const setHot    = (k, inbound_value) =>
         setHotState(prev => ({ ...prev, [k]: { ...prev[k], hot_inbound_value: inbound_value } }));
 
@@ -352,7 +409,8 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                             </span></div>
                             {commonCids.map(cid => (
                                 <ClusterSection key={cid} protocol={activeProtocol} cid={cid}
-                                    meta={meta} attrState={attrState} toggleAttr={toggleAttr} t={t} />
+                                    meta={meta} attrState={attrState} toggleAttr={toggleAttr}
+                                    cmdState={cmdState} toggleCmd={toggleCmd} t={t} />
                             ))}
                         </CollapseCard>
                     )}
@@ -364,8 +422,12 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                 // Common clusters render once in the pinned card above.
                                 const allClusters = meta.typeClusters[k] ?? [];
                                 const clusters = allClusters.filter(cid => !isCommon(ty.protocol, cid));
-                                const hasAttrRows = clusters.some(cid =>
-                                    (meta.attrsByCluster[`${ty.protocol}/${cid}`] ?? []).length > 0);
+                                // Either slice is enough to render the section — a
+                                // cluster can carry editable commands and no editable
+                                // attributes, and gating on attributes alone hid it.
+                                const hasClusterRows = clusters.some(cid =>
+                                    (meta.attrsByCluster[`${ty.protocol}/${cid}`] ?? []).length > 0
+                                    || (meta.cmdsByCluster[`${ty.protocol}/${cid}`] ?? []).length > 0);
                                 // Whether any of this type's clusters were moved to the
                                 // pinned Common Clusters card — so the type card can point
                                 // there instead of looking empty.
@@ -488,7 +550,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                         })()}
 
                                         {/* ── Attributes, grouped by cluster (common ones excluded) ── */}
-                                        {hasAttrRows && <>
+                                        {hasClusterRows && <>
                                             <div className="drawer-divider" />
                                             <div className="drawer-item drawer-item--stack">
                                                 <span className="name font-md">{t('devicecatalog.attributes')}</span>
@@ -496,7 +558,8 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                             </div>
                                             {clusters.map(cid => (
                                                 <ClusterSection key={cid} protocol={ty.protocol} cid={cid}
-                                                    meta={meta} attrState={attrState} toggleAttr={toggleAttr} t={t} />
+                                                    meta={meta} attrState={attrState} toggleAttr={toggleAttr}
+                                                    cmdState={cmdState} toggleCmd={toggleCmd} t={t} />
                                             ))}
                                         </>}
 

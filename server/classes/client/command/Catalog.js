@@ -9,9 +9,10 @@ import { log } from '../../../../shared/Utils.js';
 // CATALOG HANDLERS — Device Catalog editor (dev tools)
 // ============================================================================
 // catalog.get returns the editable slices of the runtime dictionary tables
-// (endpoint_type_dict + attribute_dict) plus the structure the client needs to
-// present them device-type-first (which clusters a type carries, cluster names,
-// and how many types share each cluster — the attribute-edit blast radius).
+// (endpoint_type_dict + attribute_dict + cluster_command_dict) plus the
+// structure the client needs to present them device-type-first (which clusters
+// a type carries, cluster names, and how many types share each cluster — the
+// attribute-edit blast radius).
 //
 // catalog.update applies only the changed rows transactionally, RELOADS the
 // affected in-memory dictionary (so the "never query *_dict after init" rule
@@ -37,6 +38,16 @@ const _ATTR_FLAGS = [
     'suppress_watch', 'suppress_routine', 'log_changes',
     'user_interactive', 'is_telemetry', 'display_in_ui',
 ];
+
+// The cluster_command_dict flag columns this editor owns. All booleans.
+//
+// ★ A COMMAND CARRIES ITS OWN suppress_routine, ON A DIFFERENT TABLE. Excluding
+// every attribute of a cluster does NOT exclude its commands: the routine action
+// picker offers commands (Endpoint.js COMMAND_GET_ENDPOINT_COMMANDS) and reads
+// this column, so "Identify" went on being offered while both Identify
+// ATTRIBUTES were flagged. 68 commands were already curated this way, every one
+// of them by hand-written migration, because the flag had no editor.
+const _CMD_FLAGS = ['suppress_routine'];
 
 // service_image is a bare image-name token (resolved to <name>-hot/cold.svg on
 // the client). Guard against anything that isn't a plain token, or null/'' to clear.
@@ -92,6 +103,16 @@ export function catalogHandlers(app) {
             `SELECT protocol, cluster_id, attribute_id, name,
                     ${_ATTR_FLAGS.join(', ')}
                FROM attribute_dict ORDER BY protocol, cluster_id, attribute_id`);
+        // Only the commands the routine/watch editors could ever offer:
+        // 'server' rows are responses and is_provisional ones are dropped by
+        // eligibleCommands regardless, so showing either would be a toggle that
+        // changes nothing.
+        const commands = await app.Database.all(
+            `SELECT protocol, cluster_id, command_id, name,
+                    ${_CMD_FLAGS.join(', ')}
+               FROM cluster_command_dict
+              WHERE direction = 'client' AND is_provisional = 0
+              ORDER BY protocol, cluster_id, command_id`);
         const cluster_names = await app.Database.all(
             `SELECT protocol, cluster_id, name, is_common
                FROM cluster_dict ORDER BY protocol, cluster_id`);
@@ -103,7 +124,7 @@ export function catalogHandlers(app) {
         // Polarity comes from the in-memory dicts, not a query — the merge of
         // generic and override rows only exists there.
         const hot_states = endpoint_types.map(hotStateOf).filter(Boolean);
-        return { endpoint_types, type_clusters, attributes, cluster_names,
+        return { endpoint_types, type_clusters, attributes, commands, cluster_names,
                  cluster_type_counts, hot_states };
     }
 
@@ -117,15 +138,17 @@ export function catalogHandlers(app) {
             requireParams(params, ['endpoint_types', 'attributes']);
             const { endpoint_types, attributes } = params;
             const hot_states = params.hot_states ?? [];
+            const commands   = params.commands ?? [];
             const fail  = (msg) => { throw new CommandError(ERRORS.INVALID_REQUEST, msg); };
             const b01   = (v) => (v ? 1 : 0);
 
-            if (![endpoint_types, attributes, hot_states].every(Array.isArray)) {
-                fail('endpoint_types, attributes and hot_states must be arrays');
+            if (![endpoint_types, attributes, hot_states, commands].every(Array.isArray)) {
+                fail('endpoint_types, attributes, hot_states and commands must be arrays');
             }
 
             const ETD  = app.Dictionaries?.ENDPOINT_TYPE_DICT ?? {};
             const ATTR = app.Dictionaries?.ATTRIBUTE_DICT ?? {};
+            const CMD  = app.Dictionaries?.CLUSTER_COMMAND_DICT ?? {};
 
             // ── Shape / existence validation (against the in-memory dicts) ────
             for (const et of endpoint_types) {
@@ -155,6 +178,11 @@ export function catalogHandlers(app) {
             for (const a of attributes) {
                 if (!ATTR?.[a?.protocol]?.[a?.cluster_id]?.[a?.attribute_id]) {
                     fail(`Unknown attribute ${a?.protocol}/${a?.cluster_id}/${a?.attribute_id}`);
+                }
+            }
+            for (const c of commands) {
+                if (!CMD?.[c?.protocol]?.[c?.cluster_id]?.[c?.command_id]) {
+                    fail(`Unknown command ${c?.protocol}/${c?.cluster_id}/${c?.command_id}`);
                 }
             }
             // Polarity: the target must be a real type (never endpoint_type_id 0
@@ -207,6 +235,14 @@ export function catalogHandlers(app) {
                           WHERE protocol = ? AND cluster_id = ? AND attribute_id = ?`,
                         [..._ATTR_FLAGS.map(f => b01(a[f])),
                          a.protocol, a.cluster_id, a.attribute_id]);
+                }
+                for (const c of commands) {
+                    const set = _CMD_FLAGS.map(f => `${f} = ?`).join(', ');
+                    await tx.run(
+                        `UPDATE cluster_command_dict SET ${set}
+                          WHERE protocol = ? AND cluster_id = ? AND command_id = ?`,
+                        [..._CMD_FLAGS.map(f => b01(c[f])),
+                         c.protocol, c.cluster_id, c.command_id]);
                 }
                 // ── Hot polarity — rewrite this type's override rows ──────────
                 // Replace rather than UPDATE: the type may have no override rows
@@ -270,6 +306,12 @@ export function catalogHandlers(app) {
                 await app.Dictionaries.loadDictionary('attribute_dict',
                     ['protocol', 'cluster_id', 'attribute_id']);
             }
+            // eligibleCommands() reads CLUSTER_COMMAND_DICT on every call, so the
+            // routine picker drops the command as soon as this reload lands.
+            if (commands.length) {
+                await app.Dictionaries.loadDictionary('cluster_command_dict',
+                    ['protocol', 'cluster_id', 'command_id']);
+            }
             // Its own loader — the generic/override split and the merge cache
             // are built there, not by the generic loadDictionary path.
             if (hot_states.length) {
@@ -283,7 +325,7 @@ export function catalogHandlers(app) {
             log(app, 'INFO', 'Catalog',
                 `Device catalog updated by ${user.email || user.user_id}`,
                 { endpoint_types: endpoint_types.length, attributes: attributes.length,
-                  hot_states: hot_states.length });
+                  commands: commands.length, hot_states: hot_states.length });
 
             return await readCatalog();
         },
