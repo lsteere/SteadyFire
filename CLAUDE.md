@@ -271,18 +271,33 @@ test/
 `npm test` from the repo root — `node --test` (stdlib, no dependency). One test
 file per module under test, in `test/`.
 
-**Only invariants earn a test, not coverage.** Every assertion should be a rule
-already stated somewhere in a comment — the `⚠` blocks across `shared/` are the
-richest source. A rule enforced by a comment is enforced by whoever remembers it.
+**Do NOT write a test after a bug fix or a change.** This reverses the earlier
+rule, deliberately: ~650 tests were written that way over several weeks and not
+one is known to have caught a regression. This is a single-developer codebase, so
+nobody else is re-breaking fixed things, and the tokens were buying protection
+against bugs already dead instead of finding the many still alive. Fix the bug and
+move on.
 
-**A bug fix ships with the assertion that would have caught it.** This is the
-whole mechanism: it only ever tests code already being read, so it rides on
-bug-fixing instead of competing with it, and each bug is spent once rather than
-recurring.
+**Only a SCANNER earns a test.** One test that reads the whole source tree and
+catches a whole CLASS of silent breakage — including instances nobody has written
+yet. `imports.test.js` (module graph consistency) and `cssSyntax.test.js` (a stray
+`*/` silently deleting rules) are the model: both exist because the failure builds
+clean and green, with no other detector. Roughly 17 of the current files are this
+kind; the rest are the pinning tests this rule is retiring.
+
+The bar, all three: the failure is **silent** (green build, no error), there is
+**no other detector** (no type system here, and the bundler reports success), and
+one test covers the **whole tree** rather than one function. Expect to clear it
+rarely — a few times a year, not per change.
+
+**Keep test comments short.** A few lines saying what the property is and why it
+can't be caught otherwise. Not the multi-paragraph ★ incident essays — those blocks
+were the bulk of the token cost. Only a genuinely non-obvious mechanism earns more.
 
 **Check that a new test can actually fail** — break the property deliberately and
-watch it go red. A green suite can contain assertions doing no work; two of the
-first seventy-two did.
+watch it go red. If two tests go red for one break, one of them is redundant:
+delete it. A green suite can contain assertions doing no work; two of the first
+seventy-two did.
 
 Scope is what loads under plain node: `shared/` and `client/src/utils/`. A `.jsx`
 file cannot be imported, so pure logic that needs testing belongs in a `.js`
