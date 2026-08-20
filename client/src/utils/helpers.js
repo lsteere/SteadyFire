@@ -12,6 +12,7 @@ import { parseId, nodeCidOf, isAttrSuffixOf } from '../../../shared/cid.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
 import { referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { usesSpeaker } from '../../../shared/Notify.js';
+import { kelvinRange } from './color.js';
 
 // What is WRONG with a watch or routine (dangling / offline target / does
 // nothing) moved to shared/Broken.js once the SERVER needed the same answer for
@@ -1130,6 +1131,78 @@ export function pickLevelAttr(primary_attrs) {
         a.earns_control && a.value_category === 'numeric'
         && a.min_value != null && a.max_value != null)
         ?? null;
+}
+
+/**
+ * What a service can do with COLOUR, or null if it cannot do any.
+ *
+ * ★ THE CAPABILITY IS THE DEVICE'S OWN ANSWER, NOT ITS TYPE'S. ColorControl's
+ * ColorCapabilities attribute is a bitmap of the three ways a lamp can be told
+ * a colour — hue/saturation, CIE xy, and colour temperature — and it carries
+ * exactly the same bits as the cluster's FeatureMap, which is what the server
+ * filters commands by. A bulb that reports 25 (HueSaturation | XY |
+ * ColorTemperature) is saying which controls it will honour, and a
+ * colour-temperature-only lamp says so by leaving the hue bit clear.
+ *
+ * This is why no endpoint type is consulted. An ExtendedColorLight, a
+ * ColorTemperatureLight and a kit stitched out of either arrive here as the
+ * same question — what does this thing accept — and a kit has no type to ask.
+ *
+ * ⚠ COLOURMODE SAYS WHICH READING IS TRUE RIGHT NOW. A bulb in colour
+ * temperature mode still REPORTS a hue and a saturation, and they are whatever
+ * they were last set to. The live bulb reads hue 0 / sat 0 while glowing warm
+ * white at 2959 K — paint the swatch from those and it is black. `authority`
+ * is that answer; a caller showing a current colour must honour it.
+ *
+ * Kelvin, not mireds: attribute_dict marks the temperature attributes
+ * conversion_type 'color_temp', so every value below has already been turned at
+ * the server door.
+ *
+ * ★★ AND THE LIMITS ARE SORTED HERE, ONCE. They arrive named
+ * ColorTempPhysicalMinMireds and …MaxMireds, and MIN MIREDS IS THE COOL END,
+ * because mireds run inversely to Kelvin — the live bulb's "min" holds 6494 K
+ * and its "max" holds 2500 K. Every caller that read them by name would get it
+ * backwards, so no caller is given the chance: warm_k and cool_k below are
+ * true to their names.
+ *
+ * @param {object[]} primary_attrs
+ * @returns {object|null} { cluster_cid, can_ct, can_hs, can_xy, authority,
+ *                          kelvin, warm_k, cool_k, hue, saturation, x, y }
+ */
+export function pickColorControl(primary_attrs) {
+    const Attrs = (primary_attrs || []).filter(a => a.cluster_system_name === 'ColorControl');
+    if (Attrs.length === 0) return null;
+
+    const by_name = name => Attrs.find(a => a.system_name === name) ?? null;
+    const value   = name => by_name(name)?.value ?? null;
+
+    // The bitmap resolves to a comma-separated list of the dictionary's own bit
+    // names, so the test is against the catalog's vocabulary rather than a mask
+    // literal repeated on the client.
+    const Capabilities = by_name('ColorCapabilities');
+    if (!Capabilities) return null;
+    const bits = String(Capabilities.display_value ?? '').split(',').map(s => s.trim());
+
+    // Named for what they ARE once sorted, never for the attribute they came
+    // from — see the note above.
+    const { warm, cool } = kelvinRange(
+        value('ColorTempPhysicalMinMireds'), value('ColorTempPhysicalMaxMireds'));
+
+    return {
+        cluster_cid: Capabilities.cluster_cid,
+        can_ct:      bits.includes('ColorTemperature'),
+        can_hs:      bits.includes('HueSaturation'),
+        can_xy:      bits.includes('XY'),
+        // ColorMode resolves to its enum name; the three are the three ways in.
+        authority:   value('ColorMode'),
+        kelvin:      value('ColorTemperatureMireds'),
+        warm_k:      warm,
+        cool_k:      cool,
+        hue:         value('CurrentHue'),
+        saturation:  value('CurrentSaturation'),
+        x:           value('CurrentX'),
+        y:           value('CurrentY'),
+    };
 }
 
 /**

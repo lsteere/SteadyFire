@@ -1320,6 +1320,8 @@
   "severitycolors.reset": "Reset",
   "severitycolors.copied": "CSS copied — paste it into index.css",
   "serverconfig.severity_colors": "Severity Colours",
+  "color.label": "Colour",
+  "color.temperature": "Colour temperature",
   "crash.title": "Something broke on this screen",
   "crash.body": "The screen you were on hit an error and could not finish drawing. Reloading will get you back to a working app.",
   "crash.reload": "Reload",

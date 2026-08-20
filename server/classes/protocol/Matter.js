@@ -133,6 +133,13 @@ export class Matter extends ProtocolAdapter {
         },
     };
 
+    // Mireds are reciprocal megakelvin: K = MIRED_SCALE / mireds, and the same
+    // expression inverts. Named once because both directions of one conversion
+    // live in this file — resolveConversion reads it, _applyColorTemperature
+    // writes it — and a scale that differed between them would be a bulb that
+    // reports one temperature and lands on another.
+    static MIRED_SCALE = 1000000;
+
     // ── The Options bits, in words ───────────────────────────────────────────
     // LevelControl and ColorControl both carry an Options bitmap, and both spell
     // it on the wire as a MASK and an OVERRIDE: the bit takes effect only when
@@ -594,7 +601,8 @@ export class Matter extends ProtocolAdapter {
             // LevelControl and takes no Options, and a device rejects a payload
             // carrying a field its command never declared.
             const Arg_Rows = await this.app.Database.all(
-                `SELECT Cmd.cluster_id, Cmd.name AS command_name, Arg.name AS arg_name
+                `SELECT Cmd.cluster_id, Cmd.name AS command_name, Arg.name AS arg_name,
+                        Arg.is_optional, Arg.is_nullable
                    FROM cluster_command_dict Cmd
                    JOIN cluster_command_arg_dict Arg
                      ON Arg.protocol   = Cmd.protocol
@@ -605,11 +613,17 @@ export class Matter extends ProtocolAdapter {
             );
 
             // Stored camelCased — the form a payload key actually arrives in,
-            // so the check is a lookup rather than a conversion per send.
+            // so the check is a lookup rather than a conversion per send. The
+            // value is what the argument OBLIGES a caller to do: a Map, not a
+            // Set, because knowing an argument exists is only half of what the
+            // send path has to check.
             const Args = {};
             for (const Row of Arg_Rows) {
                 const key = `${Row.cluster_id}.${Row.command_name}`;
-                (Args[key] ??= new Set()).add(this._toCamelCase(Row.arg_name));
+                (Args[key] ??= new Map()).set(this._toCamelCase(Row.arg_name), {
+                    is_optional: !!Row.is_optional,
+                    is_nullable: !!Row.is_nullable,
+                });
             }
 
             this.OPTION_BITS  = Bits;
@@ -637,32 +651,63 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
-     * Warn about a payload key the command does not declare.
+     * Compare a composed payload against the command's declared signature, both
+     * ways: keys the command never declared, and mandatory arguments nobody
+     * supplied.
      *
-     * ⚠ A WRONG KEY IS NOT REJECTED, IT IS IGNORED. Nothing between here and the
-     * device compares a payload against the command's signature, so a
-     * misspelled field travels the whole way and simply does not happen — the
-     * command still acks, and the part the caller asked for is silently absent.
-     * That is how `transition_time` (for `transitionTime`) sat in the dimmer
-     * slider unnoticed: it was always null, so nothing visibly broke.
+     * ⚠ NEITHER MISTAKE IS REJECTED. Nothing between here and the device
+     * compares a payload against a signature, so both travel the whole way and
+     * simply do not happen — the command still acks, and the part the caller
+     * asked for is silently absent.
      *
-     * ★ WARNS, NEVER DROPS. The dictionary is not complete — three ColorControl
-     * commands were missing their Options pair until migration 2048 — so an
-     * unrecognised key is not proof the DEVICE would not have taken it.
-     * Stripping it would turn a gap in our catalog into a silently weakened
-     * command, which is the failure this exists to catch.
+     * ★ THE TWO HALVES FAIL DIFFERENTLY AND BOTH ARE SILENT.
+     *  · A WRONG KEY is ignored. That is how `transition_time` (for
+     *    `transitionTime`) sat in the dimmer slider unnoticed: it was always
+     *    null, so nothing visibly broke.
+     *  · A MISSING MANDATORY ARGUMENT is the one that bites, and it bites
+     *    unevenly, which is why it needs a detector rather than a habit.
+     *    LevelControl's TransitionTime is NULLABLE, so MoveToLevel has always
+     *    worked without it and taught everyone that leaving it out is fine.
+     *    ColorControl's is NOT — MoveToColorTemperature and
+     *    MoveToHueAndSaturation both require a real number. The same omission
+     *    is harmless on one cluster and fatal on the next.
+     *
+     * A nullable argument is excused: absent and null are the same answer, and
+     * that is exactly the distinction that separates the two clusters above.
+     *
+     * ★ WARNS, NEVER DROPS AND NEVER FILLS IN. The dictionary is not complete —
+     * three ColorControl commands were missing their Options pair until
+     * migration 2048 — so an unrecognised key is not proof the DEVICE would have
+     * refused it, and inventing a value for a missing one would send a command
+     * nobody wrote. Say what is wrong; send what was asked.
      */
-    _warnUnknownArgs(cluster_id, command_name, payload) {
+    _warnPayloadMismatch(cluster_id, command_name, payload) {
         if (!this.COMMAND_ARGS) return;
 
-        const Declared = this.COMMAND_ARGS[`${cluster_id}.${command_name}`] ?? new Set();
-        const unknown  = Object.keys(payload).filter(key => !Declared.has(key));
-        if (unknown.length === 0) return;
+        const Declared = this.COMMAND_ARGS[`${cluster_id}.${command_name}`];
+        if (!Declared) return;
+
+        const unknown = Object.keys(payload).filter(key => !Declared.has(key));
+        const missing = [...Declared.entries()]
+            .filter(([name, Arg]) =>
+                !Arg.is_optional && !Arg.is_nullable && payload[name] === undefined)
+            .map(([name]) => name);
+
+        if (unknown.length === 0 && missing.length === 0) return;
+
+        const parts = [];
+        if (missing.length) {
+            parts.push(`mandatory argument(s) NOT SENT — the device will reject or ignore ` +
+                       `the command: ${missing.join(', ')}`);
+        }
+        if (unknown.length) {
+            parts.push(`payload key(s) the command does not declare — sent anyway, and the ` +
+                       `device will ignore them: ${unknown.join(', ')}`);
+        }
 
         log(this.app, 'WARN', 'Matter.sendClusterCommand',
-            `${cluster_id}.${command_name}: payload key(s) the command does not declare ` +
-            `— sent anyway, and the device will ignore them: ${unknown.join(', ')}. ` +
-            `Declared: ${[...Declared].join(', ') || '(none)'}`);
+            `${cluster_id}.${command_name}: ${parts.join('; ')}. ` +
+            `Declared: ${[...Declared.keys()].join(', ') || '(none)'}`);
     }
 
     /**
@@ -748,20 +793,61 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
-     * Render a protocol-neutral ramp duration (transition_ms, from the curve
-     * path) onto a LevelControl command as Matter's TransitionTime, whose unit
-     * is 1/10 of a second — the tenths conversion is a Matter detail and stays
-     * here. Also supplies the mandatory Options fields when the caller left them
-     * out. Routine actions carry an explicit TransitionTime from the arg dict
-     * and never set transition_ms, so they pass through untouched.
+     * Render a protocol-neutral ramp duration (transition_ms) onto Matter's
+     * TransitionTime, whose unit is 1/10 of a second — the tenths conversion is
+     * a Matter detail and stays here. Also supplies the mandatory Options fields
+     * when the caller left them out. Routine actions carry an explicit
+     * TransitionTime from the arg dict and never set transition_ms, so they pass
+     * through untouched.
+     *
+     * Not a LevelControl idea, despite arriving as one from the curve path:
+     * ColorControl times its fades the same way, and its TransitionTime is
+     * MANDATORY and NOT NULLABLE where LevelControl's may be omitted. A caller
+     * that wants a colour to land at once says so with transition_ms 0 rather
+     * than by saying nothing.
      */
-    _applyLevelTransition(payload) {
+    _applyTransitionTime(payload) {
         if (payload.transition_ms == null) return payload;
         const out = { ...payload };
         out.transitionTime   = Math.round(out.transition_ms / 100);
         out.optionsMask    ??= 0;
         out.optionsOverride ??= 0;
         delete out.transition_ms;
+        return out;
+    }
+
+    /**
+     * Render a colour temperature the system speaks — Kelvin — onto the mireds
+     * argument the command actually declares.
+     *
+     * ★ THE UNIT INVERTS, AND ONLY THIS FILE SHOULD KNOW IT. Every reader in
+     * the system has been handed Kelvin, because attribute_dict marks
+     * ColorTemperatureMireds and both physical limits conversion_type
+     * 'color_temp' and resolveConversion turns them at the door. The write side
+     * had no such door: ColorTemperatureMireds is is_writable=0, so the only
+     * way to set it is MoveToColorTemperature, whose argument is raw mireds. A
+     * caller that sent its Kelvin straight through would ask a 2700 K bulb for
+     * 2700 mireds — 370 K, off the bottom of every physical range there is.
+     *
+     * Keyed on the argument the DICTIONARY says the command takes, so a command
+     * that does not declare it is left alone and a caller that already speaks
+     * mireds is never second-guessed.
+     */
+    _applyColorTemperature(cluster_id, command_name, payload) {
+        if (payload.kelvin == null) return payload;
+
+        const out = { ...payload };
+        const kelvin = Number(out.kelvin);
+        delete out.kelvin;
+
+        const Declared = this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`];
+        // No loaded signature is not proof of absence — the maps may have
+        // failed to load — so fall back to naming the argument outright rather
+        // than silently dropping the temperature the user asked for.
+        if (Declared && !Declared.has('colorTemperatureMireds')) return payload;
+        if (!Number.isFinite(kelvin) || kelvin <= 0) return out;
+
+        out.colorTemperatureMireds = Math.round(this.constructor.MIRED_SCALE / kelvin);
         return out;
     }
 
@@ -774,10 +860,11 @@ export class Matter extends ProtocolAdapter {
         // Options first: it SETS the pair, and the transition defaults below
         // only fill them in when nobody has.
         payload = this._applyOptionBits(cluster_id, command_name, payload);
-        payload = this._applyLevelTransition(payload);
-        // Checked AFTER both transforms, so what is verified is what is sent —
+        payload = this._applyTransitionTime(payload);
+        payload = this._applyColorTemperature(cluster_id, command_name, payload);
+        // Checked AFTER every transform, so what is verified is what is sent —
         // including the fields this adapter composed itself.
-        this._warnUnknownArgs(cluster_id, command_name, payload);
+        this._warnPayloadMismatch(cluster_id, command_name, payload);
 
         const payloadStr = Object.keys(payload).length > 0
             ? JSON.stringify(payload)
@@ -1356,7 +1443,7 @@ export class Matter extends ProtocolAdapter {
                 const precision = Attr_Def.precision ?? 0;
                 const new_value = raw_value === 0
                     ? 0
-                    : parseFloat((1000000 / raw_value).toFixed(precision));
+                    : parseFloat((this.constructor.MIRED_SCALE / raw_value).toFixed(precision));
                 return { new_value, display_name: `${new_value}K` };
             }
 

@@ -22,6 +22,7 @@ import {
     pickPrimaryAttr,
     pickToggleAttr,
     pickLevelAttr,
+    pickColorControl,
     pickStateCommandAttr,
     stateCommandPressable,
     commandLabel,
@@ -41,6 +42,7 @@ import BehaviorsSection                 from './_behaviorsSection.jsx';
 import GroupMembershipPicker             from './_groupMembershipPicker.jsx';
 import ServiceImagePicker               from './_serviceImagePicker.jsx';
 import { LevelSlider }               from './_levelSlider.jsx';
+import { ColorControl }              from './_colorControl.jsx';
 import { TelemetrySection }            from './_telemetryChart.jsx';
 import DurationPicker                  from './_durationPicker.jsx';
 import styles                          from './pageServiceDetail.module.css';
@@ -719,7 +721,8 @@ export default function ServiceDetailPage({
             const onOffAttr  = pickToggleAttr(svc.primary_attrs);
             const levelAttr  = pickLevelAttr(svc.primary_attrs);
             const stateAttr  = pickStateCommandAttr(svc.primary_attrs);
-            return { svc, primaryAttr, onOffAttr, levelAttr, stateAttr };
+            const color      = pickColorControl(svc.primary_attrs);
+            return { svc, primaryAttr, onOffAttr, levelAttr, stateAttr, color };
         });
 
     // First OnOff cluster across all services — drives the action-bar power button.
@@ -927,7 +930,7 @@ export default function ServiceDetailPage({
                 {/* Hero — the single scoped service. */}
                 {serviceRows.length > 0 && (
                     <div className={styles.servicesSection}>
-                        {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, stateAttr }) => {
+                        {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, stateAttr, color }) => {
                             // ★ TWO SLOTS, COMPOSED — NOT A BRANCH.
                             // The registry answers ONE question: what this service
                             // LOOKS like. Which controls it gets is a different
@@ -1000,6 +1003,20 @@ export default function ServiceDetailPage({
                                         <StateCommandControl
                                             stateAttr={stateAttr}
                                             online={online}
+                                            send={send}
+                                        />
+                                    )}
+
+                                    {/* Colour — under the artwork with the other
+                                        controls, because it is one. Which of its
+                                        two parts appear is the lamp's own answer
+                                        (ColorCapabilities), not its type's. Gated
+                                        on the same permission as every other
+                                        cluster command. */}
+                                    {!isGroup && color && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
+                                        <ColorControl
+                                            color={color}
+                                            online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
                                             send={send}
                                         />
                                     )}
