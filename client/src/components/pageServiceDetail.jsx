@@ -15,7 +15,6 @@ import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
 import {
-    formatAttributeValue,
     serviceTimestampLabel,
     applyClusterStateToDevices,
     deviceLabel,
@@ -924,11 +923,7 @@ export default function ServiceDetailPage({
             const onOffAttr  = pickToggleAttr(svc.primary_attrs);
             const levelAttr  = pickLevelAttr(svc.primary_attrs);
             const stateAttr  = pickStateCommandAttr(svc.primary_attrs);
-            const thermoAttr = (svc.primary_attrs || []).find(a => a.cluster_system_name === 'Thermostat');
-            const thermoDisplay = thermoAttr
-                ? (formatAttributeValue(thermoAttr.value, thermoAttr.type, settings, thermoAttr.precision) ?? thermoAttr.display_value ?? null)
-                : null;
-            return { svc, primaryAttr, onOffAttr, levelAttr, stateAttr, thermoDisplay };
+            return { svc, primaryAttr, onOffAttr, levelAttr, stateAttr };
         });
 
     // First OnOff cluster across all services — drives the action-bar power button.
@@ -1136,44 +1131,19 @@ export default function ServiceDetailPage({
                 {/* Hero — the single scoped service. */}
                 {serviceRows.length > 0 && (
                     <div className={styles.servicesSection}>
-                        {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, stateAttr, thermoDisplay }) => {
+                        {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, stateAttr }) => {
+                            // ★ TWO SLOTS, COMPOSED — NOT A BRANCH.
+                            // The registry answers ONE question: what this service
+                            // LOOKS like. Which controls it gets is a different
+                            // question, answered by what its attributes can do.
+                            // This used to be an early return, so registering an
+                            // artwork COST the service its badges, its state
+                            // command and its level slider — a color bulb could
+                            // have a picture or a brightness slider, never both.
+                            // A stitched kit makes the same point louder: it has
+                            // no type id to register at all, and must still get
+                            // every control its members earn.
                             const CustomControl = controlFor(svc);
-                            if (CustomControl) {
-                                // The headline attribute's OWN change time; falls back
-                                // to the device's first-seen ("Added …") when it has
-                                // no recorded change — never a sibling attribute's time.
-                                const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t);
-                                return (
-                                    <div key={svc.endpoint_cid} className={styles.serviceColumn}>
-                                        <ServiceArtwork online={online}>
-                                            {/* Contained, so a throw in the hero
-                                                control costs the artwork and not
-                                                the whole service page. */}
-                                            <FallbackBoundary
-                                                label={svc.endpoint_cid}
-                                                fallback={<EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} iconHeight={150} showValue />}>
-                                                <CustomControl
-                                                    service={svc}
-                                                    online={online}
-                                                    variant="detail"
-                                                    send={send}
-                                                />
-                                            </FallbackBoundary>
-                                        </ServiceArtwork>
-                                        {lastChanged && (
-                                            <span className="font-md dim">
-                                                {lastChanged}
-                                            </span>
-                                        )}
-                                    </div>
-                                );
-                            }
-                            const display = thermoDisplay
-                                ?? (primaryAttr
-                                    ? (formatAttributeValue(primaryAttr.value, primaryAttr.type, settings, primaryAttr.precision)
-                                        ?? primaryAttr.display_value
-                                        ?? String(primaryAttr.value ?? ''))
-                                    : null);
                             // The headline attribute's OWN change time; falls back to
                             // the device's first-seen ("Added …") when it has no
                             // recorded change — never a sibling attribute's time.
@@ -1185,13 +1155,29 @@ export default function ServiceDetailPage({
                             return (
                                 <div key={svc.endpoint_cid} className={styles.serviceColumn} style={{ position: 'relative' }}>
                                     <ServiceArtwork online={online}>
-                                        <EndpointIcon
-                                            svc={svc}
-                                            primaryAttr={primaryAttr}
-                                            iconHeight={80}
-                                            online={online}
-                                            showValue
-                                        />
+                                        {CustomControl ? (
+                                            /* Contained, so a throw in the hero
+                                               control costs the artwork and not
+                                               the whole service page. */
+                                            <FallbackBoundary
+                                                label={svc.endpoint_cid}
+                                                fallback={<EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} iconHeight={150} showValue />}>
+                                                <CustomControl
+                                                    service={svc}
+                                                    online={online}
+                                                    variant="detail"
+                                                    send={send}
+                                                />
+                                            </FallbackBoundary>
+                                        ) : (
+                                            <EndpointIcon
+                                                svc={svc}
+                                                primaryAttr={primaryAttr}
+                                                iconHeight={80}
+                                                online={online}
+                                                showValue
+                                            />
+                                        )}
                                     </ServiceArtwork>
 
                                     {badgeAttrs.length > 0 && (
