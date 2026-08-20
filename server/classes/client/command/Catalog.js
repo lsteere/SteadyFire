@@ -82,10 +82,22 @@ const _ATTR_FLAG_MEANING = Object.freeze({
     },
     suppress_routine: {
         editable: true,
+        // ⚠ read_by here is the UNION across BOTH tables' suppress_routine, and
+        // is identical in _CMD_FLAG_MEANING below. dictFlags.test.js greps an
+        // IDENTIFIER and cannot tell which table a reference means, so a
+        // per-table list would be a claim nothing checks — and an unchecked
+        // claim in this file is the exact rot it exists to prevent.
         means:    'Do NOT offer this attribute as a routine WRITE TARGET. '
                 + '⚠ The identically-named cluster_command_dict column is a '
                 + 'DIFFERENT flag on a different table — see below.',
         read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+                   // ★ SHOWS AND EDITS the flag; never filters by it. Device
+                   // Control lists every command the device accepts, so the flag
+                   // is a toggle on the row rather than a reason to omit it. The
+                   // write goes through CATALOG_UPDATE — the same handler and the
+                   // same column as the catalog editor — so it is the same
+                   // question asked from a second surface, not a second meaning.
+                   'client/src/components/pageDeviceControl.jsx',
                    'server/classes/client/command/Endpoint.js',
                    'server/classes/client/command/Group.js',
                    'server/classes/client/command/Node.js',
@@ -177,6 +189,13 @@ const _CMD_FLAG_MEANING = Object.freeze({
                 + 'it is a presentation choice, not a fact about what the device '
                 + 'can run, and Local\'s `On` carries it AND reaches a state.',
         read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+                   // ★ SHOWS AND EDITS the flag; never filters by it. Device
+                   // Control lists every command the device accepts, so the flag
+                   // is a toggle on the row rather than a reason to omit it. The
+                   // write goes through CATALOG_UPDATE — the same handler and the
+                   // same column as the catalog editor — so it is the same
+                   // question asked from a second surface, not a second meaning.
+                   'client/src/components/pageDeviceControl.jsx',
                    'server/classes/client/command/Endpoint.js',
                    'server/classes/client/command/Group.js',
                    'server/classes/client/command/Node.js',

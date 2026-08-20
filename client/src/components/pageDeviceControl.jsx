@@ -114,11 +114,29 @@ function AttrInput({ inputType, value, onChange, min, max, step, options, disabl
 
 // ── CommandRow ────────────────────────────────────────────────────────────────
 
-function CommandRow({ command, clusterCid, offline, onCommand }) {
+function CommandRow({ command, clusterCid, offline, onCommand, onToggleSuppress }) {
     const { t } = useT();
     const [argValues, setArgValues] = useState({});
     const [running,   setRunning]   = useState(false);
     const [runError,  setRunError]  = useState(null);
+    const [flagBusy,  setFlagBusy]  = useState(false);
+
+    // Flip the catalog's routine-exclusion flag for this command. The write goes
+    // through CATALOG_UPDATE — the same handler the Device Catalog editor uses —
+    // so validation, the transaction and the in-memory dictionary reload are all
+    // the one path, and the routine picker reflects the change immediately.
+    async function handleFlagToggle() {
+        if (flagBusy) return;
+        setFlagBusy(true);
+        setRunError(null);
+        try {
+            await onToggleSuppress?.(clusterCid, command.command_id, !command.suppress_routine);
+        } catch (e) {
+            setRunError(e.message);
+        } finally {
+            setFlagBusy(false);
+        }
+    }
 
     const hasArgs = command.args.length > 0;
 
@@ -186,6 +204,23 @@ function CommandRow({ command, clusterCid, offline, onCommand }) {
                     {running ? '…' : t('devicecontrol.run_command')}
                 </button>
             </div>
+            {/* Routine exclusion, editable in place. Borrows the Device Catalog's
+                own label key rather than coining a second wording for one flag —
+                the two surfaces edit the same column and must say the same thing.
+                Reaching this page already requires dev tools, and catalog.update
+                enforces the same capability server-side. */}
+            <label className={`drawer-item drawer-item--spread ${styles.commandFlag}`}>
+                <span className="font-sm">{t('devicecatalog.flag.suppress_routine')}</span>
+                <span className="toggle-switch">
+                    <input
+                        type="checkbox"
+                        checked={!!command.suppress_routine}
+                        disabled={flagBusy}
+                        onChange={handleFlagToggle}
+                    />
+                    <span className="toggle-slider" />
+                </span>
+            </label>
             {hasArgs && (
                 <div className={styles.argList}>
                     {command.args.map(arg => {
@@ -314,7 +349,7 @@ function WritableAttrRow({ attr, dirtyValue, offline, onAttrChange, onAttrSave, 
 
 // Exported so per-device-type control components (controls/) can render the
 // clusters they don't handle specially without duplicating this.
-export function ClusterSection({ cluster, dirtyAttrs, offline, onAttrChange, onAttrSave, onAttrCancel, onCommand }) {
+export function ClusterSection({ cluster, dirtyAttrs, offline, onAttrChange, onAttrSave, onAttrCancel, onCommand, onToggleSuppress }) {
     return (
         <div className={styles.cluster}>
             <div className={`${styles.clusterName} font-sm`}>{formatPascalCase(cluster.system_name) ?? `Cluster ${cluster.cluster_id}`}</div>
@@ -326,6 +361,7 @@ export function ClusterSection({ cluster, dirtyAttrs, offline, onAttrChange, onA
                     clusterCid={cluster.cluster_cid}
                     offline={offline}
                     onCommand={onCommand}
+                    onToggleSuppress={onToggleSuppress}
                 />
             ))}
 
@@ -346,7 +382,7 @@ export function ClusterSection({ cluster, dirtyAttrs, offline, onAttrChange, onA
 
 // ── ServiceSection ────────────────────────────────────────────────────────────
 
-function ServiceSection({ service, dirtyAttrs, offline, onAttrChange, onAttrSave, onAttrCancel, onCommand }) {
+function ServiceSection({ service, dirtyAttrs, offline, onAttrChange, onAttrSave, onAttrCancel, onCommand, onToggleSuppress }) {
     return (
         <div className="card">
             {service.endpoint_type_name && (
@@ -362,6 +398,7 @@ function ServiceSection({ service, dirtyAttrs, offline, onAttrChange, onAttrSave
                     onAttrSave={onAttrSave}
                     onAttrCancel={onAttrCancel}
                     onCommand={onCommand}
+                    onToggleSuppress={onToggleSuppress}
                 />
             ))}
         </div>
@@ -521,6 +558,34 @@ export default function DeviceControlPage({ open, node_cid, endpoint_cid, connec
         });
     }
 
+    // ── Routine-exclusion flag ────────────────────────────────────────────────
+    // A catalog edit, not a device command: it writes cluster_command_dict, so it
+    // takes effect for EVERY device sharing that protocol/cluster, not just this
+    // one. CATALOG_UPDATE requires the whole payload shape, and the empty arrays
+    // are the point — only the one command row is touched.
+    async function handleToggleSuppress(cluster_cid, command_id, next) {
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        await send(COMMANDS.CATALOG_UPDATE, {
+            endpoint_types: [],
+            attributes:     [],
+            commands: [{ protocol, cluster_id, command_id, suppress_routine: next ? 1 : 0 }],
+        });
+        // Reflect it locally rather than refetching the whole control surface —
+        // the server has already reloaded its dictionary, and a refetch would
+        // discard the user's in-progress argument entries.
+        setControlData(prev => prev && ({
+            ...prev,
+            services: prev.services.map(svc => ({
+                ...svc,
+                clusters: svc.clusters.map(cl => cl.cluster_cid !== cluster_cid ? cl : ({
+                    ...cl,
+                    commands: cl.commands.map(c =>
+                        c.command_id !== command_id ? c : { ...c, suppress_routine: next }),
+                })),
+            })),
+        }));
+    }
+
     // ── Command run ───────────────────────────────────────────────────────────
     async function handleCommand(cluster_cid, command_name, args) {
         await send(COMMANDS.CLUSTER_TOGGLE, {
@@ -564,6 +629,7 @@ export default function DeviceControlPage({ open, node_cid, endpoint_cid, connec
                         onAttrSave={handleAttrSave}
                         onAttrCancel={handleAttrCancel}
                         onCommand={handleCommand}
+                        onToggleSuppress={handleToggleSuppress}
                     />
                 ))}
             </main>

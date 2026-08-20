@@ -310,7 +310,18 @@ export function nodeHandlers(app) {
                     const commands = [];
                     for (const c of eligibleCmds) {
                         const args = await _buildArgList(app, protocol, cluster_id, argsByCmd[c.command_id] || []);
-                        commands.push({ command_id: c.command_id, system_name: c.name, args });
+                        // suppress_routine rides along for DISPLAY only. This page
+                        // deliberately shows every command the device accepts —
+                        // eligibleCommands does not apply the flag — so the flag has
+                        // to be visible rather than acted on, otherwise a command
+                        // that is hidden from the routine editor looks identical
+                        // here to one that is offered.
+                        commands.push({
+                            command_id:       c.command_id,
+                            system_name:      c.name,
+                            suppress_routine: !!c.suppress_routine,
+                            args,
+                        });
                     }
 
                     // ── Writable attributes ───────────────────────────────────

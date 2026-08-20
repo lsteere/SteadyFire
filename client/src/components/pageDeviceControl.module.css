@@ -45,6 +45,13 @@
     flex: 1;
 }
 
+/* The routine-exclusion toggle sits under the command name on its own row, so a
+   long label wraps instead of fighting the Run button for width. Layout is
+   .drawer-item--spread's; this only supplies the gap from the name above. */
+.commandFlag {
+    margin-top: var(--space-xs);
+}
+
 .runBtn {
     min-width: 56px;
     font-size: var(--fs-sm);
