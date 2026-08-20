@@ -1,0 +1,46 @@
+-- ============================================================================
+-- 2047 — a spec conformance flag is not a basic command    (schema v2.47)
+-- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
+-- Auto-applied at startup by Migrator.js; do NOT wrap in BEGIN/COMMIT (the
+-- runner already applies each migration in a transaction). Restart to apply.
+-- ============================================================================
+
+-- cluster_command_dict.is_optional records the Matter spec's conformance
+-- answer: must a conforming device implement this command. That is a true
+-- statement about the SPEC and a useless one about the product, and NOTHING
+-- has ever read it — the one place it was carried, the payload of
+-- COMMAND_GET_ENDPOINT_COMMANDS, was consumed by no client code.
+--
+-- ★ IT IS DROPPED BECAUSE IT READS LIKE AN ANSWER IT CANNOT GIVE. The open
+-- question it invites is "which commands are BASIC, and should be offered by
+-- default", and a mandatory/optional flag looks exactly like that answer.
+-- Measured against the live catalog, it is not merely imprecise — it inverts:
+--
+--   OnOff          only Off is mandatory. On and Toggle are OPTIONAL, so a
+--                  basic set derived from this gives a light that can be
+--                  turned off and never on.
+--   ColorControl   MoveColorTemperature and StepColorTemperature (ramp
+--                  primitives) are mandatory, while MoveToColorTemperature
+--                  and MoveToHueAndSaturation — what a person actually wants
+--                  — are optional. Backwards.
+--   LevelControl   8 of 9 mandatory, including Move/Step/Stop and their
+--                  WithOnOff variants. Over-includes wildly.
+--   Thermostat     nothing is mandatory at all.
+--
+-- A column with no reader and no owner, whose values CORRELATE with a
+-- plausible second reading on some clusters and invert on others, is the exact
+-- shape of the overload that has cost this codebase repeatedly — see
+-- _ATTR_FLAG_MEANING in classes/client/command/Catalog.js and
+-- test/dictFlags.test.js. Better no data than data that answers the wrong
+-- question convincingly.
+--
+-- ⚠ SCOPE: only cluster_command_dict. Five other tables carry a column of this
+-- name and are UNAFFECTED. cluster_command_arg_dict.is_optional in particular
+-- is live and correct — it decides whether a routine ARGUMENT is required
+-- (helpers.js argLabel, _argInput.jsx, pageDeviceControl.jsx, pageRoutineEdit
+-- .jsx). Do not let this migration's name suggest otherwise.
+--
+-- The value is not lost: it is re-derivable at any time from the spec XML by
+-- import/import_clusters.js, whose INSERT drops the column in the same commit.
+
+ALTER TABLE cluster_command_dict DROP COLUMN is_optional;

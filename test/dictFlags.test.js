@@ -84,6 +84,12 @@ function schemaFlags(table) {
         const alter = new RegExp(
             `ALTER TABLE\\s+"?${table}"?\\s+ADD COLUMN\\s+"?(\\w+)"?\\s+integer\\b[^;]*?DEFAULT\\s+[01]\\b`, 'gi');
         for (const m of sql.matchAll(alter)) found.add(m[1]);
+
+        // A dropped column is gone from the schema, so it must also be gone
+        // from the registry — files apply in order, so a later re-add wins.
+        const drop = new RegExp(
+            `ALTER TABLE\\s+"?${table}"?\\s+DROP COLUMN\\s+"?(\\w+)"?`, 'gi');
+        for (const m of sql.matchAll(drop)) found.delete(m[1]);
     }
     return found;
 }

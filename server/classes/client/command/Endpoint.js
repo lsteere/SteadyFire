@@ -137,7 +137,6 @@ export function endpointHandlers(app) {
                     command_id:  c.command_id,
                     system_name: c.name,
                     description: c.description ?? null,
-                    is_optional: c.is_optional ?? 0,
                 }));
 
             return { commands };

@@ -191,12 +191,6 @@ const _CMD_FLAG_MEANING = Object.freeze({
         read_by:  ['client/src/utils/helpers.js',
                    'server/classes/domain/DeviceService.js'],
     },
-    is_optional: {
-        editable: false,
-        pin_readers: false,   // spec fact: inert, nothing to overload
-        means:    'PROTOCOL FACT: the spec makes this command optional for the cluster.',
-        read_by:  [],
-    },
     is_provisional: {
         editable: false,
         pin_readers: false,   // spec fact: inert, nothing to overload
