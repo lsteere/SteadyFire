@@ -13,7 +13,9 @@
 //   service = { endpoint_cid, endpoint_type_id, endpoint_type_name, icon_name,
 //               name, sort, primary_attrs: [...] }
 
-import { deviceLabel, serviceLabel, serviceOnline, pickPrimaryAttr, pickToggleAttr, pickLevelAttr, locationPathFull, cardActivate } from '../utils/helpers.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr } from '../utils/attributes.js';
+import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
+import { serviceOnline, cardActivate } from '../utils/helpers.js';
 import { headerSwipeFor, rowsSlideWithin } from '../utils/deviceGestures.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon } from '../utils/Icons.jsx';

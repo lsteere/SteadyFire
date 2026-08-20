@@ -71,20 +71,10 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { parseId, baseCid, isAttrSuffixOf } from '../../../shared/cid.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
-import {
-    deviceFromCid,
-    watchFireMode,
-    watchWatchesEndpoint,
-    watchWatchesGroup,
-    watchRoutineRuns,
-    linkedRoutineRuns,
-    routineControlsEndpoint,
-    routineControlsGroup,
-    groupBySharedParents,
-    pickLevelAttr,
-    paramValueLabel,
-    compareLabels,
-} from '../utils/helpers.js';
+import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, groupBySharedParents } from '../utils/behavior.js';
+import { paramValueLabel } from '../utils/args.js';
+import { pickLevelAttr } from '../utils/attributes.js';
+import { deviceFromCid, compareLabels } from '../utils/labels.js';
 import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';
 import BottomSheet, { newItemOption } from './_bottomSheet.jsx';

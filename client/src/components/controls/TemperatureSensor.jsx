@@ -21,7 +21,7 @@
 
 import { useState, useEffect } from 'react';
 import { useUser }             from '../../context/UserContext.js';
-import { primaryAttrText }     from '../../utils/helpers.js';
+import { primaryAttrText } from '../../utils/display.js';
 import { COMMANDS }            from '../../../../shared/Shared.js';
 import { CARD_ICON_HEIGHT }    from '../_deviceComponents.jsx';
 

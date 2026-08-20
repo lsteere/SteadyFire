@@ -37,7 +37,7 @@ import { TimeSpecField, DayChips } from './_timeSpec.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, specMinutes,
          HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.js';
 import { useUser }   from '../context/UserContext.js';
-import { formatClock } from '../utils/helpers.js';
+import { formatClock } from '../utils/display.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 

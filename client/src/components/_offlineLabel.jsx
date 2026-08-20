@@ -15,7 +15,7 @@
 // no effect on an inline box.
 
 import { useT } from '../context/I18nContext.jsx';
-import { formatElapsedSince } from '../utils/helpers.js';
+import { formatElapsedSince } from '../utils/display.js';
 
 export default function OfflineLabel({ since }) {
     const { t } = useT();

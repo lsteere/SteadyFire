@@ -141,7 +141,7 @@ const _ATTR_FLAG_MEANING = Object.freeze({
         means:    'Show this attribute as a descriptor badge when it earned no '
                 + 'other visible role (PowerMode AC/DC and its like).',
         read_by:  ['client/src/components/pageDeviceCatalog.jsx',
-                   'client/src/utils/helpers.js',
+                   'client/src/utils/attributes.js',
                    'server/classes/managers/Device.js'],
     },
     coalesce_transitions: {
@@ -207,7 +207,7 @@ const _CMD_FLAG_MEANING = Object.freeze({
         means:    'Sending this command again when the device is ALREADY in the '
                 + 'resulting state still does something (Play sounds again), so '
                 + 'the already-in-state short-circuit must not skip it.',
-        read_by:  ['client/src/utils/helpers.js',
+        read_by:  ['client/src/utils/attributes.js',
                    'server/classes/domain/DeviceService.js'],
     },
     is_provisional: {

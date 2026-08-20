@@ -36,7 +36,7 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from './_editableCard.jsx';
 import ReasonLine   from './_reasonLine.jsx';
 import { useT }     from '../context/I18nContext.jsx';
-import { isSystemRoutine } from '../utils/helpers.js';
+import { isSystemRoutine } from '../utils/behavior.js';
 
 export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
     const { t } = useT();

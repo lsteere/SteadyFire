@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// labels.js
+// ============================================================================
+// The NAME a person reads for a device, a service or a location.
+//
+// Identity = TYPE + LOCATION, not a hand-entered name. A name is an optional
+// override. The BASE label (deviceLabel/serviceLabel) is the type/name half;
+// the location half + collision handling live in resolveLabel(), surfaced to
+// components through the useLabel() hook (context/LabelContext.jsx).
+//   • serviceLabel(svc)   → name override, else the formatted endpoint type.
+//   • deviceLabel(device) → name override, else product/vendor identity, else
+//                           the generic marker; group/kit: its own name. The
+//                           service count does NOT enter into it — see the ⚠ on
+//                           deviceLabel for why it used to.
+//   • resolveLabel(...)   → { label, location, qualified } parsed parts, with
+//                           the minimal disambiguating location suffix + an
+//                           ordinal only when two peers are truly identical.
+// All UI goes through these — no labels are hand-assembled at call sites.
+// ============================================================================
+
+import { formatPascalCase } from '../../../shared/Shared.js';
+import { stripAutoName, productIdentity, qualifyLabel } from '../../../shared/Utils.js';
+import { parseId } from '../../../shared/cid.js';
+
+/**
+ * Base display label for a service (endpoint) — the type/name half only.
+ * The service's own name is an optional override; otherwise the endpoint type,
+ * formatted for humans ("OnOffLight" → "On Off Light").
+ *
+ * ★ A PROTOCOL-PROVIDED NAME RIDES IN PARENTHESES after the type, never instead
+ * of it: "Annunciator (Kitchen Speaker)". It is a name the user already gave the
+ * same hardware somewhere else (the Pi's audio device card), so it distinguishes
+ * two otherwise identical services by something they chose — where resolveLabel
+ * would otherwise fall through to an ordinal derived from a cid hash. Two
+ * speakers on one machine share a type and have no location, which is exactly
+ * the case that produced "Annunciator 1" and "Annunciator 2".
+ *
+ * The user's own name still wins outright: once they name the service, that IS
+ * the service, and appending the borrowed name would only argue with them.
+ *
+ * ★ A SERVICE NOBODY HAS NAMED NOW HAS A STORED NAME ANYWAY — the server writes
+ * the line below into device_service.name and marks it "·" (shared/Utils.js).
+ * That marked text is shown AS IT IS, marker included, exactly as a watch card
+ * shows its derived name: the glyph is how a user tells a name the system wrote
+ * from one they typed, which is the entire reason the names are stored.
+ *
+ * The computation stays as the fallback rather than becoming dead code. A row
+ * reaches here unnamed in two ordinary cases — a service created since the last
+ * sweep, and one whose endpoint was not indexed when the sweep ran — and in both
+ * a card should read normally instead of blank.
+ *
+ * @param {object} svc - service object (from DEVICE_GET_ALL services array)
+ * @returns {string}
+ */
+export function serviceLabel(svc) {
+    if (svc?.name) return svc.name;
+
+    const type = (svc?.endpoint_type_name && formatPascalCase(svc.endpoint_type_name)) || 'Service';
+    return svc?.provided_name ? `${type} (${svc.provided_name})` : type;
+}
+
+/**
+ * Comparator for anything listed by the name a user reads.
+ *
+ * ⚠ SORTS ON THE TEXT, NOT THE MARKER. "·" sorts ahead of every letter, so a
+ * raw localeCompare clumps every auto-named row at the top of the list — and
+ * once services name themselves that is most of the device list, alphabetical
+ * in name only.
+ */
+export function compareLabels(a, b) {
+    return stripAutoName(a).localeCompare(stripAutoName(b), undefined, { sensitivity: 'base' });
+}
+
+/** The vendor-supplied identity for a device ("Eve Energy") — see shared/Utils.js. */
+function _productIdentity(device) {
+    return productIdentity(device?.vendor_name, device?.product_name);
+}
+
+/**
+ * Base display label for a device — the type/name half only (no location).
+ *
+ * ⚠ ONE CHAIN, NO SERVICE COUNT. Its stored name leads (auto or not — the SERVER
+ * derives that name through the very rule below, so a swept row already holds
+ * this answer and the card, the page hero and the rename box all read one
+ * string); the product identity is the fallback for a row the sweep has not
+ * reached; the generic marker is the last resort.
+ *
+ * A device with ONE service used to answer with THAT SERVICE'S name instead,
+ * because the card was the service. That is what made a single-service device
+ * unable to hold a name of its own, and it is gone — the device row carries the
+ * vendor identity now (AutoName._deriveDevice) and the service carries its type,
+ * so both levels have a name and the card can show the two of them.
+ *
+ * Groups and kits are abstract, so they keep their own typed name and their own
+ * generic markers.
+ *
+ * Location + collision handling are layered on by resolveLabel(); this stays the
+ * pure type/name half so non-UI callers (sort, search) can use it directly.
+ *
+ * @param {object} device  - device object (from DEVICE_GET_ALL)
+ * @returns {string}
+ */
+export function deviceLabel(device) {
+    if (!device) return 'Unnamed';
+    if (device.is_group) return device.name || 'Group';
+    if (device.is_kit) return device.name || 'Kit';
+    // Matches AutoName's `fallback` for the device deriver, so the text a card
+    // shows before the first sweep is the text the sweep then stores.
+    return device.name || _productIdentity(device) || 'Device';
+}
+
+/**
+ * Resolve a location_id to its name parts, root → leaf. Single source for the
+ * location half of a label — replaces the per-component parent_id walkers that
+ * used to live in cardDevice / pageServiceDetail.
+ *
+ * @param {?number}  location_id
+ * @param {object[]} locations - flat list with { location_id, parent_id, name }
+ * @returns {string[]}
+ */
+export function locationPathParts(location_id, locations) {
+    if (location_id == null || !locations?.length) return [];
+    const parts = [];
+    let current = locations.find(l => l.location_id === location_id);
+    let guard = 0;
+    while (current && guard++ < 64) {
+        parts.unshift(current.name);
+        current = locations.find(l => l.location_id === current.parent_id);
+    }
+    return parts;
+}
+
+/** Full " › "-joined location path (the explicit "where exactly" form). */
+export function locationPathFull(location_id, locations) {
+    return locationPathParts(location_id, locations).join(' › ');
+}
+
+/**
+ * Compose the parsed, location-aware label for one target against a peer set.
+ * The location shown is the SHORTEST leaf-anchored suffix that keeps the target
+ * distinct from same-base-label peers (minimal disambiguating suffix); an
+ * ordinal is appended only when a peer is truly identical (same label + same
+ * full location path), which is the duplex-outlet case.
+ *
+ * Items are reduced to { baseLabel, location_id, key } so this stays generic
+ * over devices and services; useLabel() builds those entries.
+ *
+ * Pass { fullPath: true } to force the location half to the complete root→leaf
+ * path (the explicit "where exactly" form) instead of the minimal suffix — used
+ * by picklists, where the full path removes any ambiguity about which service a
+ * row points at. Ordinal handling for true twins is unchanged.
+ *
+ * @param {{baseLabel:string, location_id:?number, key:string}} target
+ * @param {Array<{baseLabel:string, location_id:?number, key:string}>} peers
+ *        the disambiguation universe — MUST include target.
+ * @param {object[]} locations
+ * @param {{fullPath?:boolean}} [opts]
+ * @returns {{label:string, location:string, qualified:string}}
+ */
+export function resolveLabel(target, peers, locations, { fullPath = false } = {}) {
+    const myParts   = locationPathParts(target.location_id, locations);
+    const myFull    = myParts.join(' › ');
+    const sameLabel = (peers || []).filter(p => p.baseLabel === target.baseLabel);
+
+    // Location: full path on request; otherwise leaf by default, walking up only
+    // as far as needed to stay unique among same-label peers.
+    let location = '';
+    if (myParts.length && fullPath) {
+        location = myFull;
+    } else if (myParts.length) {
+        const otherParts = sameLabel
+            .filter(p => p.key !== target.key)
+            .map(p => locationPathParts(p.location_id, locations));
+        location = myFull; // fallback: full path (true twins fall back to ordinal)
+        for (let depth = 1; depth <= myParts.length; depth++) {
+            const suffix = myParts.slice(myParts.length - depth).join(' › ');
+            const clash  = otherParts.some(op => op.slice(op.length - depth).join(' › ') === suffix);
+            if (!clash) { location = suffix; break; }
+        }
+    }
+
+    // Ordinal: only when a peer shares the same base label AND the same full path.
+    let label = target.baseLabel;
+    const twins = sameLabel.filter(p => locationPathParts(p.location_id, locations).join(' › ') === myFull);
+    if (twins.length > 1) {
+        const ordered = twins.slice().sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+        const idx = ordered.findIndex(p => p.key === target.key);
+        if (idx >= 0) label = `${target.baseLabel} ${idx + 1}`;
+    }
+
+    return { label, location, qualified: qualifyLabel(label, location) };
+}
+
+// qualifyLabel moved to shared/Utils.js once the SERVER needed it too: cidName()
+// resolves device names for logs, alerts and auto-generated names, and those must
+// carry the same "Name (Location)" punctuation as the UI. Re-exported here so the
+// client keeps importing its display helpers from one place.
+export { qualifyLabel };
+
+/**
+ * Resolve the device that owns any composite CID (cluster, endpoint, attribute…).
+ *
+ * Extracts the endpoint_cid (first 4 segments) and matches against the device
+ * list. Bridged devices match by endpoint_cid through device.services (not by
+ * node_cid, which is shared with the bridge). Falls back to a non-bridge device
+ * on the same node, then null. Shared by deviceNameFromCid() and useLabel().fromCid().
+ *
+ * @param {string}   cid      - any composite CID
+ * @param {object[]} devices  - device list (from DEVICE_GET_ALL)
+ * @returns {object|null}
+ */
+export function deviceFromCid(cid, devices) {
+    if (!cid || !devices?.length) return null;
+    const { endpoint_cid, node_cid, depth } = parseId(cid);
+    if (depth < 4) return null;
+    return devices.find(d => (d.services || []).some(s => s.endpoint_cid === endpoint_cid))
+        ?? devices.find(d => d.node_cid === node_cid && !d.bridge_cid)
+        ?? null;
+}
+
+/**
+ * Base (location-less) device name from any composite CID. For the
+ * location-aware form use useLabel().fromCid(cid).qualified.
+ *
+ * @param {string}   cid      - any composite CID
+ * @param {object[]} devices  - device list (from DEVICE_GET_ALL)
+ * @returns {string}
+ */
+export function deviceNameFromCid(cid, devices) {
+    const device = deviceFromCid(cid, devices);
+    return device ? deviceLabel(device) : (cid || '?');
+}

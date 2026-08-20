@@ -36,7 +36,7 @@
 import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS, formatPascalCase, ORIGIN } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
-import { formatAttributeValue } from '../utils/helpers.js';
+import { formatAttributeValue } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useT } from '../context/I18nContext.jsx';

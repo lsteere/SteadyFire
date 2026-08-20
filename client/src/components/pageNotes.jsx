@@ -44,7 +44,8 @@ import {
 } from '../utils/Icons.jsx';
 import styles from './pageNotes.module.css';
 import { useUser }       from '../context/UserContext.js';
-import { formatDate, cardActivate } from '../utils/helpers.js';
+import { formatDate } from '../utils/display.js';
+import { cardActivate } from '../utils/helpers.js';
 import { useT }          from '../context/I18nContext.jsx';
 
 // localStorage keys for the notes view preferences (see utils/localPrefs.js).

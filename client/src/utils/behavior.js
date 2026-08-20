@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// behavior.js
+// ============================================================================
+// What a watch or a routine ACTS ON, and what runs it — the relationship lenses
+// shared by the device page's Behaviors card and the behaviors page, so the two
+// can never disagree about which things touch a service. Pure matchers over
+// already-loaded watches / routines / groups.
+// ============================================================================
+
+import { isAttrSuffixOf } from '../../../shared/cid.js';
+import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
+import { referenceValue, runKey } from '../../../shared/RoutineParam.js';
+
+// The watch's overall "type" derived from its sources' per-source fire_mode.
+// (The server dissolved the watch-level watch_type into per-source fire_mode;
+// this is the client's single point of truth for the legacy single-type view —
+// 'hold' if any source holds, 'schedule_do' if all sources are clock-driven,
+// else 'change'. Mixed watches read as their dominant device behaviour.)
+//
+// The Watch-vs-Schedule half is DELEGATED to shared/WatchKind.js rather than
+// restated here. It used to be spelled out inline, and a second copy in the
+// server's SQL, which is how a third consumer came to file every schedule under
+// "Watch" — see that file's header. Deciding what the user is looking at now
+// has exactly one implementation on either side of the wire.
+export function watchFireMode(watch) {
+    const sources = watch?.sources || [];
+    if (sources.some(s => s.fire_mode === 'hold')) return 'hold';
+    if (watchKindOf(sources) === WATCH_KIND.SCHEDULE) return SCHEDULE_FIRE_MODE;
+    return 'change';
+}
+
+// ── Device-page behavior lenses (SLICE 2C) ──────────────────────────────────
+// The two directions of a behavior-edge for a given service (its endpoint):
+//   • "When this changes" — the service is a SOURCE  (outbound edge)
+//   • "Control this"      — the service is a TARGET  (inbound edge)
+// Both are pure matchers over already-loaded watches/routines/groups so the
+// device page and the manager page share one definition of each relationship.
+
+// True if `watch` has a device-condition source (change/hold) reading an
+// attribute on any of `epCids`. Do sources have no device target, so they never
+// match here. This is the "When this changes" lens.
+export function watchWatchesEndpoint(watch, epCids) {
+    return (watch.sources || []).some(s =>
+        (s.fire_mode ?? 'change') !== 'schedule_do'
+        && (s.target_type ?? 'cluster') === 'cluster'
+        && epCids.some(ep => (s.target_cid || '').startsWith(ep + '.')));
+}
+
+// True if `watch` has a group source covering `cluster_group_cid` (group
+// sources target `cluster_group_cid:attribute_id` — see isAttrSuffixOf, which
+// matches the bare form too rather than requiring the colon to be present).
+export function watchWatchesGroup(watch, cluster_group_cid) {
+    return (watch.sources || []).some(s =>
+        s.target_type === 'group' && isAttrSuffixOf(s.target_cid || '', cluster_group_cid));
+}
+
+// ── What an owner RUNS ───────────────────────────────────────────────────────
+// One link as the behavior it is: the routine plus the value this link supplies
+// to its "?" — keyed so that the same routine at two values stays two things.
+// A routine's value belongs to the LINK, so "run this routine" is not a
+// complete answer to what an owner does; this is.
+function routineRun(routine_cid, params) {
+    const value = referenceValue(params);
+    return { key: runKey(routine_cid, value), routine_cid, value };
+}
+
+// The routine links an owner holds directly. A payload carries either the links
+// (routine_runs) or the identity list alone (routine_cids, which the inventory
+// and older callers build) — with only cids nothing is answered, which is what
+// an unparameterized link supplies anyway. Watches and modes carry the same
+// pair of fields, so they are read the same way.
+export function linkedRoutineRuns(owner) {
+    const links = owner?.routine_runs
+        ?? (owner?.routine_cids || []).map(routine_cid => ({ routine_cid, params: null }));
+    return links.filter(l => l.routine_cid).map(l => routineRun(l.routine_cid, l.params));
+}
+
+// Everything a watch runs: its watch-default routines plus any per-source run
+// routines (the Do-grid per-row Run). De-duped by routine AND value — one Do
+// schedule running "Cool To" at 67 in the morning and at 72 at noon runs it
+// twice, and collapsing those to one would name a value half the schedule does
+// not use.
+export function watchRoutineRuns(watch) {
+    const runs = new Map();   // runKey → run
+    const add  = (run) => { if (!runs.has(run.key)) runs.set(run.key, run); };
+    for (const r of linkedRoutineRuns(watch)) add(r);
+    for (const s of (watch.sources || [])) {
+        for (const r of (s.run || [])) {
+            if (r.kind === 'routine' && r.action_cid) add(routineRun(r.action_cid, r.params));
+        }
+    }
+    return [...runs.values()];
+}
+
+// The routine_cids a watch runs — the identity view of watchRoutineRuns, for the
+// reachability questions ("does this watch touch that service?") where the value
+// is beside the point. Derived rather than walked a second time: two traversals
+// of the same wiring are two chances to disagree about what a watch runs.
+export function watchRoutineCids(watch) {
+    return [...new Set(watchRoutineRuns(watch).map(r => r.routine_cid))];
+}
+
+// True if ONE routine has an action that acts on a cluster of `epCids` —
+// directly, or via a group whose members include such a cluster. The '@watch'
+// sentinel resolves to whatever fired (the source), not a fixed service, so it
+// is NOT a control of this service and is skipped.
+//   groups — group list ({cluster_group_cid, members:[cluster_cid]})
+export function routineControlsEndpoint(routine, epCids, groups) {
+    const onEp = (cid) => !!cid && cid !== '@watch' && epCids.some(ep => cid.startsWith(ep + '.'));
+    const groupHitsEp = (cid) => {
+        const g = (groups || []).find(g => g.cluster_group_cid === cid);
+        return !!g && (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.')));
+    };
+    return (routine?.actions || []).some(a => onEp(a.target_cid) || groupHitsEp(a.target_cid));
+}
+
+// True if ONE routine has an action that targets the GROUP directly
+// (action target_cid === group_cid).
+export function routineControlsGroup(routine, cluster_group_cid) {
+    if (!cluster_group_cid) return false;
+    return (routine?.actions || []).some(a => a.target_cid === cluster_group_cid);
+}
+
+// An "atomic command" routine does exactly ONE thing: fire `command` on
+// `cluster_cid` with no arguments — the shape the run-picker's quick actions
+// ("Lamp — On" / "Lamp — Off") create and then REUSE, so a service's turn-on /
+// turn-off lives in exactly one routine instead of a fresh duplicate each time.
+// Returns the matching routine (with its .actions) or null.
+//   routines — the full routine list, each carrying its .actions
+export function findAtomicCommandRoutine(routines, cluster_cid, command) {
+    const noParams = (p) => p == null || p === '' || p === '{}';
+    return (routines || []).find(r => {
+        const acts = r.actions || [];
+        if (acts.length !== 1) return false;
+        const a = acts[0];
+        return a.action_type === 'command'
+            && a.target_cid === cluster_cid
+            && a.command === command
+            && noParams(a.params);
+    }) ?? null;
+}
+
+// True if any routine in `routineCids` acts on `epCids` (see routineControlsEndpoint).
+//   routineMap — Map(routine_cid → routine{actions})
+export function routinesControlEndpoint(routineCids, epCids, routineMap, groups) {
+    return (routineCids || []).some(rcid => routineControlsEndpoint(routineMap?.get?.(rcid), epCids, groups));
+}
+
+// "Control this" reverse lens for a WATCH: does any routine it runs act on the
+// service? (watch-default run + per-source Do runs.)
+export function watchControlsEndpoint(watch, epCids, routineMap, groups) {
+    return routinesControlEndpoint(watchRoutineCids(watch), epCids, routineMap, groups);
+}
+
+// ── groupBySharedParents ─────────────────────────────────────────────────────
+// Collapses a two-level "parent → the things it runs" listing so that NEITHER
+// side repeats. The relation is many-to-many — three modes can run one routine,
+// one schedule can run three — so rooting the tree on either side alone
+// re-lists the other: root on the child and the schedule names itself once per
+// routine, root on the parent and the routine is listed under each of the three
+// modes. Instead every child is tagged with the parents that reach it, and the
+// children reached by the SAME SET of parents form one block. Inside a block
+// every parent reaches every child, so both sides are named exactly once and
+// both shapes collapse to the one they should: three modes stack over their one
+// routine, and one schedule heads its three.
+//
+// This is the single rule for every parent → child behavior listing (the
+// Behaviors lenses, the Home issue list); each caller decides only what a
+// parent and a child ARE, and how the result is ordered.
+//
+//   entries — [[parent_key, [child_key, ...]], ...]
+//   returns — [{ key, parents: [parent_key], children: [child_key] }], parents
+//             in the order the entries were passed and children in the order
+//             first seen. SORTING is the caller's — only grouping is decided
+//             here.
+export function groupBySharedParents(entries) {
+    const parentsOf = new Map();          // child_key → [parent_key]
+    for (const [parent_key, child_keys] of entries) {
+        for (const child_key of (child_keys || [])) {
+            if (!parentsOf.has(child_key)) parentsOf.set(child_key, []);
+            const ps = parentsOf.get(child_key);
+            if (!ps.includes(parent_key)) ps.push(parent_key);
+        }
+    }
+    const blocks = new Map();             // signature → block
+    // A parent that runs nothing has no one to stand with, so it is its own
+    // block. Seeded first so it keeps its place among the blocks that do have
+    // children; its key can't collide with a set-signature below, since a parent
+    // reached by that signature would have had a child to begin with.
+    for (const [parent_key, child_keys] of entries)
+        if ((child_keys || []).length === 0)
+            blocks.set(parent_key, { key: parent_key, parents: [parent_key], children: [] });
+    for (const [child_key, parents] of parentsOf) {
+        // Signed over SORTED keys, so the same set groups no matter which order
+        // a child happened to collect its parents in.
+        const key = [...parents].sort().join('|');
+        if (!blocks.has(key)) blocks.set(key, { key, parents, children: [] });
+        blocks.get(key).children.push(child_key);
+    }
+    return [...blocks.values()];
+}
+
+// "Control this" reverse lens for a WATCH against a GROUP subject: does any
+// routine it runs act on the group directly (action target_cid === group_cid)?
+export function watchControlsGroup(watch, cluster_group_cid, routineMap) {
+    return watchRoutineCids(watch).some(rcid =>
+        routineControlsGroup(routineMap?.get?.(rcid), cluster_group_cid));
+}
+
+// Behavior counts for a SUBJECT — the SINGLE source of truth shared by the
+// device-page Behaviors card and the behaviors page (pageServiceBehaviors), so
+// the two can never drift. Returns the lens counts as distinct object kinds:
+//   watches   — watches with this subject as a SOURCE (the "When changes" lens);
+//               a service also inherits source-watches on groups it belongs to.
+//   schedules — of the routines that CONTROL this subject, those a schedule
+//               watch runs: what drives the service there is the CLOCK, so it
+//               reports as a schedule rather than as a bare routine.
+//   routines  — the rest of the controlling routines (mode, device-change watch,
+//               manual / run-by-another-routine).
+// Every controlling routine lands in exactly ONE of the last two, so together
+// they still total the "Control" lens; and that lens counts the opposite
+// direction from `watches`, so nothing is double-counted between them.
+//   subject — { endpoint_cid } | { endpoint_cids:[...] } for a service (set), or
+//             { cluster_group_cid } for a group.
+export function subjectBehaviorCounts(subject, { watches = [], routines = [], groups = [] } = {}) {
+    const isGroup  = !!subject?.cluster_group_cid;
+    const groupCid = subject?.cluster_group_cid ?? null;
+    const epCids   = subject?.endpoint_cids ?? (subject?.endpoint_cid ? [subject.endpoint_cid] : []);
+
+    // A service inherits source-watches on groups whose members live under it.
+    const memberGroupCids = isGroup ? [] : (groups || [])
+        .filter(g => (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.'))))
+        .map(g => g.cluster_group_cid);
+
+    const watchCount = (watches || []).filter(tg => isGroup
+        ? watchWatchesGroup(tg, groupCid)
+        : (watchWatchesEndpoint(tg, epCids) || memberGroupCids.some(gc => watchWatchesGroup(tg, gc)))
+    ).length;
+
+    const hitsSubject = (r) => isGroup
+        ? routineControlsGroup(r, groupCid)
+        : routineControlsEndpoint(r, epCids, groups);
+
+    // Split the controlling routines by their INVOKER: one run by a Do schedule
+    // is the clock driving this service, and the Controls lens already heads it
+    // with the schedule, so the card must say schedule too.
+    const scheduledCids = new Set((watches || [])
+        .filter(tg => watchFireMode(tg) === 'schedule_do')
+        .flatMap(watchRoutineCids));
+    const controlling = (routines || []).filter(hitsSubject);
+
+    return {
+        watches:   watchCount,
+        schedules: controlling.filter(r =>  scheduledCids.has(r.routine_cid)).length,
+        routines:  controlling.filter(r => !scheduledCids.has(r.routine_cid)).length,
+    };
+}
+
+// "Also affected by" for a MODE: does any routine it runs on select/deselect
+// act on the service? (mode.routine_cids comes from MODE_GET_ALL.)
+export function modeControlsEndpoint(mode, epCids, routineMap, groups) {
+    return routinesControlEndpoint(mode?.routine_cids, epCids, routineMap, groups);
+}
+
+/**
+ * Is this routine one the SYSTEM reaches by name, rather than one a person
+ * wrote? Migration 2036 converted the eighteen alerts, so fourteen of these now
+ * sit in the routine list beside hand-authored ones.
+ *
+ * ★ system_key IS THE WHOLE TEST, and it is the same field the server refuses
+ * to delete on: what HealthMonitor, SyncService and the fault handler reach by
+ * name is exactly what the user did not create. One rule, both ends.
+ *
+ * ⚠ `!= null` deliberately, not `!== null` — the column arrives as NULL from
+ * the server and as undefined from a POJO that never carried it, and both mean
+ * "not a system routine".
+ */
+export function isSystemRoutine(routine) {
+    return routine?.system_key != null;
+}
+
+/**
+ * The routines a PICKLIST may offer.
+ *
+ * ★ A SYSTEM ROUTINE IS NOT A CHOICE. The house reaches these by name — a
+ * string in HealthMonitor, in SyncService, in the fault handler — and they
+ * exist to report on the house, not to be composed into somebody's watch. They
+ * cannot be deleted or switched off for the same reason, so offering one in a
+ * picker only ever ended in a link the user could not later reason about.
+ * Listing them is fine and stays: the Routines page has a tab for exactly that,
+ * and the behaviour lenses name them where they act. Choosing them is what
+ * stops here.
+ *
+ * ⚠ ALREADY-CHOSEN ONES ARE KEPT, and this is the whole reason the function
+ * takes a second argument. A picker that hides a value the record ALREADY holds
+ * does not decline the choice — it silently unmakes it: the trigger renders an
+ * empty placeholder over a target_routine_cid that is still stored, and the
+ * multi-select sheet drops the row's checkmark so the one control that could
+ * remove the link cannot see it. Filter what may be ADDED, never what is set.
+ *
+ * @param {Array}           routines  full routine list
+ * @param {string|string[]} chosen    cid(s) the record already points at
+ */
+export function pickableRoutines(routines, chosen = []) {
+    const keep = new Set([chosen].flat().filter(Boolean));
+    return (routines || []).filter(r => !isSystemRoutine(r) || keep.has(r.routine_cid));
+}

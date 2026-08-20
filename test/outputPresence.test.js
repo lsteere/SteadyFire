@@ -30,7 +30,7 @@ import test   from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Local } from '../server/classes/protocol/Local.js';
-import { deviceLabel } from '../client/src/utils/helpers.js';
+import { deviceLabel } from '../client/src/utils/labels.js';
 import { NAME as BRAND } from '../shared/Brand.js';
 
 // A Local adapter over the given config outputs, with a stubbed ALSA answer.

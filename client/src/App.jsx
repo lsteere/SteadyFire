@@ -10,10 +10,16 @@
 //   • Node list state and real-time patching
 //   • Page navigation via a single page stack
 //   • Toast notifications
+//
+// Two things it used to own and no longer does: the localStorage cache the
+// first render starts from (utils/appCache.js) and the page → permission map
+// that decides what may be navigated to (utils/pageAccess.js). Neither needs
+// React, and keeping them here meant the rules were only readable by opening
+// the component that happened to use them.
 
 import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
-import { COMMANDS, EVENTS, canRun, userCan, CAP, DISCLAIMER_VERSION } from '../../shared/Shared.js';
+import { COMMANDS, EVENTS, canRun, DISCLAIMER_VERSION } from '../../shared/Shared.js';
 import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
@@ -81,99 +87,11 @@ const UserEditPage         = lazyPage(() => import('./components/pageUserEdit.js
 const ModeEditPage         = lazyPage(() => import('./components/pageModeEdit.jsx'));
 const NotesPage            = lazyPage(() => import('./components/pageNotes.jsx'));
 
-import { applyClusterStateToEndpoints, applyClusterStateToDevices, nodeCidOf, firstServiceEpFilter } from './utils/helpers.js';
+import { applyClusterStateToEndpoints, applyClusterStateToDevices } from './utils/clusterState.js';
+import { nodeCidOf, firstServiceEpFilter } from './utils/helpers.js';
 import { useNavStack, STACK_KEY } from './hooks/useNavStack.js';
-
-const CACHE_PREFIX     = 'auto_cache_';
-const CACHE_VERSION    = '1';
-const CACHE_VERSION_KEY = CACHE_PREFIX + 'version';
-
-// Wipe the cache if a schema-incompatible build is loaded. Anything cached
-// under the previous version is unreadable to the new code, so drop it once.
-if (localStorage.getItem(CACHE_VERSION_KEY) !== CACHE_VERSION) {
-    clearCache();
-    localStorage.setItem(CACHE_VERSION_KEY, CACHE_VERSION);
-}
-
-// The app cache is backed by localStorage (not sessionStorage) so it survives a
-// full browser restart / PWA relaunch — otherwise the signed-in `user` is lost
-// on restart and, while offline, the app can't re-auth to recover it, so every
-// user-scoped view (notes, favorites, …) renders empty. Session-scoped state
-// that must reset each launch (hasConnectedBefore, the nav stack) uses
-// sessionStorage directly and is intentionally NOT routed through here.
-function readCache(key, fallback) {
-    try {
-        const raw = localStorage.getItem(CACHE_PREFIX + key);
-        return raw === null ? fallback : JSON.parse(raw);
-    } catch { return fallback; }
-}
-function writeCache(key, value) {
-    try { localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value)); } catch {}
-}
-// Drop every cached value (device data, user, hasConnectedBefore, …). Used on a
-// schema-version bump and on sign-out. Clears both stores: the cache proper
-// lives in localStorage, but the session-scoped hasConnectedBefore flag shares
-// CACHE_PREFIX in sessionStorage and must be wiped on sign-out too.
-function clearCache() {
-    for (const store of [localStorage, sessionStorage]) {
-        for (const k of Object.keys(store)) {
-            if (k.startsWith(CACHE_PREFIX)) store.removeItem(k);
-        }
-    }
-}
-
-// ---- Route guard ------------------------------------------------------------
-// Central page → command requirement map, the navigation twin of the per-item
-// menu gates. A page keyed to a command the user can't run (canRun over the
-// policy-resolved allowed_commands list) can't be pushed, restored from a
-// cached stack, or kept after a live role downgrade. Pages absent from the map
-// are open to every signed-in user. UI-only — the server still rejects every
-// command the page would send.
-const PAGE_COMMAND = {
-    commission:        COMMANDS.MATTER_COMMISSION,
-    container:         COMMANDS.GROUP_UPDATE,
-    control:           COMMANDS.NODE_GET_CONTROL,
-    properties:        COMMANDS.NODE_GET_DETAILS,
-    location:          COMMANDS.LOCATION_UPDATE,
-    routine:           COMMANDS.ROUTINE_UPDATE,
-    routine_edit:      COMMANDS.ROUTINE_UPDATE,
-    service_behaviors: COMMANDS.ROUTINE_GET_WATCHES,
-    watches:           COMMANDS.WATCH_GET_ALL,
-    watch_edit:        COMMANDS.WATCH_GET_ALL,
-    schedules:         COMMANDS.SCHEDULE_ALLOW_GET_ALL,
-    schedule_edit:     COMMANDS.SCHEDULE_ALLOW_GET_ALL,
-    curves:            COMMANDS.CURVE_GET_ALL,
-    curve_edit:        COMMANDS.CURVE_GET_ALL,
-    special_dates:     COMMANDS.CALENDAR_GET_ALL,
-    mode_edit:         COMMANDS.MODE_UPDATE,
-    server_config:     COMMANDS.SYSTEM_CONFIG_GET,
-    matter_config:     COMMANDS.SYSTEM_CONFIG_GET,
-    yolink_config:     COMMANDS.SYSTEM_CONFIG_GET,
-    security_policy:   COMMANDS.AUTHZ_GET,
-    device_catalog:    COMMANDS.CATALOG_GET,
-    user_admin:        COMMANDS.USER_GET_ALL,
-    user_edit:         COMMANDS.USER_GET_ALL,
-};
-
-// The same guard for pages that have NO command of their own to key on.
-// Severity Colours is a developer tool that never talks to the server — it
-// writes a local CSS trial and offers "Copy CSS" — so there is no command whose
-// permission could stand in for it, and keying it to an unrelated dev command
-// would be a coupling nobody could explain later. It reaches the same answer by
-// asking the capability directly.
-//
-// ⚠ Do not use this where a command exists. A page guarded by the command it
-// actually sends can never drift from what the server will accept; a page
-// guarded by a capability can.
-const PAGE_CAPABILITY = {
-    severity_colors: CAP.DEV_TOOLS,
-};
-
-function pageAllowed(user, descriptor) {
-    const page = descriptor?.page;
-    if (PAGE_CAPABILITY[page]) return userCan(user, PAGE_CAPABILITY[page]);
-    return canRun(user, PAGE_COMMAND[page]);
-}
+import { readCache, writeCache, clearCache, CACHE_PREFIX } from './utils/appCache.js';
+import { pageAllowed } from './utils/pageAccess.js';
 
 export default function App() {
     const { t } = useT();
@@ -388,8 +306,9 @@ export default function App() {
     } = useNavStack();
 
     // Route guard, entry side: refuse to push a page the user's policy doesn't
-    // allow (see PAGE_COMMAND). Every navigation in the app funnels through
-    // this wrapper — App's open* helpers and pages via useNav().pushPage.
+    // allow (see PAGE_COMMAND in utils/pageAccess.js). Every navigation in the
+    // app funnels through this wrapper — App's open* helpers and pages via
+    // useNav().pushPage.
     const pushPage = (descriptor) => {
         if (!pageAllowed(user, descriptor)) return;
         pushPageUnguarded(descriptor);

@@ -43,12 +43,13 @@ import MessageInput   from './_messageInput.jsx';
 import AskMark        from './_askMark.jsx';
 import { useT }       from '../context/I18nContext.jsx';
 import { useUser }    from '../context/UserContext.js';
-import { tempUnitLabel, toDisplayTemp, fromDisplayTemp, commandLabel, argLabel, isSliderArg } from '../utils/helpers.js';
+import { tempUnitLabel, toDisplayTemp, fromDisplayTemp } from '../utils/display.js';
+import { commandLabel, argLabel, isSliderArg } from '../utils/args.js';
 import { PARAM_MARK, isMark } from '../../../shared/RoutineParam.js';
 // Re-exported: argLabel is a RULE and lives in helpers.js with the rest of
 // them, but callers have always reached it through the component that draws
 // the field, and moving the file is not a reason to move every import.
-export { argLabel, isSliderArg } from '../utils/helpers.js';
+export { argLabel, isSliderArg } from '../utils/args.js';
 import { ValueWheel } from './_durationPicker.jsx';
 
 // A wheel is only kinder than a number box when it has real ends to spin

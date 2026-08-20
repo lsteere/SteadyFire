@@ -19,7 +19,7 @@ import { ChevyRightIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser }        from '../context/UserContext.js';
 import { useLabel }       from '../context/LabelContext.jsx';
-import { formatTime, formatAttributeValue } from '../utils/helpers.js';
+import { formatTime, formatAttributeValue } from '../utils/display.js';
 
 const RANGES = [
     { key: '24h',  label: '24h',  ms: 24   * 3600e3 },

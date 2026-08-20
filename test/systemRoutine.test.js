@@ -49,7 +49,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Notification }     from '../server/classes/notification/Notification.js';
 import { COMMANDS, ERRORS } from '../shared/Shared.js';
-import { isSystemRoutine, pickableRoutines } from '../client/src/utils/helpers.js';
+import { isSystemRoutine, pickableRoutines } from '../client/src/utils/behavior.js';
 import { routineHandlers }  from '../server/classes/client/command/Routine.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');

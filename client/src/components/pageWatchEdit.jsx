@@ -41,7 +41,9 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid, splitAttrSuffix, withAttrSuffix } from '../../../shared/cid.js';
-import { nodeCidOf, watchFireMode, routinesControlEndpoint, qualifyLabel, findAtomicCommandRoutine, newKey } from '../utils/helpers.js';
+import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine } from '../utils/behavior.js';
+import { qualifyLabel } from '../utils/labels.js';
+import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';

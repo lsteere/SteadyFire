@@ -14,7 +14,7 @@ import { useState, useEffect } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useUser } from '../context/UserContext.js';
-import { formatElapsedSince } from '../utils/helpers.js';
+import { formatElapsedSince } from '../utils/display.js';
 import { parseId } from '../../../shared/cid.js';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 

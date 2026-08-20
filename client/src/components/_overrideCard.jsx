@@ -41,7 +41,8 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import { formatElapsedSince, compareLabels } from '../utils/helpers.js';
+import { formatElapsedSince } from '../utils/display.js';
+import { compareLabels } from '../utils/labels.js';
 import CollapseCard from './_collapseCard.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';

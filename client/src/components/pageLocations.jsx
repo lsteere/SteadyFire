@@ -14,7 +14,7 @@ import BottomSheet    from './_bottomSheet.jsx';
 import CardLocation from './cardLocation.jsx';
 import { ServiceOptionIcon } from './_deviceComponents.jsx';
 import { serviceImageKey } from '../utils/Icons.jsx';
-import { deviceLabel, compareLabels } from '../utils/helpers.js';
+import { deviceLabel, compareLabels } from '../utils/labels.js';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function LocationManagerPage({

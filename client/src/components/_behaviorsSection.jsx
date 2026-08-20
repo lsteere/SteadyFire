@@ -30,7 +30,8 @@
 // ============================================================================
 
 import { useState } from 'react';
-import { serviceLabel, subjectBehaviorCounts } from '../utils/helpers.js';
+import { subjectBehaviorCounts } from '../utils/behavior.js';
+import { serviceLabel } from '../utils/labels.js';
 import CollapseCard from './_collapseCard.jsx';
 import { ChevyRightIcon, WatchIcon, ScheduleIcon, ActionIcon, ICON_SIZE } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';

@@ -14,7 +14,7 @@
 // Overlay positions are expressed as percentages of the SVG viewBox.
 
 import { useUser }                          from '../../context/UserContext.js';
-import { formatAttributeValue } from '../../utils/helpers.js';
+import { formatAttributeValue } from '../../utils/display.js';
 import { ServiceImage, CARD_ICON_HEIGHT }   from '../_deviceComponents.jsx';
 import { COMMANDS }                         from '../../../../shared/Shared.js';
 

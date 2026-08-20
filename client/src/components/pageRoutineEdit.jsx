@@ -25,7 +25,11 @@ import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } f
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, TARGET } from '../../../shared/cid.js';
-import { deviceNameFromCid, qualifyLabel, commandLabel, paramValueLabel, newKey, argApplies, canRunInParallel, isSystemRoutine, pickableRoutines, toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/helpers.js';
+import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
+import { isSystemRoutine, pickableRoutines } from '../utils/behavior.js';
+import { commandLabel, paramValueLabel, argApplies } from '../utils/args.js';
+import { deviceNameFromCid, qualifyLabel } from '../utils/labels.js';
+import { newKey, canRunInParallel } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from './_page.jsx';

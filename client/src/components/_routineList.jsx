@@ -33,7 +33,8 @@ import RoutineValueField    from './_routineValue.jsx';
 // routineDisplayName is used directly for the PICKER label, which names a
 // routine rather than a link: there is no caller yet, so no value to show.
 import { routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
-import { newKey, pickableRoutines } from '../utils/helpers.js';
+import { pickableRoutines } from '../utils/behavior.js';
+import { newKey } from '../utils/helpers.js';
 import { itemKind, itemId, encodeItem, linkedName } from './_routineLink.js';
 import { useT }             from '../context/I18nContext.jsx';
 import { useUser }          from '../context/UserContext.js';

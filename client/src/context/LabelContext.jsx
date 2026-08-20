@@ -20,7 +20,7 @@
 // changes — not on every live state tick — so labels stay cheap.
 
 import { createContext, useContext, useMemo } from 'react';
-import { deviceLabel, serviceLabel, resolveLabel, deviceFromCid } from '../utils/helpers.js';
+import { deviceLabel, serviceLabel, resolveLabel, deviceFromCid } from '../utils/labels.js';
 import { parseId, baseCid, isProtocolCid } from '../../../shared/cid.js';
 
 const LabelContext = createContext(null);

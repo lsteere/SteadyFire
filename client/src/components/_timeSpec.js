@@ -14,7 +14,7 @@
 // `node --test` without dragging in React.
 // ============================================================================
 
-import { formatClock } from '../utils/helpers.js';
+import { formatClock } from '../utils/display.js';
 import { normalizeSpec } from '../../../shared/TimeSpec.js';
 
 // The SHAPE rules live in shared/TimeSpec.js — the server resolves specs and the

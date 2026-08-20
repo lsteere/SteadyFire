@@ -44,7 +44,7 @@ import { flushSync, createPortal } from 'react-dom';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
 import { useT } from '../context/I18nContext.jsx';
-import { locationPathFull } from '../utils/helpers.js';
+import { locationPathFull } from '../utils/labels.js';
 
 // Any picklist with more than this many real (selectable) rows auto-shows the
 // search box, even without the `searchable` prop. Header/action rows don't count.

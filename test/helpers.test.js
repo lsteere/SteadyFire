@@ -11,7 +11,12 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newKey, commandLabel, paramValueLabel, deviceLabel, serviceLabel, serviceOnline, announceOffline, argLabel, isSliderArg, pickToggleAttr, pickStateCommandAttr, stateCommandPressable, removeBlockReason, argApplies, compareLabels, canRunInParallel, isSystemRoutine, toDisplayTemp, fromDisplayTemp } from '../client/src/utils/helpers.js';
+import { toDisplayTemp, fromDisplayTemp } from '../client/src/utils/display.js';
+import { isSystemRoutine } from '../client/src/utils/behavior.js';
+import { commandLabel, paramValueLabel, argLabel, isSliderArg, argApplies } from '../client/src/utils/args.js';
+import { pickToggleAttr, pickStateCommandAttr, stateCommandPressable } from '../client/src/utils/attributes.js';
+import { deviceLabel, serviceLabel, compareLabels } from '../client/src/utils/labels.js';
+import { newKey, serviceOnline, announceOffline, removeBlockReason, canRunInParallel } from '../client/src/utils/helpers.js';
 import { AUTO_NAME_PREFIX, markAutoName, stripAutoName, productIdentity } from '../shared/Utils.js';
 import { NAME as BRAND } from '../shared/Brand.js';
 

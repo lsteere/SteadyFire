@@ -36,7 +36,8 @@
 // ============================================================================
 
 import { routineDisplayName, referenceValue } from '../../../shared/RoutineParam.js';
-import { paramValueLabel, newKey } from '../utils/helpers.js';
+import { paramValueLabel } from '../utils/args.js';
+import { newKey } from '../utils/helpers.js';
 
 /** Every link is a routine. Kept as a function so callers read the same. */
 export const itemKind = () => 'routine';

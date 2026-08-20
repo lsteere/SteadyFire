@@ -25,7 +25,7 @@
 import { useState } from 'react';
 import { useUser }        from '../context/UserContext.js';
 import { useT }           from '../context/I18nContext.jsx';
-import { formatDateTime } from '../utils/helpers.js';
+import { formatDateTime } from '../utils/display.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import Page          from './_page.jsx';
 import CollapseCard  from './_collapseCard.jsx';

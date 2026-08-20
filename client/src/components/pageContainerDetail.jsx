@@ -24,16 +24,9 @@ import { useT } from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import {
-    deviceLabel,
-    serviceLabel,
-    pickPrimaryAttr,
-    pickToggleAttr,
-    pickLevelAttr,
-    applyClusterStateToDevices,
-    locationPathFull,
-    telemetryChartLabel,
-} from '../utils/helpers.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel } from '../utils/attributes.js';
+import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
+import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import Header from './_header.jsx';
 import PageHero from './_pageHero.jsx';
 import BottomSheet from './_bottomSheet.jsx';

@@ -23,7 +23,7 @@ import CardRoutine from './cardRoutine.jsx';
 import ModalConfirm    from './_modalConfirm.jsx';
 import { useRoutineRun } from './_routineValue.jsx';
 import { useT }        from '../context/I18nContext.jsx';
-import { isSystemRoutine } from '../utils/helpers.js';
+import { isSystemRoutine } from '../utils/behavior.js';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 

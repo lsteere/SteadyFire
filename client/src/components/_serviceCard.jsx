@@ -40,7 +40,9 @@
 //   <ServiceCard … standalone={{ label, locationName, protocol, isThread,
 //       wifiRssi, battery, offlineSince, dragHandle }} />
 
-import { serviceLabel, serviceTimestampLabel, cardActivate, announceOffline } from '../utils/helpers.js';
+import { serviceTimestampLabel } from '../utils/display.js';
+import { serviceLabel } from '../utils/labels.js';
+import { cardActivate, announceOffline } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';

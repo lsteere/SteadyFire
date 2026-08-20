@@ -14,7 +14,7 @@ import CardWatch   from './cardWatch.jsx';
 import ModalConfirm    from './_modalConfirm.jsx';
 import IssueCard       from './_issueCard.jsx';
 import { useT }        from '../context/I18nContext.jsx';
-import { watchFireMode } from '../utils/helpers.js';
+import { watchFireMode } from '../utils/behavior.js';
 
 export default function WatchManagerPage({ open, onClose, send, devices, routines, initialWatches, onWatchesChange, onOpenWatchEdit }) {
 

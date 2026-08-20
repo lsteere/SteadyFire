@@ -14,25 +14,12 @@ import { useUser }                     from '../context/UserContext.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
-import {
-    serviceTimestampLabel,
-    applyClusterStateToDevices,
-    deviceLabel,
-    serviceLabel,
-    pickPrimaryAttr,
-    pickToggleAttr,
-    pickLevelAttr,
-    pickColorControl,
-    pickStateCommandAttr,
-    stateCommandPressable,
-    commandLabel,
-    infoBadgeAttrs,
-    primaryAttrText,
-    supportsOnOffActions,
-    IMPORTANCE_LEVELS,
-    importanceLevel,
-    telemetryChartLabel,
-} from '../utils/helpers.js';
+import { serviceTimestampLabel, primaryAttrText } from '../utils/display.js';
+import { commandLabel } from '../utils/args.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, infoBadgeAttrs, supportsOnOffActions, telemetryChartLabel } from '../utils/attributes.js';
+import { deviceLabel, serviceLabel } from '../utils/labels.js';
+import { applyClusterStateToDevices } from '../utils/clusterState.js';
+import { IMPORTANCE_LEVELS, importanceLevel } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges, ServiceArtwork } from './_deviceComponents.jsx';
 import Header                          from './_header.jsx';
 import BottomSheet, { ADD_LOCATION, locationOptions }  from './_bottomSheet.jsx';

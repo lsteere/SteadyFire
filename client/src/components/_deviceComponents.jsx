@@ -10,7 +10,9 @@ import { useState } from 'react';
 import { getServiceIcon, getEndpointIcon, serviceImageKey, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
-import { deviceLabel, primaryAttrText, isHotValue, qualifyLabel, pickIdentityAttr, compareLabels } from '../utils/helpers.js';
+import { primaryAttrText, isHotValue } from '../utils/display.js';
+import { pickIdentityAttr } from '../utils/attributes.js';
+import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 

@@ -39,7 +39,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { invalidInterlockReason } from '../../../shared/Interlock.js';
 import { COMPARISON_OPERATORS } from '../../../shared/Severity.js';
-import { compareLabels } from '../utils/helpers.js';
+import { compareLabels } from '../utils/labels.js';
 import CollapseCard from './_collapseCard.jsx';
 import BottomSheet  from './_bottomSheet.jsx';
 import SwipeRow     from './_swipeRow.jsx';

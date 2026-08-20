@@ -18,7 +18,7 @@
 //   onDelete(account)   — request delete confirm in the parent (swipe)
 
 import { useUser }       from '../context/UserContext.js';
-import { formatDateTime } from '../utils/helpers.js';
+import { formatDateTime } from '../utils/display.js';
 import EditableCard      from './_editableCard.jsx';
 import { useT }          from '../context/I18nContext.jsx';
 

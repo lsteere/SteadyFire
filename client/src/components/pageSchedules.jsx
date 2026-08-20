@@ -23,7 +23,7 @@ import BottomSheet  from './_bottomSheet.jsx';
 import ModalConfirm from './_modalConfirm.jsx';
 import { WatchImpacts } from './_editorFooter.jsx';
 import { useT }     from '../context/I18nContext.jsx';
-import { watchFireMode } from '../utils/helpers.js';
+import { watchFireMode } from '../utils/behavior.js';
 
 export default function ScheduleManagerPage({
     open, active = true, onClose, send, devices = [], routines = [],
