@@ -36,7 +36,7 @@
 import { useState }   from 'react';
 import { COMMANDS }    from '../../../shared/Shared.js';
 import { useT }        from '../context/I18nContext.jsx';
-import { HoldSlider }  from './_holdSlider.jsx';
+import { HoldSlider, STACKED_SLIDER } from './_holdSlider.jsx';
 import BottomSheet     from './_bottomSheet.jsx';
 import {
     kelvinGradient, kelvinToRgb, hueSatToRgb, xyToRgb, rgbToCss,
@@ -231,12 +231,9 @@ export function ColorControl({ color, online, send }) {
                     // honest tolerance, and it widens where the scale does.
                     tolerance={k => Math.max(1, (k * k) / 1000000)}
                     online={online}
-                    orientation="horizontal"
-                    // Long enough that a whole range of white is worth dragging
-                    // through, and expressed against the viewport so a phone
-                    // never has to scroll sideways to reach the cool end.
-                    length="min(360px, 78vw)"
-                    thickness={32}
+                    // The same geometry as the brightness slider above it —
+                    // they stack, so they line up.
+                    {...STACKED_SLIDER}
                     ariaLabel={t('color.temperature')}
                     format={k => `${Math.round(k)}K`}
                     trackStyle={{ background: kelvinGradient(warm, cool, 'to right') }}

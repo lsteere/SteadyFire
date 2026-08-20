@@ -22,7 +22,7 @@
 
 import { COMMANDS }       from '../../../shared/Shared.js';
 import { percentToLevel } from '../utils/level.js';
-import { HoldSlider }     from './_holdSlider.jsx';
+import { HoldSlider, STACKED_SLIDER } from './_holdSlider.jsx';
 
 export function LevelSlider({ levelAttr, online, send }) {
     return (
@@ -35,19 +35,22 @@ export function LevelSlider({ levelAttr, online, send }) {
             min={1}
             max={100}
             online={online}
+            {...STACKED_SLIDER}
             format={v => `${v}%`}
-            renderFill={({ pct, dragging }) => (
+            renderFill={({ pct, dragging, vertical }) => (
                 <div
                     style={{
                         position:   'absolute',
-                        left:       0,
-                        right:      0,
-                        bottom:     0,
-                        height:     `${pct}%`,
+                        // The fill grows along whichever axis the track runs,
+                        // read from the engine rather than assumed — a fill that
+                        // hardcoded one of them would keep rendering, in the
+                        // wrong direction, if the geometry above ever turned.
+                        ...(vertical
+                            ? { left: 0, right: 0, bottom: 0, height: `${pct}%`,
+                                transition: dragging ? 'none' : 'height var(--t)' }
+                            : { top: 0, bottom: 0, left: 0, width: `${pct}%`,
+                                transition: dragging ? 'none' : 'width var(--t)' }),
                         background: 'var(--primary-value)',
-                        // Animate device-pushed changes smoothly, but track the
-                        // finger instantly while dragging.
-                        transition: dragging ? 'none' : 'height var(--t)',
                     }}
                 />
             )}

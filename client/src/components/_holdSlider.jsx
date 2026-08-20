@@ -33,6 +33,22 @@
 import { useState, useEffect, useRef } from 'react';
 
 /**
+ * The geometry of a slider STACKED in the service hero, where two of them sit
+ * one above the other and have to line up. Named once because "line up" is a
+ * relationship between two components, and a relationship written down twice is
+ * one that drifts the first time either number is tuned.
+ *
+ * The length is a CSS expression, not a pixel count: the track has to be long
+ * enough to be worth dragging on a desktop and still fit inside a phone without
+ * pushing the page sideways.
+ */
+export const STACKED_SLIDER = {
+    orientation: 'horizontal',
+    length:      'min(360px, 78vw)',
+    thickness:   32,
+};
+
+/**
  * @param {object}   props
  * @param {number}   props.value        - the device's current value, in the caller's units
  * @param {number}   props.min          - lowest value a GESTURE may produce
