@@ -44,7 +44,10 @@ import { useState, useEffect, useRef } from 'react';
  */
 export const STACKED_SLIDER = {
     orientation: 'horizontal',
-    length:      'min(360px, 78vw)',
+    // The subtraction is the value label, which sits to the LEFT of the track
+    // and so eats into the width the track may take. Without it a phone gets a
+    // sideways scroll, which is the recurring way this page goes wrong.
+    length:      'min(360px, calc(78vw - 3rem))',
     thickness:   32,
 };
 
@@ -209,7 +212,33 @@ export function HoldSlider({
     const pct = max === min ? 0 : ((val - min) / (max - min)) * 100;
 
     return (
-        <div className="col items-center gap-sm">
+        // The value sits to the LEFT of the track, turned to read bottom-to-top.
+        // Below the track it cost a line of height per slider, which is what
+        // made two of them stacked feel tall; beside it, it costs a little width
+        // the track has already been told about.
+        //
+        // ⚠ vertical-rl PLUS a half turn, not sideways-lr. sideways-lr reads
+        // bottom-to-top on its own and is the honest way to say this, but it is
+        // still not in Chrome or Safari — the rotation is the portable spelling.
+        <div className="row gap-sm">
+            <span
+                className="font-md dim"
+                style={{
+                    writingMode: 'vertical-rl',
+                    transform:   'rotate(180deg)',
+                    lineHeight:  1,
+                    // In a vertical writing mode the span's WIDTH is one line
+                    // box, so "54%" and "2959K" are equally wide however long
+                    // they read — the two stacked tracks start at the same left
+                    // edge without anything being pinned. flex-shrink guards the
+                    // one case that would break it: a narrow viewport squeezing
+                    // the label instead of the track it was sized around.
+                    flexShrink:  0,
+                    textAlign:   'center',
+                }}
+            >
+                {format(val)}
+            </span>
             <div
                 ref={trackRef}
                 role="slider"
@@ -245,9 +274,6 @@ export function HoldSlider({
             >
                 {renderFill?.({ pct, dragging, vertical })}
             </div>
-            <span className="font-md dim">
-                {format(val)}
-            </span>
         </div>
     );
 }
