@@ -153,6 +153,25 @@ export function kelvinRange(a, b) {
 }
 
 /**
+ * A CSS `linear-gradient(...)` painting a brightness ramp, dark to light, for
+ * the level slider's track.
+ *
+ * ★ FIXED GREYS, NOT THEME TOKENS — the same reasoning as the Kelvin gradient
+ * below. This depicts a physical quantity: dim is dark and bright is light, on
+ * a white wall or a black one. Built from theme tokens it would run dark→light
+ * in one theme and light→dark in the other, so a lamp at 10% would be painted
+ * at the bright end of a light-theme track. The values are the app's own greys
+ * (palette gray-700 and gray-200) so the ramp still belongs to the palette,
+ * even though it does not move with it.
+ *
+ * @param {string} [to] - CSS gradient direction
+ * @returns {string}
+ */
+export function levelGradient(to = 'to top') {
+    return `linear-gradient(${to}, rgb(51, 51, 51), rgb(224, 224, 224))`;
+}
+
+/**
  * A CSS `linear-gradient(...)` painting the Kelvin scale across a range, for
  * the colour-temperature slider's track. Sampled rather than computed at two
  * ends, because the black-body curve bends and a two-stop gradient through it

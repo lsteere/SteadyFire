@@ -76,6 +76,39 @@ export const STACKED_SLIDER = {
  * @param {Function} props.onCommit     - (value) => Promise; the command itself
  * @param {string}   [props.ariaLabel]
  */
+/**
+ * The white marker that rides a painted track — a renderFill both sliders pass
+ * straight through.
+ *
+ * A track showing a gradient cannot also show a fill: the gradient IS the
+ * information, and covering half of it hides the half the value is being read
+ * against. So the value is a line across the track rather than a filled
+ * portion of it, and since both the brightness ramp and the Kelvin scale are
+ * read that way, there is one marker rather than two that drift.
+ *
+ * White with a dark hairline, because it has to stay visible at both ends of
+ * both gradients — a marker tuned to one end disappears at the other.
+ */
+export function trackThumb({ pct, dragging, vertical }) {
+    return (
+        <div
+            style={{
+                position: 'absolute',
+                ...(vertical
+                    ? { left: 0, right: 0, bottom: `${pct}%`, height: 3,
+                        transform: 'translateY(50%)',
+                        transition: dragging ? 'none' : 'bottom var(--t)' }
+                    : { top: 0, bottom: 0, left: `${pct}%`, width: 3,
+                        transform: 'translateX(-50%)',
+                        transition: dragging ? 'none' : 'left var(--t)' }),
+                background:    '#fff',
+                boxShadow:     '0 0 0 1px rgba(0,0,0,0.5)',
+                pointerEvents: 'none',
+            }}
+        />
+    );
+}
+
 export function HoldSlider({
     value, min, max, floor, step = 1, tolerance = () => 1,
     online, orientation = 'vertical', length = 100, thickness = 35,

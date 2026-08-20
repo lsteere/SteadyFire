@@ -22,7 +22,8 @@
 
 import { COMMANDS }       from '../../../shared/Shared.js';
 import { percentToLevel } from '../utils/level.js';
-import { HoldSlider, STACKED_SLIDER } from './_holdSlider.jsx';
+import { levelGradient }  from '../utils/color.js';
+import { HoldSlider, STACKED_SLIDER, trackThumb } from './_holdSlider.jsx';
 
 export function LevelSlider({ levelAttr, online, send }) {
     return (
@@ -37,31 +38,15 @@ export function LevelSlider({ levelAttr, online, send }) {
             online={online}
             {...STACKED_SLIDER}
             format={v => `${v}%`}
-            renderFill={({ pct, dragging, vertical }) => (
-                <div
-                    style={{
-                        position:   'absolute',
-                        // The fill grows along whichever axis the track runs,
-                        // read from the engine rather than assumed — a fill that
-                        // hardcoded one of them would keep rendering, in the
-                        // wrong direction, if the geometry above ever turned.
-                        ...(vertical
-                            ? { left: 0, right: 0, bottom: 0, height: `${pct}%`,
-                                transition: dragging ? 'none' : 'height var(--t)' }
-                            : { top: 0, bottom: 0, left: 0, width: `${pct}%`,
-                                transition: dragging ? 'none' : 'width var(--t)' }),
-                        // ★ NEUTRAL, NOT THE AMBER VALUE ACCENT. Stacked above a
-                        // slider whose whole track is a Kelvin gradient, a
-                        // coloured fill reads as a second colour control rather
-                        // than as brightness. --text is the foreground neutral
-                        // and is already remapped by the theme in both
-                        // directions — near-white on the dark track, near-black
-                        // on the light one — so this needs no new token, and no
-                        // entry in App.jsx's hand-listed light-theme overrides.
-                        background: 'var(--text)',
-                    }}
-                />
-            )}
+            // A ramp from dark to light: the track SHOWS what the value means,
+            // which a flat bar filling up never did. Fixed greys rather than
+            // theme tokens — dim is dark on a white wall or a black one; see
+            // levelGradient.
+            trackStyle={{ background: levelGradient('to right') }}
+            // The same white marker the temperature slider carries. A painted
+            // track cannot also be filled: the gradient IS the information, and
+            // covering half of it hides the half the value is read against.
+            renderFill={trackThumb}
             onCommit={pct => send(COMMANDS.CLUSTER_TOGGLE, {
                 cluster_cid: levelAttr.cluster_cid,
                 command:     'MoveToLevel',

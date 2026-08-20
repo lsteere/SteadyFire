@@ -36,7 +36,7 @@
 import { useState }   from 'react';
 import { COMMANDS }    from '../../../shared/Shared.js';
 import { useT }        from '../context/I18nContext.jsx';
-import { HoldSlider, STACKED_SLIDER } from './_holdSlider.jsx';
+import { HoldSlider, STACKED_SLIDER, trackThumb } from './_holdSlider.jsx';
 import BottomSheet     from './_bottomSheet.jsx';
 import {
     kelvinGradient, kelvinToRgb, hueSatToRgb, xyToRgb, rgbToCss,
@@ -237,23 +237,7 @@ export function ColorControl({ color, online, send }) {
                     ariaLabel={t('color.temperature')}
                     format={k => `${Math.round(k)}K`}
                     trackStyle={{ background: kelvinGradient(warm, cool, 'to right') }}
-                    renderFill={({ pct, dragging, vertical }) => (
-                        <div
-                            style={{
-                                position:      'absolute',
-                                ...(vertical
-                                    ? { left: 0, right: 0, bottom: `${pct}%`, height: 3,
-                                        transform: 'translateY(50%)',
-                                        transition: dragging ? 'none' : 'bottom var(--t)' }
-                                    : { top: 0, bottom: 0, left: `${pct}%`, width: 3,
-                                        transform: 'translateX(-50%)',
-                                        transition: dragging ? 'none' : 'left var(--t)' }),
-                                background:    '#fff',
-                                boxShadow:     '0 0 0 1px rgba(0,0,0,0.5)',
-                                pointerEvents: 'none',
-                            }}
-                        />
-                    )}
+                    renderFill={trackThumb}
                     onCommit={sendKelvin}
                 />
             )}

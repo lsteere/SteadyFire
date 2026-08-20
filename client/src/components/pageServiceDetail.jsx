@@ -1008,28 +1008,44 @@ export default function ServiceDetailPage({
                                     )}
 
                                     {/* Brightness, then colour — the stack of
-                                        things this lamp can be told, in the order
+                                        things this lamp can be TOLD, in the order
                                         a person reaches for them. Both sliders take
                                         their geometry from STACKED_SLIDER so they
-                                        line up under the artwork. */}
-                                    {levelAttr && (
-                                        <LevelSlider
-                                            levelAttr={levelAttr}
-                                            online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
-                                            send={send}
-                                        />
-                                    )}
+                                        line up under the artwork.
 
-                                    {/* Which of colour's two parts appear is the
-                                        lamp's own answer (ColorCapabilities), not
-                                        its type's. Gated on the same permission as
-                                        every other cluster command. */}
-                                    {!isGroup && color && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
-                                        <ColorControl
-                                            color={color}
-                                            online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
-                                            send={send}
-                                        />
+                                        Its own container, and the margin is the
+                                        point: .serviceColumn's gap is space-xs,
+                                        which is right for a caption under a
+                                        timestamp and far too tight between a
+                                        reading and a control that acts on it.
+                                        Separating them here rather than widening
+                                        that gap leaves the badges and the
+                                        timestamp sitting as closely as they
+                                        should. */}
+                                    {(levelAttr || (!isGroup && color && canRun(user, COMMANDS.CLUSTER_TOGGLE))) && (
+                                        <div className="col items-center gap-md"
+                                             style={{ marginTop: 'var(--space-md)' }}>
+                                            {levelAttr && (
+                                                <LevelSlider
+                                                    levelAttr={levelAttr}
+                                                    online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
+                                                    send={send}
+                                                />
+                                            )}
+
+                                            {/* Which of colour's two parts appear is
+                                                the lamp's own answer
+                                                (ColorCapabilities), not its type's.
+                                                Gated on the same permission as every
+                                                other cluster command. */}
+                                            {!isGroup && color && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
+                                                <ColorControl
+                                                    color={color}
+                                                    online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
+                                                    send={send}
+                                                />
+                                            )}
+                                        </div>
                                     )}
 
                                 </div>
