@@ -133,6 +133,30 @@ export class Matter extends ProtocolAdapter {
         },
     };
 
+    // ── The Options bits, in words ───────────────────────────────────────────
+    // LevelControl and ColorControl both carry an Options bitmap, and both spell
+    // it on the wire as a MASK and an OVERRIDE: the bit takes effect only when
+    // it is set in both, and the mask alone decides whether the device consults
+    // its own stored Options attribute instead. That is a sound wire encoding
+    // and an unusable form — see reviseArgList, which turns each bit into one
+    // checkbox and composes the pair on the way out.
+    //
+    // Only the WORDS are here. Which bits a cluster has, and which commands
+    // carry the pair, are read from the dictionary at startup (_loadCommandMaps)
+    // rather than repeated here, so a bit cannot exist in one place and not the
+    // other. A bit with no entry below still works; it just gets its spaced name.
+    static OPTION_BIT_TEXT = {
+        ExecuteIfOff: {
+            label: 'Apply even when off',
+            hint:  'Normally a device that is off ignores this command. Tick to change the ' +
+                   'setting anyway, without switching it on — it comes on this way next time.',
+        },
+        CoupleColorTempToLevel: {
+            label: 'Dimming shifts color temperature',
+            hint:  'Let a change in brightness also warm the light, on devices that support it.',
+        },
+    };
+
     constructor(app, config = {}) {
         super();
         this.app = app;
@@ -226,6 +250,10 @@ export class Matter extends ProtocolAdapter {
 
                     await this.sendCommand('start_listening');
                     log(this.app, 'INFO', 'Matter.connect', 'Started listening for events');
+
+                    // Read once, here, because the send path may not query a
+                    // dictionary and a command must not wait on one.
+                    await this._loadCommandMaps();
 
                     if (this._onConnected) await this._onConnected();
 
@@ -516,7 +544,7 @@ export class Matter extends ProtocolAdapter {
     _toCamelCaseKeys(obj) {
         const result = {};
         for (const [key, val] of Object.entries(obj)) {
-            result[key.charAt(0).toLowerCase() + key.slice(1)] = val;
+            result[this._toCamelCase(key)] = val;
         }
         return result;
     }
@@ -540,6 +568,186 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
+     * Read the command vocabulary out of the dictionary, once, into memory:
+     * every command's argument names, and which Options bits each cluster
+     * defines. Both are needed on the send path, which may not query a
+     * dictionary — a command must not wait on one.
+     *
+     * Read rather than declared because the same two tables already state it —
+     * one of them is what builds the checkboxes — and a second copy here would
+     * be free to disagree. A bit or an argument the dictionary gains is honoured
+     * with no edit to this file.
+     */
+    async _loadCommandMaps() {
+        try {
+            const Bit_Rows = await this.app.Database.all(
+                `SELECT cluster_id, name, item_id FROM cluster_type_value_dict
+                 WHERE protocol = ? AND type = 'OptionsBitmap'`,
+                [this.protocol]
+            );
+            const Bits = {};
+            for (const Row of Bit_Rows) {
+                (Bits[Row.cluster_id] ??= {})[Row.name] = Row.item_id;
+            }
+
+            // Keyed per COMMAND, not per cluster: MoveToClosestFrequency sits on
+            // LevelControl and takes no Options, and a device rejects a payload
+            // carrying a field its command never declared.
+            const Arg_Rows = await this.app.Database.all(
+                `SELECT Cmd.cluster_id, Cmd.name AS command_name, Arg.name AS arg_name
+                   FROM cluster_command_dict Cmd
+                   JOIN cluster_command_arg_dict Arg
+                     ON Arg.protocol   = Cmd.protocol
+                    AND Arg.cluster_id = Cmd.cluster_id
+                    AND Arg.command_id = Cmd.command_id
+                  WHERE Cmd.protocol = ?`,
+                [this.protocol]
+            );
+
+            // Stored camelCased — the form a payload key actually arrives in,
+            // so the check is a lookup rather than a conversion per send.
+            const Args = {};
+            for (const Row of Arg_Rows) {
+                const key = `${Row.cluster_id}.${Row.command_name}`;
+                (Args[key] ??= new Set()).add(this._toCamelCase(Row.arg_name));
+            }
+
+            this.OPTION_BITS  = Bits;
+            this.COMMAND_ARGS = Args;
+
+            log(this.app, 'INFO', 'Matter._loadCommandMaps',
+                `Loaded ${Object.keys(Args).length} command signatures, ` +
+                `Options bits for ${Object.keys(Bits).length} cluster(s)`);
+
+        } catch (error) {
+            // Leaving both unset is the honest failure: reviseArgList shows the
+            // raw pair again, _applyOptionBits stops composing so commands still
+            // carry the fields they must, and the unknown-key check goes quiet
+            // rather than warning about everything. Worse form, working commands.
+            this.OPTION_BITS  = null;
+            this.COMMAND_ARGS = null;
+            log(this.app, 'ERROR', 'Matter._loadCommandMaps', 'Failed to load command maps', error);
+        }
+    }
+
+    /** The one spelling rule for a wire field name: Matter's payload keys are
+     *  the dictionary's argument names with a lowercase first letter. */
+    _toCamelCase(name) {
+        return name.charAt(0).toLowerCase() + name.slice(1);
+    }
+
+    /**
+     * Warn about a payload key the command does not declare.
+     *
+     * ⚠ A WRONG KEY IS NOT REJECTED, IT IS IGNORED. Nothing between here and the
+     * device compares a payload against the command's signature, so a
+     * misspelled field travels the whole way and simply does not happen — the
+     * command still acks, and the part the caller asked for is silently absent.
+     * That is how `transition_time` (for `transitionTime`) sat in the dimmer
+     * slider unnoticed: it was always null, so nothing visibly broke.
+     *
+     * ★ WARNS, NEVER DROPS. The dictionary is not complete — three ColorControl
+     * commands were missing their Options pair until migration 2048 — so an
+     * unrecognised key is not proof the DEVICE would not have taken it.
+     * Stripping it would turn a gap in our catalog into a silently weakened
+     * command, which is the failure this exists to catch.
+     */
+    _warnUnknownArgs(cluster_id, command_name, payload) {
+        if (!this.COMMAND_ARGS) return;
+
+        const Declared = this.COMMAND_ARGS[`${cluster_id}.${command_name}`] ?? new Set();
+        const unknown  = Object.keys(payload).filter(key => !Declared.has(key));
+        if (unknown.length === 0) return;
+
+        log(this.app, 'WARN', 'Matter.sendClusterCommand',
+            `${cluster_id}.${command_name}: payload key(s) the command does not declare ` +
+            `— sent anyway, and the device will ignore them: ${unknown.join(', ')}. ` +
+            `Declared: ${[...Declared].join(', ') || '(none)'}`);
+    }
+
+    /**
+     * Replace the Options mask/override pair with one checkbox per bit.
+     *
+     * ⚠ THE OBVIOUS ACTION ON THE RAW PAIR IS A NO-OP. Two identically labelled
+     * checkbox groups, where ticking ExecuteIfOff under Override and not under
+     * Mask means "consult the device's own setting" — i.e. nothing. The routine
+     * saves, runs, reports success, and the option it names never applied.
+     *
+     * The bit's own name is kept as the argument name, so a routine's stored
+     * params still read against the form that produced them; only the wire
+     * fields go, and _applyOptionBits puts those back.
+     */
+    reviseArgList(cluster_id, args) {
+        const Bits = this.OPTION_BITS?.[cluster_id];
+        if (!Bits) return args;
+
+        const Pair = args.filter(Arg => Arg.name === 'OptionsMask' || Arg.name === 'OptionsOverride');
+        if (Pair.length === 0) return args;
+
+        // The vacated ids, so the checkboxes land where the pair stood rather
+        // than after arguments the user fills in first.
+        const spare_ids = Pair.map(Arg => Arg.argument_id).sort((a, b) => a - b);
+        const revised   = args.filter(Arg => !Pair.includes(Arg));
+
+        Object.entries(Bits)
+            .sort((a, b) => a[1] - b[1])
+            .forEach(([bit_name, bit_value], index) => {
+                const Text = this.constructor.OPTION_BIT_TEXT[bit_name] ?? {};
+                revised.push({
+                    argument_id:  spare_ids[index] ?? (spare_ids[spare_ids.length - 1] + index),
+                    name:         bit_name,
+                    input_type:   'boolean',
+                    label:        Text.label ?? null,
+                    unit:         null,
+                    // Unticked is a complete answer — see _applyOptionBits for
+                    // why it is a real "no" rather than an absence.
+                    is_optional:  true,
+                    is_nullable:  false,
+                    hint:         Text.hint ?? null,
+                    applies_when: null,
+                });
+            });
+
+        return revised.sort((a, b) => a.argument_id - b.argument_id);
+    }
+
+    /**
+     * Compose the checkboxes reviseArgList offered back into the mask/override
+     * pair the command actually takes.
+     *
+     * ★ ALWAYS SENT, EVEN WHEN NOTHING WAS TICKED. The fields are mandatory, and
+     * this is the half that makes hiding them safe — the reason an earlier
+     * attempt to simply suppress them broke every MoveToLevel.
+     *
+     * ★ EVERY OFFERED BIT IS MASKED, so an unticked box is a decision and not a
+     * shrug. The wire encoding also allows "defer to whatever the device has
+     * stored", which would make a routine's behaviour depend on a vendor default
+     * this system never reads or writes — the same routine doing different
+     * things on two bulbs, with nothing on screen to say so. The checkbox is the
+     * truth: ticked does it, unticked does not.
+     */
+    _applyOptionBits(cluster_id, command_name, payload) {
+        if (!this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`]?.has('optionsMask')) return payload;
+
+        const Bits = this.OPTION_BITS?.[cluster_id] ?? {};
+        const out  = { ...payload };
+        let mask = 0, override = 0;
+
+        for (const [bit_name, bit_value] of Object.entries(Bits)) {
+            mask |= bit_value;
+            // Keys arrive camelCased (_toCamelCaseKeys); the stored param is the
+            // bit's own PascalCase name.
+            const key = this._toCamelCase(bit_name);
+            if (out[key] === true || out[key] === 1 || out[key] === 'true') override |= bit_value;
+            delete out[key];
+        }
+
+        out.optionsMask     = mask;
+        out.optionsOverride = override;
+        return out;
+    }
+
+    /**
      * Render a protocol-neutral ramp duration (transition_ms, from the curve
      * path) onto a LevelControl command as Matter's TransitionTime, whose unit
      * is 1/10 of a second — the tenths conversion is a Matter detail and stays
@@ -558,12 +766,18 @@ export class Matter extends ProtocolAdapter {
     }
 
     async sendClusterCommand(cluster_cid, command_name, value = null) {
+        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+
         let payload = value === null          ? {}
                    : typeof value === 'object' ? this._toCamelCaseKeys(value)
                    : { value };
+        // Options first: it SETS the pair, and the transition defaults below
+        // only fill them in when nobody has.
+        payload = this._applyOptionBits(cluster_id, command_name, payload);
         payload = this._applyLevelTransition(payload);
-
-        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+        // Checked AFTER both transforms, so what is verified is what is sent —
+        // including the fields this adapter composed itself.
+        this._warnUnknownArgs(cluster_id, command_name, payload);
 
         const payloadStr = Object.keys(payload).length > 0
             ? JSON.stringify(payload)

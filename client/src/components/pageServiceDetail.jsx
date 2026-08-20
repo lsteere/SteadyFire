@@ -220,7 +220,7 @@ function LevelSlider({ levelAttr, online, send }) {
             send(COMMANDS.CLUSTER_TOGGLE, {
                 cluster_cid: levelAttr.cluster_cid,
                 command:     'MoveToLevel',
-                value:       { level: rawValue, transition_time: null, options_mask: 0, options_override: 0 },
+                value:       { level: rawValue },
             }).catch(_clearTimers); // on error, unblock immediately
         }, 250);
     }

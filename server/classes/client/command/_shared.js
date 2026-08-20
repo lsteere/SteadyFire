@@ -318,12 +318,14 @@ export const PUBLIC_COMMANDS = new Set([
 // flat list of cluster_command_arg_dict rows. Used by NODE_GET_CONTROL and
 // COMMAND_GET_ARG_SCHEMA so the logic lives in exactly one place.
 
-// Name-based arg suppression hook. Currently empty: OptionsMask /
-// OptionsOverride used to be hidden here, but they are mandatory on commands
-// like MoveToLevel — hiding them with no default substitution made every such
-// command fail server-side validation. They now flow to the client and render
-// as bitmap checkbox groups (unchecked == 0, the safe default). Add a name here
-// only for args that are both non-mandatory and pure noise.
+// Name-based arg suppression hook. Currently empty, and the right tool for a
+// narrow job: an argument that is both non-mandatory and pure noise.
+//
+// It is NOT the tool for a mandatory argument. OptionsMask / OptionsOverride
+// were hidden here once and every MoveToLevel began failing, because dropping a
+// mandatory field from the schema only means nobody supplies it. They are now
+// handled by ProtocolAdapter.reviseArgList, which replaces the pair with one
+// checkbox per option bit AND puts the wire fields back on the send path.
 const _ARG_SUPPRESSED_NAMES = new Set();
 
 const _ARG_PRIMITIVE_MAP = {
@@ -459,7 +461,10 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
         }
         args.push(arg);
     }
-    return args;
+    // The adapter's last word on the SHAPE of the list, once every descriptor is
+    // built — it may collapse several wire fields into the one decision they
+    // actually represent. See ProtocolAdapter.reviseArgList.
+    return app[protocol]?.reviseArgList?.(cluster_id, args) ?? args;
 }
 
 // Resolve one row per (cluster, attribute, value) for an endpoint's clusters,

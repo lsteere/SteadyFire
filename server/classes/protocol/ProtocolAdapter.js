@@ -632,6 +632,33 @@ export class ProtocolAdapter {
     }
 
     /**
+     * Last word on the argument list, after every per-argument hook has run.
+     * Default: the list the dictionary produced, unchanged.
+     *
+     * The rest of this family answers ABOUT one argument. This one may change
+     * WHICH arguments there are, because some protocols spell a single decision
+     * as several wire fields and an editor must not make the user assemble it.
+     * Matter's LevelControl/ColorControl Options pair is the case in hand: a
+     * mask and an override, where the bit means anything only when it is set in
+     * BOTH. Shown raw, the obvious action — tick the one that names what you
+     * want — is a silent no-op, and the routine reports success having done
+     * nothing.
+     *
+     * ★ WHATEVER IS TAKEN OUT HERE MUST BE PUT BACK ON THE WIRE. The fields are
+     * still mandatory to the device; removing them from the schema only moves
+     * who supplies them, from the user to the adapter's own send path. An
+     * adapter that revises the list without substituting a value has not
+     * simplified the form, it has broken the command.
+     *
+     * @param {number} cluster_id
+     * @param {object[]} args  descriptors, in argument_id order
+     * @returns {object[]}
+     */
+    reviseArgList(cluster_id, args) {
+        return args;
+    }
+
+    /**
      * Where an argument's control should OPEN when the user has chosen nothing.
      *
      * ⚠ THIS IS A PROMISE ABOUT LEAVING IT ALONE. Whatever a control is parked
