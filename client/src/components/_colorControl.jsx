@@ -210,7 +210,11 @@ export function ColorControl({ color, online, send }) {
     }
 
     return (
-        <div className="row items-end gap-lg">
+        // A column, centred: the temperature slider reads left-to-right like the
+        // scale it paints, and the swatch sits under it rather than beside it —
+        // two ways of saying the same thing, stacked in the order they are
+        // reached rather than competing for the same row.
+        <div className="col items-center gap-md">
             {color.can_ct && has_range && (
                 <HoldSlider
                     value={color.kelvin}
@@ -227,21 +231,28 @@ export function ColorControl({ color, online, send }) {
                     // honest tolerance, and it widens where the scale does.
                     tolerance={k => Math.max(1, (k * k) / 1000000)}
                     online={online}
+                    orientation="horizontal"
+                    // Long enough that a whole range of white is worth dragging
+                    // through, and expressed against the viewport so a phone
+                    // never has to scroll sideways to reach the cool end.
+                    length="min(360px, 78vw)"
+                    thickness={32}
                     ariaLabel={t('color.temperature')}
                     format={k => `${Math.round(k)}K`}
-                    trackStyle={{ background: kelvinGradient(warm, cool) }}
-                    renderFill={({ pct, dragging }) => (
+                    trackStyle={{ background: kelvinGradient(warm, cool, 'to right') }}
+                    renderFill={({ pct, dragging, vertical }) => (
                         <div
                             style={{
                                 position:      'absolute',
-                                left:          0,
-                                right:         0,
-                                bottom:        `${pct}%`,
-                                height:        3,
-                                transform:     'translateY(50%)',
+                                ...(vertical
+                                    ? { left: 0, right: 0, bottom: `${pct}%`, height: 3,
+                                        transform: 'translateY(50%)',
+                                        transition: dragging ? 'none' : 'bottom var(--t)' }
+                                    : { top: 0, bottom: 0, left: `${pct}%`, width: 3,
+                                        transform: 'translateX(-50%)',
+                                        transition: dragging ? 'none' : 'left var(--t)' }),
                                 background:    '#fff',
                                 boxShadow:     '0 0 0 1px rgba(0,0,0,0.5)',
-                                transition:    dragging ? 'none' : 'bottom var(--t)',
                                 pointerEvents: 'none',
                             }}
                         />

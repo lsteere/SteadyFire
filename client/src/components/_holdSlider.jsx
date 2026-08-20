@@ -50,7 +50,9 @@ import { useState, useEffect, useRef } from 'react';
  *                                        comes back as 3003 and an exact test would hold forever.
  * @param {boolean}  props.online
  * @param {string}   [props.orientation]- 'vertical' (default) or 'horizontal'
- * @param {number}   [props.length]     - px along the axis of travel
+ * @param {number|string} [props.length] - size along the axis of travel: a px number,
+ *                                        or any CSS length ('min(360px, 78vw)') for a
+ *                                        track that has to fit a phone
  * @param {number}   [props.thickness]  - px across it
  * @param {object}   [props.trackStyle] - extra CSS for the track (a gradient, usually)
  * @param {Function} [props.renderFill] - ({ pct, dragging }) => JSX drawn inside the track
@@ -212,7 +214,10 @@ export function HoldSlider({
                     width:        vertical ? thickness : length,
                     height:       vertical ? length    : thickness,
                     flexShrink:   0,
-                    borderRadius: 'var(--radius-pill)',
+                    // Squared off, not pilled: the fill and the thumb are
+                    // clipped by this radius (overflow: hidden below), so the
+                    // track's corners are the only place either shape is set.
+                    borderRadius: 'var(--radius-sm)',
                     overflow:     'hidden',
                     background:   'var(--surface2)',
                     border:       '1px solid var(--border)',

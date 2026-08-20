@@ -952,7 +952,15 @@ export default function ServiceDetailPage({
                             // rendered as small pills under the hero image.
                             const badgeAttrs = infoBadgeAttrs(svc.primary_attrs);
                             return (
-                                <div key={svc.endpoint_cid} className={styles.serviceColumn} style={{ position: 'relative' }}>
+                                <div key={svc.endpoint_cid} className={styles.serviceColumn}>
+                                    {/* ★ THE SLIDER IS ANCHORED TO THE ARTWORK, NOT
+                                        THE COLUMN. It hangs off the artwork's right
+                                        edge, and when it was positioned against the
+                                        column instead, every control added below —
+                                        the colour row — made the column taller and
+                                        dragged the slider down away from the image
+                                        it belongs beside. */}
+                                    <div style={{ position: 'relative' }}>
                                     <ServiceArtwork online={online}>
                                         {CustomControl ? (
                                             /* Contained, so a throw in the hero
@@ -978,6 +986,17 @@ export default function ServiceDetailPage({
                                             />
                                         )}
                                     </ServiceArtwork>
+
+                                    {levelAttr && (
+                                        <div style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 'var(--space-2xl)' }}>
+                                            <LevelSlider
+                                                levelAttr={levelAttr}
+                                                online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
+                                                send={send}
+                                            />
+                                        </div>
+                                    )}
+                                    </div>
 
                                     {badgeAttrs.length > 0 && (
                                         <div className="row">
@@ -1021,15 +1040,6 @@ export default function ServiceDetailPage({
                                         />
                                     )}
 
-                                    {levelAttr && (
-                                        <div style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 'var(--space-2xl)' }}>
-                                            <LevelSlider
-                                                levelAttr={levelAttr}
-                                                online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
-                                                send={send}
-                                            />
-                                        </div>
-                                    )}
                                 </div>
                             );
                         })}
