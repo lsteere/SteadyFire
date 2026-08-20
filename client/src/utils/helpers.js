@@ -889,7 +889,7 @@ export function pickPrimaryAttr(primary_attrs) {
 // Attribute disposition — the centralized role selectors
 // ============================================================================
 // The server stamps role facets on every primary_attrs entry (is_primary,
-// is_identity, user_interactive, is_telemetry, display_in_ui, value_category).
+// is_identity, earns_control, is_telemetry, display_in_ui, value_category).
 // Everything below switches on those facets — never on attribute NAMES — so a
 // new device type gets the right widgets from its catalog rows alone.
 
@@ -945,7 +945,7 @@ function canReachTwoStates(attr) {
  */
 export function pickToggleAttr(primary_attrs) {
     return (primary_attrs || []).find(a =>
-        a.user_interactive && a.type === 'boolean' && a.value_category === 'mapped'
+        a.earns_control && a.type === 'boolean' && a.value_category === 'mapped'
         && canReachTwoStates(a))
         ?? null;
 }
@@ -962,9 +962,10 @@ export function pickToggleAttr(primary_attrs) {
  * primary control: the toggle where there is one, this where there isn't.
  *
  * Gated on is_primary — the headline state the service is ABOUT — and
- * deliberately not on user_interactive. That flag says how to attribute a
- * change the device reports on its own; whether a state can be commanded is a
- * different question, answered by the command catalog.
+ * deliberately not on earns_control. That facet says which attribute deserves a
+ * widget; whether a state can be COMMANDED is a different question, answered by
+ * the command catalog. (Its source flag, attribute_dict.user_interactive, answers
+ * a third thing entirely — see _ATTR_FLAG_MEANING in command/Catalog.js.)
  *
  * ⚠ ONE STATE IS ENOUGH. This asked for more than one, from the lock that
  * introduced it — a lock has two. Then the server started collapsing commands
@@ -1118,7 +1119,7 @@ export function paramValueLabel(value, t, settings, type) {
 }
 
 /**
- * Pick the level/slider control attribute: user-interactive ranged numeric
+ * Pick the level/slider control attribute: control-earning ranged numeric
  * (CurrentLevel today). Replaces system_name === 'CurrentLevel' matching.
  *
  * @param {object[]} primary_attrs
@@ -1126,7 +1127,7 @@ export function paramValueLabel(value, t, settings, type) {
  */
 export function pickLevelAttr(primary_attrs) {
     return (primary_attrs || []).find(a =>
-        a.user_interactive && a.value_category === 'numeric'
+        a.earns_control && a.value_category === 'numeric'
         && a.min_value != null && a.max_value != null)
         ?? null;
 }

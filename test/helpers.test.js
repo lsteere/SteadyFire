@@ -259,7 +259,7 @@ test('lists sort on the NAME, not on the marker in front of it', () => {
 // to turn it off. Every filter that would have caught it (required_feature) was
 // applied by the command listers and by nothing on the card.
 
-const TOGGLE_FACETS = { user_interactive: 1, type: 'boolean', value_category: 'mapped' };
+const TOGGLE_FACETS = { earns_control: 1, type: 'boolean', value_category: 'mapped' };
 
 test('a switch is only offered when it can go both ways', () => {
     const light = { ...TOGGLE_FACETS, state_commands: [

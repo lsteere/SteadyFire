@@ -628,7 +628,16 @@ export class Device {
                 is_primary:          in_primary_cluster && (attrDef.attribute_id ?? 0) === headline_attr_id,
                 is_identity:         in_primary_cluster && (attrDef.attribute_id ?? 0) === identity_attr_id,
                 is_telemetry:        declares_telemetry && has_reported,
-                user_interactive:    !!attrDef.user_interactive,
+                // ★ DERIVED, NOT THE RAW FLAG. attribute_dict.user_interactive
+                // answers "did a PERSON physically operate the device" and feeds
+                // origin attribution in Event.js. "Does this attribute earn a
+                // control" is a DIFFERENT question that happens to have the same
+                // answer for every row seeded today (LockState/OnOff/CurrentLevel),
+                // which is exactly why the two got conflated. Shipping a distinctly
+                // named facet keeps the client off the attribution flag and leaves
+                // ONE line to change when the capability layer seeds a real source.
+                // See _ATTR_FLAG_MEANING in command/Catalog.js.
+                earns_control:       !!attrDef.user_interactive,
                 display_in_ui:       !!attrDef.display_in_ui && has_reported,
                 value_category:      attrDef.value_category ?? null,
                 type:                attrDef.type ?? null,

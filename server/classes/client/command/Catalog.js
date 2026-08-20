@@ -33,21 +33,187 @@ import { log } from '../../../../shared/Utils.js';
 // Edits always land as a per-TYPE override row, never on the generic
 // (endpoint_type_id=0) row a dozen other types inherit — see _writeHotState.
 
-// The attribute_dict flag columns this editor owns. All booleans.
-const _ATTR_FLAGS = [
-    'suppress_watch', 'suppress_routine', 'log_changes',
-    'user_interactive', 'is_telemetry', 'display_in_ui',
-];
-
-// The cluster_command_dict flag columns this editor owns. All booleans.
+// ============================================================================
+// DICT FLAG MEANINGS — ★★ THE ONE PLACE A FLAG COLUMN'S MEANING IS WRITTEN
+// ============================================================================
+// Every boolean column on attribute_dict and cluster_command_dict, with THE
+// QUESTION IT ANSWERS and who reads it. dictFlags.test.js asserts this covers
+// the schema, so a new flag column cannot be added without stating its meaning.
 //
-// ★ A COMMAND CARRIES ITS OWN suppress_routine, ON A DIFFERENT TABLE. Excluding
-// every attribute of a cluster does NOT exclude its commands: the routine action
-// picker offers commands (Endpoint.js COMMAND_GET_ENDPOINT_COMMANDS) and reads
-// this column, so "Identify" went on being offered while both Identify
-// ATTRIBUTES were flagged. 68 commands were already curated this way, every one
-// of them by hand-written migration, because the flag had no editor.
-const _CMD_FLAGS = ['suppress_routine'];
+// ★ WHY THIS EXISTS. The schema is an immutable migration stream, so a column
+// is defined in a historical file nobody may edit — no comment, no owner, no
+// reader list. With the meaning written down nowhere, the next person infers it
+// from the DATA, and the data misleads: a flag's rows almost always CORRELATE
+// with a second, plausible reading. `user_interactive` is set on exactly
+// LockState / OnOff / CurrentLevel, which are also exactly the attributes that
+// deserve a control — so it reads like "earns a control" when it means "a
+// PERSON physically operated this." The two only diverge at the first row where
+// the answers differ (SystemMode earns a control and is not physically
+// touched), which arrives months after the overload and is a silent bug.
+//
+// ★★ THE RULE, BEFORE REUSING ANY FLAG BELOW FOR A NEW PURPOSE:
+//
+//        Would I ever want a row where the old answer and the new answer
+//        DIFFER? If yes, it is a DIFFERENT FIELD. Stop.
+//
+// Reuse is otherwise the house default and stays that way — this is the one
+// place it must be argued rather than assumed.
+//
+// ★ WHEN THE ANSWER IS "different field": DERIVE, do not overload. is_telemetry
+// is the worked example. The dict column keeps ONE meaning ("record this as a
+// time series", Event.js ~431), and the display question is answered by a
+// separate computed field in the projection (managers/Device.js ~630,
+// `declares_telemetry && has_reported`). Source flag untouched, new question
+// answered by a new field, one chokepoint to change later.
+//
+//   means     — the question the column answers, in one sentence.
+//   read_by   — every consumer of the MEANING (the catalog editor reads all of
+//               them generically and is not listed).
+//   editable  — the editor owns it. False = a protocol/spec fact imported from
+//               the definitions, not a curation choice a user may flip.
+const _ATTR_FLAG_MEANING = Object.freeze({
+    suppress_watch: {
+        editable: true,
+        means:    'Do NOT offer this attribute as a WATCH SOURCE.',
+        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+                   'server/classes/client/command/Group.js',
+                   'server/classes/client/command/_shared.js',
+                   'server/classes/managers/Device.js'],
+    },
+    suppress_routine: {
+        editable: true,
+        means:    'Do NOT offer this attribute as a routine WRITE TARGET. '
+                + '⚠ The identically-named cluster_command_dict column is a '
+                + 'DIFFERENT flag on a different table — see below.',
+        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+                   'server/classes/client/command/Endpoint.js',
+                   'server/classes/client/command/Group.js',
+                   'server/classes/client/command/Node.js',
+                   'server/classes/client/command/Routine.js',
+                   'server/classes/client/command/_shared.js'],
+    },
+    log_changes: {
+        editable: true,
+        means:    'Write a change of this attribute to the event_log audit trail.',
+        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+                   'server/classes/routine/Event.js'],
+    },
+    user_interactive: {
+        editable: true,
+        means:    'A report of this attribute that nothing else explains means A '
+                + 'PERSON PHYSICALLY OPERATED THE DEVICE — a flipped switch, a '
+                + 'turned dimmer, a thrown deadbolt. It is an ORIGIN ATTRIBUTION '
+                + 'flag: it feeds source=\'user\' / ORIGIN.PHYSICAL and from '
+                + 'there the override machinery and the event history. '
+                + '⚠⚠ IT IS NOT "this attribute earns a control" — that question '
+                + 'is answered by the derived `earns_control` facet in '
+                + 'managers/Device.js. Seeding this one wider to render controls '
+                + 'would attribute routine-driven changes to a person.',
+        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+                   'server/classes/managers/Device.js',
+                   'server/classes/routine/Event.js'],
+    },
+    is_telemetry: {
+        editable: true,
+        means:    'Record every value of this attribute as a TIME SERIES rather '
+                + 'than as audit rows. Governs capture only — whether a chart is '
+                + 'SHOWN is the derived facet in managers/Device.js.',
+        read_by:  ['client/src/components/pageContainerDetail.jsx',
+                   'client/src/components/pageDeviceCatalog.jsx',
+                   'client/src/components/pageServiceDetail.jsx',
+                   'server/classes/managers/Device.js',
+                   'server/classes/routine/TelemetryLog.js'],
+    },
+    display_in_ui: {
+        editable: true,
+        means:    'Show this attribute as a descriptor badge when it earned no '
+                + 'other visible role (PowerMode AC/DC and its like).',
+        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+                   'client/src/utils/helpers.js',
+                   'server/classes/managers/Device.js'],
+    },
+    coalesce_transitions: {
+        editable: false,
+        means:    'This attribute RAMPS — a dimmer sweeping to a level emits a '
+                + 'flood of intermediate values. Collapse a run of them into one '
+                + 'event once it goes quiet, instead of logging every step.',
+        read_by:  ['server/classes/routine/Event.js'],
+    },
+    is_writable: {
+        editable: false,
+        pin_readers: false,   // spec fact: inert, nothing to overload
+        means:    'PROTOCOL FACT: the spec says this attribute accepts a write. '
+                + 'Declared, not proven — see project_declared_vs_reported.',
+        read_by:  ['command/_shared.js', 'command/Node.js', 'command/Endpoint.js',
+                   'routine/TelemetryLog.js'],
+    },
+    is_optional: {
+        editable: false,
+        pin_readers: false,   // spec fact: inert, nothing to overload
+        means:    'PROTOCOL FACT: the spec makes this attribute optional for the '
+                + 'cluster, so its absence on a device is not a fault.',
+        read_by:  [],
+    },
+    is_nullable: {
+        editable: false,
+        pin_readers: false,   // spec fact: inert, nothing to overload
+        means:    'PROTOCOL FACT: the spec allows this attribute to report null.',
+        read_by:  [],
+    },
+});
+
+const _CMD_FLAG_MEANING = Object.freeze({
+    suppress_routine: {
+        editable: true,
+        means:    'Do NOT offer this COMMAND in an authoring picker. '
+                + '★ A COMMAND CARRIES ITS OWN suppress_routine, ON A DIFFERENT '
+                + 'TABLE. Excluding every attribute of a cluster does NOT exclude '
+                + 'its commands: the routine action picker offers commands '
+                + '(Endpoint.js COMMAND_GET_ENDPOINT_COMMANDS) and reads this '
+                + 'column, so "Identify" went on being offered while both Identify '
+                + 'ATTRIBUTES were flagged. 68 commands were curated this way by '
+                + 'hand-written migration before the flag had an editor. '
+                + '⚠ DELIBERATELY NOT applied in DeviceService.eligibleCommands — '
+                + 'it is a presentation choice, not a fact about what the device '
+                + 'can run, and Local\'s `On` carries it AND reaches a state.',
+        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+                   'server/classes/client/command/Endpoint.js',
+                   'server/classes/client/command/Group.js',
+                   'server/classes/client/command/Node.js',
+                   'server/classes/client/command/Routine.js',
+                   'server/classes/client/command/_shared.js'],
+    },
+    is_repeatable: {
+        editable: false,
+        means:    'Sending this command again when the device is ALREADY in the '
+                + 'resulting state still does something (Play sounds again), so '
+                + 'the already-in-state short-circuit must not skip it.',
+        read_by:  ['client/src/utils/helpers.js',
+                   'server/classes/domain/DeviceService.js'],
+    },
+    is_optional: {
+        editable: false,
+        pin_readers: false,   // spec fact: inert, nothing to overload
+        means:    'PROTOCOL FACT: the spec makes this command optional for the cluster.',
+        read_by:  [],
+    },
+    is_provisional: {
+        editable: false,
+        pin_readers: false,   // spec fact: inert, nothing to overload
+        means:    'PROTOCOL FACT: the spec marks this command provisional — not '
+                + 'ratified, never offered. Dropped by eligibleCommands.',
+        read_by:  ['domain/DeviceService.js'],
+    },
+});
+
+// The flag columns this editor owns, derived from the registry above so the
+// meanings and the editable set can never drift apart.
+const _editable = (meaning) => Object.keys(meaning).filter(f => meaning[f].editable);
+
+const _ATTR_FLAGS = _editable(_ATTR_FLAG_MEANING);
+const _CMD_FLAGS  = _editable(_CMD_FLAG_MEANING);
+
+export { _ATTR_FLAG_MEANING, _CMD_FLAG_MEANING };
 
 // service_image is a bare image-name token (resolved to <name>-hot/cold.svg on
 // the client). Guard against anything that isn't a plain token, or null/'' to clear.
