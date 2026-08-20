@@ -1,14 +1,10 @@
 # Third-Party Licenses & Notices
 
 **Everything in this repository is © 2026 Larry Steere and licensed under the
-GNU Affero General Public License v3.0 or later (see [`LICENSE`](LICENSE)),
-except the third-party code, artwork, and data listed below.** This file is the
-list of exceptions; there is no corresponding inventory of first-party files,
-because the rule is the default and the exceptions are the list. Source files
+GNU Affero General Public License v3.0 or later (see [`LICENSE`](LICENSE)), except the third-party code, artwork, and data listed below.**  Source files
 additionally carry the license per-file as an `SPDX-License-Identifier` header.
 
-Third-party license terms are reproduced in full (or, for the Apache-2.0
-license, provided in [`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt)) as
+Third-party license terms are reproduced in full (or, for the Apache-2.0 license, provided in [`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt)) as
 required.
 
 Icon artwork lives in [`client/src/utils/Icons.jsx`](client/src/utils/Icons.jsx)
@@ -18,41 +14,30 @@ Icon artwork lives in [`client/src/utils/Icons.jsx`](client/src/utils/Icons.jsx)
 single source — Lucide — credited below, with the sole exception of the three
 protocol lettermarks noted in the next section. ⚠ Those glyphs are the *only*
 artwork here that is third-party: the service artwork and the sounds are
-original work, and the next section says so precisely because artwork and audio
-are what a reader otherwise assumes was licensed from somewhere.
+original work.
 
 ---
 
 ## First-Party Artwork & Audio
 
-The following are **original works created for this project**, © 2026 Larry
-Steere, licensed under the AGPL-3.0-or-later like the rest of the repository.
-They are called out by name only because artwork and audio are the categories a
-downstream reader is most likely to assume were licensed from a third party.
+The following are **original works created for this project**, © 2026 Larry Steere, licensed under the AGPL-3.0-or-later like the rest of the repository.
 
 **Service artwork** — [`client/images/service_images/`](client/images/service_images/)
 (`*-hot.svg` / `*-cold.svg`, one pair per service type). Original drawings,
-authored in Inkscape for this project. These are **not** derived from Lucide or
-any other icon set, and share neither their geometry nor their conventions: the
-third-party glyphs under `client/images/icons/` are uniform 24×24 line art on
-`currentColor`, while these are multicolor artwork on per-drawing canvases.
+authored in Inkscape for this project. 
 
 **Protocol lettermarks** — `matter-logo.svg`, `thread-logo.svg` and
 `yolink-logo.svg` in [`client/images/icons/system/`](client/images/icons/system/).
 Original generic "M" / "T" / "Y" line-art placeholders drawn in the house style.
 They sit in the icon directory but are **not** Lucide glyphs, and they are
-deliberately **not** the official Matter, Thread or YoLink logos — those are
-trademarks this project has no licence to use. Replacing one of these files with
-an official mark would ship a trademark we have no right to ship; see the
-comment at the top of each file before touching it.
+deliberately **not** the official Matter, Thread or YoLink logos 
 
 **Sounds** — the `.wav` files in [`server/sounds/`](server/sounds/). Original
 synthesized audio, generated programmatically by additive synthesis; they
 contain no third-party recording or sample. They are the output of
 [`server/sounds/synth.mjs`](server/sounds/synth.mjs), a first-party build tool
 in this repository that regenerates them from oscillators
-(`node server/sounds/synth.mjs`) — which is what makes that claim checkable
-rather than merely asserted. See [`server/sounds/README.md`](server/sounds/README.md)
+(`node server/sounds/synth.mjs`). See [`server/sounds/README.md`](server/sounds/README.md)
 for what each sound is and how it was built.
 
 TTS voice models are **not** first-party and are not distributed with this
@@ -68,15 +53,8 @@ which is **GPL-3.0**. It links espeak-ng (also GPL-3.0) — that linkage is why 
 maintained fork carries `gpl` in its name, and it was equally true of the older
 `rhasspy/piper` binary whose own source was labelled MIT.
 
-**This project does not redistribute it.** `deploy/setup-tts.sh` installs it from
-PyPI on the operator's machine at the operator's direction, and only if they ask
-for text-to-speech at all. SteadyFire invokes it over a loopback HTTP socket as a
-separate program — no linking, no combined work.
-
-SteadyFire is AGPL-3.0, so GPL-3.0 would be compatible even in a closer
-arrangement than this one. Bundling it into a release would nonetheless add
-distributor obligations (offering its source, shipping its notices) for no
-benefit, which is a deliberate reason not to.
+**This project does not redistribute it.** `deploy/setup-tts.sh` installs it from PyPI on the operator's machine at the operator's direction, and only if they ask
+for text-to-speech at all. SteadyFire invokes it over a loopback HTTP socket as a separate program — no linking, no combined work.
 
 ## React, React DOM & Scheduler
 

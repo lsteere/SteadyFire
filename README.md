@@ -37,13 +37,7 @@ Check your machine before you start — this must print `aarch64` or `x86_64`:
 uname -m
 ```
 
-> **⚠️ Raspberry Pi owners, read this one.** A Pi 3, 4, 5 or Zero 2 W is 64-bit
-> *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry
-> Pi OS onto it, and then `uname -m` prints `armv7l` and SteadyFire won't install.
-> Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS
-> (other)* if the 64-bit build isn't offered as the default). There is no way to
-> convert an existing 32-bit install — it needs a fresh card. The Pi 1, Pi 2 and
-> original Pi Zero are 32-bit only and cannot run SteadyFire at all.
+> **⚠️ Raspberry Pi owners, read this one.** A Pi 3, 4, 5 or Zero 2 W is 64-bit *hardware* — but Raspberry Pi Imager will happily write the **32-bit** Raspberry Pi OS onto it, and then `uname -m` prints `armv7l` and SteadyFire won't install. Choose a **64-bit** image (in Raspberry Pi Imager, look under *Raspberry Pi OS (other)* if the 64-bit build isn't offered as the default). There is no way to convert an existing 32-bit install — it needs a fresh card. The Pi 1, Pi 2 and original Pi Zero are 32-bit only and cannot run SteadyFire at all.
 
 This isn't an arbitrary limit: Node.js ships no 32-bit Linux build for Intel at
 any version, and dropped 32-bit ARM after Node 22 — so a 32-bit install would be
@@ -116,9 +110,9 @@ sudo rm -rf /opt/auto        # removes the database too — back it up first if 
 |---|---|
 | **Device** | A physical product (a plug, a sensor, a bulb) - the thing you can hold in your hand, or, if it's a TV or washing machine, hug. |
 | **Service** | One capability of a device (many devices offer more than one service) |
-| **Watch** | A condition that fires when something happens (state change, time, mode, …) Why call them watches instead of triggers? We call them watches because that is what they are doing, 24 hours a day, watching for a specific condition, and then they spend a fraction of a second firing a trigger. Watch just seems like a more fitting word for what they spend most of their time doing.  |
+| **Watch** | A condition that fires when something happens (state change, time, mode, …) Why call them watches instead of triggers? We call them watches because that is what they are doing, 24 hours a day, watching for a specific condition, and then they spend a fraction of a second firing a trigger.   |
 | **Routine** | A series of Actions executed when a Watch fires (or you can run them manually) |
-| **Mode** | Mutually exclusive system states (e.g. Home / Away / Night); Watches can be tied to Modes |
+| **Mode** | Mutually exclusive system states (e.g. Home / Away / Bed); Watches can be tied to Modes |
 | **Time-Curve** | A value that follows the time of day — e.g. brightness that dims through the evening. Assign one to a dimmable service and it automatically updates the brightness over time based on your settings. |
 | **User Override** | Operating a device manually prevents Routines and Schedules from changing it — for a set number of minutes, or until you switch it back - your choice. |
 
@@ -135,10 +129,7 @@ or fitness for a particular purpose. See the license for details.
 
 Because SteadyFire is a network-facing application, AGPL section 13 applies: if
 you run a modified version and let others interact with it over a network, you
-must offer those users the corresponding source. The app links to its source
-from **Server Config → System** to make that straightforward. A fork should
-point that link at its own repository by setting `update_check.repo` in
-`config.json`; left unset, it follows this project.
+must offer those users the corresponding source.
 
 Third-party code, artwork, and data bundled with the project are attributed in
 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). See the
