@@ -243,7 +243,9 @@ export function ColorControl({ color, online, send }) {
             )}
 
             {color.can_hs && (
-                <div className="col items-center gap-sm">
+                // Same as the sliders above: a caption sits close to the thing
+                // it names.
+                <div className="col items-center gap-xs">
                     <button
                         type="button"
                         disabled={!online}

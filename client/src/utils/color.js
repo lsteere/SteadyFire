@@ -161,14 +161,19 @@ export function kelvinRange(a, b) {
  * a white wall or a black one. Built from theme tokens it would run dark→light
  * in one theme and light→dark in the other, so a lamp at 10% would be painted
  * at the bright end of a light-theme track. The values are the app's own greys
- * (palette gray-700 and gray-200) so the ramp still belongs to the palette,
+ * (palette gray-500 and gray-100) so the ramp still belongs to the palette,
  * even though it does not move with it.
+ *
+ * The dark end is gray-500 rather than the darkest grey available: the track
+ * sits on --surface2, and a ramp that starts near the surface it is drawn on
+ * has no visible bottom end — the slider appears to begin a third of the way
+ * along. It has to read as a range, not fade into the page.
  *
  * @param {string} [to] - CSS gradient direction
  * @returns {string}
  */
 export function levelGradient(to = 'to top') {
-    return `linear-gradient(${to}, rgb(51, 51, 51), rgb(224, 224, 224))`;
+    return `linear-gradient(${to}, rgb(85, 85, 85), rgb(240, 240, 240))`;
 }
 
 /**

@@ -242,7 +242,10 @@ export function HoldSlider({
     const pct = max === min ? 0 : ((val - min) / (max - min)) * 100;
 
     return (
-        <div className="col items-center gap-sm">
+        // gap-xs, not the default sm: the caption is the track's own value, and
+        // a label that belongs to one thing sits closer to it than the stack of
+        // controls sits to each other (that gap is space-md, one level up).
+        <div className="col items-center gap-xs">
             <div
                 ref={trackRef}
                 role="slider"
