@@ -50,7 +50,15 @@ export function LevelSlider({ levelAttr, online, send }) {
                                 transition: dragging ? 'none' : 'height var(--t)' }
                             : { top: 0, bottom: 0, left: 0, width: `${pct}%`,
                                 transition: dragging ? 'none' : 'width var(--t)' }),
-                        background: 'var(--primary-value)',
+                        // ★ NEUTRAL, NOT THE AMBER VALUE ACCENT. Stacked above a
+                        // slider whose whole track is a Kelvin gradient, a
+                        // coloured fill reads as a second colour control rather
+                        // than as brightness. --text is the foreground neutral
+                        // and is already remapped by the theme in both
+                        // directions — near-white on the dark track, near-black
+                        // on the light one — so this needs no new token, and no
+                        // entry in App.jsx's hand-listed light-theme overrides.
+                        background: 'var(--text)',
                     }}
                 />
             )}
