@@ -57,12 +57,36 @@ function sourceFiles() {
     return out;
 }
 
-// Comments and string/template literals are removed before anything is matched.
-// Without this the check drowns: prose uses words like "now", "log" and "rollup"
-// constantly, and every one of them is also an exported symbol somewhere.
-const strip = (s) => s
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/(^|[^:])\/\/[^\n]*/g, '$1 ')
+// ⚠ TWO STRIPS, AND THE DIFFERENCE IS THE WHOLE POINT. Rule 2 scans for bare
+// identifiers, so it drowns unless string/template literals go too — prose and
+// data use words like "now" and "log" constantly, and every one is also an
+// exported symbol somewhere. Rule 1 reads the SPECIFIER, which IS a string
+// literal, so blanking literals leaves it nothing to match.
+//
+// It was written with one strip doing both, and rule 1 passed vacuously from the
+// day it landed: `from './x.js'` became `from ''`, and the specifier pattern
+// needs at least one character between the quotes. Deleting a file the whole
+// client imports did not turn it red.
+// ⚠ A `/*` THAT IS NOT A COMMENT IS THE HAZARD HERE, and this file has two of
+// them. Prose writes globs ("artwork lives in images/icons/system/*.svg") and
+// so does code (`import.meta.glob('.../system/*.svg')`). Matching /\*…\*/ across
+// the whole text reads either one as an opening delimiter and swallows
+// everything up to the next `*/` thousands of characters away — that cost
+// Icons.jsx 86 of its 90 exports, invisibly, for both rules below.
+//
+// So: line comments per LINE, and block comments only where one OPENS a line,
+// which is the only form this codebase writes them in. Neither can be started
+// from inside a string.
+// So block comments are matched only in the two forms this codebase opens them
+// in — one starting a line (JSDoc) and a JSX `{/* … */}` — neither of which can
+// begin inside a string. They go FIRST: stripping line comments first can eat a
+// `*/` terminator off the end of a JSX comment and reopen the same swallow.
+const stripComments = (s) => s
+    .replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, ' ')
+    .replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}?/g, ' ')
+    .split('\n').map(l => l.replace(/(^|[^:])\/\/.*$/, '$1')).join('\n');
+
+const strip = (s) => stripComments(s)
     .replace(/`(?:\\[\s\S]|\$\{[^}]*\}|[^`\\])*`/g, '``')
     .replace(/'(?:\\.|[^'\\])*'/g, "''")
     .replace(/"(?:\\.|[^"\\])*"/g, '""');
@@ -72,7 +96,9 @@ const rel       = (f) => path.relative(ROOT, f);
 
 function readAll() {
     const files = sourceFiles();
-    const src   = new Map(files.map(f => [f, strip(fs.readFileSync(f, 'utf8'))]));
+    const raw   = new Map(files.map(f => [f, fs.readFileSync(f, 'utf8')]));
+    const specs = new Map([...raw].map(([f, s]) => [f, stripComments(s)]));
+    const src   = new Map([...raw].map(([f, s]) => [f, strip(s)]));
     // name -> the module(s) that export it
     const exported = new Map();
     for (const [f, s] of src) {
@@ -81,11 +107,11 @@ function readAll() {
             exported.get(m[1]).add(f);
         }
     }
-    return { src, exported };
+    return { src, specs, exported };
 }
 
 test('every named import resolves to a real export', () => {
-    const { src } = readAll();
+    const { specs: src } = readAll();
 
     // Re-derive per-file export sets, including `export { … }` and defaults,
     // which the name index above deliberately ignores.
@@ -118,6 +144,18 @@ test('every named import resolves to a real export', () => {
                 const n = part.trim().split(/\s+as\s+/)[0].trim();
                 if (n && !ex.has(n)) broken.push(`${rel(f)} imports { ${n} } from ${spec}, which does not export it`);
             }
+        }
+
+        // ★ A LAZY ROUTE IS AN IMPORT TOO. Every page in the app is reached by
+        // `import('./components/pages/pageX.jsx')` inside React.lazy, which has
+        // no `from` and so is invisible to the loop above. A wrong path there
+        // builds clean and blanks the screen on the navigation that needs it —
+        // no other check covers the one specifier that is only read at runtime.
+        for (const m of s.matchAll(/\bimport\s*\(\s*["'`]([^"'`]+)["'`]\s*\)/g)) {
+            const spec = m[1];
+            if (!spec.startsWith('.')) continue;
+            const target = path.resolve(path.dirname(f), spec);
+            if (!fs.existsSync(target)) broken.push(`${rel(f)} lazy-imports missing file ${spec}`);
         }
     }
     assert.deepEqual(broken, [], `\n${broken.join('\n')}\n`);
