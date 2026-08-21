@@ -224,7 +224,10 @@ export function ColorControl({ color, online, send }) {
                     // they stack, so they line up.
                     {...STACKED_SLIDER}
                     ariaLabel={t('color.temperature')}
-                    format={k => `${Math.round(k)}K`}
+                    // The unit is the LABEL now, so the value is a bare number —
+                    // "Kelvin 3000", not "Kelvin 3000K" saying it twice.
+                    label={t('color.kelvin')}
+                    format={k => `${Math.round(k)}`}
                     trackStyle={{ background: kelvinGradient(warm, cool, 'to right') }}
                     renderFill={trackThumb}
                     onCommit={sendKelvin}

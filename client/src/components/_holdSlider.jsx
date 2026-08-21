@@ -31,6 +31,8 @@
 // ============================================================================
 
 import { useState, useEffect, useRef } from 'react';
+import { IncreaseIcon, DecreaseIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { useT } from '../context/I18nContext.jsx';
 
 /**
  * The geometry of a slider STACKED in the service hero, where two of them sit
@@ -64,6 +66,25 @@ export const STACKED_SLIDER = {
  * and names its own duration.
  */
 export const AT_ONCE = { transition_ms: 0 };
+
+/**
+ * How far one press of the − / + buttons moves the value: 5% OF THE RANGE, not
+ * 5% of the value.
+ *
+ * ★ A FRACTION OF THE RANGE IS THE ONLY RULE THAT FITS BOTH SLIDERS. Brightness
+ * is 1–100, so five percent of the range IS five percentage points and reads
+ * exactly as "5%" is meant. Kelvin is not a percentage of anything a person
+ * thinks in — its range is whatever the lamp's two physical limits happen to be
+ * — and 5% of the VALUE there would step 100 K at the warm end and 325 K at the
+ * cool end, so the same button would mean different things depending on where
+ * it was pressed. Off the range, one press is one twentieth of the track on
+ * every slider, which is what the button is depicting.
+ *
+ * Not the `step` prop: that is the KEYBOARD's fine adjustment, deliberately
+ * small (a Kelvin arrow-key nudge is 50 K), and a thumb on a phone is not doing
+ * the same job as an arrow key on a desk.
+ */
+const NUDGE_FRACTION = 0.05;
 
 /**
  * @param {object}   props
@@ -129,8 +150,9 @@ export function trackThumb({ pct, dragging, vertical }) {
 export function HoldSlider({
     value, min, max, floor, step = 1, tolerance = () => 1,
     online, orientation = 'vertical', length = 100, thickness = 35,
-    trackStyle, renderFill, format, onCommit, ariaLabel,
+    trackStyle, renderFill, label, format, onCommit, ariaLabel,
 }) {
+    const { t }         = useT();
     const display_floor = floor ?? min;
     const vertical      = orientation === 'vertical';
 
@@ -235,6 +257,17 @@ export function HoldSlider({
         handleRelease();
     }
 
+    // One press of a nudge button. Deliberately the SAME release path as a drag
+    // and a key: the 250 ms debounce that turns a drag into one command turns a
+    // flurry of taps into one command too, and the hold that follows it is what
+    // stops the track flicking back to the old value between the press and the
+    // device's answer. A second way to send would be a second set of timers.
+    function nudge(dir) {
+        if (!online) return;
+        _set(clampGesture(valRef.current + dir * Math.max(1, Math.round((max - min) * NUDGE_FRACTION))));
+        handleRelease();
+    }
+
     function handleRelease() {
         // Set the hold immediately — a device report arriving during the 250 ms
         // debounce would otherwise snap the track back before the command that
@@ -258,48 +291,84 @@ export function HoldSlider({
 
     const pct = max === min ? 0 : ((val - min) / (max - min)) * 100;
 
+    // The − / + buttons. A render helper rather than a component, exactly like
+    // trackThumb above: a nested component would be a new type on every render
+    // and would drop focus mid-press.
+    const nudgeButton = (dir) => (
+        <button
+            type="button"
+            className="btn btn-icon"
+            disabled={!online}
+            aria-label={t(dir > 0 ? 'slider.increase' : 'slider.decrease', { label: label ?? '' }).trim()}
+            onClick={() => nudge(dir)}
+        >
+            {dir > 0 ? <IncreaseIcon size={ICON_SIZE_SM} /> : <DecreaseIcon size={ICON_SIZE_SM} />}
+        </button>
+    );
+
     return (
         // gap-xs, not the default sm: the caption is the track's own value, and
         // a label that belongs to one thing sits closer to it than the stack of
         // controls sits to each other (that gap is space-md, one level up).
         <div className="col items-center gap-xs">
+            {/* ★ THE ROW IS THE WIDTH, NOT THE TRACK. The buttons sit INSIDE the
+                length the caller asked for and the track takes what is left, so
+                a slider still measures what STACKED_SLIDER says it does — two
+                stacked sliders line up, and neither grows past the edge of a
+                phone by the width of two buttons.
+                The increase button sits where the value is HIGHEST: the right
+                end of a horizontal track, the top of a vertical one, which is
+                the same end the gradient runs to. */}
             <div
-                ref={trackRef}
-                role="slider"
-                aria-label={ariaLabel}
-                aria-valuemin={min}
-                aria-valuemax={max}
-                aria-valuenow={val}
-                aria-disabled={!online}
-                tabIndex={online ? 0 : -1}
-                onPointerDown={onPointerDown}
-                onPointerMove={onPointerMove}
-                onPointerUp={onPointerUp}
-                onPointerCancel={onPointerUp}
-                onKeyDown={onKeyDown}
-                onKeyUp={onKeyUp}
-                style={{
-                    position:     'relative',
-                    width:        vertical ? thickness : length,
-                    height:       vertical ? length    : thickness,
-                    flexShrink:   0,
-                    // Squared off, not pilled: the fill and the thumb are
-                    // clipped by this radius (overflow: hidden below), so the
-                    // track's corners are the only place either shape is set.
-                    borderRadius: 'var(--radius-sm)',
-                    overflow:     'hidden',
-                    background:   'var(--surface2)',
-                    border:       '1px solid var(--border)',
-                    cursor:       online ? 'pointer' : 'default',
-                    opacity:      online ? 1 : 0.4,
-                    touchAction:  'none',
-                    ...trackStyle,
-                }}
+                className={vertical ? 'col items-center gap-xs' : 'row items-center gap-xs'}
+                style={vertical ? undefined : { width: length }}
             >
-                {renderFill?.({ pct, dragging, vertical })}
+                {nudgeButton(vertical ? 1 : -1)}
+                <div
+                    ref={trackRef}
+                    role="slider"
+                    aria-label={ariaLabel ?? label}
+                    aria-valuemin={min}
+                    aria-valuemax={max}
+                    aria-valuenow={val}
+                    aria-disabled={!online}
+                    tabIndex={online ? 0 : -1}
+                    onPointerDown={onPointerDown}
+                    onPointerMove={onPointerMove}
+                    onPointerUp={onPointerUp}
+                    onPointerCancel={onPointerUp}
+                    onKeyDown={onKeyDown}
+                    onKeyUp={onKeyUp}
+                    style={{
+                        position:     'relative',
+                        // Along the axis the track FILLS what the buttons leave;
+                        // across it, the caller's thickness.
+                        ...(vertical
+                            ? { width: thickness, height: length, flexShrink: 0 }
+                            : { flex: '1 1 auto', minWidth: 0, height: thickness }),
+                        // Squared off, not pilled: the fill and the thumb are
+                        // clipped by this radius (overflow: hidden below), so the
+                        // track's corners are the only place either shape is set.
+                        borderRadius: 'var(--radius-sm)',
+                        overflow:     'hidden',
+                        background:   'var(--surface2)',
+                        border:       '1px solid var(--border)',
+                        cursor:       online ? 'pointer' : 'default',
+                        opacity:      online ? 1 : 0.4,
+                        touchAction:  'none',
+                        ...trackStyle,
+                    }}
+                >
+                    {renderFill?.({ pct, dragging, vertical })}
+                </div>
+                {nudgeButton(vertical ? -1 : 1)}
             </div>
+            {/* The quantity's NAME, then its value — "Brightness 45%". A number
+                on its own under a track says what it is only to someone who
+                already knows which track they are looking at, and two stacked
+                sliders are exactly the case where they might not. */}
             <span className="font-md dim">
-                {format(val)}
+                {label ? `${label} ${format(val)}` : format(val)}
             </span>
         </div>
     );

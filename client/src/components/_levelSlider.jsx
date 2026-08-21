@@ -21,11 +21,13 @@
 // ============================================================================
 
 import { COMMANDS }       from '../../../shared/Shared.js';
+import { useT }           from '../context/I18nContext.jsx';
 import { percentToLevel } from '../utils/level.js';
 import { levelGradient }  from '../utils/color.js';
 import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './_holdSlider.jsx';
 
 export function LevelSlider({ levelAttr, online, send }) {
+    const { t } = useT();
     return (
         <HoldSlider
             value={levelAttr?.value}
@@ -37,6 +39,8 @@ export function LevelSlider({ levelAttr, online, send }) {
             max={100}
             online={online}
             {...STACKED_SLIDER}
+            // The quantity's name rides with the value — see HoldSlider's caption.
+            label={t('level.label')}
             format={v => `${v}%`}
             // A ramp from dark to light: the track SHOWS what the value means,
             // which a flat bar filling up never did. Fixed greys rather than

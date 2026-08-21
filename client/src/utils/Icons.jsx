@@ -147,6 +147,8 @@ const _FILE_MAP = {
     ChevronRightIcon:    'chevron-right',
     ChevronUpIcon:       'chevron-up',
     CirclePlus:          'circle-plus',
+    Plus:                'plus',
+    Minus:               'minus',
     Check:               'check',
     X:                   'x',
     Pencil:              'pencil',
@@ -247,6 +249,12 @@ export const MenuIcon             = (props) => <Glyph d={_d('EllipsisVertical')}
 export const ForwardIcon          = (props) => <Glyph d={_d('ArrowRight')} {...props} />;
 export const BackIcon             = (props) => <Glyph d={_d('ArrowLeft')} {...props} />;
 export const AddIcon              = (props) => <Glyph d={_d('CirclePlus')} {...props} />;
+// NAMED FOR WHAT THEY DO, not for their shape: these step a VALUE up or down —
+// the nudge buttons flanking a HoldSlider. AddIcon above is the circled plus
+// that means "make a new record", which is a different verb wearing a similar
+// glyph, and borrowing it here would put "add" on a control that adds nothing.
+export const IncreaseIcon         = (props) => <Glyph d={_d('Plus')} {...props} />;
+export const DecreaseIcon         = (props) => <Glyph d={_d('Minus')} {...props} />;
 export const EditIcon             = (props) => <Glyph d={_d('Pencil')} {...props} />;
 export const SaveIcon             = (props) => <Glyph d={_d('Save')} {...props} />;
 export const CancelIcon           = (props) => <Glyph d={_d('X')} {...props} />;
