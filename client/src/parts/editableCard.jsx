@@ -33,9 +33,9 @@
 // ============================================================================
 
 import { useState } from 'react';
-import Card          from './_card.jsx';
+import Card          from './card.jsx';
 import SwipeRow from './swipeRow.jsx';
-import CardMenu      from './_cardMenu.jsx';
+import CardMenu      from './cardMenu.jsx';
 import ModalConfirm  from './modalConfirm.jsx';
 import { EnabledIcon, CopyIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';

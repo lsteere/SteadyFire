@@ -8,7 +8,7 @@
 // Sub-screen:     <Header title onClose onAdd={optional} actions={optional} />
 
 import { useRef, useLayoutEffect } from 'react';
-import MenuHamburger from './_menuHamburger.jsx';
+import MenuHamburger from './menuHamburger.jsx';
 import { AddIcon, BackIcon, HomeIcon, NotesIcon }  from '../utils/Icons.jsx';
 import { useNav } from '../context/NavContext.js';
 import { useT } from '../context/I18nContext.jsx';

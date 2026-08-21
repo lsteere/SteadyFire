@@ -15,7 +15,7 @@ import { useUser } from '../context/UserContext.js';
 import { useT }    from '../context/I18nContext.jsx';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import Gate         from './gate.jsx';
-import MenuDropDown from './_menuDropDown.jsx';
+import MenuDropDown from './menuDropDown.jsx';
 import {
     AccountIcon,
     ActionIcon,

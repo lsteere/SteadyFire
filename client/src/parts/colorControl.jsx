@@ -43,7 +43,7 @@
 import { useState }   from 'react';
 import { COMMANDS }    from '../../../shared/Shared.js';
 import { useT }        from '../context/I18nContext.jsx';
-import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './_holdSlider.jsx';
+import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './holdSlider.jsx';
 import BottomSheet     from './bottomSheet.jsx';
 import {
     kelvinGradient, hueSatToRgb, rgbToCss,

@@ -114,7 +114,7 @@ import {
     BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon, VolumeIcon,
     ICON_SIZE, ICON_SIZE_SM, ICON_SIZE_XS,
 } from '../utils/Icons.jsx';
-import SectionHeader from './_sectionHeader.jsx';
+import SectionHeader from './sectionHeader.jsx';
 import CollapseCard  from './collapseCard.jsx';
 
 const POLL_MS = 12000;

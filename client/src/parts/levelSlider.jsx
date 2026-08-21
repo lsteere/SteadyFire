@@ -24,7 +24,7 @@ import { COMMANDS }       from '../../../shared/Shared.js';
 import { useT }           from '../context/I18nContext.jsx';
 import { percentToLevel } from '../utils/level.js';
 import { levelGradient }  from '../utils/color.js';
-import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './_holdSlider.jsx';
+import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './holdSlider.jsx';
 
 export function LevelSlider({ levelAttr, online, send }) {
     const { t } = useT();

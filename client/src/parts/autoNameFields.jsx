@@ -49,7 +49,7 @@ import { isAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { toggleAuto, editAutoName, fieldText } from './_autoNameFields.js';
 import { useT }    from '../context/I18nContext.jsx';
 import NameInput   from './nameInput.jsx';
-import AutoTextarea from './_autoTextarea.jsx';
+import AutoTextarea from './autoTextarea.jsx';
 
 /**
  * The Auto button itself. Exported because a service is named from its page

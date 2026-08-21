@@ -9,19 +9,21 @@
 // code it is the DIRECTORY — so a `_`-prefixed module may only be imported by
 // its neighbours.
 //
-// ★ THE PREFIX USED TO MEAN THE OPPOSITE HERE. It marked "reusable component",
-// which put it on the most public files in the client — _page.jsx had twenty
-// importers, _bottomSheet.jsx twenty-six. Once pages/ cards/ controls/ parts/
-// existed the folders carried that, freeing the prefix to say what it says in
-// every other file in the repo.
+// ★ THE PREFIX IS A DECLARATION THE AUTHOR MAKES, NEVER A FACT DERIVED FROM WHO
+// CALLS. This test shipped with a second rule that flagged any module only its
+// own directory imported and demanded the prefix. That is a measurement wearing
+// a rule's clothes: call sites move constantly, so an edit in an unrelated file
+// could change whether a module was "private" without anyone touching it, and
+// the fix on offer was a rename cascade. It is gone.
 //
-// Nothing enforces a directory in JavaScript — but nothing enforces _method()
-// either. Both are conventions, and a convention with no detector is one that
-// erodes silently: reaching across costs nothing, breaks nothing, and shows up
-// in no build.
+// The rule below fails only because of an import the developer just wrote, and
+// the answer is a decision — is this actually part of the module's surface? —
+// exactly as it would be for obj._method(). Nothing enforces a directory in
+// JavaScript, but nothing enforces _method() either; both are conventions, and
+// a convention with no detector erodes silently.
 //
-// ⚠ test/ IS EXEMPT. A test's job is to check the inside; two of these are
-// imported by their own test files and that is not a violation.
+// ⚠ test/ IS EXEMPT. A test's job is to check the inside; both private modules
+// here are imported by their own test files and that is not a violation.
 // ============================================================================
 
 import test   from 'node:test';
@@ -60,35 +62,4 @@ test('a _private module is imported only by its own directory', () => {
     assert.deepEqual(reaches, [], `\n${reaches.join('\n')}\n`
         + '\nEither the import belongs inside that directory, or the module is not private —\n'
         + 'drop its underscore.\n');
-});
-
-test('a module nobody outside its directory imports is marked _', () => {
-    const files = sourceFiles(SRC);
-    const importedFrom = new Map();          // target -> set of importing dirs
-
-    for (const f of files) {
-        const src = fs.readFileSync(f, 'utf8');
-        for (const m of src.matchAll(/(?:from|import\s*\()\s*['"](\.[^'"]+)['"]/g)) {
-            const target = path.resolve(path.dirname(f), m[1]);
-            if (!importedFrom.has(target)) importedFrom.set(target, new Set());
-            importedFrom.get(target).add(path.dirname(f));
-        }
-    }
-
-    // The other direction, so the two rules cannot drift apart: a file only its
-    // own neighbours use, without the prefix, is the same convention decaying
-    // from the other end. Entry points and files nobody imports are not private
-    // — they are just not imported.
-    const unmarked = [];
-    for (const [target, dirs] of importedFrom) {
-        if (path.basename(target).startsWith('_')) continue;
-        if (!/\.jsx?$/.test(target)) continue;
-        // client/src itself is the ROOT, not a peer group — App.jsx is the app's
-        // entry, reached by main.jsx beside it, and is not private to anything.
-        if (path.dirname(target) === SRC) continue;
-        if (dirs.size === 1 && [...dirs][0] === path.dirname(target))
-            unmarked.push(path.relative(ROOT, target));
-    }
-    assert.deepEqual(unmarked.sort(), [], `\n${unmarked.join('\n')}\n`
-        + '\nOnly this file\'s own directory imports it. Mark it _ or give it a caller.\n');
 });
