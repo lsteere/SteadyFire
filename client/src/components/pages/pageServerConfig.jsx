@@ -18,6 +18,7 @@ import { COMMANDS, canRun, userCan, CAP } from '../../../../shared/Shared.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../../shared/Audio.js';
 import { useUser }             from '../../context/UserContext.js';
 import Page                    from '../_page.jsx';
+import { RestartBadge, SectionError, SaveRow } from '../_configComponents.jsx';
 import BottomSheet             from '../_bottomSheet.jsx';
 import SwipeRow           from '../_swipeRow.jsx';
 import CollapseCard            from '../_collapseCard.jsx';
@@ -84,30 +85,12 @@ const POWER_ACTIONS = [
 
 // ---- Helpers ----------------------------------------------------------------
 
-function RestartBadge() {
-    const { t } = useT();
-    return (
-        <span className="badge-warning ml-sm">
-            {t('matter.restart_required')}
-        </span>
-    );
-}
-
 function UpdateBadge({ version }) {
     const { t } = useT();
     return (
         <span className="badge-warning">
             {t('matter.update_available', { version })}
         </span>
-    );
-}
-
-function SectionError({ msg }) {
-    if (!msg) return null;
-    return (
-        <div className="font-md text-danger py-xs px-0">
-            {msg}
-        </div>
     );
 }
 
@@ -166,29 +149,6 @@ function FieldInfo({ labelKey, descKey, className = 'dim font-sm' }) {
                 <HelpBody lead={t(descKey)} />
             </HelpButton>
         </span>
-    );
-}
-
-function SaveRow({ dirty, saving, onSave, restarting }) {
-    const { t } = useT();
-    if (!dirty && !restarting) return null;
-    return (
-        <div className="row gap-md mt-xs">
-            {dirty && (
-                <button
-                    className="btn btn-primary font-md py-xs px-lg"
-                    onClick={onSave}
-                    disabled={saving}
-                >
-                    {saving ? t('common.saving') : t('common.save')}
-                </button>
-            )}
-            {restarting && (
-                <span className="text-warning font-md">
-                    {t('matter.restarting')}
-                </span>
-            )}
-        </div>
     );
 }
 
@@ -541,14 +501,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
     // ---- isDirty per section ------------------------------------------------
 
-
     const dbDirty = configRef !== null && JSON.stringify(dbDraft) !== JSON.stringify({
         host:     configRef.db?.host     ?? '',
         port:     configRef.db?.port     ?? 5432,
         user:     configRef.db?.user     ?? '',
         database: configRef.db?.database ?? '',
     });
-
 
     const emailDirty = configRef !== null && JSON.stringify(emailDraft) !== JSON.stringify({
         host:   configRef.email?.host   ?? '',
@@ -578,8 +536,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         parseInt(inviteDraft.invite_expiry_days, 10) !== (configRef.invite?.invite_expiry_days ?? 7) ||
         parseInt(inviteDraft.reset_expiry_hours, 10) !== (configRef.invite?.reset_expiry_hours ?? 24)
     );
-
-
 
     const advancedDirty = configRef !== null && advancedDraft !== null
         && JSON.stringify(advancedDraft) !== JSON.stringify(advancedFromConfig(configRef));
@@ -660,7 +616,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         } catch (e) { setDbError(e.message || t('common.save_failed')); }
         finally { setDbSaving(false); }
     }
-
 
     async function saveEmail() {
         setEmailSaving(true); setEmailError('');
@@ -1208,7 +1163,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     </div>
                 </CollapseCard>
                 )}
-
 
                 {/* ── Network / Ports ─────────────────────────────────────── */}
                 <CollapseCard title={<>{t('serverconfig.network_ports')} {networkDirty && <RestartBadge />}</>} persistKey="serverconfig.network">

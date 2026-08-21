@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// cardArchived.jsx
+// ============================================================================
+// The read-only cards on the Archived tab — a whole archived list, and a single
+// archived item from a list that is still live. Two shapes of the same idea, so
+// they share the one line that says when it was archived and by whom.
+//
+// ⚠ Borrows cardNote.module.css for the header chrome. An archived card is the
+// same card with its controls removed, and duplicating noteHeader/noteTitle to
+// give this file its own stylesheet would be two definitions of one look.
+// ============================================================================
+
+import { useT }        from '../../context/I18nContext.jsx';
+import { useUser }     from '../../context/UserContext.js';
+import { formatDate }  from '../../utils/display.js';
+import { UnarchiveIcon } from '../../utils/Icons.jsx';
+import styles from './cardNote.module.css';
+
+// ── ArchivedMeta ───────────────────────────────────────────────────────────────
+// The one shared archive provenance line, shown above the archived content:
+// "Archived 6/11/2026, 9:44 PM by user@example.com". The only dim text in the
+// Archived view — content itself stays at full strength.
+function ArchivedMeta({ at, by }) {
+    const { settings } = useUser();
+    const { t } = useT();
+    const when = at ? formatDate(at, settings) : '';
+    return (
+        <div className={styles.archivedMeta}>
+            {t('notes.archived')}{when ? ` ${when}` : ''}{by ? ` ${t('notes.by', { by })}` : ''}
+        </div>
+    );
+}
+
+// ── ArchivedCard ───────────────────────────────────────────────────────────────
+// Read-only history card shown in the Archived view: title, when it was
+// archived, a content preview, and an un-archive action. No editing — the
+// archive is a record; bring a card back to the working set to change it.
+export function ArchivedCard({ card, onUnarchive }) {
+    const { t } = useT();
+    const preview = card.type === 'todo'
+        ? (card.items || []).map(it => `${it.done ? '☑' : '☐'} ${it.text}`).join('\n')
+        : (card.body || '').trim();   // pre-wrap rendering would show leading/trailing blank lines
+    return (
+        <div className="card">
+            <div className={`card-header--sticky ${styles.noteHeader}`}>
+                <span className={`font-lg dim ${styles.noteTitle}`}>{card.title}</span>
+                <button className="btn btn-icon shrink-0" title={t('notes.unarchive')} onClick={onUnarchive}>
+                    <UnarchiveIcon />
+                </button>
+            </div>
+            <div className="card-body">
+                <div className="grow">
+                    <ArchivedMeta at={card.archived_at} by={card.archived_by_name} />
+                    {preview && <div className={styles.archivedPreview}>{preview}</div>}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// ── ArchivedItemCard ────────────────────────────────────────────────────────────
+// One archived to-do item as its own card in the Archived view — mirrors
+// ArchivedCard's shell: sticky header = the source card's title (dim), body =
+// the shared ArchivedMeta line + the item text + an un-archive action. Only
+// completed items can be archived, so no done/undone styling here.
+
+export function ArchivedItemCard({ item, onUnarchive }) {
+    const { t } = useT();
+    return (
+        <div className="card">
+            <div className={`card-header--sticky ${styles.noteHeader}`}>
+                <span className={`font-lg dim ${styles.noteTitle}`}>{item.card_title || t('notes.untitled')}</span>
+                <button className="btn btn-icon shrink-0" title={t('notes.unarchive')} onClick={onUnarchive}>
+                    <UnarchiveIcon />
+                </button>
+            </div>
+            <div className="card-body">
+                <div className="grow">
+                    <ArchivedMeta at={item.archived_at} by={item.archived_by_name} />
+                    <div className={styles.archivedItemText}>{item.text}</div>
+                </div>
+            </div>
+        </div>
+    );
+}

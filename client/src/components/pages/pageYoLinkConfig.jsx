@@ -24,29 +24,12 @@ import { useState, useRef, useEffect } from 'react';
 import { COMMANDS }            from '../../../../shared/Shared.js';
 import { useBodyScrollLock }   from '../../hooks/useBodyScrollLock.js';
 import Header                  from '../_header.jsx';
+import { RestartBadge, SectionError } from '../_configComponents.jsx';
 import PasswordInput           from '../_passwordInput.jsx';
 import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../../context/I18nContext.jsx';
 
 // ---- Helpers (same pattern as pageMatterConfig) -----------------------------
-
-function RestartBadge() {
-    const { t } = useT();
-    return (
-        <span className="badge-warning ml-sm">
-            {t('matter.restart_required')}
-        </span>
-    );
-}
-
-function SectionError({ msg }) {
-    if (!msg) return null;
-    return (
-        <div className="font-md text-danger py-xs px-0">
-            {msg}
-        </div>
-    );
-}
 
 // ---- Main component ---------------------------------------------------------
 
@@ -113,8 +96,6 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
     const secretDirty = secretChanging && secretDraft.trim().length > 0;
     const dirty = fieldsDirty || secretDirty;
 
-
-
     // Holds the navigation continuation (`proceed`) while the discard modal is
     // open, so confirm can complete a Home/hamburger jump instead of just
     // popping back once.
@@ -125,7 +106,6 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
         navGuardRef, open, active, isDirty: dirty, onClose,
         bodyKey: 'serverconfig.discard_body',
     });
-
 
     if (!open) return null;
 

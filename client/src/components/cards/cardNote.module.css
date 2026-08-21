@@ -1,0 +1,187 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Larry Steere */
+
+/* Shared by cardNote, cardHighPriority and cardArchived — the three cards the
+   notes page draws. The header chrome is one look, so it has one definition. */
+
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Larry Steere */
+
+/* ============================================================================
+   pageNotes.module.css — Notes page (text notes + to-do checklists)
+   Reuses global .card / .card-grid / .drawer-item / .btn / .row-name-input.
+   Only note-specific layout lives here.
+   ============================================================================ */
+
+/* Wraps a whole card so it can be swiped left to delete (owner only). Clipping
+   is applied inline only while swiping (so the card's ⋯ menu isn't clipped at
+   rest); the red backdrop is likewise only rendered during the swipe. */
+.cardSwipeWrap {
+    position: relative;
+    border-radius: var(--radius);
+}
+
+/* Active tab → global .tab-active */
+
+/* Archived view: a read-only history card with an un-archive action. */
+.archivedMeta {
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+}
+
+.archivedPreview {
+    font-size: var(--font-size-md);
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.noteHeader {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+}
+
+/* Layout only — typography comes from the global .font-lg .dim classes applied
+   alongside this one, matching the centralized CollapseCard title exactly. */
+.noteTitle {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    cursor: pointer;
+    user-select: none;
+    word-break: break-word;
+}
+
+.syncBadge {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    /* Neutral icon color (not amber) so a pending-sync badge reads as passive. */
+    color: var(--text-muted);
+}
+
+.textBody {
+    width: 100%;
+    min-height: 70px;
+    box-sizing: border-box;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    padding: var(--space-sm) var(--space-sm);
+    outline: none;
+    resize: none;
+    overflow: hidden;
+    font-family: inherit;
+    font-size: var(--font-size-md);
+}
+
+/* Wrapper clips the row so the red delete backdrop only shows as the row slides. */
+.todoRowWrap {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+}
+
+/* To-do delete/archive backdrops → global .swipe-action-bg--delete/--archive */
+
+.archivedItemText {
+    font-size: var(--font-size-md);
+    word-break: break-word;
+}
+
+.todoRow {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-xs);
+    background: var(--surface2);
+}
+
+/* Holds the editable text + its placeholder; flex:1 so it fills the row to the
+   right of the checkbox. */
+.todoBody {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+/* Contain the floated icon cluster (its sibling .todoInput's text wraps around
+   it) so the row grows to include the icons even when the text is shorter. */
+.todoBody::after {
+    content: '';
+    display: block;
+    clear: both;
+}
+
+/* Placeholder over the empty editable (contentEditable has no native one). */
+.todoPlaceholder {
+    position: absolute;
+    top: 0;
+    left: 0;
+    color: var(--text-muted);
+    font-size: var(--font-size-md);
+    line-height: 20px;
+    pointer-events: none;
+}
+
+/* Flag · star · drag, floated to the top-right so the to-do text wraps around
+   them. Drag sits rightmost. */
+.todoIconFloat {
+    float: right;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-md);
+    margin: 0 0 var(--space-xs) var(--space-sm);
+}
+
+/* Conflict note under a duplicated to-do item (same item edited two ways).
+   position:relative lifts it above the absolutely-positioned delete backdrop,
+   which otherwise paints over this non-positioned sibling. */
+.itemConflict {
+    position: relative;
+    font-size: var(--font-size-sm);
+    line-height: 1.3;
+    color: var(--palette-amber);
+    background: var(--surface2);
+    padding: 0 var(--space-xs) var(--space-xs) var(--space-3xl);
+}
+
+.todoCheck {
+    display: flex;
+    align-items: center;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    /* Neutral icon color, matching the other header/row icons. The flag/star/drag
+       buttons that reuse this class set their own active colors inline. */
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+/* Editable to-do text (contentEditable div, not a textarea — text needs to flow
+   around the floated .todoIconFloat sibling, which a textarea can't do). Holds
+   only text nodes; the icon cluster lives outside it. */
+.todoInput {
+    min-height: 20px;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: inherit;
+    font-size: var(--font-size-md);
+    line-height: 20px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: text;
+}
+
+.todoInputDone {
+    text-decoration: line-through;
+    color: var(--text-muted);
+}

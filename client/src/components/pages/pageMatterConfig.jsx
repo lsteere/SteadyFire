@@ -21,20 +21,12 @@ import { COMMANDS }            from '../../../../shared/Shared.js';
 import { useBodyScrollLock }   from '../../hooks/useBodyScrollLock.js';
 import { useFocusTarget }      from '../../hooks/useFocusTarget.js';
 import Header                  from '../_header.jsx';
+import { RestartBadge, SectionError, SaveRow } from '../_configComponents.jsx';
 import PasswordInput           from '../_passwordInput.jsx';
 import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../../context/I18nContext.jsx';
 
 // ---- Helpers ----------------------------------------------------------------
-
-function RestartBadge() {
-    const { t } = useT();
-    return (
-        <span className="badge-warning ml-sm">
-            {t('matter.restart_required')}
-        </span>
-    );
-}
 
 // Passive drift note — matterjs-server is pegged to the release and
 // converges automatically on the next update, so this is informational only,
@@ -45,38 +37,6 @@ function MiddlewareDriftBadge({ version }) {
         <span className="badge-warning">
             {t('matter.middleware_drift', { version })}
         </span>
-    );
-}
-
-function SectionError({ msg }) {
-    if (!msg) return null;
-    return (
-        <div className="font-md text-danger py-xs px-0">
-            {msg}
-        </div>
-    );
-}
-
-function SaveRow({ dirty, saving, onSave, restarting }) {
-    const { t } = useT();
-    if (!dirty && !restarting) return null;
-    return (
-        <div className="row gap-md mt-xs">
-            {dirty && (
-                <button
-                    className="btn btn-primary font-md py-xs px-lg"
-                    onClick={onSave}
-                    disabled={saving}
-                >
-                    {saving ? t('common.saving') : t('common.save')}
-                </button>
-            )}
-            {restarting && (
-                <span className="text-warning font-md">
-                    {t('matter.restarting')}
-                </span>
-            )}
-        </div>
     );
 }
 
@@ -195,7 +155,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
         || (threadEditing && threadDraft.trim().length > 0)
         || (wifiEditing && (wifiDraft.ssid.trim().length > 0 || wifiDraft.password.length > 0));
 
-
     // Holds the navigation continuation (`proceed`) while the discard modal is
     // open, so confirm can complete a Home/hamburger jump instead of just
     // popping back once.
@@ -206,7 +165,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
         navGuardRef, open, active, isDirty: anyDirty, onClose,
         bodyKey: 'serverconfig.discard_body',
     });
-
 
     if (!open) return null;
 

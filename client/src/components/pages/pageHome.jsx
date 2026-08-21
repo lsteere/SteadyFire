@@ -8,9 +8,10 @@
 
 import { useMemo, useState, useEffect, useRef } from 'react';
 import DeviceSummary    from '../cards/cardDevice.jsx';
+import NotificationsCard from '../cards/cardNotifications.jsx';
 import CardRoutine from '../cards/cardRoutine.jsx';
 import { COMMANDS } from '../../../../shared/Shared.js';
-import { formatElapsedSince, formatDateTime } from '../../utils/display.js';
+import { formatElapsedSince } from '../../utils/display.js';
 import { groupBySharedParents } from '../../utils/behavior.js';
 import { deviceLabel } from '../../utils/labels.js';
 import { nodeCidOf } from '../../utils/helpers.js';
@@ -82,64 +83,6 @@ function reorder(arr, from, to) {
     return next;
 }
 
-// ── NotificationsCard ────────────────────────────────────────────────────────
-// In-app notification inbox. Lists unacked notifications, each with an Ack
-// button, plus Ack-all in the header. Hidden when empty. System alerts (admin-
-// only; the server already filters) are flagged with a SYSTEM tag.
-
-function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
-    const { t } = useT();
-    const { settings } = useUser();
-    if (!notifications || notifications.length === 0) return null;
-    return (
-        <>
-            <div className="grid-section-header font-lg row">
-                <span>{t('home.notifications')}</span>
-                <span className="font-md dim">({notifications.length})</span>
-                <button
-                    className="btn btn-secondary font-sm ml-auto py-xs px-sm"
-                    onClick={onAckAll}
-                >
-                    {t('home.ack_all')}
-                </button>
-            </div>
-            <div className="card">
-                {notifications.map(n => {
-                    const canOpen = !!n.target_cid && !!onOpen;
-                    return (
-                    <div key={n.log_id} className="drawer-item drawer-item--spread">
-                        <div
-                            style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflowWrap: 'anywhere', cursor: canOpen ? 'pointer' : 'default' }}
-                            role={canOpen ? 'button' : undefined}
-                            tabIndex={canOpen ? 0 : undefined}
-                            title={canOpen ? t('home.notification_open') : undefined}
-                            onClick={canOpen ? () => onOpen(n.target_cid) : undefined}
-                            onKeyDown={canOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(n.target_cid); } } : undefined}
-                        >
-                            <span className="font-md">
-                                {n.event_type === 'system' && (
-                                    <span className="font-xs text-amber mr-sm">{t('home.system_tag')}</span>
-                                )}
-                                {n.title}
-                                {canOpen && <span className="font-xs dim ml-sm" aria-hidden="true">›</span>}
-                            </span>
-                            {n.message && <span className="font-sm dim">{n.message}</span>}
-                            {n.sent_at && <span className="font-xs dim">{formatDateTime(n.sent_at, settings)}</span>}
-                        </div>
-                        <button
-                            className="btn btn-secondary font-sm py-xs px-md"
-                            onClick={() => onAck(n.log_id)}
-                        >
-                            {t('home.ack')}
-                        </button>
-                    </div>
-                    );
-                })}
-            </div>
-        </>
-    );
-}
-
 export default function HomePage({
     devices,
     groups,
@@ -187,7 +130,6 @@ export default function HomePage({
     const [activeTimers,   setActiveTimers]   = useState([]);
     const [manualHolds,    setManualHolds]    = useState([]);
     const timerPollRef = useRef(null);
-
 
     function loadTimers() {
         send(COMMANDS.TIMER_LIST, {})
@@ -549,7 +491,6 @@ export default function HomePage({
     // would swallow the refusal — a button that looks like it worked.
     const { runRoutine: handleAutoRun, prompt: autoRunPrompt } =
         useRoutineRun(send, routines, doAutoRun);
-
 
     // ── Mode bar ───────────────────────────────────────────────────────────────
 
