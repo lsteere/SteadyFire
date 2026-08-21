@@ -426,10 +426,22 @@ function _cidRegex(app) {
     if (protocols.length === 0) return null;
     const alt = protocols.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     // Two cid shapes:
-    //   device — Protocol, then 1–5 dot-separated alphanumeric segments (fabric/
-    //            node ids may be hex, as in YoLink — NOT limited to digits).
+    //   device — Protocol, then a fabric id, an optional node id, and up to three
+    //            more segments for endpoint / cluster / attribute.
     //   entity — any Prefix followed by a UUIDv7 (Curve.019f…, Rout.…).
-    const device = `(?:${alt})(?:\\.[A-Za-z0-9]+){1,5}`;
+    //
+    // ★ THE TWO HALVES OF A DEVICE CID ARE NOT THE SAME ALPHABET, and matching
+    // them as though they were is how a log line ate the word after the cid.
+    // Fabric and node ids are OPAQUE and may be hex (YoLink device ids are), so
+    // they are alphanumeric; endpoint, cluster and attribute ids are dictionary
+    // keys compared against spec numbers, so parseId parses them with parseInt
+    // and they can only be DIGITS. A single alphanumeric rule let
+    // "<cluster_cid>.command=MoveToLevel" match one segment too far, and the
+    // extra word came back through parseInt as an attribute id of NaN —
+    // "… - LevelControl - NaN=MoveToLevel". Encoding the same alphabet parseId
+    // assumes makes any trailing WORD unmatchable, whatever punctuation a caller
+    // has butted up against a cid.
+    const device = `(?:${alt})\\.[A-Za-z0-9]+(?:\\.[A-Za-z0-9]+)?(?:\\.\\d+){0,3}`;
     const entity = `[A-Za-z][A-Za-z0-9]*\\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`;
     return new RegExp(`\\b(?:${device}|${entity})\\b`, 'gi');
 }
