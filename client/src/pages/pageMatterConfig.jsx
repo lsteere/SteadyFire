@@ -20,9 +20,9 @@ import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
 import { useFocusTarget }      from '../hooks/useFocusTarget.js';
-import Header                  from '../parts/_header.jsx';
-import { RestartBadge, SectionError, SaveRow } from '../parts/_configComponents.jsx';
-import PasswordInput           from '../parts/_passwordInput.jsx';
+import Header                  from '../parts/header.jsx';
+import { RestartBadge, SectionError, SaveRow } from '../parts/configComponents.jsx';
+import PasswordInput           from '../parts/passwordInput.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 

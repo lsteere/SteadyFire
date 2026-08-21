@@ -11,7 +11,7 @@
 // ============================================================================
 
 import { useT }            from '../context/I18nContext.jsx';
-import { CollapseChevron } from '../parts/_collapseCard.jsx';
+import { CollapseChevron } from '../parts/collapseCard.jsx';
 import { TodoItem }        from './cardNote.jsx';
 
 const _NO_DND = { getRowStyle: () => ({}) };

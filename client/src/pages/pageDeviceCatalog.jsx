@@ -27,9 +27,9 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { SaveIcon } from '../utils/Icons.jsx';
-import Page               from '../parts/_page.jsx';
-import CollapseCard       from '../parts/_collapseCard.jsx';
-import ServiceImagePicker from '../parts/_serviceImagePicker.jsx';
+import Page               from '../parts/page.jsx';
+import CollapseCard       from '../parts/collapseCard.jsx';
+import ServiceImagePicker from '../parts/serviceImagePicker.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }           from '../context/I18nContext.jsx';
 // Shared tab-strip styles (same reuse as pageDevices).

@@ -19,10 +19,10 @@ import { serviceOnline, cardActivate } from '../utils/helpers.js';
 import { headerSwipeFor, rowsSlideWithin } from '../utils/deviceGestures.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon } from '../utils/Icons.jsx';
-import { DeviceBadges }             from '../parts/_deviceComponents.jsx';
-import ServiceCard                 from '../parts/_serviceCard.jsx';
-import SwipeRow                    from '../parts/_swipeRow.jsx';
-import OfflineLabel                from '../parts/_offlineLabel.jsx';
+import { DeviceBadges }             from '../parts/deviceComponents.jsx';
+import ServiceCard                 from '../parts/serviceCard.jsx';
+import SwipeRow                    from '../parts/swipeRow.jsx';
+import OfflineLabel                from '../parts/offlineLabel.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 // ============================================================================

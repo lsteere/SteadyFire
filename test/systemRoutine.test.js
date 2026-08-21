@@ -280,7 +280,7 @@ test('★ every routine picklist asks — the rule is worthless in one of two', 
     // Both pickers filtered for themselves before this, and the run_routine one
     // wrote its self-exclusion twice. A second rule applied to one site and not
     // the other is the shape in which the two quietly disagree.
-    for (const file of [['parts', '_routineList.jsx'], ['pages', 'pageRoutineEdit.jsx']]) {
+    for (const file of [['parts', 'routineList.jsx'], ['pages', 'pageRoutineEdit.jsx']]) {
         const src = fs.readFileSync(
             path.join(ROOT, 'client', 'src', ...file), 'utf8');
         assert.match(src, /pickableRoutines/,

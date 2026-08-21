@@ -38,8 +38,8 @@
 
 import { useState } from 'react';
 import { IMPORTANCE_LEVELS } from '../utils/helpers.js';
-import Page        from '../parts/_page.jsx';
-import BottomSheet from '../parts/_bottomSheet.jsx';
+import Page        from '../parts/page.jsx';
+import BottomSheet from '../parts/bottomSheet.jsx';
 import { useT }    from '../context/I18nContext.jsx';
 import {
     EDITABLE_LEVELS, readSwatches, resolveSwatch, currentSwatch,

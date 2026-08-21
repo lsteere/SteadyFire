@@ -31,9 +31,9 @@ import { useUser }       from '../context/UserContext.js';
 import { formatDateTime } from '../utils/display.js';
 import { COMMANDS }      from '../../../shared/Shared.js';
 import { SaveIcon }      from '../utils/Icons.jsx';
-import Page         from '../parts/_page.jsx';
-import NameInput    from '../parts/_nameInput.jsx';
-import ModalConfirm from '../parts/_modalConfirm.jsx';
+import Page         from '../parts/page.jsx';
+import NameInput    from '../parts/nameInput.jsx';
+import ModalConfirm from '../parts/modalConfirm.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 

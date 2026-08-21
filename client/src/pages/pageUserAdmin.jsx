@@ -22,9 +22,9 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
-import Page                    from '../parts/_page.jsx';
+import Page                    from '../parts/page.jsx';
 import CardUser                from '../cards/cardUser.jsx';
-import ModalConfirm            from '../parts/_modalConfirm.jsx';
+import ModalConfirm            from '../parts/modalConfirm.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
 export default function UserAdminPage({ open, active = true, onClose, send, onOpenEdit, showToast }) {

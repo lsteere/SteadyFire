@@ -33,11 +33,11 @@ import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { parseId, ENTITY }  from '../../../shared/cid.js';
 import { SaveIcon } from '../utils/Icons.jsx';
-import Page         from '../parts/_page.jsx';
-import NameInput    from '../parts/_nameInput.jsx';
-import IconPicker   from '../parts/_iconPicker.jsx';
-import RoutineList from '../parts/_routineList.jsx';
-import { linkedFromAction, linkedSig } from '../parts/_routineLink.js';
+import Page         from '../parts/page.jsx';
+import NameInput    from '../parts/nameInput.jsx';
+import IconPicker   from '../parts/iconPicker.jsx';
+import RoutineList from '../parts/routineList.jsx';
+import { linkedFromAction, linkedSig } from '../parts/routineLink.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 

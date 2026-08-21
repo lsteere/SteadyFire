@@ -25,14 +25,14 @@ import { useUser } from '../context/UserContext.js';
 import { FavoriteIcon, DragIcon } from '../utils/Icons.jsx';
 import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
 import { useDoubleTap } from '../hooks/useDoubleTap.js';
-import ModeBar from '../parts/_modeBar.jsx';
-import SubsystemStatusStrip from '../parts/_subsystemStatusStrip.jsx';
-import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/_monitorVisibility.js';
-import Gate    from '../parts/_gate.jsx';
+import ModeBar from '../parts/modeBar.jsx';
+import SubsystemStatusStrip from '../parts/subsystemStatusStrip.jsx';
+import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
+import Gate    from '../parts/gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import ActiveTimerCard, { buildHoldCountdowns } from '../parts/_activeTimerCard.jsx';
-import DiscoverySection from '../parts/_discoverySection.jsx';
-import { useRoutineRun } from '../parts/_routineValue.jsx';
+import ActiveTimerCard, { buildHoldCountdowns } from '../parts/activeTimerCard.jsx';
+import DiscoverySection from '../parts/discoverySection.jsx';
+import { useRoutineRun } from '../parts/routineValue.jsx';
 
 // ── formatOffline / locationName — Current Issues header helpers ─────────────
 

@@ -9,10 +9,10 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS }          from '../../../shared/Shared.js';
-import Page            from '../parts/_page.jsx';
+import Page            from '../parts/page.jsx';
 import CardWatch   from '../cards/cardWatch.jsx';
-import ModalConfirm    from '../parts/_modalConfirm.jsx';
-import IssueCard       from '../parts/_issueCard.jsx';
+import ModalConfirm    from '../parts/modalConfirm.jsx';
+import IssueCard       from '../parts/issueCard.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 import { watchFireMode } from '../utils/behavior.js';
 

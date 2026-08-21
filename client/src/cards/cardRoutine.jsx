@@ -33,8 +33,8 @@
 import { COMMANDS } from '../../../shared/Shared.js';
 import { RunIcon }  from '../utils/Icons.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
-import EditableCard from '../parts/_editableCard.jsx';
-import ReasonLine   from '../parts/_reasonLine.jsx';
+import EditableCard from '../parts/editableCard.jsx';
+import ReasonLine   from '../parts/reasonLine.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { isSystemRoutine } from '../utils/behavior.js';
 

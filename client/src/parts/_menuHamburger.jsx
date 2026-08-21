@@ -14,7 +14,7 @@ import { useNav }  from '../context/NavContext.js';
 import { useUser } from '../context/UserContext.js';
 import { useT }    from '../context/I18nContext.jsx';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import Gate         from './_gate.jsx';
+import Gate         from './gate.jsx';
 import MenuDropDown from './_menuDropDown.jsx';
 import {
     AccountIcon,

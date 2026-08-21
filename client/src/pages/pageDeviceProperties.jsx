@@ -14,9 +14,9 @@ import { formatDate, formatValue, formatAttributeValue } from '../utils/display.
 import { applyClusterStateToNodes } from '../utils/clusterState.js';
 import { STATUS_LABELS } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
-import Header from '../parts/_header.jsx';
+import Header from '../parts/header.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import CollapseCard from '../parts/_collapseCard.jsx';
+import CollapseCard from '../parts/collapseCard.jsx';
 import styles from './pageDeviceProperties.module.css';
 
 // ── Endpoint detail sub-components ───────────────────────────────────────────

@@ -24,9 +24,9 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import styles from './cardLocation.module.css';
 import { CancelIcon, SaveIcon, MoveIcon, AddIcon, ChevyRightIcon, BeginningIcon, DeviceIcon, EditIcon } from '../utils/Icons.jsx';
-import ModalConfirm from '../parts/_modalConfirm.jsx';
-import SwipeRow from '../parts/_swipeRow.jsx';
-import NameInput from '../parts/_nameInput.jsx';
+import ModalConfirm from '../parts/modalConfirm.jsx';
+import SwipeRow from '../parts/swipeRow.jsx';
+import NameInput from '../parts/nameInput.jsx';
 import { cardActivate } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 

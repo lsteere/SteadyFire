@@ -15,10 +15,10 @@
 
 import { useState } from 'react';
 import DeviceSummary from '../cards/cardDevice.jsx';
-import Header from '../parts/_header.jsx';
-import DiscoverySection from '../parts/_discoverySection.jsx';
-import ModalConfirm from '../parts/_modalConfirm.jsx';
-import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/_bottomSheet.jsx';
+import Header from '../parts/header.jsx';
+import DiscoverySection from '../parts/discoverySection.jsx';
+import ModalConfirm from '../parts/modalConfirm.jsx';
+import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
 import { deviceLabel, compareLabels } from '../utils/labels.js';
 import { nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS } from '../utils/helpers.js';
@@ -27,7 +27,7 @@ import { loadFilters, saveFilters, loadString, saveString } from '../utils/local
 import { useUser }            from '../context/UserContext.js';
 import { SortIcon } from '../utils/Icons.jsx';
 import { useFilterFlash } from '../hooks/useFilterFlash.js';
-import FilterButton from '../parts/_filterButton.jsx';
+import FilterButton from '../parts/filterButton.jsx';
 import { useT } from '../context/I18nContext.jsx';
 // Reuse the event-card tab styling (Devices ⇄ Groups toggle).
 import styles from './pageServiceDetail.module.css';

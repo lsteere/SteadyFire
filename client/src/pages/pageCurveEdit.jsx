@@ -14,15 +14,15 @@
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { SaveIcon } from '../utils/Icons.jsx';
-import Page         from '../parts/_page.jsx';
-import NameInput    from '../parts/_nameInput.jsx';
-import CurveEditor  from '../parts/_curveEditor.jsx';
-import EditorFooter, { ImpactList } from '../parts/_editorFooter.jsx';
-import { specValid } from '../parts/_timeSpec.js';
+import Page         from '../parts/page.jsx';
+import NameInput    from '../parts/nameInput.jsx';
+import CurveEditor  from '../parts/curveEditor.jsx';
+import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
+import { specValid } from '../parts/timeSpec.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }    from '../context/I18nContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
-import ReasonLine from '../parts/_reasonLine.jsx';
+import ReasonLine from '../parts/reasonLine.jsx';
 
 // Signature of the editable state, for dirty detection. Rows reduce to their
 // meaningful fields so incidental object identity doesn't read as a change.

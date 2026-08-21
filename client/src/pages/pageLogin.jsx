@@ -10,7 +10,7 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT } from '../context/I18nContext.jsx';
-import PasswordInput from '../parts/_passwordInput.jsx';
+import PasswordInput from '../parts/passwordInput.jsx';
 import { NAME as BRAND } from '../../../shared/Brand.js';
 
 export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {

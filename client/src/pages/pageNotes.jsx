@@ -26,10 +26,10 @@ import {
     NOTE_FILTERS, archiveCard, unarchiveCard, fetchArchived, hydrateCards,
 } from '../utils/notes.js';
 import { loadCollapsed, saveCollapsed, loadFilters, saveFilters } from '../utils/localPrefs.js';
-import Page          from '../parts/_page.jsx';
-import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/_bottomSheet.jsx';
-import FilterButton  from '../parts/_filterButton.jsx';
-import NotesChat     from '../parts/_notesChat.jsx';
+import Page          from '../parts/page.jsx';
+import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/bottomSheet.jsx';
+import FilterButton  from '../parts/filterButton.jsx';
+import NotesChat     from '../parts/notesChat.jsx';
 import { useSubscribeNotesEvents } from '../context/NotesEventsContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';

@@ -20,9 +20,9 @@ import { useSwipeRow }      from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { cardActivate }     from '../utils/helpers.js';
 import { useT }             from '../context/I18nContext.jsx';
-import { CollapseChevron }  from '../parts/_collapseCard.jsx';
-import ModalConfirm         from '../parts/_modalConfirm.jsx';
-import UndoBar              from '../parts/_undoBar.jsx';
+import { CollapseChevron }  from '../parts/collapseCard.jsx';
+import ModalConfirm         from '../parts/modalConfirm.jsx';
+import UndoBar              from '../parts/undoBar.jsx';
 import {
     ShareIcon, DeleteIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, FlagIcon, FlagFilledIcon, StarIcon, StarFilledIcon,

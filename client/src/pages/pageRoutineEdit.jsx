@@ -21,7 +21,7 @@
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
 import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
-import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/_deviceComponents.jsx';
+import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, TARGET } from '../../../shared/cid.js';
@@ -32,18 +32,18 @@ import { deviceNameFromCid, qualifyLabel } from '../utils/labels.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
-import Page         from '../parts/_page.jsx';
-import AutoNameFields from '../parts/_autoNameFields.jsx';
-import MessageInput   from '../parts/_messageInput.jsx';
-import BottomSheet, { newItemOption } from '../parts/_bottomSheet.jsx';
-import EditorFooter, { ImpactList } from '../parts/_editorFooter.jsx';
-import DisabledBanner  from '../parts/_disabledBanner.jsx';
-import ReasonLine     from '../parts/_reasonLine.jsx';
-import SwipeRow from '../parts/_swipeRow.jsx';
-import { AskableArg, isHiddenArg } from '../parts/_argInput.jsx';
-import AskMark from '../parts/_askMark.jsx';
-import HelpButton, { HelpBody, HelpItem } from '../parts/_helpBody.jsx';
-import RoutineValueField from '../parts/_routineValue.jsx';
+import Page         from '../parts/page.jsx';
+import AutoNameFields from '../parts/autoNameFields.jsx';
+import MessageInput   from '../parts/messageInput.jsx';
+import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
+import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
+import DisabledBanner  from '../parts/disabledBanner.jsx';
+import ReasonLine     from '../parts/reasonLine.jsx';
+import SwipeRow from '../parts/swipeRow.jsx';
+import { AskableArg, isHiddenArg } from '../parts/argInput.jsx';
+import AskMark from '../parts/askMark.jsx';
+import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
+import RoutineValueField from '../parts/routineValue.jsx';
 import { PARAM_MARK, isMark, marksCommand, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
          notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,

@@ -36,8 +36,8 @@ import { formatDateTime } from '../utils/display.js';
 import { watchFireMode } from '../utils/behavior.js';
 import { CARD_TAG_STYLE } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
-import EditableCard from '../parts/_editableCard.jsx';
-import ReasonLine   from '../parts/_reasonLine.jsx';
+import EditableCard from '../parts/editableCard.jsx';
+import ReasonLine   from '../parts/reasonLine.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 // Human-readable countdown to a hold watch's next fire time.

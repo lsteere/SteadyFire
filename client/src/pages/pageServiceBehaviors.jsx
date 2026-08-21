@@ -75,12 +75,12 @@ import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRun
 import { paramValueLabel } from '../utils/args.js';
 import { pickLevelAttr } from '../utils/attributes.js';
 import { deviceFromCid, compareLabels } from '../utils/labels.js';
-import Page          from '../parts/_page.jsx';
-import CollapseCard  from '../parts/_collapseCard.jsx';
-import BottomSheet, { newItemOption } from '../parts/_bottomSheet.jsx';
-import CurvePicker   from '../parts/_curvePicker.jsx';
-import OverrideCard  from '../parts/_overrideCard.jsx';
-import InterlockCard from '../parts/_interlockCard.jsx';
+import Page          from '../parts/page.jsx';
+import CollapseCard  from '../parts/collapseCard.jsx';
+import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
+import CurvePicker   from '../parts/curvePicker.jsx';
+import OverrideCard  from '../parts/overrideCard.jsx';
+import InterlockCard from '../parts/interlockCard.jsx';
 import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';

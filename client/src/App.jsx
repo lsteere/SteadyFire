@@ -36,13 +36,13 @@ import LoginPage          from './pages/pageLogin.jsx';
 import SetPasswordPage    from './pages/pageSetPassword.jsx';
 import DisclaimerPage     from './pages/pageDisclaimer.jsx';
 
-import Header                    from './parts/_header.jsx';
-import ConnectionNotice          from './parts/_connectionNotice.jsx';
-import Toast                     from './parts/_toast.jsx';
-import QuickCaptureFab           from './parts/_quickCaptureFab.jsx';
-import NavViewport              from './parts/_navViewport.jsx';
+import Header                    from './parts/header.jsx';
+import ConnectionNotice          from './parts/connectionNotice.jsx';
+import Toast                     from './parts/toast.jsx';
+import QuickCaptureFab           from './parts/quickCaptureFab.jsx';
+import NavViewport              from './parts/navViewport.jsx';
 // What a run-list link IS — needed here to route a tapped row to its editor.
-import { itemKind, itemId }      from './parts/_routineLink.js';
+import { itemKind, itemId }      from './parts/routineLink.js';
 
 // Route pages are lazy-loaded — each becomes its own chunk fetched on first
 // navigation, keeping the initial bundle small. The Suspense boundary lives in
@@ -58,7 +58,7 @@ const lazyPage = (load) => lazy(() => retryChunk(load));
 
 const DevicesPage          = lazyPage(() => import('./pages/pageDevices.jsx'));
 const HomePage             = lazyPage(() => import('./pages/pageHome.jsx'));
-const ModalCommission      = lazyPage(() => import('./parts/_modalCommission.jsx'));
+const ModalCommission      = lazyPage(() => import('./parts/modalCommission.jsx'));
 const ServiceDetailPage    = lazyPage(() => import('./pages/pageServiceDetail.jsx'));
 const ContainerDetailPage  = lazyPage(() => import('./pages/pageContainerDetail.jsx'));
 const DevicePropertiesPage = lazyPage(() => import('./pages/pageDeviceProperties.jsx'));

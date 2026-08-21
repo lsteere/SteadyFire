@@ -28,14 +28,14 @@
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, DAYS } from '../../../shared/Shared.js';
 import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
-import Page         from '../parts/_page.jsx';
-import NameInput    from '../parts/_nameInput.jsx';
-import EditorFooter, { WatchImpacts } from '../parts/_editorFooter.jsx';
-import BottomSheet  from '../parts/_bottomSheet.jsx';
-import SwipeRow from '../parts/_swipeRow.jsx';
-import { TimeSpecField, DayChips } from '../parts/_timeSpec.jsx';
+import Page         from '../parts/page.jsx';
+import NameInput    from '../parts/nameInput.jsx';
+import EditorFooter, { WatchImpacts } from '../parts/editorFooter.jsx';
+import BottomSheet  from '../parts/bottomSheet.jsx';
+import SwipeRow from '../parts/swipeRow.jsx';
+import { TimeSpecField, DayChips } from '../parts/timeSpec.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, specMinutes,
-         HOLIDAY_RULES, holidayRuleLabel } from '../parts/_timeSpec.js';
+         HOLIDAY_RULES, holidayRuleLabel } from '../parts/timeSpec.js';
 import { useUser }   from '../context/UserContext.js';
 import { formatClock } from '../utils/display.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';

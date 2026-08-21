@@ -11,9 +11,9 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import Page         from '../parts/_page.jsx';
+import Page         from '../parts/page.jsx';
 import CardCurve    from '../cards/cardCurve.jsx';
-import ModalConfirm from '../parts/_modalConfirm.jsx';
+import ModalConfirm from '../parts/modalConfirm.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
 export default function CurvesPage({ open, active = true, send, onClose, onOpenCurveEdit, openCid = null }) {

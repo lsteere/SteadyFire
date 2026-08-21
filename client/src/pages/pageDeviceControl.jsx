@@ -22,7 +22,7 @@ import { useUser }                          from '../context/UserContext.js';
 import { parseAttributeValue, formatAttributeValue, toDisplayTemp } from '../utils/display.js';
 import { serviceLabel } from '../utils/labels.js';
 import { formatPascalCase }                from '../../../shared/Shared.js';
-import Header                              from '../parts/_header.jsx';
+import Header                              from '../parts/header.jsx';
 import styles                              from './pageDeviceControl.module.css';
 import { useT }                            from '../context/I18nContext.jsx';
 

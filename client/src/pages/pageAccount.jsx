@@ -27,9 +27,9 @@ import { useUser }        from '../context/UserContext.js';
 import { useT }           from '../context/I18nContext.jsx';
 import { formatDateTime } from '../utils/display.js';
 import { COMMANDS } from '../../../shared/Shared.js';
-import Page          from '../parts/_page.jsx';
-import CollapseCard  from '../parts/_collapseCard.jsx';
-import PasswordInput from '../parts/_passwordInput.jsx';
+import Page          from '../parts/page.jsx';
+import CollapseCard  from '../parts/collapseCard.jsx';
+import PasswordInput from '../parts/passwordInput.jsx';
 
 export default function AccountPage({ open, send, onClose }) {
     const { t, tError }  = useT();

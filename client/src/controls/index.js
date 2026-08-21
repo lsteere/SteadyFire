@@ -55,9 +55,9 @@
 
 import { parseId } from '../../../shared/cid.js';
 
-import Thermostat        from './Thermostat.jsx';
-import LightSensor       from './LightSensor.jsx';
-import TemperatureSensor from './TemperatureSensor.jsx';
+import Thermostat        from './_Thermostat.jsx';
+import LightSensor       from './_LightSensor.jsx';
+import TemperatureSensor from './_TemperatureSensor.jsx';
 
 export const CONTROL_REGISTRY = {
     'Matter.769': Thermostat,

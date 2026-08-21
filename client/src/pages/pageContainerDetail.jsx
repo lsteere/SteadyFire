@@ -27,16 +27,16 @@ import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
-import Header from '../parts/_header.jsx';
-import PageHero from '../parts/_pageHero.jsx';
-import BottomSheet from '../parts/_bottomSheet.jsx';
-import ServiceCard from '../parts/_serviceCard.jsx';
-import SwipeRow from '../parts/_swipeRow.jsx';
-import BehaviorsSection from '../parts/_behaviorsSection.jsx';
-import { TelemetrySection } from '../parts/_telemetryChart.jsx';
-import EventLogSection from '../parts/_eventLogSection.jsx';
+import Header from '../parts/header.jsx';
+import PageHero from '../parts/pageHero.jsx';
+import BottomSheet from '../parts/bottomSheet.jsx';
+import ServiceCard from '../parts/serviceCard.jsx';
+import SwipeRow from '../parts/swipeRow.jsx';
+import BehaviorsSection from '../parts/behaviorsSection.jsx';
+import { TelemetrySection } from '../parts/telemetryChart.jsx';
+import EventLogSection from '../parts/eventLogSection.jsx';
 import { AddIcon, DragIcon, SaveIcon, FavoriteButton, serviceImageKey } from '../utils/Icons.jsx';
-import { ServiceOptionIcon } from '../parts/_deviceComponents.jsx';
+import { ServiceOptionIcon } from '../parts/deviceComponents.jsx';
 
 export default function ContainerDetailPage({
     open, active, device_cid, newGroup, newKind, connected, send, devices, locations = [],

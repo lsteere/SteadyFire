@@ -14,14 +14,14 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import IssueCard from '../parts/_issueCard.jsx';
-import Page            from '../parts/_page.jsx';
+import IssueCard from '../parts/issueCard.jsx';
+import Page            from '../parts/page.jsx';
 import styles          from './pageRoutines.module.css';
 // Shared tab-strip styles (same reuse as pageDevices / pageDeviceCatalog).
 import tabStyles       from './pageServiceDetail.module.css';
 import CardRoutine from '../cards/cardRoutine.jsx';
-import ModalConfirm    from '../parts/_modalConfirm.jsx';
-import { useRoutineRun } from '../parts/_routineValue.jsx';
+import ModalConfirm    from '../parts/modalConfirm.jsx';
+import { useRoutineRun } from '../parts/routineValue.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 import { isSystemRoutine } from '../utils/behavior.js';
 

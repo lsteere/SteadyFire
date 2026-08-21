@@ -16,9 +16,9 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import Page          from '../parts/_page.jsx';
-import BottomSheet   from '../parts/_bottomSheet.jsx';
-import SwipeRow from '../parts/_swipeRow.jsx';
+import Page          from '../parts/page.jsx';
+import BottomSheet   from '../parts/bottomSheet.jsx';
+import SwipeRow from '../parts/swipeRow.jsx';
 import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 

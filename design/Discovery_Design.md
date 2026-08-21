@@ -354,7 +354,7 @@ layout as-is, per the Current Issues section it mirrors.
 ### 4.3 Add flow (Phase 1 + 1b — BUILT)
 
 **Add** opens the existing commission modal
-([_modalCommission.jsx](../client/src/parts/_modalCommission.jsx)), now
+([modalCommission.jsx](../client/src/parts/modalCommission.jsx)), now
 passed the discovered device as `target = { discovery_id, display_name }` so it
 shows *which* device is being added ("Adding &lt;name&gt;").
 

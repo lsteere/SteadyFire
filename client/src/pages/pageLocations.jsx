@@ -9,10 +9,10 @@
 // The move overlay lives here since it needs the full location list.
 
 import { useState, useEffect } from 'react';
-import Page           from '../parts/_page.jsx';
-import BottomSheet    from '../parts/_bottomSheet.jsx';
+import Page           from '../parts/page.jsx';
+import BottomSheet    from '../parts/bottomSheet.jsx';
 import CardLocation from '../cards/cardLocation.jsx';
-import { ServiceOptionIcon } from '../parts/_deviceComponents.jsx';
+import { ServiceOptionIcon } from '../parts/deviceComponents.jsx';
 import { serviceImageKey } from '../utils/Icons.jsx';
 import { deviceLabel, compareLabels } from '../utils/labels.js';
 import { useT } from '../context/I18nContext.jsx';

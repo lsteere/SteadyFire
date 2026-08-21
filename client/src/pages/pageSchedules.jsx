@@ -15,13 +15,13 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import IssueCard    from '../parts/_issueCard.jsx';
-import Page         from '../parts/_page.jsx';
+import IssueCard    from '../parts/issueCard.jsx';
+import Page         from '../parts/page.jsx';
 import CardScheduleAllow from '../cards/cardScheduleAllow.jsx';
 import CardWatch    from '../cards/cardWatch.jsx';
-import BottomSheet  from '../parts/_bottomSheet.jsx';
-import ModalConfirm from '../parts/_modalConfirm.jsx';
-import { WatchImpacts } from '../parts/_editorFooter.jsx';
+import BottomSheet  from '../parts/bottomSheet.jsx';
+import ModalConfirm from '../parts/modalConfirm.jsx';
+import { WatchImpacts } from '../parts/editorFooter.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { watchFireMode } from '../utils/behavior.js';
 

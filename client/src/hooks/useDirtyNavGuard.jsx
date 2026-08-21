@@ -52,7 +52,7 @@
 //                 (e.g. resetting a draft on a page that stays mounted)
 
 import { useState, useRef, useEffect } from 'react';
-import ModalConfirm from '../parts/_modalConfirm.jsx';
+import ModalConfirm from '../parts/modalConfirm.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 export function useDirtyNavGuard({

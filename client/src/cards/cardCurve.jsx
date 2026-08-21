@@ -18,13 +18,13 @@
 //   onDuplicate(curve) — append a duplicated curve to the parent list
 
 import { COMMANDS } from '../../../shared/Shared.js';
-import EditableCard from '../parts/_editableCard.jsx';
+import EditableCard from '../parts/editableCard.jsx';
 import { CARD_TAG_STYLE } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
-import ReasonLine from '../parts/_reasonLine.jsx';
-import { specLabel } from '../parts/_timeSpec.js';
+import ReasonLine from '../parts/reasonLine.jsx';
+import { specLabel } from '../parts/timeSpec.js';
 
 export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true, tag = null }) {
     const { t } = useT();

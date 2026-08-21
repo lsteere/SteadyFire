@@ -30,10 +30,10 @@ import { useState } from 'react';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useUser }     from '../context/UserContext.js';
 import { userCan, CAP } from '../../../shared/Shared.js';
-import Header          from '../parts/_header.jsx';
-import BottomSheet     from '../parts/_bottomSheet.jsx';
-import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/_monitorVisibility.js';
-import CollapseCard    from '../parts/_collapseCard.jsx';
+import Header          from '../parts/header.jsx';
+import BottomSheet     from '../parts/bottomSheet.jsx';
+import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
+import CollapseCard    from '../parts/collapseCard.jsx';
 import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 
