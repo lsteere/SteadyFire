@@ -2714,6 +2714,24 @@ textarea:focus { border-color: var(--accent); }
 .bright   { color: var(--text-bright); }
 .dim      { color: var(--text-muted); }
 
+/* A control that is present and usable but is NOT the one currently in effect —
+   the colour-temperature slider while a lamp is in hue/saturation mode, and the
+   colour swatch while it is in temperature mode.
+
+   ★ OPACITY, NOT COLOUR, because what has to recede is a painted CONTROL and
+   not a run of text: .dim above re-colours glyphs and letters and would leave a
+   Kelvin gradient at full strength, which is the part actually claiming to be
+   live. Whole-control opacity is also what .mode-btn-icon already uses to say
+   "this one is not the selected mode", so the two read alike.
+
+   ⚠ NOT :disabled. Pressing the quiet control is how a person switches to it,
+   so it keeps its pointer and its focus; this says what the DEVICE is doing,
+   not what the person may do. */
+.control-inactive {
+    opacity: 0.5;
+    transition: opacity var(--t);
+}
+
 /* ============================================================
    SHARED WIDGETS
    Widgets that were duplicated verbatim across module.css files,

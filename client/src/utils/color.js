@@ -95,43 +95,6 @@ export function hueSatToRgb(hue_deg, sat_pct) {
 }
 
 /**
- * CIE 1931 xy → sRGB, at full value.
- *
- * For a device reporting its colour in XY rather than hue/saturation. Y is
- * pinned to 1 for the reason in the file header, then the XYZ triple is taken
- * through the sRGB matrix and gamma, and normalised so the brightest channel
- * is full — a hue is what is wanted here, not a luminance.
- *
- * @param {number} x  - CIE x, 0–1
- * @param {number} y  - CIE y, 0–1
- * @returns {number[]} [r, g, b], 0–255
- */
-export function xyToRgb(x, y) {
-    const cx = Number(x) || 0;
-    const cy = Number(y) || 0;
-    if (cy <= 0) return [0, 0, 0];
-
-    const X = cx / cy;
-    const Y = 1;
-    const Z = (1 - cx - cy) / cy;
-
-    let r =  3.2406 * X - 1.5372 * Y - 0.4986 * Z;
-    let g = -0.9689 * X + 1.8758 * Y + 0.0415 * Z;
-    let b =  0.0557 * X - 0.2040 * Y + 1.0570 * Z;
-
-    // Out-of-gamut coordinates come back negative; the honest fix at this size
-    // is to clip, not to hunt the gamut boundary.
-    const gamma = v => {
-        const c = Math.max(0, v);
-        return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-    };
-    [r, g, b] = [gamma(r), gamma(g), gamma(b)];
-
-    const peak = Math.max(r, g, b, 1e-6);
-    return [_byte((r / peak) * 255), _byte((g / peak) * 255), _byte((b / peak) * 255)];
-}
-
-/**
  * The warm and cool ends of a device's colour-temperature range, in Kelvin.
  *
  * ★★ THE NAMES LIE, AND THIS IS THE WHOLE REASON THIS FUNCTION EXISTS.

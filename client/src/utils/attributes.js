@@ -198,8 +198,8 @@ export function pickLevelAttr(primary_attrs) {
  * true to their names.
  *
  * @param {object[]} primary_attrs
- * @returns {object|null} { cluster_cid, can_ct, can_hs, can_xy, authority,
- *                          kelvin, warm_k, cool_k, hue, saturation, x, y }
+ * @returns {object|null} { cluster_cid, can_ct, can_hs, authority,
+ *                          kelvin, warm_k, cool_k, hue, saturation }
  */
 export function pickColorControl(primary_attrs) {
     const Attrs = (primary_attrs || []).filter(a => a.cluster_system_name === 'ColorControl');
@@ -224,7 +224,6 @@ export function pickColorControl(primary_attrs) {
         cluster_cid: Capabilities.cluster_cid,
         can_ct:      bits.includes('ColorTemperature'),
         can_hs:      bits.includes('HueSaturation'),
-        can_xy:      bits.includes('XY'),
         // ColorMode resolves to its enum name; the three are the three ways in.
         authority:   value('ColorMode'),
         kelvin:      value('ColorTemperatureMireds'),
@@ -232,8 +231,6 @@ export function pickColorControl(primary_attrs) {
         cool_k:      cool,
         hue:         value('CurrentHue'),
         saturation:  value('CurrentSaturation'),
-        x:           value('CurrentX'),
-        y:           value('CurrentY'),
     };
 }
 

@@ -15,10 +15,17 @@
 //   ColorTemperature → a slider painted with the Kelvin scale, warm at the
 //                      bottom. It is a slider because the values form one
 //                      ordered line a person moves along.
-//   HueSaturation    → a swatch showing the current colour, opening a
-//                      hue/saturation square. NOT a slider: colour is not one
-//                      line, and pretending it is means two sliders for one
-//                      decision.
+//   HueSaturation    → a swatch holding the chosen colour. NOT a slider: colour
+//                      is not one line, and pretending it is means two sliders
+//                      for one decision.
+//
+// ★ THE TWO ARE MUTUALLY EXCLUSIVE ON THE LAMP, and the UI says so twice over:
+// whichever is not the live mode is dimmed (.control-inactive), and the swatch
+// changes what a press DOES because of it — press it while the lamp is on
+// colour temperature and it applies its colour, moving the lamp into colour
+// mode; press it once colour is already live and it opens the square to edit.
+// One control, one meaning per state, and the dimming is what says which state
+// you are in.
 //
 // ★ THE SWATCH PAINTS AT FULL VALUE. A lamp at 1% is still the colour the user
 // chose, and multiplying the swatch by the level renders black — telling them
@@ -39,7 +46,7 @@ import { useT }        from '../context/I18nContext.jsx';
 import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './_holdSlider.jsx';
 import BottomSheet     from './_bottomSheet.jsx';
 import {
-    kelvinGradient, kelvinToRgb, hueSatToRgb, xyToRgb, rgbToCss,
+    kelvinGradient, hueSatToRgb, rgbToCss,
 } from '../utils/color.js';
 
 // Matter reports hue and saturation as bytes, not degrees and percent. The
@@ -53,31 +60,40 @@ const degToHue = d => Math.round((d / 360) * HUE_MAX);
 const satToPct = s => (Number(s ?? 0) / SAT_MAX) * 100;
 const pctToSat = p => Math.round((p / 100) * SAT_MAX);
 
+// The three values ColorMode resolves to — the lamp's own statement of WHICH
+// reading is currently driving it. Named once because two separate questions ask
+// it: which attribute to paint the swatch from, and which of the two controls is
+// the one in effect. Two copies of these strings would be free to disagree, and
+// the disagreement would show as a control dimmed while it is the live one.
+const CT_MODE = 'ColorTemperatureMireds';
+const HS_MODE = 'CurrentHueAndCurrentSaturation';
+const XY_MODE = 'CurrentXAndCurrentY';
+
 /**
- * The colour the lamp is actually showing, as CSS — or null when it cannot be
- * known.
+ * The colour the PICKER holds, as CSS — the swatch's paint, and the colour a
+ * press of it applies.
  *
- * ⚠ COLOURMODE DECIDES WHICH READING IS TRUE. A bulb in colour-temperature mode
- * still reports a hue and a saturation, holding whatever they were last set to.
- * The live bulb reads hue 0 / saturation 0 while glowing warm orange at 2959 K,
- * and hue 0 / saturation 0 is flat white — a confident, wrong answer, which is
- * worse than none. Read the authority, not whichever attribute is present.
+ * ★ THE SWATCH IS THE PICKER'S FACE, NOT A READOUT OF THE LAMP. It used to
+ * follow ColorMode and paint whatever the lamp was actually emitting, so
+ * dragging the Kelvin slider repainted it: the one control that is supposed to
+ * stand for "the colour you chose" wandered off to describe something else,
+ * and there was nothing left on screen showing what pressing it would do.
+ * Reading hue and saturation and nothing else is what makes the swatch, the
+ * square it opens, and the command it sends all one colour.
+ *
+ * ⚠ HUE 0 / SATURATION 0 IS FLAT WHITE, and a lamp that has only ever been set
+ * by colour temperature reports exactly that — the live bulb reads 0/0 while
+ * glowing warm orange at 2959 K. So its swatch is white, and pressing it sets
+ * the lamp white. That is the honest answer rather than a wrong one: white IS
+ * what the picker holds, and the square opens on the same white.
+ *
+ * Null when the lamp has never reported either — see the press handler, which
+ * has nothing to apply in that case and opens the picker instead.
  */
-function currentColorCss(Color) {
-    switch (Color.authority) {
-        case 'ColorTemperatureMireds':
-            return Color.kelvin ? rgbToCss(kelvinToRgb(Color.kelvin)) : null;
-        case 'CurrentHueAndCurrentSaturation':
-            return rgbToCss(hueSatToRgb(hueToDeg(Color.hue), satToPct(Color.saturation)));
-        case 'CurrentXAndCurrentY':
-            // x and y arrive as the raw 0–65535 wire integers, which are the
-            // CIE coordinate scaled by 65536.
-            return Color.x != null && Color.y != null
-                ? rgbToCss(xyToRgb(Color.x / 65536, Color.y / 65536))
-                : null;
-        default:
-            return null;
-    }
+function pickerColorCss(Color) {
+    return Color.hue != null && Color.saturation != null
+        ? rgbToCss(hueSatToRgb(hueToDeg(Color.hue), satToPct(Color.saturation)))
+        : null;
 }
 
 // ---- The hue/saturation square ----------------------------------------------
@@ -177,7 +193,25 @@ export function ColorControl({ color, online, send }) {
     // named min/max and mean the opposite, and that is resolved once, there.
     const { warm_k: warm, cool_k: cool } = color;
     const has_range = Number.isFinite(warm) && Number.isFinite(cool) && cool > warm;
-    const swatch    = currentColorCss(color);
+    const swatch    = pickerColorCss(color);
+
+    // ★ ONLY ONE OF THE TWO IS IN EFFECT AT A TIME, and the lamp says which.
+    // Setting a colour temperature does not merely change the numbers the hue
+    // and saturation attributes hold — it takes the lamp OUT of hue/saturation
+    // mode entirely, and vice versa. Two controls both drawn at full strength
+    // claim both are doing something, when one of them is describing a state
+    // the lamp left.
+    //
+    // Dimmed, NOT disabled: pressing the quiet one is exactly how a person
+    // switches modes, so it stays live to the touch. The dimming is a report on
+    // what the lamp is doing, not a rule about what may be pressed.
+    //
+    // ⚠ A LAMP THAT HAS NOT SAID GETS NO VERDICT. When ColorMode is missing,
+    // neither control is dimmed — picking one would be inventing a mode the
+    // device never reported, and the person would read it as fact.
+    const ct_live = color.authority === CT_MODE;
+    const hs_live = color.authority === HS_MODE || color.authority === XY_MODE;
+    const quiet   = side => (ct_live || hs_live) && !side ? 'control-inactive' : '';
 
     function sendKelvin(kelvin) {
         return send(COMMANDS.CLUSTER_TOGGLE, {
@@ -189,13 +223,38 @@ export function ColorControl({ color, online, send }) {
         });
     }
 
-    function sendHueSat({ h, s }) {
+    // Takes WIRE units, because both callers already hold them in that form: the
+    // square converts its degrees and percent on the way in, and the swatch is
+    // re-sending exactly what the lamp reported. One sender either way — a
+    // second one would be a second place for the transition or the unit scaling
+    // to be forgotten.
+    function sendHueSat(hue, saturation) {
         setPickerOpen(false);
         return send(COMMANDS.CLUSTER_TOGGLE, {
             cluster_cid: color.cluster_cid,
             command:     'MoveToHueAndSaturation',
-            value:       { hue: degToHue(h), saturation: pctToSat(s), ...AT_ONCE },
+            value:       { hue, saturation, ...AT_ONCE },
         });
+    }
+
+    /**
+     * What a press of the swatch does, which depends on whether colour is the
+     * mode the lamp is already in.
+     *
+     * ★ THE FIRST PRESS SWITCHES TO COLOUR; THE SECOND EDITS IT. While the lamp
+     * is on colour temperature, the swatch is the way BACK to the colour it
+     * holds, so pressing it sends that colour — one press, no sheet, and the
+     * dimming swaps over to show the mode moved. Once colour IS the live mode,
+     * re-sending the colour it is already showing would do nothing visible, so
+     * the press opens the square instead, which is the only thing left to want.
+     *
+     * A lamp that has never reported a hue has nothing to apply, so it opens the
+     * square whichever mode it is in — the alternative is a button that looks
+     * pressable and answers by sending null.
+     */
+    function pressSwatch() {
+        if (hs_live || swatch === null) return setPickerOpen(true);
+        return sendHueSat(color.hue, color.saturation);
     }
 
     return (
@@ -205,44 +264,46 @@ export function ColorControl({ color, online, send }) {
         // reached rather than competing for the same row.
         <div className="col items-center gap-md">
             {color.can_ct && has_range && (
-                <HoldSlider
-                    value={color.kelvin}
-                    min={warm}
-                    max={cool}
-                    // A whole mired is the smallest step the wire can hold, and
-                    // it is worth ~9 K down at the warm end and ~36 K up at the
-                    // cool end. 50 is one comfortable nudge across the range.
-                    step={50}
-                    // ⚠ THE ROUND TRIP DOES NOT RETURN WHAT IT WAS GIVEN. 3000 K
-                    // is 333 mireds, which reads back as 3003. An exact echo test
-                    // would hold the slider until the 3 s net gave up, every time.
-                    // One mired's worth of Kelvin at the value asked for is the
-                    // honest tolerance, and it widens where the scale does.
-                    tolerance={k => Math.max(1, (k * k) / 1000000)}
-                    online={online}
-                    // The same geometry as the brightness slider above it —
-                    // they stack, so they line up.
-                    {...STACKED_SLIDER}
-                    ariaLabel={t('color.temperature')}
-                    // The unit is the LABEL now, so the value is a bare number —
-                    // "Kelvin 3000", not "Kelvin 3000K" saying it twice.
-                    label={t('color.kelvin')}
-                    format={k => `${Math.round(k)}`}
-                    trackStyle={{ background: kelvinGradient(warm, cool, 'to right') }}
-                    renderFill={trackThumb}
-                    onCommit={sendKelvin}
-                />
+                <div className={quiet(ct_live)}>
+                    <HoldSlider
+                        value={color.kelvin}
+                        min={warm}
+                        max={cool}
+                        // A whole mired is the smallest step the wire can hold, and
+                        // it is worth ~9 K down at the warm end and ~36 K up at the
+                        // cool end. 50 is one comfortable nudge across the range.
+                        step={50}
+                        // ⚠ THE ROUND TRIP DOES NOT RETURN WHAT IT WAS GIVEN. 3000 K
+                        // is 333 mireds, which reads back as 3003. An exact echo test
+                        // would hold the slider until the 3 s net gave up, every time.
+                        // One mired's worth of Kelvin at the value asked for is the
+                        // honest tolerance, and it widens where the scale does.
+                        tolerance={k => Math.max(1, (k * k) / 1000000)}
+                        online={online}
+                        // The same geometry as the brightness slider above it —
+                        // they stack, so they line up.
+                        {...STACKED_SLIDER}
+                        ariaLabel={t('color.temperature')}
+                        // The unit is the LABEL now, so the value is a bare number —
+                        // "Kelvin 3000", not "Kelvin 3000K" saying it twice.
+                        label={t('color.kelvin')}
+                        format={k => `${Math.round(k)}`}
+                        trackStyle={{ background: kelvinGradient(warm, cool, 'to right') }}
+                        renderFill={trackThumb}
+                        onCommit={sendKelvin}
+                    />
+                </div>
             )}
 
             {color.can_hs && (
                 // Same as the sliders above: a caption sits close to the thing
                 // it names.
-                <div className="col items-center gap-xs">
+                <div className={`col items-center gap-xs ${quiet(hs_live)}`}>
                     <button
                         type="button"
                         disabled={!online}
-                        aria-label={t('color.label')}
-                        onClick={() => setPickerOpen(true)}
+                        aria-label={hs_live ? t('color.label') : t('color.apply')}
+                        onClick={pressSwatch}
                         style={{
                             width:        44,
                             height:       44,
@@ -267,7 +328,7 @@ export function ColorControl({ color, online, send }) {
                 <HueSatSquare
                     hue_deg={hueToDeg(color.hue)}
                     sat_pct={satToPct(color.saturation)}
-                    onPick={sendHueSat}
+                    onPick={({ h, s }) => sendHueSat(degToHue(h), pctToSat(s))}
                 />
             </BottomSheet>
         </div>

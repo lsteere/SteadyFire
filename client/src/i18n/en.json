@@ -1323,6 +1323,7 @@
   "color.label": "Color",
   "color.temperature": "Color temperature",
   "color.kelvin": "Kelvin",
+  "color.apply": "Set color",
   "level.label": "Brightness",
   "slider.increase": "Increase {label}",
   "slider.decrease": "Decrease {label}",
