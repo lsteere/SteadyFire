@@ -71,7 +71,6 @@ const WatchEditPage        = lazyPage(() => import('./pages/pageWatchEdit.jsx'))
 const ServiceBehaviorsPage = lazyPage(() => import('./pages/pageServiceBehaviors.jsx'));
 const ScheduleManagerPage  = lazyPage(() => import('./pages/pageSchedules.jsx'));
 const ScheduleAllowEditPage = lazyPage(() => import('./pages/pageScheduleAllowEdit.jsx'));
-const CurvesPage           = lazyPage(() => import('./pages/pageCurves.jsx'));
 const CurveEditPage        = lazyPage(() => import('./pages/pageCurveEdit.jsx'));
 const SpecialDatesPage     = lazyPage(() => import('./pages/pageSpecialDates.jsx'));
 const UserSettingsPage     = lazyPage(() => import('./pages/pageUserSettings.jsx'));
@@ -998,7 +997,6 @@ export default function App() {
     const openWatchesManager        = () => pushPage({ page: 'watches' });
     const openSchedulesManager      = () => pushPage({ page: 'schedules' });
     const openScheduleEdit          = (opts = null) => pushPage({ page: 'schedule_edit', schedule: opts?.schedule ?? null, _editKey: Date.now() });
-    const openCurvesManager         = () => pushPage({ page: 'curves' });
     const openCurveEdit             = (opts = null) => pushPage({ page: 'curve_edit', curve: opts?.curve ?? null, _editKey: Date.now() });
     const openSpecialDates          = () => pushPage({ page: 'special_dates' });
     const openRoutineManager        = () => pushPage({ page: 'routine' });
@@ -1061,12 +1059,12 @@ export default function App() {
         if (type_id === ENTITY.CURVE) {
             // From the Broken inventory: a curve with no points, or one whose
             // sun-based points cannot be placed until the home location is set.
-            // ⚠ App holds no curve list — the library page fetches its own — so
-            // this routes THROUGH that page rather than opening the editor with
-            // a cid it cannot turn into a curve (initialCurve without rows reads
-            // as a NEW curve). It also leaves the library on the back stack,
-            // which is where Back should land.
-            pushPage({ page: 'curves', open_cid: cid });
+            // ⚠ App holds no curve list — the Schedules page fetches its own —
+            // so this routes THROUGH that page rather than opening the editor
+            // with a cid it cannot turn into a curve (initialCurve without rows
+            // reads as a NEW curve). It also leaves the library on the back
+            // stack, which is where Back should land.
+            pushPage({ page: 'schedules', open_cid: cid });
             return;
         }
         // Otherwise a protocol device/service cid: land on that service (or the
@@ -1259,7 +1257,6 @@ export default function App() {
         onLocationManager:   guardedNav(openLocationManager,   'location'),
         onWatchesManager:    guardedNav(openWatchesManager,    'watches'),
         onSchedulesManager:  guardedNav(openSchedulesManager,  'schedules'),
-        onCurvesManager:     guardedNav(openCurvesManager,     'curves'),
         onRoutineManager:    guardedNav(openRoutineManager,    'routine'),
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
         onAccount:           guardedNav(openAccount,           'account'),
@@ -1625,6 +1622,8 @@ export default function App() {
                         onClose={popPage}
                         onOpenScheduleEdit={openScheduleEdit}
                         onOpenWatchEdit={openWatchEdit}
+                        onOpenCurveEdit={openCurveEdit}
+                        openCid={d.open_cid ?? null}
                     />
                 );
 
@@ -1638,18 +1637,6 @@ export default function App() {
                         onClose={popPage}
                         navGuardRef={navGuardRef}
                         active={active}
-                    />
-                );
-
-            case 'curves':
-                return (
-                    <CurvesPage
-                        open
-                        active={active}
-                        send={send}
-                        onClose={popPage}
-                        onOpenCurveEdit={openCurveEdit}
-                        openCid={d.open_cid ?? null}
                     />
                 );
 

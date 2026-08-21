@@ -4,19 +4,23 @@
 // ============================================================================
 // pageSchedules.jsx
 // ============================================================================
-// The home of everything time-based, split into the two roles time can play:
-//   • Do    — proactive "timed actions" (a Do schedule = an all-schedule Watch that
-//             fires routines at set times). Rendered with CardWatch.
-//   • Allow — reusable time "windows" that other watches require as a gate.
-//             Rendered with CardScheduleAllow.
-// (The third role — a value that follows the clock — lives inline on a routine
-//  action argument, not here.)
-// Each card opens its own full-screen editor; "+ New" offers the Do/Allow fork.
+// The home of everything time-based, split into the three roles time can play:
+//   • Do         — proactive "timed actions" (a Do schedule = an all-schedule
+//                  Watch that fires routines at set times). Rendered with CardWatch.
+//   • Allow      — reusable time "windows" that other watches require as a gate.
+//                  Rendered with CardScheduleAllow.
+//   • Time-Curve — reusable "value that follows the clock" definitions a
+//                  level-capable service can be assigned. Rendered with CardCurve.
+//
+// All three are one scroll rather than tabs: the three roles are easy to
+// confuse, and seeing them side by side with their hints is what teaches the
+// difference. Each card opens its own full-screen editor; "+ New" forks three ways.
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import IssueCard    from '../parts/issueCard.jsx';
 import Page         from '../parts/page.jsx';
+import CardCurve    from '../cards/cardCurve.jsx';
 import CardScheduleAllow from '../cards/cardScheduleAllow.jsx';
 import CardWatch    from '../cards/cardWatch.jsx';
 import BottomSheet  from '../parts/bottomSheet.jsx';
@@ -25,25 +29,41 @@ import { WatchImpacts } from '../parts/editorFooter.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { watchFireMode } from '../utils/behavior.js';
 
+// One delete flow serves all three kinds — only the command and the cid column
+// differ. The impact copy in the modal is the only place they diverge further.
+const DELETE_SPEC = {
+    do:    { command: COMMANDS.WATCH_DELETE,          cid_field: 'watch_cid' },
+    allow: { command: COMMANDS.SCHEDULE_ALLOW_DELETE, cid_field: 'schedule_allow_cid' },
+    curve: { command: COMMANDS.CURVE_DELETE,          cid_field: 'curve_cid' },
+};
+
 export default function ScheduleManagerPage({
     open, active = true, onClose, send, devices = [], routines = [],
     watches = [], onWatchesChange,
-    onOpenScheduleEdit, onOpenWatchEdit,
+    onOpenScheduleEdit, onOpenWatchEdit, onOpenCurveEdit, openCid = null,
 }) {
     const { t } = useT();
     const [scheduleAllows, setScheduleAllows] = useState([]);
+    const [curves,         setCurves]         = useState([]);
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
 
     const [chooserOpen, setChooserOpen] = useState(false);
 
-    // One delete modal serves both kinds; `deleteKind` picks the command + the
-    // impact copy. Do deletes via WATCH_DELETE, Allow via SCHEDULE_DELETE.
-    const [deleteKind,        setDeleteKind]        = useState(null); // 'do' | 'allow'
+    // One delete modal serves all three kinds; `deleteKind` picks the command
+    // (via DELETE_SPEC) and the impact copy.
+    const [deleteKind,        setDeleteKind]        = useState(null); // 'do' | 'allow' | 'curve'
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [deleteImpacts,     setDeleteImpacts]     = useState({});
     const [deleteTarget,      setDeleteTarget]      = useState(null);
     const [deleteProbing,     setDeleteProbing]     = useState(false);
+
+    // A deep link from the System Monitor's Broken inventory names a curve this
+    // page has not loaded yet, so the editor can only be opened once the list
+    // arrives. Fired ONCE — the page reloads every time it becomes active
+    // again, and without this latch closing the editor would immediately
+    // reopen it.
+    const openedCidRef = useRef(null);
 
     // The "Do" group is the schedule-fired watches; they live in the
     // App-owned watch list (kept fresh by the editor's onSaved), like pageWatches.
@@ -53,15 +73,27 @@ export default function ScheduleManagerPage({
     // initial open and returning from an editor. The page stays mounted while
     // covered so the nav slide transition has both panes to animate.
     useEffect(() => {
-        if (active) loadSchedules();
+        if (active) loadLists();
     }, [active]); // eslint-disable-line
 
-    async function loadSchedules() {
+    useEffect(() => {
+        if (!openCid || openedCidRef.current === openCid) return;
+        const curve = curves.find(c => c.curve_cid === openCid);
+        if (!curve) return;                 // not loaded yet, or since deleted
+        openedCidRef.current = openCid;
+        onOpenCurveEdit?.({ curve });
+    }, [openCid, curves]); // eslint-disable-line
+
+    async function loadLists() {
         setListLoading(true);
         setListError(null);
         try {
-            const result = await send(COMMANDS.SCHEDULE_ALLOW_GET_ALL);
-            setScheduleAllows(result.schedule_allows || []);
+            const [allow_result, curve_result] = await Promise.all([
+                send(COMMANDS.SCHEDULE_ALLOW_GET_ALL),
+                send(COMMANDS.CURVE_GET_ALL),
+            ]);
+            setScheduleAllows(allow_result.schedule_allows || []);
+            setCurves(curve_result.curves || []);
         } catch (e) {
             setListError(e.message);
         } finally {
@@ -78,19 +110,22 @@ export default function ScheduleManagerPage({
 
     function chooseNew(kind) {
         setChooserOpen(false);
-        if (kind === 'do')   onOpenWatchEdit?.({ intent: 'do' });
+        if (kind === 'do')    onOpenWatchEdit?.({ intent: 'do' });
         if (kind === 'allow') onOpenScheduleEdit(null);
+        if (kind === 'curve') onOpenCurveEdit?.(null);
     }
 
     async function probeDelete(kind, record) {
         if (deleteProbing) return;
+        const spec = DELETE_SPEC[kind];
         setDeleteKind(kind);
         setDeleteTarget(record);
         setDeleteProbing(true);
         try {
-            const result = kind === 'do'
-                ? await send(COMMANDS.WATCH_DELETE,  { watch_cid: record.watch_cid,   force: false })
-                : await send(COMMANDS.SCHEDULE_ALLOW_DELETE, { schedule_allow_cid: record.schedule_allow_cid, force: false });
+            const result = await send(spec.command, {
+                [spec.cid_field]: record[spec.cid_field],
+                force: false,
+            });
             setDeleteImpacts(result);
         } catch {
             setDeleteImpacts({});
@@ -102,17 +137,29 @@ export default function ScheduleManagerPage({
 
     async function handleDeleteConfirm() {
         setDeleteConfirmOpen(false);
+        const kind = deleteKind;
+        const spec = DELETE_SPEC[kind];
+        const cid  = deleteTarget?.[spec.cid_field];
         try {
-            if (deleteKind === 'do') {
-                await send(COMMANDS.WATCH_DELETE, { watch_cid: deleteTarget.watch_cid, force: true });
-                updateWatches(prev => prev.filter(tr => tr.watch_cid !== deleteTarget.watch_cid));
+            await send(spec.command, { [spec.cid_field]: cid, force: true });
+            if (kind === 'do') {
+                updateWatches(prev => prev.filter(tr => tr.watch_cid !== cid));
+            } else if (kind === 'allow') {
+                setScheduleAllows(prev => prev.filter(s => s.schedule_allow_cid !== cid));
             } else {
-                await send(COMMANDS.SCHEDULE_ALLOW_DELETE, { schedule_allow_cid: deleteTarget.schedule_allow_cid, force: true });
-                setScheduleAllows(prev => prev.filter(s => s.schedule_allow_cid !== deleteTarget.schedule_allow_cid));
+                setCurves(prev => prev.filter(c => c.curve_cid !== cid));
             }
         } catch {}
         setDeleteTarget(null);
         setDeleteKind(null);
+    }
+
+    // Shared empty/loading/error line for the two fetched lists.
+    function listStatus(rows, empty_key) {
+        if (listLoading && rows.length === 0) return <p className="status-loading">{t('common.loading')}</p>;
+        if (listError)        return <p className="status-error">{listError}</p>;
+        if (rows.length === 0) return <p className="status-loading">{t(empty_key)}</p>;
+        return null;
     }
 
     function renderDoSchedules() {
@@ -140,9 +187,8 @@ export default function ScheduleManagerPage({
     }
 
     function renderWindows() {
-        if (listLoading && scheduleAllows.length === 0) return <p className="status-loading">{t('common.loading')}</p>;
-        if (listError)   return <p className="status-error">{listError}</p>;
-        if (scheduleAllows.length === 0) return <p className="status-loading">{t('schedules.none_allow')}</p>;
+        const status = listStatus(scheduleAllows, 'schedules.none_allow');
+        if (status) return status;
 
         return scheduleAllows.map((schedule) => {
             const key = schedule._local_key ?? schedule.schedule_allow_cid;
@@ -161,49 +207,73 @@ export default function ScheduleManagerPage({
         });
     }
 
+    function renderCurves() {
+        const status = listStatus(curves, 'schedules.none_curve');
+        if (status) return status;
+
+        return curves.map(curve => {
+            const key = curve._local_key ?? curve.curve_cid;
+            return (
+                <div key={key} className="card">
+                    <CardCurve
+                        curve={curve}
+                        send={send}
+                        onOpenEdit={c => onOpenCurveEdit({ curve: c })}
+                        onDelete={() => probeDelete('curve', curve)}
+                        onDuplicate={dup => setCurves(prev => [...prev, dup])}
+                    />
+                </div>
+            );
+        });
+    }
+
+    function sectionHeader(header_key, hint_key) {
+        return (
+            <div className="grid-section-header font-lg">
+                {t(header_key)}
+                <span className="font-sm dim" style={{ display: 'block', fontWeight: 'var(--font-weight-normal)' }}>{t(hint_key)}</span>
+            </div>
+        );
+    }
+
     return (
         <Page open={open} title={t('nav.schedules')} onClose={onClose} onAdd={() => setChooserOpen(true)}>
             <main className="card-grid">
                 {/* ── Do — proactive timed actions ── */}
-                <div className="grid-section-header font-lg">
-                    {t('schedules.do_header')}
-                    <span className="font-sm dim" style={{ display: 'block', fontWeight: 'var(--font-weight-normal)' }}>{t('schedules.do_hint')}</span>
-                </div>
+                {sectionHeader('schedules.do_header', 'schedules.do_hint')}
                 {renderDoSchedules()}
 
                 {/* ── Allow — reusable time windows ── */}
-                <div className="grid-section-header font-lg">
-                    {t('schedules.allow_header')}
-                    <span className="font-sm dim" style={{ display: 'block', fontWeight: 'var(--font-weight-normal)' }}>{t('schedules.allow_hint')}</span>
-                </div>
+                {sectionHeader('schedules.allow_header', 'schedules.allow_hint')}
                 {renderWindows()}
+
+                {/* ── Time-Curve — reusable value-by-clock definitions ── */}
+                {sectionHeader('schedules.curve_header', 'schedules.curve_hint')}
+                {renderCurves()}
             </main>
 
-            {/* New-schedule fork: Do (proactive) vs Allow (gatekeeper window) */}
+            {/* New-schedule fork: the three roles time can play */}
             <BottomSheet
                 open={chooserOpen}
                 title={t('schedules.new_title')}
-                options={[
-                    { value: 'do', label: (
+                options={['do', 'allow', 'curve'].map(kind => ({
+                    value: kind,
+                    label: (
                         <span className="col gap-xs text-left">
-                            <span>{t('schedules.new_do')}</span>
-                            <span className="font-sm dim">{t('schedules.new_do_desc')}</span>
+                            <span>{t(`schedules.new_${kind}`)}</span>
+                            <span className="font-sm dim">{t(`schedules.new_${kind}_desc`)}</span>
                         </span>
-                    ) },
-                    { value: 'allow', label: (
-                        <span className="col gap-xs text-left">
-                            <span>{t('schedules.new_allow')}</span>
-                            <span className="font-sm dim">{t('schedules.new_allow_desc')}</span>
-                        </span>
-                    ) },
-                ]}
+                    ),
+                }))}
                 onSelect={chooseNew}
                 onClose={() => setChooserOpen(false)}
             />
 
             <ModalConfirm
                 open={deleteConfirmOpen}
-                title={deleteKind === 'do' ? t('watches.delete_title') : t('schedules.delete_title')}
+                title={deleteKind === 'do'    ? t('watches.delete_title')
+                     : deleteKind === 'curve' ? t('curves.delete_title')
+                     :                          t('schedules.delete_title')}
                 body={(() => {
                     const impactStyle = { marginTop: 'var(--space-md)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' };
                     return (
@@ -221,6 +291,12 @@ export default function ScheduleManagerPage({
                                     soleHeading={t('schedules.impact_sole')}
                                     sharedHeading={t('schedules.impact_shared')}
                                 />
+                            )}
+                            {deleteKind === 'curve' && deleteImpacts.services?.length > 0 && (
+                                <div style={impactStyle}>
+                                    <p><strong>{t('curves.used_by')}</strong></p>
+                                    <p>{t('curves.used_by_count', { count: deleteImpacts.services.length })}</p>
+                                </div>
                             )}
                         </>
                     );
