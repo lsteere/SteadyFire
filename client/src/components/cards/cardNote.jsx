@@ -284,7 +284,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                 affordance, not the only target. cardActivate keeps the flag /
                 add / share buttons, the drag handle and the rename editor on
                 their own clicks. */}
-            <div className={`card-header--sticky pointer ${styles.noteHeader}`}
+            <div className="card-header--sticky pointer row wrap"
                  onClick={cardActivate(editing ? null : onToggleCollapsed)}>
                 {/* Standalone collapse chevron (ICON_SIZE) leads every header. To-do
                     cards also show the silver count pill beside it. */}
@@ -315,7 +315,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                         }}
                     />
                 ) : (
-                    <span className={`font-lg dim ${styles.noteTitle}`} data-own-tap="" title={t('location.long_press_rename')} {...longPress}>
+                    <span className={`font-lg dim row flex-1 pointer ${styles.noteTitle}`} data-own-tap="" title={t('location.long_press_rename')} {...longPress}>
                         {card.title}
                     </span>
                 )}

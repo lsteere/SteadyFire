@@ -16,7 +16,7 @@
 //   adapterInfo — live adapter status from ADAPTER_INFO_UPDATED events
 //   focus       — deep-link section to scroll to on open (e.g. 'thread')
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../../shared/Shared.js';
 import { useBodyScrollLock }   from '../../hooks/useBodyScrollLock.js';
 import { useFocusTarget }      from '../../hooks/useFocusTarget.js';

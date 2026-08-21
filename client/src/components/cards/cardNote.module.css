@@ -36,22 +36,17 @@
     word-break: break-word;
 }
 
-.noteHeader {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-sm);
-}
+/* ⚠ .noteHeader IS GONE — it was `.row .wrap`, spelled out again. Layout and
+   typography both come from index.css at the call site (row wrap; font-lg dim),
+   which is where the rest of the app gets them.
 
-/* Layout only — typography comes from the global .font-lg .dim classes applied
-   alongside this one, matching the centralized CollapseCard title exactly. */
+   What is left here is the residue that has no global equivalent and no second
+   caller to justify one: a title you long-press to rename must not start
+   selecting text under your finger. The .row/.flex-1/.pointer half is applied
+   alongside. */
 .noteTitle {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    cursor: pointer;
     user-select: none;
+    -webkit-user-select: none;
     word-break: break-word;
 }
 

@@ -20,7 +20,7 @@
 //   send       — WebSocket send function
 //   onClose    — called when the page is dismissed
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../../shared/Shared.js';
 import { useBodyScrollLock }   from '../../hooks/useBodyScrollLock.js';
 import Header                  from '../_header.jsx';

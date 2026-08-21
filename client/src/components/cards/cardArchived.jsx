@@ -8,9 +8,10 @@
 // archived item from a list that is still live. Two shapes of the same idea, so
 // they share the one line that says when it was archived and by whom.
 //
-// ⚠ Borrows cardNote.module.css for the header chrome. An archived card is the
-// same card with its controls removed, and duplicating noteHeader/noteTitle to
-// give this file its own stylesheet would be two definitions of one look.
+// ⚠ Borrows cardNote.module.css for one class. An archived card is the same
+// card with its controls removed, so its title carries the same rule about not
+// selecting text under a finger; the rest of the header is global (row wrap,
+// font-lg dim) rather than anything either file owns.
 // ============================================================================
 
 import { useT }        from '../../context/I18nContext.jsx';
@@ -45,8 +46,8 @@ export function ArchivedCard({ card, onUnarchive }) {
         : (card.body || '').trim();   // pre-wrap rendering would show leading/trailing blank lines
     return (
         <div className="card">
-            <div className={`card-header--sticky ${styles.noteHeader}`}>
-                <span className={`font-lg dim ${styles.noteTitle}`}>{card.title}</span>
+            <div className="card-header--sticky row wrap">
+                <span className={`font-lg dim row flex-1 pointer ${styles.noteTitle}`}>{card.title}</span>
                 <button className="btn btn-icon shrink-0" title={t('notes.unarchive')} onClick={onUnarchive}>
                     <UnarchiveIcon />
                 </button>
@@ -71,8 +72,8 @@ export function ArchivedItemCard({ item, onUnarchive }) {
     const { t } = useT();
     return (
         <div className="card">
-            <div className={`card-header--sticky ${styles.noteHeader}`}>
-                <span className={`font-lg dim ${styles.noteTitle}`}>{item.card_title || t('notes.untitled')}</span>
+            <div className="card-header--sticky row wrap">
+                <span className={`font-lg dim row flex-1 pointer ${styles.noteTitle}`}>{item.card_title || t('notes.untitled')}</span>
                 <button className="btn btn-icon shrink-0" title={t('notes.unarchive')} onClick={onUnarchive}>
                     <UnarchiveIcon />
                 </button>
