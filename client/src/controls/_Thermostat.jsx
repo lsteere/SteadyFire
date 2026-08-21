@@ -32,15 +32,15 @@ const SVG_H = 200;
 
 // Attribute value overlays — x/y are SVG coordinates (viewBox 260×200)
 const OVERLAYS = [
-    { system_name: 'LocalTemperature',        x: 135, y: 129, fontSize: '2.5rem',  color: 'var(--palette-gray-500)',   label: 'Current Temp' },
-    { system_name: 'OccupiedHeatingSetpoint', x: 92,  y: 48,  fontSize: '1.50rem', color: 'var(--palette-red-bright)',  label: 'Heat To'      },
-    { system_name: 'OccupiedCoolingSetpoint', x: 174, y: 48,  fontSize: '1.50rem', color: 'var(--palette-blue-bright)', label: 'Cool To'      },
+    { system_name: 'LocalTemperature',        x: 135, y: 129, fontSize: '2.5rem',  color: 'var(--palette-artwork-ink)',   label: 'Current Temp' },
+    { system_name: 'OccupiedHeatingSetpoint', x: 92,  y: 48,  fontSize: '1.50rem', color: 'var(--setpoint-heat)',  label: 'Heat To'      },
+    { system_name: 'OccupiedCoolingSetpoint', x: 174, y: 48,  fontSize: '1.50rem', color: 'var(--setpoint-cool)', label: 'Cool To'      },
 ];
 
 // Up/down arrow button pairs — x/y are the centre point between the two arrows
 const SETPOINT_CONTROLS = [
-    { system_name: 'OccupiedHeatingSetpoint', x: 23,  y: 52, color: 'var(--palette-red-bright)'  },
-    { system_name: 'OccupiedCoolingSetpoint', x: 235, y: 52, color: 'var(--palette-blue-bright)' },
+    { system_name: 'OccupiedHeatingSetpoint', x: 23,  y: 52, color: 'var(--setpoint-heat)'  },
+    { system_name: 'OccupiedCoolingSetpoint', x: 235, y: 52, color: 'var(--setpoint-cool)' },
 ];
 
 export default function ThermostatControl({ service, online, variant = 'detail', iconHeight, send }) {

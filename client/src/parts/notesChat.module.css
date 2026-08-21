@@ -92,7 +92,7 @@
 .msg_system {
     align-self: center;
     max-width: 100%;
-    background: color-mix(in srgb, var(--palette-amber) 16%, transparent);
+    background: var(--chat-system-bg);
     color: var(--text);
     font-size: var(--font-size-sm);
 }

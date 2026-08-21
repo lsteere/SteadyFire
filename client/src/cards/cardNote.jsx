@@ -131,7 +131,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
                                 disabled={item.done}
                                 title={item.done ? t('notes.done_cant_flag') : (item.flagged ? t('notes.unflag') : t('notes.flag'))}
                                 style={item.done ? { color: 'var(--text-muted)', opacity: 0.4 }
-                                    : item.flagged ? { color: 'var(--palette-amber)' } : { color: 'var(--text-muted)' }}
+                                    : item.flagged ? { color: 'var(--attention)' } : { color: 'var(--text-muted)' }}
                             >
                                 {item.flagged ? <FlagFilledIcon /> : <FlagIcon />}
                             </button>
@@ -326,7 +326,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                         title={flagged ? t('notes.unflag') : t('notes.flag')}
                         onClick={onFlag}
                         onPointerDown={e => e.stopPropagation()}
-                        style={{ flexShrink: 0, color: flagged ? 'var(--palette-amber)' : undefined }}
+                        style={{ flexShrink: 0, color: flagged ? 'var(--attention)' : undefined }}
                     >
                         {flagged ? <FlagFilledIcon /> : <FlagIcon />}
                     </button>

@@ -1462,7 +1462,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                     Stated in WORDS with the ⚠ mark, never by
                                     colour alone. */}
                                 {outputPresent[device.id] === false ? (
-                                    <span className="font-sm text-amber">
+                                    <span className="font-sm text-attention">
                                         ⚠ {t('serverconfig.output_missing')} · {device.alsa_device}
                                     </span>
                                 ) : (

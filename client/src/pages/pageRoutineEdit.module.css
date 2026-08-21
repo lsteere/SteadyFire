@@ -2,17 +2,17 @@
 /* Copyright (C) 2026 Larry Steere */
 
 /* ── Broken action text ── */
-.broken { color: var(--palette-amber); }
+.broken { color: var(--attention); }
 
 .actionBroken {
-    background: var(--palette-amber-wash);
+    background: var(--attention-wash);
     border-radius: var(--radius-sm);
 }
 
 .onErrorBadge {
-    color: var(--palette-amber);
-    background: var(--palette-amber-bg);
-    border: 1px solid var(--palette-amber-border);
+    color: var(--attention);
+    background: var(--attention-bg);
+    border: 1px solid var(--attention-border);
     border-radius: var(--radius-sm);
     padding: var(--space-xs) var(--space-xs);
 }
@@ -24,7 +24,7 @@
    badges are told apart by WEIGHT and wording rather than by hue alone. */
 .parallelBadge {
     color: var(--text-muted);
-    background: var(--palette-blue-a08);
+    background: var(--badge-neutral-bg);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     padding: var(--space-xs) var(--space-xs);

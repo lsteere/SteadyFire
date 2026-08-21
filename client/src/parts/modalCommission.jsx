@@ -363,7 +363,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                                     onClick={switchCamera}
                                     style={{
                                         position: 'absolute', top: 8, right: 8,
-                                        background: 'var(--palette-overlay-light)', border: '1px solid var(--text-on-accent)',
+                                        background: 'var(--sheet-overlay)', border: '1px solid var(--text-on-accent)',
                                         color: 'var(--text-on-accent)', borderRadius: 'var(--radius-md)', padding: 'var(--space-xs) var(--space-md)',
                                         fontSize: 'var(--font-size-sm)', cursor: 'pointer',
                                     }}

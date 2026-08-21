@@ -1510,7 +1510,7 @@ export default function WatchEditPage({
 
                             return (
                                 <div key={source._key ?? index}>
-                                    <div data-source-row={index} style={{ ...getSourceRowStyle(index), ...(srcBroken ? { background: 'var(--palette-amber-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
+                                    <div data-source-row={index} style={{ ...getSourceRowStyle(index), ...(srcBroken ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
                                         <SwipeRow className="item-row"
                                             disabled={!!sourceForm}
                                             onDelete={() => setPendingSourceDeleteIdx(index)}
@@ -1535,7 +1535,7 @@ export default function WatchEditPage({
                                             </div>
                                             {srcBroken && (
                                                 <div className="pl-xs">
-                                                    <span className="font-sm text-amber">{t('common.broken_missing', { refs: source.target_cid })}</span>
+                                                    <span className="font-sm text-attention">{t('common.broken_missing', { refs: source.target_cid })}</span>
                                                 </div>
                                             )}
                                         </SwipeRow>

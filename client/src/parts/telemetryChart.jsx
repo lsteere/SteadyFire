@@ -168,12 +168,12 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
                               fontSize="18" fill="currentColor" fillOpacity="0.7">{dispUnit}</text>
                     )}
                     {/* min–max band + avg line */}
-                    <path d={bandPath} style={{ fill: 'var(--palette-chart-blue)' }} fillOpacity="0.22" stroke="none" />
-                    <path d={avgPath} fill="none" style={{ stroke: 'var(--palette-chart-blue)' }} strokeWidth="1.5" />
+                    <path d={bandPath} style={{ fill: 'var(--chart-series)' }} fillOpacity="0.22" stroke="none" />
+                    <path d={avgPath} fill="none" style={{ stroke: 'var(--chart-series)' }} strokeWidth="1.5" />
                     {/* A lone point has no segment to draw (a 1-point path is
                         invisible), so mark it with a dot so the reading shows. */}
                     {n === 1 && (
-                        <circle cx={x(0)} cy={y(series[0].avg_value)} r="4" style={{ fill: 'var(--palette-chart-blue)' }} />
+                        <circle cx={x(0)} cy={y(series[0].avg_value)} r="4" style={{ fill: 'var(--chart-series)' }} />
                     )}
                     {/* X labels (7 evenly spaced); AM/PM drops to a line below */}
                     {xTicks.map((tick, i) => {

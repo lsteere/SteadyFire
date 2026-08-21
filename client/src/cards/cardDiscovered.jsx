@@ -25,7 +25,7 @@ export default function CardDiscovered({ device, onAdd, onDismiss }) {
             <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                 <span className="font-md">
                     {device.is_open_window && (
-                        <span className="font-xs text-amber mr-sm">{t('discovery.shared_tag')}</span>
+                        <span className="font-xs text-attention mr-sm">{t('discovery.shared_tag')}</span>
                     )}
                     {device.display_name}
                 </span>

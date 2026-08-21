@@ -49,7 +49,7 @@ export default function NotificationsCard({ notifications, onAck, onAckAll, onOp
                         >
                             <span className="font-md">
                                 {n.event_type === 'system' && (
-                                    <span className="font-xs text-amber mr-sm">{t('home.system_tag')}</span>
+                                    <span className="font-xs text-attention mr-sm">{t('home.system_tag')}</span>
                                 )}
                                 {n.title}
                                 {canOpen && <span className="font-xs dim ml-sm" aria-hidden="true">›</span>}

@@ -24,7 +24,7 @@ import { ServiceImage, CARD_ICON_HEIGHT } from '../parts/deviceComponents.jsx';
 const SVG_W = 150;
 const SVG_H = 150;
 
-const OVERLAY = { system_name: 'MeasuredValue', x: 75, y: 75, color: 'var(--palette-gray-500)' };
+const OVERLAY = { system_name: 'MeasuredValue', x: 75, y: 75, color: 'var(--palette-artwork-ink)' };
 
 export default function LightSensorControl({ service, online, variant = 'detail', iconHeight }) {
 

@@ -10,6 +10,23 @@
      Layer 2 — Semantic tokens  (:root [tokens] and :root.light)
        What components actually use. Maps tokens → palette values.
        To add a new theme, add a new [data-theme] block and remap tokens.
+
+   ★ THE LAYER-1 RULE HAS EXACTLY THREE DECLARED EXCEPTIONS, and
+   test/paletteLayer.test.js enforces the rule against that list. A component
+   reaching past Layer 2 cannot follow a theme, which is the whole point — so
+   an exception has to be a colour that MUST NOT follow one:
+
+     1. --palette-artwork-* and --palette-icon — the palette the
+        service_images .svg set is drawn in. An <img>-loaded SVG is opaque to
+        the page and cannot follow a token, so a control that INLINES its
+        artwork must pin the same values or drift from the icons beside it.
+     2. utils/severityColors.js — builds var(--palette-<name>) from the
+        --severity-swatches list at runtime. The indirection IS the feature.
+     3. utils/color.js — a raw picker gradient, which has no semantic role.
+
+   Anything else with a palette reference wants a Layer 2 token. If the value
+   would be identical to one that already exists, that is fine: two tokens
+   sharing a value today is how they stay able to diverge tomorrow.
    ============================================================ */
 
 @import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&display=swap');
@@ -77,6 +94,22 @@
 
     /* Icon — default glyph colour */
     --palette-icon:         rgba(93, 198, 178, 1);   /* #5dc6b2 */
+
+    /* Service artwork — the rest of the palette the service_images .svg set
+       is drawn in. --palette-icon above is its third colour (the line work, 45 of
+       the files); these two are the body fill (38) and the live/hot element (36).
+       A control that INLINES its artwork instead of loading the .svg — currently
+       the thermometer — draws with these, so it matches the <img> icons beside it.
+       ⚠ DELIBERATELY THEME-INDEPENDENT, DO NOT REMAP PER THEME: an <img>-loaded
+       SVG is opaque to the page and cannot follow a token, so a theme swap here
+       would recolour the one inlined control and leave forty-odd icons behind.
+       Change these only together with the .svg files. */
+    --palette-artwork-fill: rgba(179, 249, 206, 1);  /* #b3f9ce */
+    --palette-artwork-hot:  rgba(239,  90,  74, 1);  /* #ef5a4a */
+    /* Readouts drawn ON that artwork (thermostat temperature, light level).
+       ⚠ Dark REGARDLESS of theme — it sits on the pale artwork fill, not on the
+       page background, so --text-muted would go light-on-light in dark mode. */
+    --palette-artwork-ink:  var(--palette-gray-500);
 
     /* Amber — primary attribute value highlight / warning */
     --palette-amber:        rgba(255, 183, 77, 1);
@@ -250,6 +283,29 @@
     --success-bg:       var(--palette-green-a10);
     --success-border:   var(--palette-green-a30);
 
+    /* ── Attention — the amber voice: something needs your eye, but nothing
+       failed and nothing is unsafe. Broken/missing references, a flagged note,
+       a filter holding a live count, two note items that disagree, the "stops
+       on error" badge. ONE hue for all of it; split a role out only when it
+       actually needs to diverge, not in advance. ── */
+    --attention:        var(--palette-amber);
+    --attention-bg:     var(--palette-amber-bg);
+    --attention-border: var(--palette-amber-border);
+    --attention-wash:   var(--palette-amber-wash);   /* faint row tint */
+
+    /* ── Thermostat setpoints (heat/cool — a red/blue pair, never red/green) ── */
+    --setpoint-heat:    var(--palette-red-bright);
+    --setpoint-cool:    var(--palette-blue-bright);
+
+    /* ── Telemetry chart series ── */
+    --chart-series:     var(--palette-chart-blue);
+
+    /* ── Neutral badge fill (a marker that is NOT a caution) ── */
+    --badge-neutral-bg: var(--palette-blue-a08);
+
+    /* ── Chat — system message tint ── */
+    --chat-system-bg:   color-mix(in srgb, var(--palette-amber) 16%, transparent);
+
     /* ── Warning (informational amber sticker) ── */
     --warning-fg:       var(--palette-amber-700);
     --warning-bg:       var(--palette-amber-100);
@@ -274,6 +330,8 @@
 
     /* ── Theme toggle ── */
     --toggle-track:     var(--palette-gray-500);
+    --toggle-knob:      var(--palette-white);
+    --toggle-on:        var(--palette-amber);
 
     /* ── Misc ── */
     --video-bg:         var(--palette-black);
@@ -1202,12 +1260,12 @@ header h1 {
     height: 14px;
     left: 3px;
     top: 3px;
-    background: var(--palette-white);
+    background: var(--toggle-knob);
     border-radius: var(--radius-round);
     transition: transform var(--t);
 }
 
-.toggle-switch input:checked + .toggle-slider         { background: var(--palette-amber); }
+.toggle-switch input:checked + .toggle-slider         { background: var(--toggle-on); }
 .toggle-switch input:checked + .toggle-slider::before { transform: translateX(16px); }
 
 /* ============================================================
@@ -2639,7 +2697,7 @@ textarea:focus { border-color: var(--accent); }
 .text-danger  { color: var(--danger); }
 .text-accent  { color: var(--accent); }
 .text-success { color: var(--success); }
-.text-amber   { color: var(--palette-amber); }
+.text-attention { color: var(--attention); }
 
 /* .ws-normal is GONE. It existed to cancel .drawer-item's nowrap default from
    22 call sites; the default now wraps, so every one of those cancellations was

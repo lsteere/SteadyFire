@@ -28,7 +28,7 @@ export default function FilterButton({ count = 0, flashing = false, onClick, cla
             className={`${className}${flashing ? ' filter-flash' : ''}`}
             title={title ?? t('common.filter')}
             onClick={onClick}
-            style={count > 0 ? { color: 'var(--palette-amber)', '--icon-color': 'var(--palette-amber)' } : undefined}
+            style={count > 0 ? { color: 'var(--attention)', '--icon-color': 'var(--attention)' } : undefined}
         >
             <FilterIcon />
             {count > 0 && (

@@ -281,7 +281,7 @@ export default function RoutineList({
                     }}
                     data-placeholder={`${dragAttr}-${index}`}
                     {...{ [`data-${dragAttr}`]: index }}
-                    style={{ ...getRowStyle(index), ...(missing ? { background: 'var(--palette-amber-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
+                    style={{ ...getRowStyle(index), ...(missing ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
                     <SwipeRow className="item-row" onDelete={() => removeItem(index)}
                         onDisable={holdable && item.enabled !== 0 ? () => setItemEnabled(index, false) : undefined}
                         onEnable={holdable && item.enabled === 0 ? () => setItemEnabled(index, true)  : undefined}
@@ -303,7 +303,7 @@ export default function RoutineList({
                         </div>
                         {missing && (
                             <div className="pl-xs">
-                                <span className="font-sm text-amber">{t('common.broken_missing', { refs: missing })}</span>
+                                <span className="font-sm text-attention">{t('common.broken_missing', { refs: missing })}</span>
                             </div>
                         )}
                         {/* The routine's question, asked here because here is
@@ -322,7 +322,7 @@ export default function RoutineList({
                                       />
                                     : null}
                                 {referenceValue(item.params) === undefined && (
-                                    <span className="font-sm text-amber">{t('routinelist.needs_value')}</span>
+                                    <span className="font-sm text-attention">{t('routinelist.needs_value')}</span>
                                 )}
                             </div>
                         )}
