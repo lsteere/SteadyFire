@@ -23,7 +23,7 @@ import path   from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT       = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const REGISTRY   = path.join(ROOT, 'client', 'src', 'components', 'controls', 'index.js');
+const REGISTRY   = path.join(ROOT, 'client', 'src', 'controls', 'index.js');
 const MIGRATIONS = path.join(ROOT, 'server', 'data', 'migrations');
 
 // Every (protocol, endpoint_type_id) the migration stream seeds.

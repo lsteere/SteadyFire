@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-import { brokenRowPresentation } from '../client/src/components/_inventoryRow.js';
+import { brokenRowPresentation } from '../client/src/parts/_inventoryRow.js';
 import { SITUATIONS } from '../shared/Severity.js';
 
 // The strip's real map, and a translator that echoes keys so the assertions
@@ -107,7 +107,7 @@ test('★ every editor that resolves a record severity also SHOWS the reason', (
     // forRecord is also how a rollup is built (pageHome walks every routine and
     // watch for the home badge), and a rollup has no single record to explain.
     // An editor is the page holding one record and the controls to repair it.
-    const dir   = path.join(ROOT, 'client', 'src', 'components', 'pages');
+    const dir   = path.join(ROOT, 'client', 'src', 'pages');
     const pages = fs.readdirSync(dir).filter(f => /^page.*Edit\.jsx$/.test(f));
     assert.ok(pages.length >= 3, 'the scan found no editors — the glob has drifted');
 

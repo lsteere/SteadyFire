@@ -147,7 +147,7 @@ test('every named import resolves to a real export', () => {
         }
 
         // ★ A LAZY ROUTE IS AN IMPORT TOO. Every page in the app is reached by
-        // `import('./components/pages/pageX.jsx')` inside React.lazy, which has
+        // `import('./pages/pageX.jsx')` inside React.lazy, which has
         // no `from` and so is invisible to the loop above. A wrong path there
         // builds clean and blanks the screen on the navigation that needs it —
         // no other check covers the one specifier that is only read at runtime.

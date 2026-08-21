@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// cardCurve.jsx
+// ============================================================================
+// Curve summary card for the curves library list. Tapping it opens the
+// full-screen editor (pageCurveEdit.jsx) via onOpenEdit; the card renders the
+// row summary plus the duplicate affordance. Built on <EditableCard> (swipe-to-
+// delete + card menu + duplicate-confirm), mirroring cardScheduleAllow. A curve has
+// no enable/disable state and nothing to "run".
+//
+// Props:
+//   curve        — curve summary (curve_cid, name, value_type, rows)
+//   send         — server comms function
+//   onOpenEdit(curve)  — open the editor page
+//   onDelete(cid)      — request delete confirm in the parent
+//   onDuplicate(curve) — append a duplicated curve to the parent list
+
+import { COMMANDS } from '../../../shared/Shared.js';
+import EditableCard from '../parts/_editableCard.jsx';
+import { CARD_TAG_STYLE } from '../utils/helpers.js';
+import { useT } from '../context/I18nContext.jsx';
+import { useUser } from '../context/UserContext.js';
+import { useSeverity } from '../context/SeverityContext.jsx';
+import ReasonLine from '../parts/_reasonLine.jsx';
+import { specLabel } from '../parts/_timeSpec.js';
+
+export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true, tag = null }) {
+    const { t } = useT();
+    const { settings } = useUser();
+    const severity = useSeverity();
+
+    // A curve has no devices and runs no routines, so the rule needs neither —
+    // it inherits nothing and lands on the default response, the same accepted
+    // cost as any record with nothing to be as important as.
+    const { reasonKey, reasonVars } = curve.curve_cid
+        ? severity.forRecord({ ...curve, row_count: (curve.rows || []).length }, [], [])
+        : { reasonKey: null, reasonVars: {} };
+
+    function summarize() {
+        const rows = curve.rows || [];
+        if (!rows.length) return t('curves.empty');
+        return rows.map(r => `${specLabel(r.from, settings, t)} → ${r.value}%`).join(' · ');
+    }
+
+    async function duplicate() {
+        const { curve: created } = await send(COMMANDS.CURVE_CREATE, {
+            name:       t('common.copy_of', { name: curve.name }),
+            rows:       curve.rows || [],
+            value_type: curve.value_type || 'level_percent',
+        });
+        onDuplicate?.({ ...created, _local_key: `dup-${created.curve_cid}` });
+    }
+
+    return (
+        <EditableCard
+            saved={!!curve.curve_cid}
+            name={curve.name}
+            nameAccessories={tag ? <span style={CARD_TAG_STYLE}>{tag}</span> : null}
+            onOpen={() => { if (curve.curve_cid) onOpenEdit(curve); }}
+            onDelete={() => onDelete(curve.curve_cid)}
+            onDuplicate={duplicate}
+            duplicateTitle={t('curves.duplicate_title')}
+            duplicateBody={t('curves.duplicate_body', { name: curve.name })}
+            showMenu={showMenu}
+            swipe={swipe}
+        >
+            {showMenu && <div className="font-sm dim">{summarize()}</div>}
+            {/* A curve whose sun-based points cannot be placed on the clock is
+                the one failure with no other symptom: evaluateCurveRows drops
+                the point and returns a value from the rows that DID resolve, so
+                the light simply sits at the wrong level and nothing looks
+                wrong. The sentence is a link to the setting that fixes it. */}
+            <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
+        </EditableCard>
+    );
+}

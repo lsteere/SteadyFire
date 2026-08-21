@@ -221,7 +221,7 @@ test('★★ the card and the editor both ASK before offering delete or disable'
     // the server refuses on.
     for (const file of [['cards', 'cardRoutine.jsx'], ['pages', 'pageRoutineEdit.jsx']]) {
         const src = fs.readFileSync(
-            path.join(ROOT, 'client', 'src', 'components', ...file), 'utf8');
+            path.join(ROOT, 'client', 'src', ...file), 'utf8');
         assert.match(src, /isSystemRoutine/,
             `${file[1]} offers routine lifecycle controls without asking isSystemRoutine`);
     }
@@ -235,7 +235,7 @@ test('★★ the card withholds disable ONE WAY, so a disabled one still reads a
     // control that could fix it. The condition must therefore depend on the
     // routine's current `enabled`, not on isSystem alone.
     const src = fs.readFileSync(
-        path.join(ROOT, 'client', 'src', 'components', 'cards', 'cardRoutine.jsx'), 'utf8');
+        path.join(ROOT, 'client', 'src', 'cards', 'cardRoutine.jsx'), 'utf8');
 
     const line = src.match(/const canDisable = .*/)?.[0];
     assert.ok(line, 'cardRoutine no longer decides disable separately from delete');
@@ -280,9 +280,9 @@ test('★ every routine picklist asks — the rule is worthless in one of two', 
     // Both pickers filtered for themselves before this, and the run_routine one
     // wrote its self-exclusion twice. A second rule applied to one site and not
     // the other is the shape in which the two quietly disagree.
-    for (const file of [['_routineList.jsx'], ['pages', 'pageRoutineEdit.jsx']]) {
+    for (const file of [['parts', '_routineList.jsx'], ['pages', 'pageRoutineEdit.jsx']]) {
         const src = fs.readFileSync(
-            path.join(ROOT, 'client', 'src', 'components', ...file), 'utf8');
+            path.join(ROOT, 'client', 'src', ...file), 'utf8');
         assert.match(src, /pickableRoutines/,
             `${file.at(-1)} builds routine options without asking pickableRoutines`);
     }
@@ -290,7 +290,7 @@ test('★ every routine picklist asks — the rule is worthless in one of two', 
 
 test('★ a system routine card shows no menu, and still reads as disabled', () => {
     const src = fs.readFileSync(
-        path.join(ROOT, 'client', 'src', 'components', 'cards', 'cardRoutine.jsx'), 'utf8');
+        path.join(ROOT, 'client', 'src', 'cards', 'cardRoutine.jsx'), 'utf8');
 
     // The hamburger opened onto Duplicate alone once delete and disable were
     // withheld, so it goes too.
@@ -310,7 +310,7 @@ test('★ the routines list does not swallow a refusal', () => {
     // anyway), which is what turned a refused delete into a gesture that
     // appeared to work. A bare catch on either delete call is the regression.
     const src = fs.readFileSync(
-        path.join(ROOT, 'client', 'src', 'components', 'pages', 'pageRoutines.jsx'), 'utf8');
+        path.join(ROOT, 'client', 'src', 'pages', 'pageRoutines.jsx'), 'utf8');
     assert.doesNotMatch(src, /catch\s*\{\s*\}/,
         'pageRoutines has an empty catch — a server refusal reaches nobody');
     assert.match(src, /reportError/,

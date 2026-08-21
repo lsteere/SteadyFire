@@ -28,7 +28,7 @@ import assert from 'node:assert/strict';
 import {
     itemKind, itemId, encodeItem,
     linkedFromAction, actionsFromLinked, linkedSig, linkedName,
-} from '../client/src/components/_routineLink.js';
+} from '../client/src/parts/_routineLink.js';
 
 const routineAction = { kind: 'routine', action_cid: 'Rout.1', name: 'Cool To ?',
                         execution_order: 1, enabled: 1, params: '{"value":73}' };

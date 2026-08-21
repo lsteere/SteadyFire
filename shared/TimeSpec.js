@@ -19,7 +19,7 @@
 // in two of those files before this one existed.
 //
 // Only the rules that BOTH sides need are here. Display and ordering stay in
-// client/src/components/_timeSpec.js, which is where the words and the widget
+// client/src/parts/_timeSpec.js, which is where the words and the widget
 // live; nothing on the server formats a spec for a human.
 // ============================================================================
 

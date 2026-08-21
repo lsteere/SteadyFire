@@ -311,8 +311,8 @@ interval in the Server Config → Advanced card.
 ### 4.1 Where it appears
 
 A **"New Devices"** section on **both**
-[pageHome.jsx](../client/src/components/pages/pageHome.jsx) and
-[pageDevices.jsx](../client/src/components/pages/pageDevices.jsx) (decided
+[pageHome.jsx](../client/src/pages/pageHome.jsx) and
+[pageDevices.jsx](../client/src/pages/pageDevices.jsx) (decided
 2026-07-22), rendered only when the set is non-empty so it costs nothing in the
 normal case.
 
@@ -354,7 +354,7 @@ layout as-is, per the Current Issues section it mirrors.
 ### 4.3 Add flow (Phase 1 + 1b — BUILT)
 
 **Add** opens the existing commission modal
-([_modalCommission.jsx](../client/src/components/_modalCommission.jsx)), now
+([_modalCommission.jsx](../client/src/parts/_modalCommission.jsx)), now
 passed the discovered device as `target = { discovery_id, display_name }` so it
 shows *which* device is being added ("Adding &lt;name&gt;").
 

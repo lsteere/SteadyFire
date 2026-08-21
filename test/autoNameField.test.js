@@ -16,7 +16,7 @@
 import test   from 'node:test';
 import assert from 'node:assert/strict';
 
-import { toggleAuto, editAutoName, fieldText } from '../client/src/components/_autoNameFields.js';
+import { toggleAuto, editAutoName, fieldText } from '../client/src/parts/_autoNameFields.js';
 import { isAutoName, stripAutoName, markAutoName, AUTO_NAME_PREFIX } from '../shared/Utils.js';
 
 // The whole point of the button: it moves the marker, it does not edit the text.

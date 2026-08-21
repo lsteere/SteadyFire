@@ -21,7 +21,7 @@ import {
     MONITOR_ON_HOME_DEFAULT,
     subsystemsNeedAttention,
     inventoryNeedsAttention,
-} from '../client/src/components/_monitorVisibility.js';
+} from '../client/src/parts/_monitorVisibility.js';
 
 const counts = (offline, broken, disabled) => ({
     offline:  { count: offline  },

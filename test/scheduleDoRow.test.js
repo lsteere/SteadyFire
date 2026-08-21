@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import {
     newScheduleDoRow, sortScheduleDoRows, scheduleDoRowsError, scheduleDoRowSig,
     scheduleDoRowsFromSources, scheduleDoRowsToSources, maskToDays, daysToMask,
-} from '../client/src/components/_scheduleDoRow.js';
+} from '../client/src/parts/_scheduleDoRow.js';
 
 const at = (time, extra = {}) => ({
     fire_mode: 'schedule_do',

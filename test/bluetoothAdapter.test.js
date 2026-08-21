@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 
 import {
     appliedAdapter, isAdapterDirty, isAdapterActive,
-} from '../client/src/components/_bluetoothAdapter.js';
+} from '../client/src/parts/_bluetoothAdapter.js';
 
 test('unset is null, and null is not adapter 0', () => {
     assert.equal(appliedAdapter({}),                          null);

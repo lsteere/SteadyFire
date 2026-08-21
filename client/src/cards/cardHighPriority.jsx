@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// cardHighPriority.jsx
+// ============================================================================
+// The starred to-do items from every list, gathered into one card at the top of
+// the page. It draws TodoItem rows like the note card does, but they are
+// borrowed rows: reordering is meaningless across lists, so the drag adapter is
+// stubbed out rather than wired up.
+// ============================================================================
+
+import { useT }            from '../context/I18nContext.jsx';
+import { CollapseChevron } from '../parts/_collapseCard.jsx';
+import { TodoItem }        from './cardNote.jsx';
+
+const _NO_DND = { getRowStyle: () => ({}) };
+
+// Reserved key for the derived High Priority card's collapse state. Shares the
+// `collapsed` map with real cards; the reserved string can't collide with a
+// real card_id, so its collapsed state persists like any other card.
+export const HP_COLLAPSE_KEY = '__high_priority__';
+
+// ── HighPriorityCard ─────────────────────────────────────────────────────────
+// A derived (non-stored) card aggregating every starred-but-unfinished to-do
+// item across the user's visible to-do cards. Each row reuses TodoItem with
+// swipe + drag disabled (null handlers make the swipe hook inert) so the rows
+// behave exactly like their native cards — editable text, flag, complete. An
+// item leaves the list the instant it's completed or un-starred (the source
+// list filters done/!high_priority), routed back to its own card by card_id.
+export default function HighPriorityCard({ entries, canFlag, onItem, onItemFlag, onItemStar, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+    const { t } = useT();
+    return (
+        <div className="card">
+            {/* Standalone collapse chevron + silver count pill, matching the
+                to-do card header. No star icon. */}
+            <div className="card-header--sticky row pointer"
+                 onClick={onToggleCollapsed}>
+                <CollapseChevron open={!collapsed} onToggle={onToggleCollapsed} />
+                <span className="count-badge">{entries.length}</span>
+                <span className="font-lg dim">{t('notes.high_priority')}</span>
+            </div>
+            {!collapsed && (
+                <div className="card-body">
+                    <div className="field">
+                        {entries.map(({ card, item }, i) => (
+                            <TodoItem
+                                key={item.item_id}
+                                item={item}
+                                index={i}
+                                dataAttr="hp-item"
+                                dnd={_NO_DND}
+                                canReorder={false}
+                                canFlag={canFlag}
+                                onToggle={() => onItem(card.card_id, item.item_id, item.done ? { done: 0 } : { done: 1, flagged: 0, high_priority: 0 })}
+                                onText={text => onItem(card.card_id, item.item_id, { text })}
+                                onRemove={null}
+                                onArchive={null}
+                                onFlag={() => onItemFlag(card.card_id, item.item_id)}
+                                onStar={() => onItemStar(card.card_id, item.item_id)}
+                                focusId={focusId}
+                                clearFocus={clearFocus}
+                            />
+                        ))}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}

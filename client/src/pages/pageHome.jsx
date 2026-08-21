@@ -1,0 +1,836 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// pageHome.jsx
+// ============================================================================
+// Home page — current issues, favourited routines, favourited devices.
+
+import { useMemo, useState, useEffect, useRef } from 'react';
+import DeviceSummary    from '../cards/cardDevice.jsx';
+import NotificationsCard from '../cards/cardNotifications.jsx';
+import CardRoutine from '../cards/cardRoutine.jsx';
+import { COMMANDS } from '../../../shared/Shared.js';
+import { formatElapsedSince } from '../utils/display.js';
+import { groupBySharedParents } from '../utils/behavior.js';
+import { deviceLabel } from '../utils/labels.js';
+import { nodeCidOf } from '../utils/helpers.js';
+import { brokenCauseCids } from '../../../shared/Broken.js';
+import { useSeverity } from '../context/SeverityContext.jsx';
+import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
+import { ForwardIcon } from '../utils/Icons.jsx';
+import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
+import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
+import { useUser } from '../context/UserContext.js';
+import { FavoriteIcon, DragIcon } from '../utils/Icons.jsx';
+import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
+import { useDoubleTap } from '../hooks/useDoubleTap.js';
+import ModeBar from '../parts/_modeBar.jsx';
+import SubsystemStatusStrip from '../parts/_subsystemStatusStrip.jsx';
+import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/_monitorVisibility.js';
+import Gate    from '../parts/_gate.jsx';
+import { useT } from '../context/I18nContext.jsx';
+import ActiveTimerCard, { buildHoldCountdowns } from '../parts/_activeTimerCard.jsx';
+import DiscoverySection from '../parts/_discoverySection.jsx';
+import { useRoutineRun } from '../parts/_routineValue.jsx';
+
+// ── formatOffline / locationName — Current Issues header helpers ─────────────
+
+function formatOffline(since, t) {
+    const elapsed = formatElapsedSince(since);
+    return elapsed ? t('home.offline', { elapsed }) : null;
+}
+
+function locationName(device, locations) {
+    if (!locations || device.location_id == null) return null;
+    const parts = [];
+    let current = locations.find(l => l.location_id === device.location_id);
+    while (current) {
+        parts.unshift(current.name);
+        current = locations.find(l => l.location_id === current.parent_id);
+    }
+    return parts.length > 0 ? parts.join(' › ') : null;
+}
+
+// One light row under an issue header — name + type. `depth` indents nested
+// rows (a routine shown under the watch that runs it).
+//
+// The row is a LINK to the record it names. Every issue the Home page lists is
+// something the user has to go and fix, so naming it without offering the way
+// there is a dead end — these rows were plain text, so the whole Current Issues
+// list, watches and routines alike, was untappable. Routing goes through
+// onNavigateToCid so the row does not need to know which editor a cid opens.
+function IssueRow({ kind, name, cid, onOpen, depth = 1 }) {
+    const { t } = useT();
+    const open = cid && onOpen ? () => onOpen(cid) : undefined;
+    return (
+        <div
+            className={`font-sm dim row gap-xs${open ? ' pointer' : ''}`}
+            style={{ padding: `3px 0 3px ${depth * 16}px` }}
+            onClick={open}
+        >
+            <span>↳ {kind}: {name || t('common.unnamed')}</span>
+            {open && <span className="ml-auto shrink-0"><ForwardIcon /></span>}
+        </div>
+    );
+}
+
+// ── Small helper: splice from/to on a copy of an array ─────────────────────
+function reorder(arr, from, to) {
+    const next = [...arr];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    return next;
+}
+
+export default function HomePage({
+    devices,
+    groups,
+    routines,
+    watches,
+    endpoints,
+    modes,
+    activeModeCid,
+    onModeActivate,
+    onModeDeactivate,
+    onModesChange,
+    onOpenModeEdit,
+    favorites,
+    favoritesOrder,
+    connected,
+    locations,
+    send,
+    onControl,
+    onProperties,
+    onToggleFavorite,
+    onFavoritesReorder,
+    onRoutinesChange,
+    onWatchesChange,
+    onOpenRoutineEdit,
+    onNavigateToCid,
+    onOpenSubsystem,
+    user,
+    discovered,
+    onAddDiscovered,
+    onDismissDiscovered,
+    onAckCommission,
+}) {
+    const { settings } = useUser();
+    const { t } = useT();
+    const { forDevice, forRecord, rollup, of: severityOf } = useSeverity();
+    const hideModes  = settings?.hide_modes === 1;
+    // Three-way, not a flag: Always / Never / Only When Needed. Home only
+    // decides whether to mount the strip at all — WHICH of its three cards
+    // survive in when-needed mode is the strip's own call, since it owns the
+    // section header they sit under and renders the same three on Server Config.
+    const monitorMode = settings?.system_monitor_on_home ?? MONITOR_ON_HOME_DEFAULT;
+
+    // ── Active timers ─────────────────────────────────────────────────────────
+
+    const [activeTimers,   setActiveTimers]   = useState([]);
+    const [manualHolds,    setManualHolds]    = useState([]);
+    const timerPollRef = useRef(null);
+
+    function loadTimers() {
+        send(COMMANDS.TIMER_LIST, {})
+            .then(result => {
+                setActiveTimers(result.timers || []);
+                setManualHolds(result.manual_holds || []);
+            })
+            .catch(() => {});
+    }
+
+    useEffect(() => {
+        if (!connected) return;
+        loadTimers();
+        // Poll every 30 s as a safety net for any events that may have been missed.
+        timerPollRef.current = setInterval(loadTimers, 30_000);
+        return () => clearInterval(timerPollRef.current);
+    }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Reactively refresh whenever any timer event arrives.
+    useSubscribeTimerEvents(loadTimers);
+
+    // ── Notification inbox ────────────────────────────────────────────────────
+
+    const [notifications, setNotifications] = useState([]);
+
+    function loadNotifications() {
+        send(COMMANDS.NOTIFICATION_INBOX_LIST, {})
+            .then(result => setNotifications(result.notifications || []))
+            .catch(() => {});
+    }
+
+    useEffect(() => {
+        if (!connected) return;
+        loadNotifications();
+    }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Refresh live on post/ack (from any device); the broadcast reconciles the
+    // optimistic updates below.
+    useSubscribeNotificationEvents(loadNotifications);
+
+    function ackNotification(log_id) {
+        setNotifications(prev => prev.filter(n => n.log_id !== log_id));
+        send(COMMANDS.NOTIFICATION_ACK, { log_id }).catch(() => {});
+    }
+
+    function ackAllNotifications() {
+        setNotifications([]);
+        send(COMMANDS.NOTIFICATION_ACK_ALL, {}).catch(() => {});
+    }
+
+    // Acknowledge a device's current offline episode. The server stamps the node
+    // and broadcasts DEVICE_UPDATED { offline_acked: true }, which App patches into
+    // the shared devices list — re-running the issue grouping without this device.
+    // No local device state to update optimistically; the broadcast is the update.
+    function ackOffline(node_cid) {
+        send(COMMANDS.DEVICE_ACK_OFFLINE, { node_cid }).catch(() => {});
+    }
+
+    async function handleTimerCancel(timer_cid) {
+        try {
+            await send(COMMANDS.TIMER_CANCEL, { timer_cid });
+            setActiveTimers(prev => prev.filter(t => t.timer_cid !== timer_cid));
+        } catch { }
+    }
+
+    // ── Active hold-watch countdowns (from watches' active_holds) ─────────────
+    const holdCountdowns = useMemo(() => buildHoldCountdowns(watches, routines), [watches, routines]);
+
+    async function handleHoldCancel(watch_cid, member_cluster_cid) {
+        try {
+            await send(COMMANDS.WATCH_HOLD_CANCEL, { watch_cid, member_cluster_cid });
+        } catch { }
+    }
+
+    async function handleReleaseHold(cluster_cid) {
+        setManualHolds(prev => prev.filter(h => h.cluster_cid !== cluster_cid));
+        try {
+            await send(COMMANDS.OVERRIDE_HOLD_RELEASE, { cluster_cid });
+        } catch { }
+    }
+    // ── Derived base lists sorted by favoritesOrder ────────────────────────────
+
+    const favOrder = useMemo(() => {
+        const map = new Map();
+        (favoritesOrder || []).forEach((cid, i) => map.set(cid, i));
+        return map;
+    }, [favoritesOrder]);
+
+    // Favourited devices stay on the home screen even when offline — the card
+    // greys/colours by tier rather than disappearing (offline is exactly when
+    // you want to see it).
+    //
+    // Favorites coexist at device/group OR service granularity, so each home
+    // entry is { favCid, device, serviceCid? }: a whole-device/group card, or a
+    // single service rendered standalone. A device favorited as a whole and as
+    // individual services is mutually exclusive (enforced on toggle), but the
+    // else-branch keeps them from double-listing regardless.
+    const favDevices = useMemo(() => {
+        const entries = [];
+        (devices || []).forEach(d => {
+            if (favorites?.has(d.device_cid)) {
+                entries.push({ favCid: d.device_cid, device: d });
+            } else if (!d.is_group && !d.is_kit) {
+                (d.services || []).forEach(s => {
+                    if (s.endpoint_cid && favorites?.has(s.endpoint_cid)) {
+                        entries.push({ favCid: s.endpoint_cid, device: d, serviceCid: s.endpoint_cid });
+                    }
+                });
+            }
+        });
+        return entries.sort((a, b) => (favOrder.get(a.favCid) ?? 999) - (favOrder.get(b.favCid) ?? 999));
+    }, [devices, favorites, favOrder]);
+
+    const favRoutines = useMemo(() =>
+        (routines || [])
+            .filter(r => favorites?.has(r.routine_cid) && brokenCauseCids(r).length === 0)
+            .sort((a, b) => (favOrder.get(a.routine_cid) ?? 999) - (favOrder.get(b.routine_cid) ?? 999)),
+        [routines, favorites, favOrder]
+    );
+
+    // ── Local ordered arrays for in-progress reorder ──────────────────────────
+
+    const [orderedfavRoutines,   setOrderedfavRoutines]   = useState([]);
+    const [orderedFavDevices, setOrderedFavDevices] = useState([]);
+
+    // Refs that always hold the current ordered values so saveOrder never reads
+    // a stale closure capture from inside setState updater functions.
+    const orderedfavRoutinesRef   = useRef([]);
+    const orderedFavDevicesRef = useRef([]);
+
+    // Sync from derived lists when they change (same sync-from-derived pattern).
+    useEffect(() => { setOrderedfavRoutines(favRoutines);    orderedfavRoutinesRef.current   = favRoutines;   }, [favRoutines]);
+    useEffect(() => { setOrderedFavDevices(favDevices); orderedFavDevicesRef.current = favDevices; }, [favDevices]);
+
+    // ── Save order to server (optimistic fire-and-forget) ─────────────────────
+
+    function saveOrder(newAutos, newDevices) {
+        if (!user) return;
+        const combined = [...newAutos, ...newDevices];
+        const orders   = combined.map((item, idx) => ({
+            cid:  item.routine_cid ?? item.favCid,
+            sort: idx,
+        }));
+        onFavoritesReorder?.(combined.map(item => item.routine_cid ?? item.favCid));
+        send(COMMANDS.FAVORITE_SAVE_ORDER, { user_id: user.user_id, orders }).catch(() => {});
+    }
+
+    // ── Double-tap to run a favourite routine ─────────────────────────────────
+    const onRoutineDoubleTap = useDoubleTap(routine_cid => handleAutoRun(routine_cid));
+
+    // ── Drag hooks ────────────────────────────────────────────────────────────
+
+    const autosDrag = useDragReorder2D('fav-auto-row', (from, to) => {
+        setOrderedfavRoutines(prev => {
+            const next = reorder(prev, from, to);
+            orderedfavRoutinesRef.current = next;
+            saveOrder(next, orderedFavDevicesRef.current);
+            return next;
+        });
+    });
+
+    const devicesDrag = useDragReorder2D('fav-device-row', (from, to) => {
+        setOrderedFavDevices(prev => {
+            const next = reorder(prev, from, to);
+            orderedFavDevicesRef.current = next;
+            saveOrder(orderedfavRoutinesRef.current, next);
+            return next;
+        });
+    });
+
+    // Drag handle node — the only draggable target on a favourite card. Long-press
+    // (handled by useDragReorder2D) on the icon activates reorder. Passed into the
+    // card content components so they can place it (next to Run / upper-right).
+    function renderDragHandle(drag, index) {
+        return (
+            <span
+                className="btn btn-icon drag-handle"
+                title={t('common.drag_reorder')}
+                onPointerDown={e => drag.onPointerDown(e, index)}
+                onPointerMove={drag.onPointerMove}
+                onPointerUp={drag.onPointerUp}
+                onPointerCancel={drag.onPointerCancel}
+                onClick={e => e.stopPropagation()}
+            >
+                <DragIcon />
+            </span>
+        );
+    }
+
+    // ── Derived issue grouping (cause → effect) ────────────────────────────────
+    // Current Issues groups breakage UNDER the offline device that caused it.
+    // Each offline non-benign device is a header; the routines/watches it broke
+    // nest beneath it. Benign devices (offline is normal) are excluded entirely,
+    // as is anything broken only by a benign device. Breakage not tied to a
+    // currently-offline non-benign device (removed node, deleted group, a
+    // routine broken by another routine) falls into the "Other Issues" bucket so
+    // it is never lost.
+    const issueGroups = useMemo(() => {
+        const routineByCid   = new Map((routines || []).map(r => [r.routine_cid, r]));
+        // Impaired for EITHER reason — a target that was deleted or one that is
+        // merely offline. Both belong in Current Issues; the grouping below is
+        // what tells them apart, by whether the cause resolves to a device that
+        // is currently down.
+        const brokenAutos    = (routines || []).filter(r => brokenCauseCids(r).length > 0);
+
+        const devicesByNode  = new Map((devices || []).filter(d => !d.is_group && !d.is_kit).map(d => [d.node_cid, d]));
+        // An acknowledged offline episode drops off Current Issues (the device
+        // card/page still show offline). It's excluded here — cause AND effect —
+        // so the routines/watches it broke also leave the list, since with the
+        // outage acknowledged there is no issue header to nest them under.
+        // ★ Membership follows the device's RESPONSE, not a hardcoded value.
+        // This used to test `importance !== 'benign'` — a string migration 0021
+        // retired, which would have quietly listed every device including ones
+        // set to Ignore. Testing the level means the list tracks the setting
+        // instead of disagreeing with it: Ignore (0) is absent, everything from
+        // "Just show it" (1) up is present, which is what those words promise.
+        const _listed = d => levelOfResponse(d.importance) > LEVEL.NOMINAL;
+        const offlineDevices = (devices || []).filter(d => d.status !== 1 && !d.is_group && !d.is_kit && _listed(d) && !d.offline_acked);
+
+        // Per device: watches (each with the broken routines it runs, regrouped
+        // into watchBlocks by pass D so neither side repeats) and loose routines
+        // (broken, but run by no affected watch).
+        const groups = new Map(offlineDevices.map(d => [d.node_cid, { device: d, watches: [], looseRoutines: [] }]));
+        const otherRoutines = [];
+        const otherWatches = [];
+
+        // An acked offline device is treated like a benign one: its breakage is
+        // silenced too, so the routines/watches it broke don't resurface in "Other
+        // Issues" after the outage was dismissed. This also keeps the invariant
+        // that every 'grouped' node has an entry in `groups` (built from the same
+        // non-benign, non-acked offlineDevices set).
+        const classify = nc => {
+            const d = devicesByNode.get(nc);
+            const silent = d && (!_listed(d) || d.offline_acked);
+            if (d && d.status !== 1 && !silent) return 'grouped';
+            if (d && d.status !== 1 &&  silent) return 'silent';
+            return 'other';
+        };
+        // Cause cids → { nodes:Set of offline non-benign node_cids, other:bool }.
+        const resolve = causeCids => {
+            const nodes = new Set();
+            let other = causeCids.length === 0;
+            for (const cid of causeCids) {
+                const cls = classify(nodeCidOf(cid));
+                if (cls === 'grouped') nodes.add(nodeCidOf(cid));
+                else if (cls === 'other') other = true;
+            }
+            return { nodes, other };
+        };
+
+        // Pass A — map each broken routine to the device(s) it belongs under.
+        const routineNodes   = new Map();   // routine_cid → Set(node_cid)
+        const otherRoutineCids = new Set();
+        for (const r of brokenAutos) {
+            const { nodes, other } = resolve(brokenCauseCids(r));
+            routineNodes.set(r.routine_cid, nodes);
+            if (nodes.size === 0 && other) { otherRoutines.push(r); otherRoutineCids.add(r.routine_cid); }
+        }
+
+        // Pass B — place watches, nesting the broken routines they run. A watch
+        // is affected if directly broken or if it runs a broken routine.
+        const nested = new Set();   // `${node_cid}|${routine_cid}` already shown under a watch
+        for (const t of (watches || [])) {
+            const runBroken = (t.routine_cids || [])
+                .map(rc => routineByCid.get(rc))
+                .filter(r => r && routineNodes.get(r.routine_cid)?.size);
+            // Own causes only — the routines it runs are folded in separately
+            // just below, and counting them twice would nest a watch under a
+            // device its own sources never mention.
+            const ownCauses = brokenCauseCids(t);
+            const affected  = ownCauses.length > 0 || (t.routine_cids || []).some(rc =>
+                routineNodes.has(rc));
+            if (!affected) continue;
+
+            const direct    = ownCauses.length > 0
+                ? resolve(ownCauses)
+                : { nodes: new Set(), other: false };
+            const watchNodes = new Set(direct.nodes);
+            for (const r of runBroken) for (const nc of routineNodes.get(r.routine_cid)) watchNodes.add(nc);
+
+            for (const nc of watchNodes) {
+                const children = runBroken.filter(r => routineNodes.get(r.routine_cid).has(nc));
+                groups.get(nc).watches.push({ watch: t, routines: children });
+                for (const r of children) nested.add(`${nc}|${r.routine_cid}`);
+            }
+            // Affected but under no offline non-benign device → Other, unless its
+            // only causes are benign (silent).
+            if (watchNodes.size === 0) {
+                const hasOther = direct.other || (t.routine_cids || []).some(rc => otherRoutineCids.has(rc));
+                if (hasOther) otherWatches.push(t);
+            }
+        }
+
+        // Pass C — broken routines under a device that no watch nests get listed
+        // directly beneath the device.
+        for (const r of brokenAutos) {
+            for (const nc of routineNodes.get(r.routine_cid)) {
+                if (!nested.has(`${nc}|${r.routine_cid}`)) groups.get(nc).looseRoutines.push(r);
+            }
+        }
+
+        // Pass D — collapse each device's watch list so a routine two watches
+        // both run isn't listed under each of them. Same rule as the Behaviors
+        // lenses (groupBySharedParents): watches that run the same broken
+        // routines stack, and those routines are named once beneath them.
+        for (const g of groups.values()) {
+            const watchByCid   = new Map(g.watches.map(w => [w.watch.watch_cid, w.watch]));
+            const order        = new Map(g.watches.map((w, i) => [w.watch.watch_cid, i]));
+            g.watchBlocks = groupBySharedParents(
+                g.watches.map(({ watch, routines: kids }) => [watch.watch_cid, kids.map(r => r.routine_cid)]),
+            ).map(b => ({
+                key:      b.key,
+                watches:  b.parents.map(c => watchByCid.get(c)),
+                routines: b.children.map(rc => routineByCid.get(rc)),
+            })).sort((a, b) => order.get(a.watches[0].watch_cid) - order.get(b.watches[0].watch_cid));
+        }
+
+        return {
+            devices: offlineDevices.map(d => groups.get(d.node_cid)),
+            otherRoutines,
+            otherWatches,
+        };
+    }, [devices, routines, watches]);
+
+    const hasIssues = issueGroups.devices.length > 0
+        || issueGroups.otherRoutines.length > 0
+        || issueGroups.otherWatches.length > 0;
+
+    const hasDiscovered = (discovered?.length ?? 0) > 0;
+
+    // Newly-commissioned devices awaiting setup (server-set is_new flag, cleared
+    // by Ack). Real devices only — groups/kits aren't commissioned. Sorted newest
+    // first by date_commissioned so the most recent add sits on top.
+    const newlyCommissioned = useMemo(() =>
+        (devices || [])
+            .filter(d => d.is_new && !d.is_group && !d.is_kit)
+            .sort((a, b) => String(b.date_commissioned ?? '').localeCompare(String(a.date_commissioned ?? ''))),
+        [devices]
+    );
+    const hasNewlyCommissioned = newlyCommissioned.length > 0;
+
+    const hasAny = favDevices.length > 0 || favRoutines.length > 0 || hasIssues || hasDiscovered || hasNewlyCommissioned;
+
+    // ── Routine update/delete helpers ─────────────────────────────────────────
+    function handleAutoUpdate(updated) {
+        if (!updated) return;
+        onRoutinesChange?.(prev => prev.map(r =>
+            r.routine_cid === updated.routine_cid ? updated : r
+        ));
+    }
+
+    async function doAutoRun(routine_cid, _dryRun, value) {
+        await send(COMMANDS.ROUTINE_RUN,
+                   value === undefined ? { routine_cid } : { routine_cid, value }).catch(() => {});
+    }
+
+    // A favourited routine that asks for a value is asked here too. Without
+    // this the tap would send a run the server refuses, and the .catch above
+    // would swallow the refusal — a button that looks like it worked.
+    const { runRoutine: handleAutoRun, prompt: autoRunPrompt } =
+        useRoutineRun(send, routines, doAutoRun);
+
+    // ── Mode bar ───────────────────────────────────────────────────────────────
+
+    // Mode activation (and everything else the bar offers) is authoring-tier
+    // policy, so the whole bar is hidden from accounts that can't run mode.set.
+    const modeBar = hideModes ? null : (
+        <Gate run={COMMANDS.MODE_SET}>
+            <ModeBar
+                modes={modes}
+                activeModeCid={activeModeCid}
+                onModeActivate={onModeActivate}
+                onModeDeactivate={onModeDeactivate}
+                onModesChange={onModesChange}
+                onOpenModeEdit={onOpenModeEdit}
+                send={send}
+            />
+        </Gate>
+    );
+
+    // ── Subsystem health monitor ─────────────────────────────────────────────────
+    // Live subsystem health, surfaced under the mode bar as a "Subsystem Monitor"
+    // section header plus a row of icons placed directly on the page (no card).
+    // Its home is the Server Config page; showing it here is opt-in per user
+    // (Settings → Preferences). SYSTEM_CONFIG_GET is the same command that gates
+    // Server Config, so the Gate reuses "admin or above" with no new role logic.
+    // Polled HERE rather than inside the strip because the rollup needs it even
+    // when the strip is hidden: infrastructure is part of "how is the house",
+    // and a dead border router leaving every Thread device dark must not leave
+    // the home badge reading nominal. The strip receives the rows as a prop, so
+    // there is still only one poll.
+    const [subsystems, setSubsystems] = useState(null);
+    // The inventory counts ride the SAME response — kept here and handed down
+    // for exactly the reason the subsystem rows are, so this page still makes
+    // one poll rather than two.
+    const [inventory,  setInventory]  = useState(null);
+    useEffect(() => {
+        if (!connected) return;
+        let alive = true;
+        const fetchStatus = () => {
+            send(COMMANDS.SYSTEM_STATUS)
+                .then(res => {
+                    if (!alive) return;
+                    setSubsystems(res.subsystems || []);
+                    setInventory(res.inventory || null);
+                })
+                .catch(() => { /* keep last-known on a transient failure */ });
+        };
+        fetchStatus();
+        const id = setInterval(fetchStatus, 12000);
+        return () => { alive = false; clearInterval(id); };
+    }, [connected, send]);
+
+    const healthStrip = monitorMode === MONITOR_ON_HOME.NEVER ? null : (
+        <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
+            <SubsystemStatusStrip open={connected} send={send} onOpenSubsystem={onOpenSubsystem}
+                subsystems={subsystems} inventory={inventory} onOpenCid={onNavigateToCid}
+                mode={monitorMode} />
+        </Gate>
+    );
+
+    // ── Home severity rollup ──────────────────────────────────────────────────
+    // The whole house as one number: MAX over every device, every watch and
+    // routine, and every subsystem. This is what the numeric scale bought — no
+    // per-surface special-casing, just max().
+    //
+    // The kind of the WORST contributor rides along, because "level 2, and the
+    // system is blind" is a materially different statement from "level 2, and
+    // the system can see fine" — an understated rollup is exactly what a dead
+    // sensor produces.
+    const homeSeverity = useMemo(() => {
+        let worst = { level: 0 };
+        const consider = (s) => { if (s.level > worst.level) worst = { level: s.level }; };
+
+        for (const d of (devices || [])) {
+            if (d.is_group || d.is_kit) continue;   // synthetic — their members already counted
+            consider(forDevice(d));
+        }
+        for (const r of (routines || [])) consider(forRecord(r, devices, routines));
+        for (const w of (watches  || [])) consider(forRecord(w, devices, routines));
+        for (const s of (subsystems || [])) {
+            // A subsystem row carries its configured response as `importance`,
+            // the same shape a device payload uses — so one resolver covers both.
+            consider(severityOf(s.situations || [], s.importance));
+        }
+        return worst;
+    }, [devices, routines, watches, subsystems, forDevice, forRecord, severityOf]);
+
+    // ── Empty state ────────────────────────────────────────────────────────────
+    // No "disconnected" message here — the ConnectionNotice under the header
+    // already reports connection status. Cached favourites stay visible.
+
+    if (!hasAny) {
+        return (
+            <main className="card-grid">
+                {modeBar}
+                {healthStrip}
+                <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} />
+                <div className="empty-state">
+                    <h2>{t('home.no_favourites')}</h2>
+                    <p>{t('home.fav_hint_1')}<FavoriteIcon />{t('home.fav_hint_2')}</p>
+                </div>
+            </main>
+        );
+    }
+
+    // ── Render ─────────────────────────────────────────────────────────────────
+
+    return (
+        <main className="card-grid">
+            {modeBar}
+            {healthStrip}
+
+            {/* onOpen was missing here while the empty-state copy above had it, so
+                a notification was tappable only on a home page with nothing on it. */}
+            <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} />
+
+            {/* ── Active Timers + hold-watch countdowns + manual holds ── */}
+            {(activeTimers.length > 0 || holdCountdowns.length > 0 || manualHolds.length > 0) && (
+                <ActiveTimerCard
+                    timers={activeTimers}
+                    holds={holdCountdowns}
+                    manualHolds={manualHolds}
+                    devices={devices}
+                    groups={groups}
+                    onCancel={handleTimerCancel}
+                    onCancelHold={handleHoldCancel}
+                    onReleaseHold={handleReleaseHold}
+                    onNavigate={node_cid => onControl(node_cid)}
+                />
+            )}
+
+            {/* ── Current Issues ──
+                One header per offline device (cause); the routines/watches it
+                broke nest beneath it (effect). Header links to the device page.
+                Benign devices are excluded; orphaned breakage falls to Other. */}
+            {hasIssues && (
+                <>
+                    <div className="grid-section-header font-lg row gap-sm">
+                        <span>{t('home.current_issues')}</span>
+                        {/* The whole house as one number. This used to append
+                            "system issue" when kind was 'health', to separate
+                            "serious, and blind" from "serious, and looking right
+                            at it" — but migration 0020 removed the condition
+                            situations, so every issue is a system issue and the
+                            suffix qualified nothing. */}
+                        {homeSeverity.level > 0 && (
+                            <span className="row gap-xs ml-auto font-sm severity-text" data-severity={homeSeverity.level}>
+                                <span className="severity-chip" data-severity={homeSeverity.level} />
+                                {t(`severitypolicy.level_${homeSeverity.level}`)}
+                            </span>
+                        )}
+                    </div>
+
+                    {issueGroups.devices.map(({ device, watchBlocks, looseRoutines }) => {
+                        const sev     = forDevice(device);
+                        // Location and offline duration each get their own line —
+                        // the duration is the reason the card is here, so it reads
+                        // as its own fact rather than a tail on the location.
+                        const where   = locationName(device, locations);
+                        const offline = formatOffline(device.offline_since, t);
+                        return (
+                            <div key={device.device_cid} className="card" data-severity={sev.level || undefined}>
+                                <div
+                                    className="drawer-item drawer-item--spread pointer p-0"
+                                    onClick={() => onControl(device.node_cid)}
+                                >
+                                    <div className="col gap-xs">
+                                        <span className="font-md">{deviceLabel(device)}</span>
+                                        {where   && <span className="font-sm dim">{where}</span>}
+                                        {offline && <span className="font-sm dim">{offline}</span>}
+                                    </div>
+                                    {/* Ack dismisses THIS outage from Current Issues;
+                                        the card/page keep showing offline until it
+                                        recovers. stopPropagation so it doesn't also
+                                        open the device. */}
+                                    <div className="row-inline gap-sm shrink-0">
+                                        <button
+                                            className="btn btn-secondary font-sm py-xs px-md"
+                                            onClick={(e) => { e.stopPropagation(); ackOffline(device.node_cid); }}
+                                        >
+                                            {t('home.ack')}
+                                        </button>
+                                        <ForwardIcon />
+                                    </div>
+                                </div>
+                                {(watchBlocks.length > 0 || looseRoutines.length > 0) && (
+                                    <>
+                                        <div className="drawer-divider" />
+                                        {/* Watches that broke on the same routines are
+                                            stacked, so a routine two of them run is
+                                            named once rather than under each. */}
+                                        {watchBlocks.map(({ key, watches: ws, routines: kids }) => (
+                                            <div key={key}>
+                                                {ws.map(w => <IssueRow key={w.watch_cid} kind={t('home.kind_watch')} name={w.name} cid={w.watch_cid} onOpen={onNavigateToCid} />)}
+                                                {kids.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} depth={2} />)}
+                                            </div>
+                                        ))}
+                                        {looseRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} />)}
+                                    </>
+                                )}
+                            </div>
+                        );
+                    })}
+
+                    {/* Rolls up to the worst thing inside it rather than asserting a
+                        level of its own — it used to be hardcoded red no matter
+                        what it held. */}
+                    {(issueGroups.otherRoutines.length > 0 || issueGroups.otherWatches.length > 0) && (
+                        <div className="card" data-severity={rollup([
+                            ...issueGroups.otherRoutines.map(r => forRecord(r, devices, routines).level),
+                            ...issueGroups.otherWatches.map(w => forRecord(w, devices, routines).level),
+                        ]) || undefined}>
+                            <span className="font-md">{t('home.other_issues')}</span>
+                            <div className="drawer-divider" />
+                            {issueGroups.otherRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} />)}
+                            {issueGroups.otherWatches.map(tr => <IssueRow key={tr.watch_cid} kind={t('home.kind_watch')} name={tr.name} cid={tr.watch_cid} onOpen={onNavigateToCid} />)}
+                        </div>
+                    )}
+                </>
+            )}
+
+            {/* ── Newly Commissioned Devices ──
+                Devices just added to the fabric that haven't been acknowledged
+                yet. Same cards the Devices page uses (tap to name / set location),
+                plus an Ack button that clears the device from this setup queue.
+                Sits under Current Issues (breakage first) and above the discovery
+                section. Renders nothing once every new device is acknowledged. */}
+            {hasNewlyCommissioned && (
+                <>
+                    <div className="grid-section-header font-lg row">
+                        <span>{t('home.newly_commissioned')}</span>
+                        <span className="font-md dim">({newlyCommissioned.length})</span>
+                    </div>
+                    {newlyCommissioned.map(device => (
+                        <div key={device.device_cid} className="card" data-severity={forDevice(device).level || undefined}>
+                            <DeviceSummary
+                                device={device}
+                                send={send}
+                                locations={locations}
+                                onControl={() => onControl(device.node_cid)}
+                                onProperties={() => onProperties(device.node_cid)}
+                                onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
+                                favorites={favorites}
+                                onToggleFavorite={onToggleFavorite}
+                            />
+                            {onAckCommission && (
+                                <>
+                                    <div className="drawer-divider" />
+                                    <div className="row">
+                                        <button
+                                            className="btn btn-secondary font-sm py-xs px-md ml-auto"
+                                            onClick={() => onAckCommission(device.node_cid)}
+                                        >
+                                            {t('home.ack')}
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    ))}
+                </>
+            )}
+
+            {/* ── Newly Discovered Devices ──
+                Devices waiting to be added. Its own section, below Current
+                Issues (breakage outranks opportunity) and above favourites
+                (design/Discovery_Design.md §4.1). Renders null when empty. */}
+            <DiscoverySection
+                devices={discovered}
+                onAdd={onAddDiscovered}
+                onDismiss={onDismissDiscovered}
+            />
+
+            {/* ── Favourited Routines ── */}
+            {orderedfavRoutines.length > 0 && (
+                <>
+                    <div className="grid-section-header font-lg">{t('home.fav_routines')}</div>
+                    <div className="fav-list">
+                        {orderedfavRoutines.map((auto, index) => (
+                            <div
+                                key={auto.routine_cid}
+                                data-fav-auto-row={index}
+                                className="card"
+                                style={autosDrag.getRowStyle(index)}
+                                onClick={e => onRoutineDoubleTap(e, auto.routine_cid)}
+                            >
+                                <CardRoutine
+                                    auto={auto}
+                                    send={send}
+                                    showMenu={false}
+                                    swipe={false}
+                                    onOpenEdit={onOpenRoutineEdit}
+                                    onRun={handleAutoRun}
+                                    onDelete={() => {}}
+                                    onUpdate={handleAutoUpdate}
+                                    dragHandle={renderDragHandle(autosDrag, index)}
+                                />
+                            </div>
+                        ))}
+                    </div>
+                </>
+            )}
+
+            {/* ── Favourited Devices ── */}
+            {orderedFavDevices.length > 0 && (
+                <>
+                    <div className="grid-section-header font-lg">{t('home.fav_devices')}</div>
+                    <div className="fav-list">
+                        {orderedFavDevices.map((entry, index) => {
+                            const device = entry.device;
+                            return (
+                            <div
+                                key={entry.favCid}
+                                data-fav-device-row={index}
+                                className="card"
+                                data-severity={forDevice(device).level || undefined}
+                                style={devicesDrag.getRowStyle(index)}
+                            >
+                                <DeviceSummary
+                                    device={device}
+                                    serviceCid={entry.serviceCid ?? null}
+                                    send={send}
+                                    locations={locations}
+                                    onControl={() => onControl(device.node_cid, null, (device.is_group || device.is_kit) ? device.device_cid : null)}
+                                    onProperties={() => onProperties(device.node_cid, null, (device.is_group || device.is_kit) ? device.device_cid : null)}
+                                    onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
+                                    favorites={favorites}
+                                    onToggleFavorite={null}
+                                    dragHandle={renderDragHandle(devicesDrag, index)}
+                                />
+                            </div>
+                            );
+                        })}
+                    </div>
+                </>
+            )}
+
+            {/* Asks a favourited routine's question before running it. */}
+            {autoRunPrompt}
+
+        </main>
+    );
+}

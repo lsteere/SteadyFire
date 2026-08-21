@@ -4,7 +4,7 @@
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.jsx';
-import ErrorBoundary from './components/_errorBoundary.jsx';
+import ErrorBoundary from './parts/_errorBoundary.jsx';
 import { I18nProvider } from './context/I18nContext.jsx';
 import { applyIconSizeVars } from './utils/Icons.jsx';
 import { applyStoredOverrides as applySeverityColors } from './utils/severityColors.js';
