@@ -647,13 +647,20 @@
    RESET & BASE
    ============================================================ */
 
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* Kill the browser's native tap highlight everywhere. It is not a design
+   element here — nothing in the app styles a tap that way — and it does real
+   damage: Blink picks the tap target by touch ADJUSTMENT, so a small control
+   inside a card that is itself clickable loses to the card, and the whole card
+   flashes as though it had been selected. Scoping this to `button` (where it
+   lived) could not help, because the button is precisely the element the
+   browser declined to choose. */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 /* Anchor the base text colour to the theme token so nothing inherits the OS
    system colour (canvastext). Without this, any element that never sets its own
    colour falls through to a UA system colour that tracks `color-scheme`, not the
    app theme — the class of bug behind the invisible/mis-coloured glyphs. */
 body { font-family: 'Barlow', sans-serif; color: var(--text); }
-button { -webkit-tap-highlight-color: transparent; -webkit-appearance: none; appearance: none; }
+button { -webkit-appearance: none; appearance: none; }
 
 /* ============================================================
    HEADER
