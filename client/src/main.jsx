@@ -22,8 +22,7 @@ applyIconSizeVars();
 
 // Re-apply any severity-colour trial from the developer picker. Here rather
 // than in an effect so it lands before first paint (no flash of the shipped
-// ramp) and applies app-wide — the point of a trial is to walk the Devices grid
-// and judge the edges, not to preview them on the page that set them.
+// ramp) and applies app-wide 
 applySeverityColors();
 
 // I18nProvider wraps everything (including the login screen, which renders
