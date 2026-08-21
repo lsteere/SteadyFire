@@ -33,7 +33,6 @@ import ServiceImagePicker from '../parts/serviceImagePicker.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }           from '../context/I18nContext.jsx';
 // Shared tab-strip styles (same reuse as pageDevices).
-import tabStyles          from './pageServiceDetail.module.css';
 
 // The editable attribute_dict flags, in display order (label via i18n).
 const _ATTR_FLAGS = [
@@ -377,16 +376,11 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 {!loaded && !loadError && <p className="status-loading">{t('common.loading')}</p>}
 
                 {loaded && meta && <>
-                    {/* Protocol tabs (reuses the shared tab strip styles, like pageDevices).
-                        ⚠ The active class is the GLOBAL .tab-active, not a module class —
-                        pageServiceDetail.module.css says so and defines no .tabActive. This
-                        read tabStyles.tabActive and rendered the literal string "undefined",
-                        so the active protocol tab never highlighted. pageDevices had it
-                        right all along; this now matches it. */}
-                    <div className={tabStyles.tabBar} role="tablist">
+                    {/* Protocol tabs — the shared .tab-bar / .tab strip from index.css. */}
+                    <div className="tab-bar" role="tablist">
                         {protocols.map(p => (
                             <button key={p} role="tab" aria-selected={p === activeProtocol}
-                                className={`${tabStyles.tab} ${tabStyles.tabLg} ${p === activeProtocol ? 'tab-active' : ''}`}
+                                className={`tab tab-lg ${p === activeProtocol ? 'tab-active' : ''}`}
                                 onClick={() => setTab(p)}>
                                 {p}
                             </button>

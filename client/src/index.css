@@ -2832,15 +2832,61 @@ textarea:focus { border-color: var(--accent); }
     background: var(--accent);
 }
 
-/* ── Active tab — accent colour/underline/weight applied to the selected tab
-   button. The .tab base layout stays per-component (the tab widgets differ);
-   only this active modifier was identical everywhere.
+/* ── Tab strip — a horizontally-scrollable row of tab buttons, sticky to the
+   top of its scroll container. Four pages draw the same strip (Devices,
+   Routines, Device Catalog, Schedules) and Service Detail reuses .tab/.tab-name
+   for its sibling-service strip, so the strip lives here rather than in any one
+   page's module. Compose: .tab-bar > button.tab (+ .tab-lg for section-header
+   type, + .tab-active on the current one). ── */
+.tab-bar {
+    display: flex;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    background: var(--bg);
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}
 
-   The doubled selector is deliberate. Each component's `.tab` base rule lives in
-   a CSS-module chunk the browser loads AFTER this stylesheet, so at equal
-   (single-class) specificity that base wins the tie on source order and the
-   current tab renders muted with no underline. Doubling lifts this modifier
-   above any single-class base, whatever the load order. ── */
+.tab {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-xs);
+    padding: var(--space-sm) var(--space-md);
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    font-size: var(--font-size-md);
+    color: var(--text-muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* Page-level tabs match the .font-lg section-header type (1rem / 600). */
+.tab-lg {
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+}
+
+.tab-name {
+    line-height: 1.2;
+}
+
+/* Before .tab-active so the active tab keeps its accent while hovered — the
+   two selectors tie on specificity and source order breaks it. */
+.tab:hover {
+    color: var(--text);
+}
+
+/* ── Active tab — accent colour/underline/weight applied to the selected tab
+   button. Doubled selector: a CSS module can still define its own `.tab` base
+   (pageNotes does), and those chunks load AFTER this stylesheet, so at equal
+   single-class specificity the base would win the tie on source order and the
+   current tab would render muted with no underline. Doubling lifts this
+   modifier above any single-class base, whatever the load order. ── */
 .tab-active.tab-active {
     color: var(--accent);
     border-bottom-color: var(--accent);

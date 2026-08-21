@@ -68,7 +68,8 @@
    label, a horizontally-scrollable row of service tabs, and a pinned rename
    button. The label and the button stay put while only the tabs scroll — which
    is the whole reason the button is a sibling of .siblingTabs rather than a
-   child of it. Reuses .tab / .tabActive / .tabName for the buttons. */
+   child of it. The buttons themselves use the GLOBAL .tab / .tab-name /
+   .tab-active in index.css. */
 .siblingRow {
     display: flex;
     align-items: center;
@@ -95,49 +96,6 @@
        edge rather than floating beside the last tab. */
     flex: 1;
 }
-
-.tabBar {
-    display: flex;
-    overflow-x: auto;
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-    background: var(--bg);
-    position: sticky;
-    top: 0;
-    z-index: 2;
-}
-
-.tab {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-xs);
-    padding: var(--space-sm) var(--space-md);
-    background: none;
-    border: none;
-    border-bottom: 2px solid transparent;
-    cursor: pointer;
-    font-size: var(--font-size-md);
-    color: var(--text-muted);
-    white-space: nowrap;
-    flex-shrink: 0;
-}
-
-/* Devices-page tabs match the .font-lg section-header type (1rem / 600). */
-.tabLg {
-    font-size: var(--font-size-lg);
-    font-weight: var(--font-weight-semibold);
-}
-
-.tabName {
-    line-height: 1.2;
-}
-
-.tab:hover {
-    color: var(--text);
-}
-
-/* Active tab → global .tab-active */
 
 .dateHeader {
     font-size: var(--font-size-sm);

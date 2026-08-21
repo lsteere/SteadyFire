@@ -30,7 +30,6 @@ import { useFilterFlash } from '../hooks/useFilterFlash.js';
 import FilterButton from '../parts/filterButton.jsx';
 import { useT } from '../context/I18nContext.jsx';
 // Reuse the event-card tab styling (Devices ⇄ Groups toggle).
-import styles from './pageServiceDetail.module.css';
 
 function deviceTypeName(device) {
     return formatPascalCase(device.services?.[0]?.endpoint_type_name) ?? '';
@@ -513,17 +512,17 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     // Tab bar — shown on every render branch (mirrors the event-card tabs).
     function renderTabs() {
         return (
-            <div className={styles.tabBar}>
+            <div className="tab-bar">
                 <button
-                    className={`${styles.tab} ${styles.tabLg} ${view === 'devices' ? 'tab-active' : ''}`}
+                    className={`tab tab-lg ${view === 'devices' ? 'tab-active' : ''}`}
                     onClick={() => setView('devices')}
                 >{t('devices.tab_devices')}</button>
                 <button
-                    className={`${styles.tab} ${styles.tabLg} ${view === 'groups' ? 'tab-active' : ''}`}
+                    className={`tab tab-lg ${view === 'groups' ? 'tab-active' : ''}`}
                     onClick={() => setView('groups')}
                 >{t('devices.tab_groups')}</button>
                 <button
-                    className={`${styles.tab} ${styles.tabLg} ${view === 'kits' ? 'tab-active' : ''}`}
+                    className={`tab tab-lg ${view === 'kits' ? 'tab-active' : ''}`}
                     onClick={() => setView('kits')}
                 >{t('devices.tab_kits')}</button>
             </div>

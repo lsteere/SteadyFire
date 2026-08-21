@@ -18,7 +18,6 @@ import IssueCard from '../parts/issueCard.jsx';
 import Page            from '../parts/page.jsx';
 import styles          from './pageRoutines.module.css';
 // Shared tab-strip styles (same reuse as pageDevices / pageDeviceCatalog).
-import tabStyles       from './pageServiceDetail.module.css';
 import CardRoutine from '../cards/cardRoutine.jsx';
 import ModalConfirm    from '../parts/modalConfirm.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
@@ -166,12 +165,11 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
 
                     system_key is the whole test, and it is the same field that
                     makes them undeletable: what the server reaches by name is
-                    exactly what the user did not create. Reuses the shared tab
-                    strip, like pageDevices — no new classes. */}
-                <div className={tabStyles.tabBar} role="tablist">
+                    exactly what the user did not create. */}
+                <div className="tab-bar" role="tablist">
                     {['user', 'system'].map(k => (
                         <button key={k} role="tab" aria-selected={tab === k}
-                            className={`${tabStyles.tab} ${tabStyles.tabLg} ${tab === k ? 'tab-active' : ''}`}
+                            className={`tab tab-lg ${tab === k ? 'tab-active' : ''}`}
                             onClick={() => setTab(k)}>
                             {t(`routines.tab_${k}`)}
                         </button>
