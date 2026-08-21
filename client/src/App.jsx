@@ -92,6 +92,11 @@ import { useNavStack, STACK_KEY } from './hooks/useNavStack.js';
 import { readCache, writeCache, clearCache, CACHE_PREFIX } from './utils/appCache.js';
 import { pageAllowed } from './utils/pageAccess.js';
 
+// Ceiling on how long the mode bar will show a switch as still working. The
+// server retires the state on both success and failure, so this only catches a
+// routine that never returns at all — without it the bar would blink forever.
+const MODE_CHANGE_MAX_MS = 60000;
+
 export default function App() {
     const { t } = useT();
     // ---- Theme -------------------------------------------------------------
@@ -279,6 +284,10 @@ export default function App() {
     const [favoritesOrder, setFavoritesOrder] = useState(() => readCache('favoritesOrder', []));
     const [modes,         setModes]         = useState(() => readCache('modes',     []));
     const [activeModeCid, setActiveModeCid] = useState(() => readCache('activeModeCid', null));
+    // The mode a switch is currently working towards. Not cached: a reload lands
+    // in a fresh session where the only honest answer is whatever the server's
+    // next MODE_GET_ALL says.
+    const [changingModeCid, setChangingModeCid] = useState(null);
 
     useEffect(() => { writeCache('endpoints',      endpoints);      }, [endpoints]);
     useEffect(() => { writeCache('devices',        devices);        }, [devices]);
@@ -290,6 +299,12 @@ export default function App() {
     useEffect(() => { writeCache('favoritesOrder', favoritesOrder); }, [favoritesOrder]);
     useEffect(() => { writeCache('modes',          modes);          }, [modes]);
     useEffect(() => { writeCache('activeModeCid',  activeModeCid);  }, [activeModeCid]);
+
+    useEffect(() => {
+        if (!changingModeCid) return;
+        const timer = setTimeout(() => setChangingModeCid(null), MODE_CHANGE_MAX_MS);
+        return () => clearTimeout(timer);
+    }, [changingModeCid]);
 
     // ---- Page stack --------------------------------------------------------
     // Navigation stack + browser-history sync lives in useNavStack. The restore
@@ -669,8 +684,13 @@ export default function App() {
                 // …and then ask the server what the row actually says.
                 refreshDevice(data.device_cid);
             }
+        } else if (event === EVENTS.MODE_CHANGING) {
+            // A switch has started. The active mode does not move yet — the bar
+            // shows this one as working until MODE_CHANGED arrives.
+            setChangingModeCid(data.mode ? data.mode.mode_cid : null);
         } else if (event === EVENTS.MODE_CHANGED) {
             const mode = data.mode;
+            setChangingModeCid(null);
             setActiveModeCid(mode ? mode.mode_cid : null);
             if (mode) {
                 setModes(prev => prev.map(m => ({ ...m, is_active: m.mode_cid === mode.mode_cid ? 1 : 0 })));
@@ -782,6 +802,7 @@ export default function App() {
             .then(result => {
                 setModes(result.modes || []);
                 setActiveModeCid(result.activeMode?.mode_cid ?? null);
+                setChangingModeCid(null);
             })
             .catch(() => {});
         send(COMMANDS.LOCATION_GET_ALL)
@@ -1302,6 +1323,7 @@ export default function App() {
                         endpoints={endpoints}
                         modes={modes}
                         activeModeCid={activeModeCid}
+                        changingModeCid={changingModeCid}
                         onModeActivate={handleModeActivate}
                         onModeDeactivate={handleModeDeactivate}
                         onModesChange={setModes}

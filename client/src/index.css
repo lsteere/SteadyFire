@@ -2238,6 +2238,37 @@ header h1 {
 .mode-btn:hover  .mode-btn-icon { opacity: 0.8; }
 .mode-btn.active .mode-btn-icon { opacity: 1; }
 
+/* ── Mode switching — the picked mode blinks while the switch runs its deselect
+      and select routines, which can take several seconds. It is NOT the active
+      mode yet: the one it is replacing keeps its solid fill until the routines
+      finish. Blinking is what separates the two, so it has to be a hard on/off
+      square wave — steps(1) with no fade, the full accent fill, fast enough to
+      read as blinking rather than breathing. A soft colour pulse was tried
+      first and could not be seen at all. ── */
+.mode-btn.changing                { animation: mode-changing 0.5s steps(1, end) infinite; }
+.mode-btn.changing .mode-btn-icon { opacity: 1; }
+@keyframes mode-changing {
+    0% {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--text-on-accent);
+    }
+    50% {
+        background: transparent;
+        border-color: var(--accent);
+        color: var(--accent);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    /* Same message held still — the outline stays lit for the duration. */
+    .mode-btn.changing {
+        animation: none;
+        border-color: var(--accent);
+        color: var(--accent);
+    }
+}
+
 /* ── Icon picker (mode editor): visual single-select grid of mode icons ── */
 .icon-picker-grid {
     display: flex;

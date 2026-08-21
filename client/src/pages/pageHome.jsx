@@ -91,6 +91,7 @@ export default function HomePage({
     endpoints,
     modes,
     activeModeCid,
+    changingModeCid,
     onModeActivate,
     onModeDeactivate,
     onModesChange,
@@ -501,6 +502,7 @@ export default function HomePage({
             <ModeBar
                 modes={modes}
                 activeModeCid={activeModeCid}
+                changingModeCid={changingModeCid}
                 onModeActivate={onModeActivate}
                 onModeDeactivate={onModeDeactivate}
                 onModesChange={onModesChange}

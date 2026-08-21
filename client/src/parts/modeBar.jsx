@@ -7,6 +7,8 @@
 // Home-screen mode bar with an inline edit mode (replaces the old Modes page).
 //
 //   Normal:  long-press a button = activate/deactivate · pencil = edit mode
+//            a mode whose switch is still running its routines pulses; the
+//            mode it is replacing stays the active one until they finish
 //   Edit:    tap a button = open its editor (pushes the Mode editor page) ·
 //            drag = reorder · ⊖ badge = delete · ＋ = add · Done = exit
 //
@@ -28,9 +30,10 @@ import { useT }     from '../context/I18nContext.jsx';
 // Normal mode: long-press activates/deactivates (edit mode via the pencil button).
 // Edit mode:   a single tap opens the editor.
 
-function ModeButton({ mode, isActive, editMode, onActivate, onDeactivate, onEnterEdit, onOpenEditor }) {
+function ModeButton({ mode, isActive, isChanging, editMode, onActivate, onDeactivate, onEnterEdit, onOpenEditor }) {
     const icon        = getModeIcon(mode.icon || mode.name);
     const longPress   = useLongPress(() => { isActive ? onDeactivate?.() : onActivate?.(mode.mode_cid); });
+    const cls         = `mode-btn${isActive ? ' active' : ''}${isChanging ? ' changing' : ''}`;
 
     const inner = (
         <>
@@ -40,15 +43,15 @@ function ModeButton({ mode, isActive, editMode, onActivate, onDeactivate, onEnte
     );
 
     if (editMode) {
-        return <button className={`mode-btn${isActive ? ' active' : ''}`} onClick={onOpenEditor}>{inner}</button>;
+        return <button className={cls} onClick={onOpenEditor}>{inner}</button>;
     }
-    return <button className={`mode-btn${isActive ? ' active' : ''}`} {...longPress}>{inner}</button>;
+    return <button className={cls} {...longPress}>{inner}</button>;
 }
 
 // ── ModeBar ──────────────────────────────────────────────────────────────────
 
 export default function ModeBar({
-    modes, activeModeCid, onModeActivate, onModeDeactivate, onModesChange, send, onOpenModeEdit,
+    modes, activeModeCid, changingModeCid, onModeActivate, onModeDeactivate, onModesChange, send, onOpenModeEdit,
 }) {
     const { t } = useT();
     const [editMode,     setEditMode]     = useState(false);
@@ -143,6 +146,7 @@ export default function ModeBar({
                         <ModeButton
                             mode={m}
                             isActive={m.mode_cid === activeModeCid}
+                            isChanging={m.mode_cid === changingModeCid}
                             editMode={editMode}
                             onActivate={onModeActivate}
                             onDeactivate={onModeDeactivate}

@@ -68,22 +68,36 @@ export class Mode {
         const mode = await this.getModeById(mode_cid);
         if (!mode) throw new Error(`Mode not found: ${mode_cid}`);
 
-        // Run deselect routines for the outgoing mode before making any changes.
-        const outgoing = await this.getActiveMode();
-        if (outgoing) {
-            await this._runModeActions(outgoing.mode_cid, 'deselect', depth);
+        // The switch is not instant — the two routine passes below can run for
+        // several seconds. Say so up front, so every client can show the picked
+        // mode as working while the mode it is replacing stays the active one.
+        // The mode has NOT changed yet; MODE_CHANGED at the bottom is still the
+        // only event that says it has.
+        this.app.broadcastEvent(EVENTS.MODE_CHANGING, { mode });
+
+        try {
+            // Run deselect routines for the outgoing mode before making any changes.
+            const outgoing = await this.getActiveMode();
+            if (outgoing) {
+                await this._runModeActions(outgoing.mode_cid, 'deselect', depth);
+            }
+
+            // Deactivate all modes (mutually exclusive)
+            await this.app.Database.run(`UPDATE mode SET is_active = 0`);
+
+            // Activate the specified mode
+            await this.app.Database.run(
+                `UPDATE mode SET is_active = 1 WHERE mode_cid = ?`, [mode_cid]
+            );
+
+            // Run select routines for the newly activated mode.
+            await this._runModeActions(mode_cid, 'select', depth);
+        } catch (err) {
+            // Nothing is going to arrive to retire the "working" state, so retire
+            // it here before the failure propagates.
+            this.app.broadcastEvent(EVENTS.MODE_CHANGING, { mode: null });
+            throw err;
         }
-
-        // Deactivate all modes (mutually exclusive)
-        await this.app.Database.run(`UPDATE mode SET is_active = 0`);
-
-        // Activate the specified mode
-        await this.app.Database.run(
-            `UPDATE mode SET is_active = 1 WHERE mode_cid = ?`, [mode_cid]
-        );
-
-        // Run select routines for the newly activated mode.
-        await this._runModeActions(mode_cid, 'select', depth);
 
         log(this.app, 'INFO', 'Mode', `Mode changed to: ${mode?.name}`);
 

@@ -296,6 +296,7 @@ export const EVENTS = {
     ENDPOINT_RELOADED:      'endpoint.reloaded',
 
     // Mode
+    MODE_CHANGING:          'mode.changing',
     MODE_CHANGED:           'mode.changed',
 
     // Adapter lifecycle (protocol-agnostic — payload includes protocol field for display)
