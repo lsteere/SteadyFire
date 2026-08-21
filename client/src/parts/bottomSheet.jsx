@@ -12,6 +12,11 @@
 // overlay/Done still dismiss). Multi-select sheets additionally show a Done
 // button that confirms the current selection.
 //
+// requireDone makes Done the ONLY way out: it shows the button and stops the
+// overlay tap from dismissing. For sheets whose content is already applied to a
+// device as it is touched — the colour picker — where a stray tap outside is a
+// dismissal nobody asked for, and where there is nothing to discard anyway.
+//
 // Options may be:
 //   { value, label, icon? }   — a selectable row (icon is a ReactNode before the label)
 //   { header: true, label }   — a non-selectable category label
@@ -36,8 +41,9 @@
 // Props (content mode):
 //   children        — free-form content (e.g. help prose via <HelpBody>) rendered
 //                     in the body instead of a picklist. Reuses the same slide-up
-//                     shell; the search box and Done button are suppressed. The
-//                     title bar's Cancel and overlay-tap still dismiss (onClose).
+//                     shell; the search box is suppressed, and so is Done unless
+//                     requireDone asks for it. The title bar's Cancel and
+//                     overlay-tap still dismiss (onClose).
 
 import { useState, useEffect, useRef } from 'react';
 import { flushSync, createPortal } from 'react-dom';
@@ -89,7 +95,7 @@ export function locationOptions(locations, t, { addNew = false } = {}) {
     return opts;
 }
 
-export default function BottomSheet({ open, title, options = [], value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, scrollToActive = false, children }) {
+export default function BottomSheet({ open, title, options = [], value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, requireDone = false, scrollToActive = false, children }) {
     const { t } = useT();
     // Resolve an option's display label: labelKey (+ labelVars) wins over a
     // literal label so module-level helpers can defer translation to here.
@@ -175,7 +181,7 @@ export default function BottomSheet({ open, title, options = [], value, values, 
         <div
             ref={overlayRef}
             className={`bottom-sheet-overlay${animOpen ? ' open' : ''}`}
-            onClick={dismiss}
+            onClick={requireDone ? undefined : dismiss}
         >
             <div
                 className="bottom-sheet"
@@ -185,7 +191,7 @@ export default function BottomSheet({ open, title, options = [], value, values, 
                 <div className="bottom-sheet-title bottom-sheet-title--multi">
                     <span>{title}</span>
                     <span className="bottom-sheet-header-actions">
-                        {multiSelect && <button className="bottom-sheet-done" onClick={onClose}>{t('common.done')}</button>}
+                        {(multiSelect || requireDone) && <button className="bottom-sheet-done" onClick={onClose}>{t('common.done')}</button>}
                         {showCancel && <button className="bottom-sheet-cancel" onClick={dismiss}>{t('common.cancel')}</button>}
                     </span>
                 </div>

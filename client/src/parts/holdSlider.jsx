@@ -14,7 +14,9 @@
 //   · a HOLD from the moment a command is sent until the device echoes a
 //     matching value, so an in-flight change cannot be snapped backwards by a
 //     report describing the world before it
-//   · a 250 ms debounce, so a drag across the range is one command and not forty
+//   · a debounce, so a drag across the range is one command and not forty, and
+//     a run of taps on − / + is one command and not six — longer for the taps,
+//     which have no gesture-end of their own to fire on
 //   · a 3 s net, so a device that never echoes releases the hold instead of
 //     freezing the control
 //   · pointer capture, so a finger that leaves the track keeps dragging it
@@ -42,11 +44,14 @@ import { useT } from '../context/I18nContext.jsx';
  *
  * The length is a CSS expression, not a pixel count: the track has to be long
  * enough to be worth dragging on a desktop and still fit inside a phone without
- * pushing the page sideways.
+ * pushing the page sideways. It measures the WHOLE row — the − / + buttons and
+ * the air around them are inside it, not added to it — so the vw share is set
+ * close to the width actually available rather than held back for two buttons
+ * that were going to sit outside it.
  */
 export const STACKED_SLIDER = {
     orientation: 'horizontal',
-    length:      'min(360px, 78vw)',
+    length:      'min(440px, 88vw)',
     thickness:   32,
 };
 
@@ -68,23 +73,30 @@ export const STACKED_SLIDER = {
 export const AT_ONCE = { transition_ms: 0 };
 
 /**
- * How far one press of the − / + buttons moves the value: 5% OF THE RANGE, not
- * 5% of the value.
+ * How long the engine waits, after the last thing the user did, before it sends.
  *
- * ★ A FRACTION OF THE RANGE IS THE ONLY RULE THAT FITS BOTH SLIDERS. Brightness
- * is 1–100, so five percent of the range IS five percentage points and reads
- * exactly as "5%" is meant. Kelvin is not a percentage of anything a person
- * thinks in — its range is whatever the lamp's two physical limits happen to be
- * — and 5% of the VALUE there would step 100 K at the warm end and 325 K at the
- * cool end, so the same button would mean different things depending on where
- * it was pressed. Off the range, one press is one twentieth of the track on
- * every slider, which is what the button is depicting.
+ * ★ TWO NUMBERS BECAUSE THERE ARE TWO GESTURES, and they end differently. A
+ * DRAG announces its own end — the finger lifts — so the wait after it only has
+ * to outlast the last few pointer moves, and every millisecond past that is
+ * latency on a control the user has already finished with.
  *
- * Not the `step` prop: that is the KEYBOARD's fine adjustment, deliberately
- * small (a Kelvin arrow-key nudge is 50 K), and a thumb on a phone is not doing
- * the same job as an arrow key on a desk.
+ * A TAP announces nothing. Someone stepping a lamp up four percent presses +
+ * four times, and there is no event that says "that was the last one" — the only
+ * evidence is the pause that follows. So the tap wait is long enough to sit
+ * inside the rhythm of repeated presses: half a second of quiet means the person
+ * has stopped, and the four presses leave as ONE command at the value they add
+ * up to, rather than four commands and four round trips for a lamp to chase.
+ *
+ * ⚠ THE TRACK STILL MOVES ON EVERY PRESS. This delays the SEND, not the
+ * feedback — the number under the slider steps immediately, which is what makes
+ * the wait invisible to the person doing the tapping.
  */
-const NUDGE_FRACTION = 0.05;
+const _SEND_AFTER_DRAG_MS = 250;
+const _SEND_AFTER_TAP_MS  = 500;
+
+// How long a send may sit unanswered before the hold gives up and the track goes
+// back to describing the device. See the header.
+const _HOLD_NET_MS = 3000;
 
 /**
  * @param {object}   props
@@ -97,6 +109,22 @@ const NUDGE_FRACTION = 0.05;
  *                                        to the bottom means "dimmest" and never sends 0 —
  *                                        "off" belongs to the power button.
  * @param {number}   [props.step]       - keyboard nudge, in the caller's units
+ * @param {number}   [props.nudge]      - how far ONE PRESS of the − / + buttons moves the
+ *                                        value, in the caller's units. A FINE adjustment,
+ *                                        named per slider: brightness steps 1%, and Kelvin
+ *                                        steps 10 K. ⚠ Not a fraction of the range — a
+ *                                        twentieth of the track was a coarse jump on both,
+ *                                        and the buttons are what a person reaches for when
+ *                                        the drag has already landed close.
+ * @param {boolean}  [props.inactive]   - the device is not currently listening to this
+ *                                        control (a lamp on colour temperature is not
+ *                                        listening to hue, and the reverse). The FIRST
+ *                                        gesture then ACTIVATES it at the value it already
+ *                                        holds instead of setting a new one — the tap that
+ *                                        was aimed at "make this the live control" must not
+ *                                        also throw the setting to wherever the finger
+ *                                        happened to land. Once live, the prop is false and
+ *                                        every gesture means what it says.
  * @param {Function} [props.tolerance]  - (sent) => how far an echo may land from what was sent
  *                                        and still count as confirmation. A unit that does not
  *                                        survive its own round trip needs this: Kelvin is stored
@@ -148,8 +176,8 @@ export function trackThumb({ pct, dragging, vertical }) {
 }
 
 export function HoldSlider({
-    value, min, max, floor, step = 1, tolerance = () => 1,
-    online, orientation = 'vertical', length = 100, thickness = 35,
+    value, min, max, floor, step = 1, nudge = 1, tolerance = () => 1,
+    online, inactive = false, orientation = 'vertical', length = 100, thickness = 35,
     trackStyle, renderFill, label, format, onCommit, ariaLabel,
 }) {
     const { t }         = useT();
@@ -220,8 +248,18 @@ export function HoldSlider({
         valRef.current = v;
     }
 
+    // The first gesture on a control the device is not listening to: send the
+    // value ALREADY SHOWING, which is what moves this control into effect. The
+    // ordinary release path, so activation is held and debounced like any other
+    // send — and so there is no second way to send.
+    function _activate() {
+        _set(clampGesture(valRef.current));
+        handleRelease();
+    }
+
     function onPointerDown(e) {
         if (!online) return;
+        if (inactive) return _activate();
         e.currentTarget.setPointerCapture?.(e.pointerId);
         draggingRef.current = true;
         setDragging(true);
@@ -247,6 +285,7 @@ export function HoldSlider({
                   : e.key === 'ArrowDown' || e.key === 'ArrowLeft'  ? -1 : 0;
         if (!dir) return;
         e.preventDefault();
+        if (inactive) return _activate();
         if (!draggingRef.current) { draggingRef.current = true; setDragging(true); }
         _set(clampGesture(valRef.current + dir * step));
     }
@@ -258,18 +297,21 @@ export function HoldSlider({
     }
 
     // One press of a nudge button. Deliberately the SAME release path as a drag
-    // and a key: the 250 ms debounce that turns a drag into one command turns a
-    // flurry of taps into one command too, and the hold that follows it is what
-    // stops the track flicking back to the old value between the press and the
-    // device's answer. A second way to send would be a second set of timers.
-    function nudge(dir) {
+    // and a key — only the wait differs, because a tap gives no signal that it
+    // was the last one (see _SEND_AFTER_TAP_MS). The debounce that turns a drag
+    // into one command turns a flurry of taps into one command too, and the hold
+    // that follows it is what stops the track flicking back to the old value
+    // between the press and the device's answer. A second way to send would be a
+    // second set of timers.
+    function _nudge(dir) {
         if (!online) return;
-        _set(clampGesture(valRef.current + dir * Math.max(1, Math.round((max - min) * NUDGE_FRACTION))));
-        handleRelease();
+        if (inactive) return _activate();
+        _set(clampGesture(valRef.current + dir * nudge));
+        handleRelease(_SEND_AFTER_TAP_MS);
     }
 
-    function handleRelease() {
-        // Set the hold immediately — a device report arriving during the 250 ms
+    function handleRelease(wait = _SEND_AFTER_DRAG_MS) {
+        // Set the hold immediately — a device report arriving during the
         // debounce would otherwise snap the track back before the command that
         // supersedes it has even been sent.
         holdRef.current = true;
@@ -283,10 +325,10 @@ export function HoldSlider({
                 const current = clampRead(valueRef.current);
                 setVal(current);
                 valRef.current = current;
-            }, 3000);
+            }, _HOLD_NET_MS);
 
             onCommit(valRef.current)?.catch?.(_clearTimers); // on error, unblock immediately
-        }, 250);
+        }, wait);
     }
 
     const pct = max === min ? 0 : ((val - min) / (max - min)) * 100;
@@ -300,7 +342,7 @@ export function HoldSlider({
             className="btn btn-icon"
             disabled={!online}
             aria-label={t(dir > 0 ? 'slider.increase' : 'slider.decrease', { label: label ?? '' }).trim()}
-            onClick={() => nudge(dir)}
+            onClick={() => _nudge(dir)}
         >
             {dir > 0 ? <IncreaseIcon size={ICON_SIZE_SM} /> : <DecreaseIcon size={ICON_SIZE_SM} />}
         </button>
@@ -316,11 +358,17 @@ export function HoldSlider({
                 a slider still measures what STACKED_SLIDER says it does — two
                 stacked sliders line up, and neither grows past the edge of a
                 phone by the width of two buttons.
+                gap-xl, the widest there is: a button tucked against the end of
+                the track reads as part of it, and a thumb aiming at the last few
+                percent of the range lands on the button instead. The room is
+                there — the row is nowhere near the edge of the page — so the
+                separation costs nothing but says plainly that the buttons are
+                not the track.
                 The increase button sits where the value is HIGHEST: the right
                 end of a horizontal track, the top of a vertical one, which is
                 the same end the gradient runs to. */}
             <div
-                className={vertical ? 'col items-center gap-xs' : 'row items-center gap-xs'}
+                className={vertical ? 'col items-center gap-xl' : 'row items-center gap-xl'}
                 style={vertical ? undefined : { width: length }}
             >
                 {nudgeButton(vertical ? 1 : -1)}

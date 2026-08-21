@@ -37,6 +37,9 @@ export function LevelSlider({ levelAttr, online, send }) {
             floor={0}
             min={1}
             max={100}
+            // One press of − / + is one percentage point — the fine adjustment
+            // after a drag has landed close. See HoldSlider's `nudge`.
+            nudge={1}
             online={online}
             {...STACKED_SLIDER}
             // The quantity's name rides with the value — see HoldSlider's caption.

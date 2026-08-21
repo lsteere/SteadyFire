@@ -20,12 +20,16 @@
 //                      for one decision.
 //
 // ★ THE TWO ARE MUTUALLY EXCLUSIVE ON THE LAMP, and the UI says so twice over:
-// whichever is not the live mode is dimmed (.control-inactive), and the swatch
-// changes what a press DOES because of it — press it while the lamp is on
-// colour temperature and it applies its colour, moving the lamp into colour
-// mode; press it once colour is already live and it opens the square to edit.
-// One control, one meaning per state, and the dimming is what says which state
-// you are in.
+// whichever is not the live mode is dimmed (.control-inactive), and BOTH
+// controls change what a press DOES because of it. Press the swatch while the
+// lamp is on colour temperature and it applies its colour, moving the lamp into
+// colour mode; press it once colour is already live and it opens the square to
+// edit. The Kelvin slider follows the same rule from the other side: while
+// colour is live, the first press puts the lamp back on colour temperature at
+// the Kelvin it already holds, and only once it is live does a press set a new
+// one. One control, one meaning per state, the dimming says which state you are
+// in, and the first press is always "come back here" rather than "and also move
+// to wherever my finger landed".
 //
 // ★ THE SWATCH PAINTS AT FULL VALUE. A lamp at 1% is still the colour the user
 // chose, and multiplying the swatch by the level renders black — telling them
@@ -213,6 +217,15 @@ export function ColorControl({ color, online, send }) {
     const hs_live = color.authority === HS_MODE || color.authority === XY_MODE;
     const quiet   = side => (ct_live || hs_live) && !side ? 'control-inactive' : '';
 
+    // ★ DIMMED AND "FIRST TAP ACTIVATES" ARE ONE ANSWER, COMPUTED ONCE. The
+    // slider is dimmed exactly when the lamp is not listening to it, and that is
+    // exactly when a tap must switch modes at the Kelvin the lamp already holds
+    // rather than jump to wherever the finger landed — the same first-press /
+    // second-press rule the swatch below follows. Two expressions for it would
+    // be free to disagree, and a slider that looks quiet but sets a value on the
+    // first tap is the disagreement nobody would think to look for.
+    const ct_quiet = quiet(ct_live);
+
     function sendKelvin(kelvin) {
         return send(COMMANDS.CLUSTER_TOGGLE, {
             cluster_cid: color.cluster_cid,
@@ -229,7 +242,6 @@ export function ColorControl({ color, online, send }) {
     // second one would be a second place for the transition or the unit scaling
     // to be forgotten.
     function sendHueSat(hue, saturation) {
-        setPickerOpen(false);
         return send(COMMANDS.CLUSTER_TOGGLE, {
             cluster_cid: color.cluster_cid,
             command:     'MoveToHueAndSaturation',
@@ -264,14 +276,14 @@ export function ColorControl({ color, online, send }) {
         // reached rather than competing for the same row.
         <div className="col items-center gap-md">
             {color.can_ct && has_range && (
-                <div className={quiet(ct_live)}>
+                <div className={ct_quiet}>
                     <HoldSlider
                         value={color.kelvin}
                         min={warm}
                         max={cool}
                         // A whole mired is the smallest step the wire can hold, and
                         // it is worth ~9 K down at the warm end and ~36 K up at the
-                        // cool end. 50 is one comfortable nudge across the range.
+                        // cool end. 50 is one comfortable arrow-key step.
                         step={50}
                         // ⚠ THE ROUND TRIP DOES NOT RETURN WHAT IT WAS GIVEN. 3000 K
                         // is 333 mireds, which reads back as 3003. An exact echo test
@@ -279,7 +291,16 @@ export function ColorControl({ color, online, send }) {
                         // One mired's worth of Kelvin at the value asked for is the
                         // honest tolerance, and it widens where the scale does.
                         tolerance={k => Math.max(1, (k * k) / 1000000)}
+                        // One press of − / + is 10 K: a shade warmer or cooler,
+                        // not a jump across the scale. See HoldSlider's `nudge`.
+                        // ⚠ 10 K IS FINER THAN THE WIRE UP AT THE COOL END, where
+                        // a whole mired is worth ~36 K — several presses there
+                        // land on the same mired and the lamp does not visibly
+                        // move until they add up past one. Down at the warm end,
+                        // where a mired is ~9 K, every press tells.
+                        nudge={10}
                         online={online}
+                        inactive={!!ct_quiet}
                         // The same geometry as the brightness slider above it —
                         // they stack, so they line up.
                         {...STACKED_SLIDER}
@@ -319,10 +340,18 @@ export function ColorControl({ color, online, send }) {
                 </div>
             )}
 
+            {/* ★ THE SQUARE APPLIES AS YOU PICK, so the sheet stays open until
+                Done. Picking a colour and having the sheet vanish makes every
+                comparison a re-open, when comparing is the whole reason a person
+                opened a colour picker; and Cancel is withheld because there is
+                nothing left to discard — the lamp is already showing every
+                colour that was touched. Done is the only way out, and it means
+                "I am finished looking", not "commit". */}
             <BottomSheet
                 open={pickerOpen}
                 title={t('color.label')}
-                showCancel
+                showCancel={false}
+                requireDone
                 onClose={() => setPickerOpen(false)}
             >
                 <HueSatSquare
