@@ -27,20 +27,20 @@ import { COMMANDS }            from '../../../shared/Shared.js';
 import ArgInput                from './argInput.jsx';
 import ModalConfirm            from './modalConfirm.jsx';
 import { useT }                from '../context/I18nContext.jsx';
+import { createRequestCache }  from '../utils/requestCache.js';
 
 // In-flight requests, keyed by routine_cid. A thermostat schedule has one row
 // per time-frame all running the same two routines, so without this, opening it
-// fires the same descriptor request ten times at once. Entries are dropped as
-// soon as they settle — this dedupes concurrent asks, it does not cache, so an
-// edited routine is never described from a stale answer.
-const _inFlight = new Map();
+// fires the same descriptor request ten times at once.
+//
+// ⚠ TTL 0 IS THE POINT: dedupe concurrent asks, never cache. An edited routine
+// must never be described from a stale answer, so the entry is dropped the
+// moment it settles. (The cache half of this helper is what the temperature
+// gauge uses — same map, different TTL.)
+const _paramRequest = createRequestCache(0);
 
 function fetchParam(send, routine_cid) {
-    if (_inFlight.has(routine_cid)) return _inFlight.get(routine_cid);
-    const p = send(COMMANDS.ROUTINE_GET_PARAM, { routine_cid })
-        .finally(() => _inFlight.delete(routine_cid));
-    _inFlight.set(routine_cid, p);
-    return p;
+    return _paramRequest(routine_cid, () => send(COMMANDS.ROUTINE_GET_PARAM, { routine_cid }));
 }
 
 /**
