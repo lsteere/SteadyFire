@@ -156,13 +156,19 @@ export function kelvinRange(a, b) {
  * A CSS `linear-gradient(...)` painting a brightness ramp, dark to light, for
  * the level slider's track.
  *
- * ★ FIXED GREYS, NOT THEME TOKENS — the same reasoning as the Kelvin gradient
- * below. This depicts a physical quantity: dim is dark and bright is light, on
- * a white wall or a black one. Built from theme tokens it would run dark→light
- * in one theme and light→dark in the other, so a lamp at 10% would be painted
- * at the bright end of a light-theme track. The values are the app's own greys
- * (palette gray-500 and gray-100) so the ramp still belongs to the palette,
- * even though it does not move with it.
+ * ★ PALETTE VALUES, NOT THEME TOKENS — the same reasoning as the Kelvin
+ * gradient below. This depicts a physical quantity: dim is dark and bright is
+ * light, on a white wall or a black one. Built from SEMANTIC tokens (--surface,
+ * --text) it would run dark→light in one theme and light→dark in the other, so
+ * a lamp at 10% would be painted at the bright end of a light-theme track. The
+ * --palette-* layer is the distinction that makes this safe: it is declared once
+ * on :root and no theme block remaps it, so naming those variables keeps the
+ * ramp inside the palette without letting it move with the theme.
+ *
+ * ★ THE BRIGHT END IS FULL WHITE, and that is the value it depicts rather than
+ * a decoration. The track is the scale a lamp is read against, so its end has to
+ * BE the top of the range — an off-white end paints 100% as not-quite-there and
+ * leaves nothing for the last stretch of the drag to show.
  *
  * The dark end is gray-500 rather than the darkest grey available: the track
  * sits on --surface2, and a ramp that starts near the surface it is drawn on
@@ -173,7 +179,7 @@ export function kelvinRange(a, b) {
  * @returns {string}
  */
 export function levelGradient(to = 'to top') {
-    return `linear-gradient(${to}, rgb(85, 85, 85), rgb(240, 240, 240))`;
+    return `linear-gradient(${to}, var(--palette-gray-500), var(--palette-white))`;
 }
 
 /**
