@@ -49,6 +49,23 @@ export const STACKED_SLIDER = {
 };
 
 /**
+ * The transition every slider on this page asks a device for: none.
+ *
+ * A HoldSlider holds its position from the send until the device echoes a
+ * matching value, so how fast the device gets there is not a decoration — a
+ * lamp that fades over its own stored default leaves the control held for the
+ * length of the fade, and a slow enough default lets the 3 s net expire and
+ * snap the track back. 0 is the spec's "as fast as possible", which is also
+ * what makes the echo arrive at once.
+ *
+ * transition_ms, not transitionTime: the duration crosses the wire in the unit
+ * the system speaks, and Matter's tenths-of-a-second belong to Matter.js.
+ * Ramping on PURPOSE — a curve waking a room slowly — is a different question
+ * and names its own duration.
+ */
+export const AT_ONCE = { transition_ms: 0 };
+
+/**
  * @param {object}   props
  * @param {number}   props.value        - the device's current value, in the caller's units
  * @param {number}   props.min          - lowest value a GESTURE may produce

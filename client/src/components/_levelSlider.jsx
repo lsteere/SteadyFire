@@ -23,7 +23,7 @@
 import { COMMANDS }       from '../../../shared/Shared.js';
 import { percentToLevel } from '../utils/level.js';
 import { levelGradient }  from '../utils/color.js';
-import { HoldSlider, STACKED_SLIDER, trackThumb } from './_holdSlider.jsx';
+import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './_holdSlider.jsx';
 
 export function LevelSlider({ levelAttr, online, send }) {
     return (
@@ -47,10 +47,14 @@ export function LevelSlider({ levelAttr, online, send }) {
             // track cannot also be filled: the gradient IS the information, and
             // covering half of it hides the half the value is read against.
             renderFill={trackThumb}
+            // AT_ONCE, like the temperature slider: MoveToLevel's TransitionTime
+            // is NULLABLE, not optional, and leaving it unsaid asks the lamp for
+            // its own default ramp while this control sits held waiting for the
+            // echo. Naming 0 is what makes the lamp answer immediately.
             onCommit={pct => send(COMMANDS.CLUSTER_TOGGLE, {
                 cluster_cid: levelAttr.cluster_cid,
                 command:     'MoveToLevel',
-                value:       { level: percentToLevel(pct) },
+                value:       { level: percentToLevel(pct), ...AT_ONCE },
             })}
         />
     );

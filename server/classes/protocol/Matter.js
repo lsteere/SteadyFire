@@ -672,8 +672,10 @@ export class Matter extends ProtocolAdapter {
      *    MoveToHueAndSaturation both require a real number. The same omission
      *    is harmless on one cluster and fatal on the next.
      *
-     * A nullable argument is excused: absent and null are the same answer, and
-     * that is exactly the distinction that separates the two clusters above.
+     * A nullable argument never reaches here missing — _applyMandatoryNulls has
+     * already written the null that says "not specified", because the wire does
+     * NOT read an absent field as one. That is the distinction separating the
+     * two clusters above: one has a null to fall back on, the other does not.
      *
      * ★ WARNS, NEVER DROPS AND NEVER FILLS IN. The dictionary is not complete —
      * three ColorControl commands were missing their Options pair until
@@ -851,6 +853,37 @@ export class Matter extends ProtocolAdapter {
         return out;
     }
 
+    /**
+     * Supply an explicit null for every argument the command declares as
+     * MANDATORY and NULLABLE that the caller left out.
+     *
+     * ★ ABSENT AND NULL ARE NOT THE SAME ANSWER ON THE WIRE, and believing they
+     * were is what silently broke the brightness slider. matterjs-server checks
+     * PRESENCE before it checks type: a mandatory field that is missing is
+     * refused outright (ValidationMandatoryFieldMissingError), while the same
+     * field sent as null is accepted and means what its absence was meant to
+     * mean — a MoveToLevel with a null TransitionTime rides the lamp's own
+     * default ramp. Every field the slider named was correct; the one it did not
+     * name is the one that failed it.
+     *
+     * Writing a null is not inventing a value — null IS the encoding of "not
+     * specified", which is precisely what the caller said. A mandatory argument
+     * that is NOT nullable has no such encoding, so it is still only warned
+     * about below: any number chosen for it would be a command nobody wrote.
+     */
+    _applyMandatoryNulls(cluster_id, command_name, payload) {
+        const Declared = this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`];
+        if (!Declared) return payload;
+
+        const out = { ...payload };
+        for (const [name, Arg] of Declared) {
+            if (!Arg.is_optional && Arg.is_nullable && out[name] === undefined) {
+                out[name] = null;
+            }
+        }
+        return out;
+    }
+
     async sendClusterCommand(cluster_cid, command_name, value = null) {
         const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
 
@@ -862,6 +895,10 @@ export class Matter extends ProtocolAdapter {
         payload = this._applyOptionBits(cluster_id, command_name, payload);
         payload = this._applyTransitionTime(payload);
         payload = this._applyColorTemperature(cluster_id, command_name, payload);
+        // Last of the transforms: it fills only what nothing above supplied, so a
+        // caller's own transition or colour survives and only the genuinely
+        // unspoken arguments become an explicit null.
+        payload = this._applyMandatoryNulls(cluster_id, command_name, payload);
         // Checked AFTER every transform, so what is verified is what is sent —
         // including the fields this adapter composed itself.
         this._warnPayloadMismatch(cluster_id, command_name, payload);

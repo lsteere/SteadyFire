@@ -36,7 +36,7 @@
 import { useState }   from 'react';
 import { COMMANDS }    from '../../../shared/Shared.js';
 import { useT }        from '../context/I18nContext.jsx';
-import { HoldSlider, STACKED_SLIDER, trackThumb } from './_holdSlider.jsx';
+import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './_holdSlider.jsx';
 import BottomSheet     from './_bottomSheet.jsx';
 import {
     kelvinGradient, kelvinToRgb, hueSatToRgb, xyToRgb, rgbToCss,
@@ -178,17 +178,6 @@ export function ColorControl({ color, online, send }) {
     const { warm_k: warm, cool_k: cool } = color;
     const has_range = Number.isFinite(warm) && Number.isFinite(cool) && cool > warm;
     const swatch    = currentColorCss(color);
-
-    // ⚠ BOTH COMMANDS REQUIRE A TRANSITION TIME, unlike MoveToLevel. LevelControl
-    // declares TransitionTime NULLABLE, so the brightness slider has always been
-    // able to leave it out; ColorControl's is mandatory and not nullable, and a
-    // command missing it is rejected or ignored with no error anywhere. 0 is the
-    // spec's "as fast as possible", which is also what makes the device echo the
-    // new value at once — and the slider is holding its position until it does.
-    //
-    // transition_ms, not transitionTime: the duration crosses the wire in the
-    // unit the system speaks, and Matter's tenths-of-a-second belong to Matter.js.
-    const AT_ONCE = { transition_ms: 0 };
 
     function sendKelvin(kelvin) {
         return send(COMMANDS.CLUSTER_TOGGLE, {
