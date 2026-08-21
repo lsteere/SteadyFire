@@ -17,10 +17,10 @@
 //   onOpenEdit(account) — open the editor page for this user
 //   onDelete(account)   — request delete confirm in the parent (swipe)
 
-import { useUser }       from '../context/UserContext.js';
-import { formatDateTime } from '../utils/display.js';
-import EditableCard      from './_editableCard.jsx';
-import { useT }          from '../context/I18nContext.jsx';
+import { useUser }       from '../../context/UserContext.js';
+import { formatDateTime } from '../../utils/display.js';
+import EditableCard      from '../_editableCard.jsx';
+import { useT }          from '../../context/I18nContext.jsx';
 
 export default function CardUser({ account, onOpenEdit, onDelete }) {
     const { user } = useUser();

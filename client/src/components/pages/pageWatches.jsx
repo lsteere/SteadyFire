@@ -8,13 +8,13 @@
 // the full-screen editor page (pageWatchEdit.jsx) via onOpenWatchEdit.
 
 import { useState, useEffect } from 'react';
-import { COMMANDS }          from '../../../shared/Shared.js';
-import Page            from './_page.jsx';
-import CardWatch   from './cardWatch.jsx';
-import ModalConfirm    from './_modalConfirm.jsx';
-import IssueCard       from './_issueCard.jsx';
-import { useT }        from '../context/I18nContext.jsx';
-import { watchFireMode } from '../utils/behavior.js';
+import { COMMANDS }          from '../../../../shared/Shared.js';
+import Page            from '../_page.jsx';
+import CardWatch   from '../cards/cardWatch.jsx';
+import ModalConfirm    from '../_modalConfirm.jsx';
+import IssueCard       from '../_issueCard.jsx';
+import { useT }        from '../../context/I18nContext.jsx';
+import { watchFireMode } from '../../utils/behavior.js';
 
 export default function WatchManagerPage({ open, onClose, send, devices, routines, initialWatches, onWatchesChange, onOpenWatchEdit }) {
 

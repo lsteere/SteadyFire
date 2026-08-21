@@ -27,15 +27,15 @@
 //   onClose  — called when the page is dismissed
 
 import { useState } from 'react';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
-import { useUser }     from '../context/UserContext.js';
-import { userCan, CAP } from '../../../shared/Shared.js';
-import Header          from './_header.jsx';
-import BottomSheet     from './_bottomSheet.jsx';
-import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from './_monitorVisibility.js';
-import CollapseCard    from './_collapseCard.jsx';
-import NotificationPrefsCard    from './cardNotificationPrefs.jsx';
-import { useT }        from '../context/I18nContext.jsx';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useUser }     from '../../context/UserContext.js';
+import { userCan, CAP } from '../../../../shared/Shared.js';
+import Header          from '../_header.jsx';
+import BottomSheet     from '../_bottomSheet.jsx';
+import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../_monitorVisibility.js';
+import CollapseCard    from '../_collapseCard.jsx';
+import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
+import { useT }        from '../../context/I18nContext.jsx';
 
 // Lazy-evaluated so we don't block module load on the Intl call
 let _tzOptions = null;

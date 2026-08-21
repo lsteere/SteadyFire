@@ -39,35 +39,35 @@
 // ============================================================================
 
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId, baseCid, splitAttrSuffix, withAttrSuffix } from '../../../shared/cid.js';
-import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine } from '../utils/behavior.js';
-import { qualifyLabel } from '../utils/labels.js';
-import { nodeCidOf, newKey } from '../utils/helpers.js';
-import { brokenCauseCids } from '../../../shared/Broken.js';
-import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
-import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
-import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
-import Page                from './_page.jsx';
-import NameInput           from './_nameInput.jsx';
-import AutoNameFields      from './_autoNameFields.jsx';
-import ModalConfirm        from './_modalConfirm.jsx';
-import EditorFooter, { ImpactList } from './_editorFooter.jsx';
-import DisabledBanner  from './_disabledBanner.jsx';
-import ReasonLine     from './_reasonLine.jsx';
-import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
-import RoutineList from './_routineList.jsx';
-import { actionsFromLinked, linkedFromAction, linkedSig } from './_routineLink.js';
-import SwipeRow       from './_swipeRow.jsx';
-import DurationPicker      from './_durationPicker.jsx';
-import ScheduleAllowPicker      from './_scheduleAllowPicker.jsx';
-import ScheduleDoGrid from './_scheduleDoGrid.jsx';
+import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../../shared/Shared.js';
+import { parseId, baseCid, splitAttrSuffix, withAttrSuffix } from '../../../../shared/cid.js';
+import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine } from '../../utils/behavior.js';
+import { qualifyLabel } from '../../utils/labels.js';
+import { nodeCidOf, newKey } from '../../utils/helpers.js';
+import { brokenCauseCids } from '../../../../shared/Broken.js';
+import { useDragReorder2D }  from '../../hooks/useDragReorder2D.js';
+import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../../utils/Icons.jsx';
+import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../_deviceComponents.jsx';
+import Page                from '../_page.jsx';
+import NameInput           from '../_nameInput.jsx';
+import AutoNameFields      from '../_autoNameFields.jsx';
+import ModalConfirm        from '../_modalConfirm.jsx';
+import EditorFooter, { ImpactList } from '../_editorFooter.jsx';
+import DisabledBanner  from '../_disabledBanner.jsx';
+import ReasonLine     from '../_reasonLine.jsx';
+import BottomSheet, { newItemOption } from '../_bottomSheet.jsx';
+import RoutineList from '../_routineList.jsx';
+import { actionsFromLinked, linkedFromAction, linkedSig } from '../_routineLink.js';
+import SwipeRow       from '../_swipeRow.jsx';
+import DurationPicker      from '../_durationPicker.jsx';
+import ScheduleAllowPicker      from '../_scheduleAllowPicker.jsx';
+import ScheduleDoGrid from '../_scheduleDoGrid.jsx';
 import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
-         scheduleDoRowSig } from './_scheduleDoRow.js';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }            from '../context/I18nContext.jsx';
-import { useLabel }        from '../context/LabelContext.jsx';
-import { useSeverity }     from '../context/SeverityContext.jsx';
+         scheduleDoRowSig } from '../_scheduleDoRow.js';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }            from '../../context/I18nContext.jsx';
+import { useLabel }        from '../../context/LabelContext.jsx';
+import { useSeverity }     from '../../context/SeverityContext.jsx';
 
 // Sentinel option value for the "＋ New mode…" row in the mode picker.
 const ADD_MODE = '__add_mode__';

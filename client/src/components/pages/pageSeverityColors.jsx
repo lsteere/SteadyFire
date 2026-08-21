@@ -37,14 +37,14 @@
 //   showToast — toast feedback for the clipboard copy
 
 import { useState } from 'react';
-import { IMPORTANCE_LEVELS } from '../utils/helpers.js';
-import Page        from './_page.jsx';
-import BottomSheet from './_bottomSheet.jsx';
-import { useT }    from '../context/I18nContext.jsx';
+import { IMPORTANCE_LEVELS } from '../../utils/helpers.js';
+import Page        from '../_page.jsx';
+import BottomSheet from '../_bottomSheet.jsx';
+import { useT }    from '../../context/I18nContext.jsx';
 import {
     EDITABLE_LEVELS, readSwatches, resolveSwatch, currentSwatch,
     setLevelColor, clearOverrides, cssText,
-} from '../utils/severityColors.js';
+} from '../../utils/severityColors.js';
 
 // response key -> level, so a row shows the same chip the rest of the app uses.
 const _LEVEL_OF = { ignore: 0, show: 1, notify: 2, wake: 3 };

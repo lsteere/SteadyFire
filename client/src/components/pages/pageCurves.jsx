@@ -10,11 +10,11 @@
 // Mirrors pageSchedules (the time-predicate library) for the value space.
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import Page         from './_page.jsx';
-import CardCurve    from './cardCurve.jsx';
-import ModalConfirm from './_modalConfirm.jsx';
-import { useT }     from '../context/I18nContext.jsx';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import Page         from '../_page.jsx';
+import CardCurve    from '../cards/cardCurve.jsx';
+import ModalConfirm from '../_modalConfirm.jsx';
+import { useT }     from '../../context/I18nContext.jsx';
 
 export default function CurvesPage({ open, active = true, send, onClose, onOpenCurveEdit, openCid = null }) {
     const { t } = useT();

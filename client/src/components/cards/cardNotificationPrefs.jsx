@@ -16,10 +16,10 @@
 //   send — WebSocket send function
 
 import { useState, useEffect } from 'react';
-import { COMMANDS, EVENT_TYPE, LIVE_EVENT_TYPES } from '../../../shared/Shared.js';
-import { useUser }             from '../context/UserContext.js';
-import CollapseCard            from './_collapseCard.jsx';
-import { useT }                from '../context/I18nContext.jsx';
+import { COMMANDS, EVENT_TYPE, LIVE_EVENT_TYPES } from '../../../../shared/Shared.js';
+import { useUser }             from '../../context/UserContext.js';
+import CollapseCard            from '../_collapseCard.jsx';
+import { useT }                from '../../context/I18nContext.jsx';
 
 // ★ THE KEYS COME FROM shared/Shared.js, NOT FROM HERE. This list used to own
 // them outright, which meant the server — which cannot import a .jsx — spelled

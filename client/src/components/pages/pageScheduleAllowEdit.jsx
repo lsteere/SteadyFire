@@ -26,20 +26,20 @@
 // ============================================================================
 
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS, DAYS } from '../../../shared/Shared.js';
-import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
-import Page         from './_page.jsx';
-import NameInput    from './_nameInput.jsx';
-import EditorFooter, { WatchImpacts } from './_editorFooter.jsx';
-import BottomSheet  from './_bottomSheet.jsx';
-import SwipeRow from './_swipeRow.jsx';
-import { TimeSpecField, DayChips } from './_timeSpec.jsx';
+import { COMMANDS, DAYS } from '../../../../shared/Shared.js';
+import { AddIcon, CancelIcon, SaveIcon } from '../../utils/Icons.jsx';
+import Page         from '../_page.jsx';
+import NameInput    from '../_nameInput.jsx';
+import EditorFooter, { WatchImpacts } from '../_editorFooter.jsx';
+import BottomSheet  from '../_bottomSheet.jsx';
+import SwipeRow from '../_swipeRow.jsx';
+import { TimeSpecField, DayChips } from '../_timeSpec.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, specMinutes,
-         HOLIDAY_RULES, holidayRuleLabel } from './_timeSpec.js';
-import { useUser }   from '../context/UserContext.js';
-import { formatClock } from '../utils/display.js';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }      from '../context/I18nContext.jsx';
+         HOLIDAY_RULES, holidayRuleLabel } from '../_timeSpec.js';
+import { useUser }   from '../../context/UserContext.js';
+import { formatClock } from '../../utils/display.js';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }      from '../../context/I18nContext.jsx';
 
 const ADD_SPECIFIC = '__specific_date__';
 const emptyFrame   = () => ({ start: null, end: null });

@@ -17,13 +17,13 @@
 //   focus       — deep-link section to scroll to on open (e.g. 'thread')
 
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS }            from '../../../shared/Shared.js';
-import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
-import { useFocusTarget }      from '../hooks/useFocusTarget.js';
-import Header                  from './_header.jsx';
-import PasswordInput           from './_passwordInput.jsx';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }                from '../context/I18nContext.jsx';
+import { COMMANDS }            from '../../../../shared/Shared.js';
+import { useBodyScrollLock }   from '../../hooks/useBodyScrollLock.js';
+import { useFocusTarget }      from '../../hooks/useFocusTarget.js';
+import Header                  from '../_header.jsx';
+import PasswordInput           from '../_passwordInput.jsx';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }                from '../../context/I18nContext.jsx';
 
 // ---- Helpers ----------------------------------------------------------------
 

@@ -68,23 +68,23 @@
 // ============================================================================
 
 import { useState, useEffect } from 'react';
-import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import { parseId, baseCid, isAttrSuffixOf } from '../../../shared/cid.js';
-import { routineDisplayName } from '../../../shared/RoutineParam.js';
-import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, groupBySharedParents } from '../utils/behavior.js';
-import { paramValueLabel } from '../utils/args.js';
-import { pickLevelAttr } from '../utils/attributes.js';
-import { deviceFromCid, compareLabels } from '../utils/labels.js';
-import Page          from './_page.jsx';
-import CollapseCard  from './_collapseCard.jsx';
-import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
-import CurvePicker   from './_curvePicker.jsx';
-import OverrideCard  from './_overrideCard.jsx';
-import InterlockCard from './_interlockCard.jsx';
-import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
-import { useT }      from '../context/I18nContext.jsx';
-import { useLabel }  from '../context/LabelContext.jsx';
-import { useUser }   from '../context/UserContext.js';
+import { COMMANDS, canRun } from '../../../../shared/Shared.js';
+import { parseId, baseCid, isAttrSuffixOf } from '../../../../shared/cid.js';
+import { routineDisplayName } from '../../../../shared/RoutineParam.js';
+import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, groupBySharedParents } from '../../utils/behavior.js';
+import { paramValueLabel } from '../../utils/args.js';
+import { pickLevelAttr } from '../../utils/attributes.js';
+import { deviceFromCid, compareLabels } from '../../utils/labels.js';
+import Page          from '../_page.jsx';
+import CollapseCard  from '../_collapseCard.jsx';
+import BottomSheet, { newItemOption } from '../_bottomSheet.jsx';
+import CurvePicker   from '../_curvePicker.jsx';
+import OverrideCard  from '../_overrideCard.jsx';
+import InterlockCard from '../_interlockCard.jsx';
+import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../../utils/Icons.jsx';
+import { useT }      from '../../context/I18nContext.jsx';
+import { useLabel }  from '../../context/LabelContext.jsx';
+import { useUser }   from '../../context/UserContext.js';
 
 // Sentinel for the "＋ New schedule…" row in the add-to-schedule picker.
 const ADD_SCHEDULE = '__add_schedule__';

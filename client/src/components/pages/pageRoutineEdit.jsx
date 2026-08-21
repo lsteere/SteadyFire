@@ -20,39 +20,39 @@
 //   onClose()        — dismiss the page (pop the nav stack)
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
-import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
-import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from './_deviceComponents.jsx';
+import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, serviceImageKey } from '../../utils/Icons.jsx';
+import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../_deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId, TARGET } from '../../../shared/cid.js';
-import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
-import { isSystemRoutine, pickableRoutines } from '../utils/behavior.js';
-import { commandLabel, paramValueLabel, argApplies } from '../utils/args.js';
-import { deviceNameFromCid, qualifyLabel } from '../utils/labels.js';
-import { newKey, canRunInParallel } from '../utils/helpers.js';
-import { useDragReorder } from '../hooks/useDragReorder.js';
+import { COMMANDS, formatPascalCase } from '../../../../shared/Shared.js';
+import { parseId, TARGET } from '../../../../shared/cid.js';
+import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../../utils/display.js';
+import { isSystemRoutine, pickableRoutines } from '../../utils/behavior.js';
+import { commandLabel, paramValueLabel, argApplies } from '../../utils/args.js';
+import { deviceNameFromCid, qualifyLabel } from '../../utils/labels.js';
+import { newKey, canRunInParallel } from '../../utils/helpers.js';
+import { useDragReorder } from '../../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
-import Page         from './_page.jsx';
-import AutoNameFields from './_autoNameFields.jsx';
-import MessageInput   from './_messageInput.jsx';
-import BottomSheet, { newItemOption } from './_bottomSheet.jsx';
-import EditorFooter, { ImpactList } from './_editorFooter.jsx';
-import DisabledBanner  from './_disabledBanner.jsx';
-import ReasonLine     from './_reasonLine.jsx';
-import SwipeRow from './_swipeRow.jsx';
-import { AskableArg, isHiddenArg } from './_argInput.jsx';
-import AskMark from './_askMark.jsx';
-import HelpButton, { HelpBody, HelpItem } from './_helpBody.jsx';
-import RoutineValueField from './_routineValue.jsx';
-import { PARAM_MARK, isMark, marksCommand, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
+import Page         from '../_page.jsx';
+import AutoNameFields from '../_autoNameFields.jsx';
+import MessageInput   from '../_messageInput.jsx';
+import BottomSheet, { newItemOption } from '../_bottomSheet.jsx';
+import EditorFooter, { ImpactList } from '../_editorFooter.jsx';
+import DisabledBanner  from '../_disabledBanner.jsx';
+import ReasonLine     from '../_reasonLine.jsx';
+import SwipeRow from '../_swipeRow.jsx';
+import { AskableArg, isHiddenArg } from '../_argInput.jsx';
+import AskMark from '../_askMark.jsx';
+import HelpButton, { HelpBody, HelpItem } from '../_helpBody.jsx';
+import RoutineValueField from '../_routineValue.jsx';
+import { PARAM_MARK, isMark, marksCommand, routineDisplayName, referenceValue, referenceParams } from '../../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
          notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,
-         AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../shared/Notify.js';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }      from '../context/I18nContext.jsx';
-import { useUser }   from '../context/UserContext.js';
-import { useLabel }  from '../context/LabelContext.jsx';
-import { useSeverity } from '../context/SeverityContext.jsx';
+         AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../../shared/Notify.js';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }      from '../../context/I18nContext.jsx';
+import { useUser }   from '../../context/UserContext.js';
+import { useLabel }  from '../../context/LabelContext.jsx';
+import { useSeverity } from '../../context/SeverityContext.jsx';
 
 const { COMMAND_GET_ARG_SCHEMA, ROUTINE_GET_ENDPOINT_ACTIONS, ROUTINE_GET_GROUP_ACTIONS, ROUTINE_GET_WATCHES, WATCH_GET, WATCH_UPDATE } = COMMANDS;
 

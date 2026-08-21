@@ -12,17 +12,17 @@
 // ============================================================================
 
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { SaveIcon } from '../utils/Icons.jsx';
-import Page         from './_page.jsx';
-import NameInput    from './_nameInput.jsx';
-import CurveEditor  from './_curveEditor.jsx';
-import EditorFooter, { ImpactList } from './_editorFooter.jsx';
-import { specValid } from './_timeSpec.js';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }    from '../context/I18nContext.jsx';
-import { useSeverity } from '../context/SeverityContext.jsx';
-import ReasonLine from './_reasonLine.jsx';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { SaveIcon } from '../../utils/Icons.jsx';
+import Page         from '../_page.jsx';
+import NameInput    from '../_nameInput.jsx';
+import CurveEditor  from '../_curveEditor.jsx';
+import EditorFooter, { ImpactList } from '../_editorFooter.jsx';
+import { specValid } from '../_timeSpec.js';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }    from '../../context/I18nContext.jsx';
+import { useSeverity } from '../../context/SeverityContext.jsx';
+import ReasonLine from '../_reasonLine.jsx';
 
 // Signature of the editable state, for dirty detection. Rows reduce to their
 // meaningful fields so incidental object identity doesn't read as a change.

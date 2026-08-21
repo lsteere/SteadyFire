@@ -23,13 +23,13 @@
 //   onClose  — dismiss (pop the nav stack)
 
 import { useState } from 'react';
-import { useUser }        from '../context/UserContext.js';
-import { useT }           from '../context/I18nContext.jsx';
-import { formatDateTime } from '../utils/display.js';
-import { COMMANDS } from '../../../shared/Shared.js';
-import Page          from './_page.jsx';
-import CollapseCard  from './_collapseCard.jsx';
-import PasswordInput from './_passwordInput.jsx';
+import { useUser }        from '../../context/UserContext.js';
+import { useT }           from '../../context/I18nContext.jsx';
+import { formatDateTime } from '../../utils/display.js';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import Page          from '../_page.jsx';
+import CollapseCard  from '../_collapseCard.jsx';
+import PasswordInput from '../_passwordInput.jsx';
 
 export default function AccountPage({ open, send, onClose }) {
     const { t, tError }  = useT();

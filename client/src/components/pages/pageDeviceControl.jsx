@@ -15,16 +15,16 @@
 // Props: open, node_cid, send, onClose
 
 import { useState, useEffect, useRef }      from 'react';
-import { COMMANDS }                         from '../../../shared/Shared.js';
-import { parseId }                          from '../../../shared/cid.js';
-import { useBodyScrollLock }                from '../hooks/useBodyScrollLock.js';
-import { useUser }                          from '../context/UserContext.js';
-import { parseAttributeValue, formatAttributeValue, toDisplayTemp } from '../utils/display.js';
-import { serviceLabel } from '../utils/labels.js';
-import { formatPascalCase }                from '../../../shared/Shared.js';
-import Header                              from './_header.jsx';
+import { COMMANDS }                         from '../../../../shared/Shared.js';
+import { parseId }                          from '../../../../shared/cid.js';
+import { useBodyScrollLock }                from '../../hooks/useBodyScrollLock.js';
+import { useUser }                          from '../../context/UserContext.js';
+import { parseAttributeValue, formatAttributeValue, toDisplayTemp } from '../../utils/display.js';
+import { serviceLabel } from '../../utils/labels.js';
+import { formatPascalCase }                from '../../../../shared/Shared.js';
+import Header                              from '../_header.jsx';
 import styles                              from './pageDeviceControl.module.css';
-import { useT }                            from '../context/I18nContext.jsx';
+import { useT }                            from '../../context/I18nContext.jsx';
 
 // ── Input rendering helpers ───────────────────────────────────────────────────
 

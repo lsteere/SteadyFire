@@ -29,15 +29,15 @@
 //   showToast   — toast feedback for save/load results
 
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { SaveIcon, AddIcon } from '../utils/Icons.jsx';
-import Page         from './_page.jsx';
-import CollapseCard from './_collapseCard.jsx';
-import BottomSheet  from './_bottomSheet.jsx';
-import ModalConfirm from './_modalConfirm.jsx';
-import NameInput    from './_nameInput.jsx';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }     from '../context/I18nContext.jsx';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { SaveIcon, AddIcon } from '../../utils/Icons.jsx';
+import Page         from '../_page.jsx';
+import CollapseCard from '../_collapseCard.jsx';
+import BottomSheet  from '../_bottomSheet.jsx';
+import ModalConfirm from '../_modalConfirm.jsx';
+import NameInput    from '../_nameInput.jsx';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }     from '../../context/I18nContext.jsx';
 
 const _ROLE_NAME_RE = /^[a-z][a-z0-9_]*$/;
 const _UNLISTED     = '__unlisted__';   // sheet sentinel: remove the policy row

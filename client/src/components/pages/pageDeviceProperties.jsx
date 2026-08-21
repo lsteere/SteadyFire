@@ -7,16 +7,16 @@
 // Slide-in screen for viewing and editing node/endpoint properties.
 
 import { useState, useEffect } from 'react';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
-import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId } from '../../../shared/cid.js';
-import { formatDate, formatValue, formatAttributeValue } from '../utils/display.js';
-import { applyClusterStateToNodes } from '../utils/clusterState.js';
-import { STATUS_LABELS } from '../utils/helpers.js';
-import { useUser } from '../context/UserContext.js';
-import Header from './_header.jsx';
-import { useT } from '../context/I18nContext.jsx';
-import CollapseCard from './_collapseCard.jsx';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { COMMANDS, formatPascalCase } from '../../../../shared/Shared.js';
+import { parseId } from '../../../../shared/cid.js';
+import { formatDate, formatValue, formatAttributeValue } from '../../utils/display.js';
+import { applyClusterStateToNodes } from '../../utils/clusterState.js';
+import { STATUS_LABELS } from '../../utils/helpers.js';
+import { useUser } from '../../context/UserContext.js';
+import Header from '../_header.jsx';
+import { useT } from '../../context/I18nContext.jsx';
+import CollapseCard from '../_collapseCard.jsx';
 import styles from './pageDeviceProperties.module.css';
 
 // ── Endpoint detail sub-components ───────────────────────────────────────────

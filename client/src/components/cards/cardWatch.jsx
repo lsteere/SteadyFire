@@ -29,16 +29,16 @@
 // ============================================================================
 
 import { useState, useEffect } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { GroupIcon, ChevyRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
-import { useUser }      from '../context/UserContext.js';
-import { formatDateTime } from '../utils/display.js';
-import { watchFireMode } from '../utils/behavior.js';
-import { CARD_TAG_STYLE } from '../utils/helpers.js';
-import { useSeverity } from '../context/SeverityContext.jsx';
-import EditableCard from './_editableCard.jsx';
-import ReasonLine   from './_reasonLine.jsx';
-import { useT } from '../context/I18nContext.jsx';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { GroupIcon, ChevyRightIcon, ICON_SIZE_SM } from '../../utils/Icons.jsx';
+import { useUser }      from '../../context/UserContext.js';
+import { formatDateTime } from '../../utils/display.js';
+import { watchFireMode } from '../../utils/behavior.js';
+import { CARD_TAG_STYLE } from '../../utils/helpers.js';
+import { useSeverity } from '../../context/SeverityContext.jsx';
+import EditableCard from '../_editableCard.jsx';
+import ReasonLine   from '../_reasonLine.jsx';
+import { useT } from '../../context/I18nContext.jsx';
 
 // Human-readable countdown to a hold watch's next fire time.
 function formatHoldCountdown(fireMs, t) {

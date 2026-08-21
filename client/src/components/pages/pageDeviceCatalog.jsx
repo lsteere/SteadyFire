@@ -25,13 +25,13 @@
 //   open, send, onClose(), navGuardRef, active, showToast — as pageSecurityPolicy.
 
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { SaveIcon } from '../utils/Icons.jsx';
-import Page               from './_page.jsx';
-import CollapseCard       from './_collapseCard.jsx';
-import ServiceImagePicker from './_serviceImagePicker.jsx';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }           from '../context/I18nContext.jsx';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { SaveIcon } from '../../utils/Icons.jsx';
+import Page               from '../_page.jsx';
+import CollapseCard       from '../_collapseCard.jsx';
+import ServiceImagePicker from '../_serviceImagePicker.jsx';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }           from '../../context/I18nContext.jsx';
 // Shared tab-strip styles (same reuse as pageDevices).
 import tabStyles          from './pageServiceDetail.module.css';
 

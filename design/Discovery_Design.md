@@ -311,8 +311,8 @@ interval in the Server Config → Advanced card.
 ### 4.1 Where it appears
 
 A **"New Devices"** section on **both**
-[pageHome.jsx](../client/src/components/pageHome.jsx) and
-[pageDevices.jsx](../client/src/components/pageDevices.jsx) (decided
+[pageHome.jsx](../client/src/components/pages/pageHome.jsx) and
+[pageDevices.jsx](../client/src/components/pages/pageDevices.jsx) (decided
 2026-07-22), rendered only when the set is non-empty so it costs nothing in the
 normal case.
 

@@ -30,13 +30,13 @@
 // `isSystem` below. Callers pass nothing extra for that; the card reads it off
 // the routine, so no page can render one with the controls back on.
 
-import { COMMANDS } from '../../../shared/Shared.js';
-import { RunIcon }  from '../utils/Icons.jsx';
-import { useSeverity } from '../context/SeverityContext.jsx';
-import EditableCard from './_editableCard.jsx';
-import ReasonLine   from './_reasonLine.jsx';
-import { useT }     from '../context/I18nContext.jsx';
-import { isSystemRoutine } from '../utils/behavior.js';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { RunIcon }  from '../../utils/Icons.jsx';
+import { useSeverity } from '../../context/SeverityContext.jsx';
+import EditableCard from '../_editableCard.jsx';
+import ReasonLine   from '../_reasonLine.jsx';
+import { useT }     from '../../context/I18nContext.jsx';
+import { isSystemRoutine } from '../../utils/behavior.js';
 
 export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
     const { t } = useT();

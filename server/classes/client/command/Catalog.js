@@ -75,7 +75,7 @@ const _ATTR_FLAG_MEANING = Object.freeze({
     suppress_watch: {
         editable: true,
         means:    'Do NOT offer this attribute as a WATCH SOURCE.',
-        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+        read_by:  ['client/src/components/pages/pageDeviceCatalog.jsx',
                    'server/classes/client/command/Group.js',
                    'server/classes/client/command/_shared.js',
                    'server/classes/managers/Device.js'],
@@ -90,14 +90,14 @@ const _ATTR_FLAG_MEANING = Object.freeze({
         means:    'Do NOT offer this attribute as a routine WRITE TARGET. '
                 + '⚠ The identically-named cluster_command_dict column is a '
                 + 'DIFFERENT flag on a different table — see below.',
-        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+        read_by:  ['client/src/components/pages/pageDeviceCatalog.jsx',
                    // ★ SHOWS AND EDITS the flag; never filters by it. Device
                    // Control lists every command the device accepts, so the flag
                    // is a toggle on the row rather than a reason to omit it. The
                    // write goes through CATALOG_UPDATE — the same handler and the
                    // same column as the catalog editor — so it is the same
                    // question asked from a second surface, not a second meaning.
-                   'client/src/components/pageDeviceControl.jsx',
+                   'client/src/components/pages/pageDeviceControl.jsx',
                    'server/classes/client/command/Endpoint.js',
                    'server/classes/client/command/Group.js',
                    'server/classes/client/command/Node.js',
@@ -107,7 +107,7 @@ const _ATTR_FLAG_MEANING = Object.freeze({
     log_changes: {
         editable: true,
         means:    'Write a change of this attribute to the event_log audit trail.',
-        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+        read_by:  ['client/src/components/pages/pageDeviceCatalog.jsx',
                    'server/classes/routine/Event.js'],
     },
     user_interactive: {
@@ -121,7 +121,7 @@ const _ATTR_FLAG_MEANING = Object.freeze({
                 + 'is answered by the derived `earns_control` facet in '
                 + 'managers/Device.js. Seeding this one wider to render controls '
                 + 'would attribute routine-driven changes to a person.',
-        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+        read_by:  ['client/src/components/pages/pageDeviceCatalog.jsx',
                    'server/classes/managers/Device.js',
                    'server/classes/routine/Event.js'],
     },
@@ -130,9 +130,9 @@ const _ATTR_FLAG_MEANING = Object.freeze({
         means:    'Record every value of this attribute as a TIME SERIES rather '
                 + 'than as audit rows. Governs capture only — whether a chart is '
                 + 'SHOWN is the derived facet in managers/Device.js.',
-        read_by:  ['client/src/components/pageContainerDetail.jsx',
-                   'client/src/components/pageDeviceCatalog.jsx',
-                   'client/src/components/pageServiceDetail.jsx',
+        read_by:  ['client/src/components/pages/pageContainerDetail.jsx',
+                   'client/src/components/pages/pageDeviceCatalog.jsx',
+                   'client/src/components/pages/pageServiceDetail.jsx',
                    'server/classes/managers/Device.js',
                    'server/classes/routine/TelemetryLog.js'],
     },
@@ -140,7 +140,7 @@ const _ATTR_FLAG_MEANING = Object.freeze({
         editable: true,
         means:    'Show this attribute as a descriptor badge when it earned no '
                 + 'other visible role (PowerMode AC/DC and its like).',
-        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+        read_by:  ['client/src/components/pages/pageDeviceCatalog.jsx',
                    'client/src/utils/attributes.js',
                    'server/classes/managers/Device.js'],
     },
@@ -188,14 +188,14 @@ const _CMD_FLAG_MEANING = Object.freeze({
                 + '⚠ DELIBERATELY NOT applied in DeviceService.eligibleCommands — '
                 + 'it is a presentation choice, not a fact about what the device '
                 + 'can run, and Local\'s `On` carries it AND reaches a state.',
-        read_by:  ['client/src/components/pageDeviceCatalog.jsx',
+        read_by:  ['client/src/components/pages/pageDeviceCatalog.jsx',
                    // ★ SHOWS AND EDITS the flag; never filters by it. Device
                    // Control lists every command the device accepts, so the flag
                    // is a toggle on the row rather than a reason to omit it. The
                    // write goes through CATALOG_UPDATE — the same handler and the
                    // same column as the catalog editor — so it is the same
                    // question asked from a second surface, not a second meaning.
-                   'client/src/components/pageDeviceControl.jsx',
+                   'client/src/components/pages/pageDeviceControl.jsx',
                    'server/classes/client/command/Endpoint.js',
                    'server/classes/client/command/Group.js',
                    'server/classes/client/command/Node.js',

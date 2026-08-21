@@ -27,15 +27,15 @@
 //   navGuardRef      — ref the page populates while dirty so back-nav prompts
 
 import { useState, useRef, useEffect } from 'react';
-import { useUser }       from '../context/UserContext.js';
-import { formatDateTime } from '../utils/display.js';
-import { COMMANDS }      from '../../../shared/Shared.js';
-import { SaveIcon }      from '../utils/Icons.jsx';
-import Page         from './_page.jsx';
-import NameInput    from './_nameInput.jsx';
-import ModalConfirm from './_modalConfirm.jsx';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }     from '../context/I18nContext.jsx';
+import { useUser }       from '../../context/UserContext.js';
+import { formatDateTime } from '../../utils/display.js';
+import { COMMANDS }      from '../../../../shared/Shared.js';
+import { SaveIcon }      from '../../utils/Icons.jsx';
+import Page         from '../_page.jsx';
+import NameInput    from '../_nameInput.jsx';
+import ModalConfirm from '../_modalConfirm.jsx';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }     from '../../context/I18nContext.jsx';
 
 // Shared chip button for the role picker (single-select).
 function RoleChip({ label, active, disabled, onClick, title }) {

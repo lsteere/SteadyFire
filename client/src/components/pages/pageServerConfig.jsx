@@ -14,24 +14,24 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS, canRun, userCan, CAP } from '../../../shared/Shared.js';
-import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
-import { useUser }             from '../context/UserContext.js';
-import Page                    from './_page.jsx';
-import BottomSheet             from './_bottomSheet.jsx';
-import SwipeRow           from './_swipeRow.jsx';
-import CollapseCard            from './_collapseCard.jsx';
-import ModalConfirm            from './_modalConfirm.jsx';
-import Gate                    from './_gate.jsx';
-import PasswordInput           from './_passwordInput.jsx';
-import HelpButton, { HelpBody } from './_helpBody.jsx';
-import { DeleteIcon }          from '../utils/Icons.jsx';
-import { subsystemRoute }      from '../utils/subsystemRoutes.js';
-import SubsystemStatusStrip    from './_subsystemStatusStrip.jsx';
-import { appliedAdapter, isAdapterDirty, isAdapterActive } from './_bluetoothAdapter.js';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }                from '../context/I18nContext.jsx';
-import { NAME as BRAND, REPO, SUDOERS_FILE } from '../../../shared/Brand.js';
+import { COMMANDS, canRun, userCan, CAP } from '../../../../shared/Shared.js';
+import { DEFAULT_START_SILENCE_MS } from '../../../../shared/Audio.js';
+import { useUser }             from '../../context/UserContext.js';
+import Page                    from '../_page.jsx';
+import BottomSheet             from '../_bottomSheet.jsx';
+import SwipeRow           from '../_swipeRow.jsx';
+import CollapseCard            from '../_collapseCard.jsx';
+import ModalConfirm            from '../_modalConfirm.jsx';
+import Gate                    from '../_gate.jsx';
+import PasswordInput           from '../_passwordInput.jsx';
+import HelpButton, { HelpBody } from '../_helpBody.jsx';
+import { DeleteIcon }          from '../../utils/Icons.jsx';
+import { subsystemRoute }      from '../../utils/subsystemRoutes.js';
+import SubsystemStatusStrip    from '../_subsystemStatusStrip.jsx';
+import { appliedAdapter, isAdapterDirty, isAdapterActive } from '../_bluetoothAdapter.js';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }                from '../../context/I18nContext.jsx';
+import { NAME as BRAND, REPO, SUDOERS_FILE } from '../../../../shared/Brand.js';
 
 // Browser geolocation is only exposed in a secure context (HTTPS or localhost).
 // Over plain HTTP the "Use My Location" button is a dead end, so hide it there.

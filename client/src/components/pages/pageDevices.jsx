@@ -14,21 +14,21 @@
 // keyed by the bridge's device_cid (device.is_bridge / device.bridge_cid).
 
 import { useState } from 'react';
-import DeviceSummary from './cardDevice.jsx';
-import Header from './_header.jsx';
-import DiscoverySection from './_discoverySection.jsx';
-import ModalConfirm from './_modalConfirm.jsx';
-import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from './_bottomSheet.jsx';
-import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
-import { deviceLabel, compareLabels } from '../utils/labels.js';
-import { nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS } from '../utils/helpers.js';
-import { useSeverity } from '../context/SeverityContext.jsx';
-import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
-import { useUser }            from '../context/UserContext.js';
-import { SortIcon } from '../utils/Icons.jsx';
-import { useFilterFlash } from '../hooks/useFilterFlash.js';
-import FilterButton from './_filterButton.jsx';
-import { useT } from '../context/I18nContext.jsx';
+import DeviceSummary from '../cards/cardDevice.jsx';
+import Header from '../_header.jsx';
+import DiscoverySection from '../_discoverySection.jsx';
+import ModalConfirm from '../_modalConfirm.jsx';
+import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../_bottomSheet.jsx';
+import { COMMANDS, formatPascalCase }   from '../../../../shared/Shared.js';
+import { deviceLabel, compareLabels } from '../../utils/labels.js';
+import { nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS } from '../../utils/helpers.js';
+import { useSeverity } from '../../context/SeverityContext.jsx';
+import { loadFilters, saveFilters, loadString, saveString } from '../../utils/localPrefs.js';
+import { useUser }            from '../../context/UserContext.js';
+import { SortIcon } from '../../utils/Icons.jsx';
+import { useFilterFlash } from '../../hooks/useFilterFlash.js';
+import FilterButton from '../_filterButton.jsx';
+import { useT } from '../../context/I18nContext.jsx';
 // Reuse the event-card tab styling (Devices ⇄ Groups toggle).
 import styles from './pageServiceDetail.module.css';
 

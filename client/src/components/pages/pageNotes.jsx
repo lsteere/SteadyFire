@@ -18,35 +18,35 @@
 // append-only thread. Posting a message wakes the agent.
 
 import { useState, useEffect, useRef } from 'react';
-import { useLongPress }       from '../hooks/useLongPress.js';
-import { useSwipeRow }  from '../hooks/useSwipeRow.js';
-import { useDragReorder }     from '../hooks/useDragReorder.js';
-import { useDragReorder2D }   from '../hooks/useDragReorder2D.js';
-import { useFilterFlash }     from '../hooks/useFilterFlash.js';
-import { COMMANDS, userCan, CAP }  from '../../../shared/Shared.js';
+import { useLongPress }       from '../../hooks/useLongPress.js';
+import { useSwipeRow }  from '../../hooks/useSwipeRow.js';
+import { useDragReorder }     from '../../hooks/useDragReorder.js';
+import { useDragReorder2D }   from '../../hooks/useDragReorder2D.js';
+import { useFilterFlash }     from '../../hooks/useFilterFlash.js';
+import { COMMANDS, userCan, CAP }  from '../../../../shared/Shared.js';
 import {
     loadCards, saveCards, syncNotes, visibleCards, filterCards, flaggedCount, makeCard, makeItem, now,
     NOTE_FILTERS, archiveCard, unarchiveCard, fetchArchived, hydrateCards,
-} from '../utils/notes.js';
-import { loadCollapsed, saveCollapsed, loadFilters, saveFilters } from '../utils/localPrefs.js';
-import Page          from './_page.jsx';
-import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from './_bottomSheet.jsx';
-import FilterButton  from './_filterButton.jsx';
-import NotesChat     from './_notesChat.jsx';
-import { useSubscribeNotesEvents } from '../context/NotesEventsContext.js';
-import { CollapseChevron } from './_collapseCard.jsx';
-import ModalConfirm from './_modalConfirm.jsx';
-import UndoBar      from './_undoBar.jsx';
+} from '../../utils/notes.js';
+import { loadCollapsed, saveCollapsed, loadFilters, saveFilters } from '../../utils/localPrefs.js';
+import Page          from '../_page.jsx';
+import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../_bottomSheet.jsx';
+import FilterButton  from '../_filterButton.jsx';
+import NotesChat     from '../_notesChat.jsx';
+import { useSubscribeNotesEvents } from '../../context/NotesEventsContext.js';
+import { CollapseChevron } from '../_collapseCard.jsx';
+import ModalConfirm from '../_modalConfirm.jsx';
+import UndoBar      from '../_undoBar.jsx';
 import {
     ShareIcon, DeleteIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, FlagIcon, FlagFilledIcon, StarIcon, StarFilledIcon,
     DragIcon, ArchiveIcon, UnarchiveIcon, MoveIcon, SortIcon,
-} from '../utils/Icons.jsx';
+} from '../../utils/Icons.jsx';
 import styles from './pageNotes.module.css';
-import { useUser }       from '../context/UserContext.js';
-import { formatDate } from '../utils/display.js';
-import { cardActivate } from '../utils/helpers.js';
-import { useT }          from '../context/I18nContext.jsx';
+import { useUser }       from '../../context/UserContext.js';
+import { formatDate } from '../../utils/display.js';
+import { cardActivate } from '../../utils/helpers.js';
+import { useT }          from '../../context/I18nContext.jsx';
 
 // localStorage keys for the notes view preferences (see utils/localPrefs.js).
 const _NOTES_COLLAPSED_KEY = 'auto_notes_collapsed';

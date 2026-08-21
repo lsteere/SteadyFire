@@ -7,31 +7,31 @@
 // Home page — current issues, favourited routines, favourited devices.
 
 import { useMemo, useState, useEffect, useRef } from 'react';
-import DeviceSummary    from './cardDevice.jsx';
-import CardRoutine from './cardRoutine.jsx';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { formatElapsedSince, formatDateTime } from '../utils/display.js';
-import { groupBySharedParents } from '../utils/behavior.js';
-import { deviceLabel } from '../utils/labels.js';
-import { nodeCidOf } from '../utils/helpers.js';
-import { brokenCauseCids } from '../../../shared/Broken.js';
-import { useSeverity } from '../context/SeverityContext.jsx';
-import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
-import { ForwardIcon } from '../utils/Icons.jsx';
-import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
-import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
-import { useUser } from '../context/UserContext.js';
-import { FavoriteIcon, DragIcon } from '../utils/Icons.jsx';
-import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
-import { useDoubleTap } from '../hooks/useDoubleTap.js';
-import ModeBar from './_modeBar.jsx';
-import SubsystemStatusStrip from './_subsystemStatusStrip.jsx';
-import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from './_monitorVisibility.js';
-import Gate    from './_gate.jsx';
-import { useT } from '../context/I18nContext.jsx';
-import ActiveTimerCard, { buildHoldCountdowns } from './_activeTimerCard.jsx';
-import DiscoverySection from './_discoverySection.jsx';
-import { useRoutineRun } from './_routineValue.jsx';
+import DeviceSummary    from '../cards/cardDevice.jsx';
+import CardRoutine from '../cards/cardRoutine.jsx';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { formatElapsedSince, formatDateTime } from '../../utils/display.js';
+import { groupBySharedParents } from '../../utils/behavior.js';
+import { deviceLabel } from '../../utils/labels.js';
+import { nodeCidOf } from '../../utils/helpers.js';
+import { brokenCauseCids } from '../../../../shared/Broken.js';
+import { useSeverity } from '../../context/SeverityContext.jsx';
+import { levelOfResponse, LEVEL } from '../../../../shared/Severity.js';
+import { ForwardIcon } from '../../utils/Icons.jsx';
+import { useSubscribeTimerEvents } from '../../context/TimerEventsContext.js';
+import { useSubscribeNotificationEvents } from '../../context/NotificationEventsContext.js';
+import { useUser } from '../../context/UserContext.js';
+import { FavoriteIcon, DragIcon } from '../../utils/Icons.jsx';
+import { useDragReorder2D } from '../../hooks/useDragReorder2D.js';
+import { useDoubleTap } from '../../hooks/useDoubleTap.js';
+import ModeBar from '../_modeBar.jsx';
+import SubsystemStatusStrip from '../_subsystemStatusStrip.jsx';
+import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../_monitorVisibility.js';
+import Gate    from '../_gate.jsx';
+import { useT } from '../../context/I18nContext.jsx';
+import ActiveTimerCard, { buildHoldCountdowns } from '../_activeTimerCard.jsx';
+import DiscoverySection from '../_discoverySection.jsx';
+import { useRoutineRun } from '../_routineValue.jsx';
 
 // ── formatOffline / locationName — Current Issues header helpers ─────────────
 

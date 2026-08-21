@@ -16,27 +16,27 @@
 // by the service page (pageServiceDetail) — the old device page was retired.
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { parseId } from '../../../shared/cid.js';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
-import { useDragReorder } from '../hooks/useDragReorder.js';
-import { useT } from '../context/I18nContext.jsx';
-import { useLabel } from '../context/LabelContext.jsx';
-import { useSeverity } from '../context/SeverityContext.jsx';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel } from '../utils/attributes.js';
-import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
-import { applyClusterStateToDevices } from '../utils/clusterState.js';
-import Header from './_header.jsx';
-import PageHero from './_pageHero.jsx';
-import BottomSheet from './_bottomSheet.jsx';
-import ServiceCard from './_serviceCard.jsx';
-import SwipeRow from './_swipeRow.jsx';
-import BehaviorsSection from './_behaviorsSection.jsx';
-import { TelemetrySection } from './_telemetryChart.jsx';
-import EventLogSection from './_eventLogSection.jsx';
-import { AddIcon, DragIcon, SaveIcon, FavoriteButton, serviceImageKey } from '../utils/Icons.jsx';
-import { ServiceOptionIcon } from './_deviceComponents.jsx';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { parseId } from '../../../../shared/cid.js';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js';
+import { useDragReorder } from '../../hooks/useDragReorder.js';
+import { useT } from '../../context/I18nContext.jsx';
+import { useLabel } from '../../context/LabelContext.jsx';
+import { useSeverity } from '../../context/SeverityContext.jsx';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel } from '../../utils/attributes.js';
+import { deviceLabel, serviceLabel, locationPathFull } from '../../utils/labels.js';
+import { applyClusterStateToDevices } from '../../utils/clusterState.js';
+import Header from '../_header.jsx';
+import PageHero from '../_pageHero.jsx';
+import BottomSheet from '../_bottomSheet.jsx';
+import ServiceCard from '../_serviceCard.jsx';
+import SwipeRow from '../_swipeRow.jsx';
+import BehaviorsSection from '../_behaviorsSection.jsx';
+import { TelemetrySection } from '../_telemetryChart.jsx';
+import EventLogSection from '../_eventLogSection.jsx';
+import { AddIcon, DragIcon, SaveIcon, FavoriteButton, serviceImageKey } from '../../utils/Icons.jsx';
+import { ServiceOptionIcon } from '../_deviceComponents.jsx';
 
 export default function ContainerDetailPage({
     open, active, device_cid, newGroup, newKind, connected, send, devices, locations = [],

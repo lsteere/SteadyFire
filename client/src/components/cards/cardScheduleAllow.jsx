@@ -21,10 +21,10 @@
 //   showMenu     — show the counts + card menu (false on embedded surfaces)
 //   swipe        — allow swipe-to-delete (default true)
 
-import { COMMANDS } from '../../../shared/Shared.js';
-import EditableCard from './_editableCard.jsx';
-import { CARD_TAG_STYLE } from '../utils/helpers.js';
-import { useT } from '../context/I18nContext.jsx';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import EditableCard from '../_editableCard.jsx';
+import { CARD_TAG_STYLE } from '../../utils/helpers.js';
+import { useT } from '../../context/I18nContext.jsx';
 
 function summarize(schedule, t) {
     const segs = schedule.segments || [];

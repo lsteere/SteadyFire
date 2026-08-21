@@ -12,7 +12,7 @@
 // §4.1). It is its own section, NOT a member of Current Issues — a device
 // waiting to be paired is neither owned nor broken.
 
-import CardDiscovered from './cardDiscovered.jsx';
+import CardDiscovered from './cards/cardDiscovered.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function DiscoverySection({ devices, onAdd, onDismiss }) {

@@ -14,16 +14,16 @@
 // Each card opens its own full-screen editor; "+ New" offers the Do/Allow fork.
 
 import { useState, useEffect } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import IssueCard    from './_issueCard.jsx';
-import Page         from './_page.jsx';
-import CardScheduleAllow from './cardScheduleAllow.jsx';
-import CardWatch    from './cardWatch.jsx';
-import BottomSheet  from './_bottomSheet.jsx';
-import ModalConfirm from './_modalConfirm.jsx';
-import { WatchImpacts } from './_editorFooter.jsx';
-import { useT }     from '../context/I18nContext.jsx';
-import { watchFireMode } from '../utils/behavior.js';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import IssueCard    from '../_issueCard.jsx';
+import Page         from '../_page.jsx';
+import CardScheduleAllow from '../cards/cardScheduleAllow.jsx';
+import CardWatch    from '../cards/cardWatch.jsx';
+import BottomSheet  from '../_bottomSheet.jsx';
+import ModalConfirm from '../_modalConfirm.jsx';
+import { WatchImpacts } from '../_editorFooter.jsx';
+import { useT }     from '../../context/I18nContext.jsx';
+import { watchFireMode } from '../../utils/behavior.js';
 
 export default function ScheduleManagerPage({
     open, active = true, onClose, send, devices = [], routines = [],

@@ -8,10 +8,10 @@
 // Asks the user for email + password, calls USER_LOGIN, then hands off to App.
 
 import { useState, useEffect } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { useT } from '../context/I18nContext.jsx';
-import PasswordInput from './_passwordInput.jsx';
-import { NAME as BRAND } from '../../../shared/Brand.js';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { useT } from '../../context/I18nContext.jsx';
+import PasswordInput from '../_passwordInput.jsx';
+import { NAME as BRAND } from '../../../../shared/Brand.js';
 
 export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
     const { t, tError, lang, changeLang, LANGUAGES } = useT();

@@ -11,7 +11,7 @@
 // design/Discovery_Design.md §4.2). Mirrors the Current Issues / Notifications
 // row layout, reusing existing classes only.
 
-import { useT } from '../context/I18nContext.jsx';
+import { useT } from '../../context/I18nContext.jsx';
 
 export default function CardDiscovered({ device, onAdd, onDismiss }) {
     const { t } = useT();

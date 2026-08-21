@@ -13,17 +13,17 @@
 //   service = { endpoint_cid, endpoint_type_id, endpoint_type_name, icon_name,
 //               name, sort, primary_attrs: [...] }
 
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr } from '../utils/attributes.js';
-import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
-import { serviceOnline, cardActivate } from '../utils/helpers.js';
-import { headerSwipeFor, rowsSlideWithin } from '../utils/deviceGestures.js';
-import { useSeverity } from '../context/SeverityContext.jsx';
-import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon } from '../utils/Icons.jsx';
-import { DeviceBadges }             from './_deviceComponents.jsx';
-import ServiceCard                 from './_serviceCard.jsx';
-import SwipeRow                    from './_swipeRow.jsx';
-import OfflineLabel                from './_offlineLabel.jsx';
-import { useT } from '../context/I18nContext.jsx';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr } from '../../utils/attributes.js';
+import { deviceLabel, serviceLabel, locationPathFull } from '../../utils/labels.js';
+import { serviceOnline, cardActivate } from '../../utils/helpers.js';
+import { headerSwipeFor, rowsSlideWithin } from '../../utils/deviceGestures.js';
+import { useSeverity } from '../../context/SeverityContext.jsx';
+import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon } from '../../utils/Icons.jsx';
+import { DeviceBadges }             from '../_deviceComponents.jsx';
+import ServiceCard                 from '../_serviceCard.jsx';
+import SwipeRow                    from '../_swipeRow.jsx';
+import OfflineLabel                from '../_offlineLabel.jsx';
+import { useT } from '../../context/I18nContext.jsx';
 
 // ============================================================================
 // ONE SHAPE, WHATEVER THE SERVICE COUNT

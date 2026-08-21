@@ -17,14 +17,14 @@
 //   onDelete(cid)      — request delete confirm in the parent
 //   onDuplicate(curve) — append a duplicated curve to the parent list
 
-import { COMMANDS } from '../../../shared/Shared.js';
-import EditableCard from './_editableCard.jsx';
-import { CARD_TAG_STYLE } from '../utils/helpers.js';
-import { useT } from '../context/I18nContext.jsx';
-import { useUser } from '../context/UserContext.js';
-import { useSeverity } from '../context/SeverityContext.jsx';
-import ReasonLine from './_reasonLine.jsx';
-import { specLabel } from './_timeSpec.js';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import EditableCard from '../_editableCard.jsx';
+import { CARD_TAG_STYLE } from '../../utils/helpers.js';
+import { useT } from '../../context/I18nContext.jsx';
+import { useUser } from '../../context/UserContext.js';
+import { useSeverity } from '../../context/SeverityContext.jsx';
+import ReasonLine from '../_reasonLine.jsx';
+import { specLabel } from '../_timeSpec.js';
 
 export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true, tag = null }) {
     const { t } = useT();

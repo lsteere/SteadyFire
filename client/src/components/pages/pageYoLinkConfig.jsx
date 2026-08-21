@@ -21,12 +21,12 @@
 //   onClose    — called when the page is dismissed
 
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS }            from '../../../shared/Shared.js';
-import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
-import Header                  from './_header.jsx';
-import PasswordInput           from './_passwordInput.jsx';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }                from '../context/I18nContext.jsx';
+import { COMMANDS }            from '../../../../shared/Shared.js';
+import { useBodyScrollLock }   from '../../hooks/useBodyScrollLock.js';
+import Header                  from '../_header.jsx';
+import PasswordInput           from '../_passwordInput.jsx';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }                from '../../context/I18nContext.jsx';
 
 // ---- Helpers (same pattern as pageMatterConfig) -----------------------------
 

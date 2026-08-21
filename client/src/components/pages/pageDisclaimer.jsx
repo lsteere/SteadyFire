@@ -10,8 +10,8 @@
 // Keep this copy in sync with /DISCLAIMER.md at the repo root.
 
 import { useState } from 'react';
-import { COMMANDS, DISCLAIMER_VERSION } from '../../../shared/Shared.js';
-import { useT } from '../context/I18nContext.jsx';
+import { COMMANDS, DISCLAIMER_VERSION } from '../../../../shared/Shared.js';
+import { useT } from '../../context/I18nContext.jsx';
 
 const SECTIONS = [
     'section_warranty',

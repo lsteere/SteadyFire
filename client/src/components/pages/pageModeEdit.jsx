@@ -30,16 +30,16 @@
 //                    (from App; routes on the row's kind)
 
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { parseId, ENTITY }  from '../../../shared/cid.js';
-import { SaveIcon } from '../utils/Icons.jsx';
-import Page         from './_page.jsx';
-import NameInput    from './_nameInput.jsx';
-import IconPicker   from './_iconPicker.jsx';
-import RoutineList from './_routineList.jsx';
-import { linkedFromAction, linkedSig } from './_routineLink.js';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { useT }     from '../context/I18nContext.jsx';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { parseId, ENTITY }  from '../../../../shared/cid.js';
+import { SaveIcon } from '../../utils/Icons.jsx';
+import Page         from '../_page.jsx';
+import NameInput    from '../_nameInput.jsx';
+import IconPicker   from '../_iconPicker.jsx';
+import RoutineList from '../_routineList.jsx';
+import { linkedFromAction, linkedSig } from '../_routineLink.js';
+import { useDirtyNavGuard } from '../../hooks/useDirtyNavGuard.jsx';
+import { useT }     from '../../context/I18nContext.jsx';
 
 export default function ModeEditPage({
     open, mode, active, send, routines = [],

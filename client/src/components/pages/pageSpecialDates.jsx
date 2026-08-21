@@ -15,12 +15,12 @@
 // set stays a one-file change on the server.
 
 import { useState, useEffect } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import Page          from './_page.jsx';
-import BottomSheet   from './_bottomSheet.jsx';
-import SwipeRow from './_swipeRow.jsx';
-import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
-import { useT } from '../context/I18nContext.jsx';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import Page          from '../_page.jsx';
+import BottomSheet   from '../_bottomSheet.jsx';
+import SwipeRow from '../_swipeRow.jsx';
+import { AddIcon, CancelIcon, SaveIcon } from '../../utils/Icons.jsx';
+import { useT } from '../../context/I18nContext.jsx';
 
 export default function SpecialDatesPage({ open, onClose, send }) {
     const { t } = useT();

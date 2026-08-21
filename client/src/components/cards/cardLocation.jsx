@@ -23,12 +23,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import styles from './cardLocation.module.css';
-import { CancelIcon, SaveIcon, MoveIcon, AddIcon, ChevyRightIcon, BeginningIcon, DeviceIcon, EditIcon } from '../utils/Icons.jsx';
-import ModalConfirm from './_modalConfirm.jsx';
-import SwipeRow from './_swipeRow.jsx';
-import NameInput from './_nameInput.jsx';
-import { cardActivate } from '../utils/helpers.js';
-import { useT } from '../context/I18nContext.jsx';
+import { CancelIcon, SaveIcon, MoveIcon, AddIcon, ChevyRightIcon, BeginningIcon, DeviceIcon, EditIcon } from '../../utils/Icons.jsx';
+import ModalConfirm from '../_modalConfirm.jsx';
+import SwipeRow from '../_swipeRow.jsx';
+import NameInput from '../_nameInput.jsx';
+import { cardActivate } from '../../utils/helpers.js';
+import { useT } from '../../context/I18nContext.jsx';
 
 // Location name span: plain row content. Tapping it drills/toggles by falling
 // through to the ROW's own click handler — the span carries no handler of its
