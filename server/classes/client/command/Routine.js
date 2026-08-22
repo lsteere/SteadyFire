@@ -115,13 +115,13 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
     await tx.run(
         `INSERT INTO routine_action
              (routine_cid, execution_order, action_type, target_cid,
-              command, params, delay_ms,
+              command, params, delay_ms, repeat_ms,
               target_routine_cid, on_error, enabled,
               is_parallel, is_dangling, dangling_cid)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [routine_cid, order, a.action_type,
          a.target_cid ?? null, a.command ?? null, a.params ?? null,
-         a.delay_ms ?? null,
+         a.delay_ms ?? null, a.repeat_ms ?? null,
          a.target_routine_cid ?? null, a.on_error ?? 'continue',
          a.enabled === 0 ? 0 : 1,
          a.is_parallel ? 1 : 0,
@@ -805,16 +805,17 @@ export function routineHandlers(app) {
                 // which is how the two would start disagreeing again.
                 `INSERT INTO routine_action
                      (routine_cid, execution_order, action_type, target_cid,
-                      command, params, delay_ms,
+                      command, params, delay_ms, repeat_ms,
                       target_routine_cid, on_error,
                       is_parallel, is_dangling, dangling_cid)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (routine_cid, execution_order) DO UPDATE SET
                      action_type        = excluded.action_type,
                      target_cid         = excluded.target_cid,
                      command            = excluded.command,
                      params             = excluded.params,
                      delay_ms           = excluded.delay_ms,
+                     repeat_ms          = excluded.repeat_ms,
                      target_routine_cid = excluded.target_routine_cid,
                      on_error           = excluded.on_error,
                      is_parallel        = excluded.is_parallel,
@@ -828,6 +829,7 @@ export function routineHandlers(app) {
                     params.command               ?? null,
                     params.params                ?? null,
                     params.delay_ms              ?? null,
+                    params.repeat_ms             ?? null,
                     params.target_routine_cid    ?? null,
                     params.on_error              ?? 'continue',
                     params.is_parallel ? 1 : 0,

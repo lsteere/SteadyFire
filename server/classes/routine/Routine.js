@@ -42,6 +42,10 @@ import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } fr
 
 const MAX_DEPTH = 10;
 
+// Shortest a single pass of a repeated routine may occupy. See _repeatRoutine —
+// this is a spin floor, not a pacing choice, and a real body never reaches it.
+const MIN_REPEAT_PASS_MS = 50;
+
 export class Routine {
     constructor(app) {
         this.app = app;
@@ -946,10 +950,16 @@ export class Routine {
             throw new Error(`run_routine action is missing target_routine_cid`);
         }
 
+        const repeat_ms = Number(action.repeat_ms) || 0;
+
         log(this.app, 'INFO', 'Routine',
             `${context.dry_run ? '[DRY RUN] ' : ''}` +
-            `Invoking nested routine ${target_cid} at depth ${context.depth + 1}`);
+            `Invoking nested routine ${target_cid} at depth ${context.depth + 1}` +
+            (repeat_ms > 0 ? `, repeating for ${repeat_ms}ms` : ''));
 
+        // A repeat runs the SAME routine again and again, so the nested context
+        // is built once and each pass gets its own event id off it — the runs
+        // are separate pieces of history, not one long one.
         const nested_context = {
             ...context,
             routine_cid:     target_cid,
@@ -958,8 +968,67 @@ export class Routine {
             event_id:        buildCid(ENTITY.EVENT),
             parent_event_id: context.event_id,
         };
+        const value = referenceValue(action.params);
 
-        await this.executeRoutine(target_cid, nested_context, referenceValue(action.params));
+        // No duration, or a dry run (which sends nothing and would only spin
+        // the clock): one pass, exactly as it always was.
+        if (repeat_ms <= 0 || context.dry_run) {
+            if (repeat_ms > 0) {
+                log(this.app, 'INFO', 'Routine',
+                    `[DRY RUN] Would repeat ${target_cid} for ${repeat_ms}ms`);
+            }
+            await this.executeRoutine(target_cid, nested_context, value);
+            return;
+        }
+
+        await this._repeatRoutine(target_cid, nested_context, value, repeat_ms);
+    }
+
+    /**
+     * Run a routine over and over until its duration is spent.
+     *
+     * ★ THE DEADLINE IS CHECKED BETWEEN PASSES, NEVER INSIDE ONE. A routine's
+     * steps are not interruptible — a command that has been sent cannot be
+     * unsent, and cutting a body off between "go red" and "go blue" would leave
+     * the light on whichever half the clock landed in. So a pass that starts
+     * before the deadline always FINISHES, and the loop can overshoot by up to
+     * one body length. "For 30 seconds" therefore means "for at least 30
+     * seconds", which for a blink is the reading anyone wants.
+     *
+     * ⚠ THE FLOOR IS WHAT KEEPS A BODY WITH NO DELAY IN IT FROM SPINNING. A
+     * routine whose steps all fail fast — every target dangling, or a body
+     * someone saved empty — returns in about a millisecond, and without a floor
+     * a 30-second repeat would run it tens of thousands of times, each one
+     * logging. Holding each pass to MIN_REPEAT_PASS_MS bounds that at the same
+     * rate a human-authored blink runs anyway, and costs a correctly written
+     * body nothing: its own delays already exceed the floor.
+     */
+    async _repeatRoutine(routine_cid, nested_context, value, repeat_ms) {
+        const deadline = Date.now() + repeat_ms;
+        let passes = 0;
+
+        while (Date.now() < deadline) {
+            const started = Date.now();
+            passes++;
+
+            // A throw propagates: the repeat stops, and the run_routine step's
+            // own on_error decides whether the CALLING routine carries on. A
+            // body that has started failing will not be fixed by running it
+            // another fifty times.
+            await this.executeRoutine(routine_cid, {
+                ...nested_context,
+                event_id: buildCid(ENTITY.EVENT),
+            }, value);
+
+            const remaining = MIN_REPEAT_PASS_MS - (Date.now() - started);
+            if (remaining > 0) {
+                await new Promise(resolve => setTimeout(resolve, remaining));
+            }
+        }
+
+        log(this.app, 'INFO', 'Routine',
+            `Repeat of ${routine_cid} finished — ${passes} pass(es) over ` +
+            `${Date.now() - (deadline - repeat_ms)}ms (asked for ${repeat_ms}ms)`);
     }
 
     /**

@@ -536,7 +536,14 @@ export class AutoName {
                 // name as it stands.
                 const value = referenceValue(action.params);
                 const name  = await this._routineName(action.target_routine_cid);
-                return `Run routine: ${routineDisplayName(name, value !== undefined, value)}`;
+                const line  = `Run routine: ${routineDisplayName(name, value !== undefined, value)}`;
+                // A repeated step is a different step, and the duration is the
+                // whole of what makes it one — "Run routine: Blink" and "…for 30
+                // seconds" are not the same instruction to a reader.
+                const secs = (Number(action.repeat_ms) || 0) / 1000;
+                return secs > 0
+                    ? `${line} for ${secs} second${secs === 1 ? '' : 's'}`
+                    : line;
             }
             // ⚠ NAMES THE STEP, AND DELIBERATELY NOT ITS AUDIENCE OR CHANNELS.
             // The editor's row says "Tell Everyone by App + Email", and that

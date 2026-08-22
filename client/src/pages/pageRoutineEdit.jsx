@@ -185,7 +185,10 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
                 ? routineDisplayName(target.name, !!target.is_parameterized,
                                      paramValueLabel(referenceValue(action.params), t, settings, target.param_type))
                 : (action.target_routine_cid ?? '?');
-            return t('routineedit.summary_run', { name });
+            const secs = (action.repeat_ms ?? 0) / 1000;
+            return secs > 0
+                ? t('routineedit.summary_run_repeat', { name, count: secs })
+                : t('routineedit.summary_run', { name });
         }
         case 'notify': {
             // The MESSAGE is deliberately absent from this line. It is the
@@ -423,6 +426,7 @@ export default function RoutineEditPage({
             command:              a.command              ?? null,
             params:               a.params               ?? null,
             delay_ms:             a.delay_ms             ?? null,
+            repeat_ms:            a.repeat_ms            ?? null,
             target_routine_cid:   a.target_routine_cid   ?? null,
             on_error:             a.on_error             ?? 'continue',
             enabled:              a.enabled === 0 ? 0 : 1,
@@ -484,7 +488,7 @@ export default function RoutineEditPage({
     function actionsSig(list) {
         return JSON.stringify((list || []).map(a => [
             a.action_type, a.target_cid ?? null, a.command ?? null, a.params ?? null,
-            a.delay_ms ?? null, a.target_routine_cid ?? null, a.on_error ?? 'continue',
+            a.delay_ms ?? null, a.repeat_ms ?? null, a.target_routine_cid ?? null, a.on_error ?? 'continue',
             a.enabled === 0 ? 0 : 1, a.is_parallel ? 1 : 0,
         ]));
     }
@@ -667,6 +671,7 @@ export default function RoutineEditPage({
             attr_value_options:    [],    // value_options from selected attribute entry
             params:                '',
             delay_secs:            '0',
+            repeat_secs:          '',    // run_routine only: blank = run it once
             target_routine_cid:   '',
             run_params:           null,   // answer to a called routine's "?"
             mode_cid:             '',    // set_mode target; CLEAR_MODE sentinel = clear_mode
@@ -707,6 +712,7 @@ export default function RoutineEditPage({
             command_id:            '',
             params:                a.params || '',
             delay_secs:            String((a.delay_ms ?? 0) / 1000),
+            repeat_secs:           a.repeat_ms ? String(a.repeat_ms / 1000) : '',
             target_routine_cid:    a.target_routine_cid || '',
             // A run_routine row's params ARE its answer to the callee — the same
             // column, read as a reference rather than as command arguments.
@@ -1178,6 +1184,7 @@ export default function RoutineEditPage({
             command:               null,
             params:                null,
             delay_ms:              null,
+            repeat_ms:             null,
             target_routine_cid:    null,
             is_dangling:           0,
         };
@@ -1234,6 +1241,9 @@ export default function RoutineEditPage({
             case 'run_routine':
                 action.target_routine_cid = draft.target_routine_cid || null;
                 action.params             = draft.run_params || null;
+                // Blank and 0 both mean "once" — the column is nullable so the
+                // ordinary Run Routine row stores nothing at all.
+                action.repeat_ms          = Math.round(Number(draft.repeat_secs || 0) * 1000) || null;
                 break;
             case 'notify': {
                 // Only the fields that are actually applied get stored. An
@@ -1563,6 +1573,18 @@ export default function RoutineEditPage({
                                 onChange={v => updateDraft('run_params', referenceParams(v))}
                             />
                         )}
+                        {/* The loop. Blank or 0 runs the routine once, which is
+                            every Run Routine step ever written before this
+                            field existed. A duration re-runs it until the time
+                            is spent — the pass in flight when the clock runs
+                            out always finishes, so the light is never left
+                            mid-blink. */}
+                        <div className="field">
+                            <label className="dim">{t('routineedit.repeat_seconds')}</label>
+                            <input type="number" min="0" step="1" value={draft.repeat_secs}
+                                   placeholder={t('routineedit.repeat_once')}
+                                   onChange={e => updateDraft('repeat_secs', e.target.value)} />
+                        </div>
                         <p className={styles.formNote}>{t('routineedit.recursion_note')}</p>
                     </>
                 );
