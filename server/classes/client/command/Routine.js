@@ -370,7 +370,20 @@ export function routineHandlers(app) {
         [COMMANDS.ROUTINE_GET_ENDPOINT_ACTIONS]: async (params, user) => {
             requireParams(params, ['endpoint_cid']);
 
-            const { endpoint_cid } = params;
+            // ⚠⚠ WHAT MAY BE ADDED IS NOT WHAT IS SET, and a picklist that
+            // confuses the two does not decline a choice — it unmakes one. An
+            // action already pointing at a suppressed command or attribute is
+            // missing from this list, so the editor cannot match it, never loads
+            // its argument schema, and the next Save writes the row back with
+            // its params gone: a brightness or a setpoint deleted by opening an
+            // unrelated step of the same routine.
+            //
+            // So ONE command and ONE attribute may be exempted, and only when
+            // the caller names the one its own row already holds. Adding is
+            // still filtered; nothing else is offered that was not before.
+            // pickableRoutines states the identical rule for system routines —
+            // this is the same rule reaching the other picklist.
+            const { endpoint_cid, keep_command = null, keep_attribute_id = null } = params;
             const { protocol }     = parseId(endpoint_cid);
             const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
             const attrDict         = app.Dictionaries?.ATTRIBUTE_DICT;
@@ -411,7 +424,7 @@ export function routineHandlers(app) {
                 const stateValueOf = (name) =>
                     stateCommands.find(sc => sc.command_name === name)?.state_value ?? null;
                 for (const cmd of dictCmds) {
-                    if (cmd.suppress_routine) continue;
+                    if (cmd.suppress_routine && cmd.name !== keep_command) continue;
                     commandActions.push({
                         kind:        'command',
                         cluster_cid: cl.cluster_cid,
@@ -446,6 +459,7 @@ export function routineHandlers(app) {
 
                 const rows = await _resolveEndpointAttrRows(app, {
                     endpoint_type_id, protocol, cluster_ids, kind: 'routine', supportedAttrs,
+                    keep_attribute_id,
                 });
 
                 for (const attr of _groupAttrValueOptions(rows)) {
@@ -480,6 +494,14 @@ export function routineHandlers(app) {
         // can use the same rendering path.
         [COMMANDS.ROUTINE_GET_GROUP_ACTIONS]: async (params, user) => {
             requireParams(params, ['cluster_group_cid']);
+
+            // Same exemption as ROUTINE_GET_ENDPOINT_ACTIONS, and a group needs
+            // it for the same reason: a group action is stored and restored
+            // exactly like an endpoint's. ★ IT SURVIVES THE INTERSECTION BELOW
+            // ON ITS OWN — the kept name is added to EVERY member's set, so a
+            // command every member still accepts stays in, and one that only
+            // some accept drops out. Which is the correct answer either way.
+            const { keep_command = null, keep_attribute_id = null } = params;
 
             const group = app.Group.getGroup(params.cluster_group_cid);
             if (!group) throw new CommandError(ERRORS.NOT_FOUND, `Group not found: ${params.cluster_group_cid}`);
@@ -523,7 +545,7 @@ export function routineHandlers(app) {
                     // declares — two bulbs of one type can differ.
                     const dictCmds        = app.DeviceService.eligibleCommands(cl.cluster_cid);
                     for (const cmd of dictCmds) {
-                        if (cmd.suppress_routine) continue;
+                        if (cmd.suppress_routine && cmd.name !== keep_command) continue;
                         names.add(cmd.name);
                         if (!actionByName.has(cmd.name)) {
                             actionByName.set(cmd.name, {
@@ -544,6 +566,7 @@ export function routineHandlers(app) {
                         const rows = await _resolveEndpointAttrRows(app, {
                             endpoint_type_id: Ep.endpoint_type_id, protocol,
                             cluster_ids: [cl.cluster_id], kind: 'routine', supportedAttrs,
+                            keep_attribute_id,
                         });
 
                         for (const attr of _groupAttrValueOptions(rows)) {

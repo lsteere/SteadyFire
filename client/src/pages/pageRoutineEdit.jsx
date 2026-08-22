@@ -778,11 +778,18 @@ export default function RoutineEditPage({
 
     // ── Data loading ──────────────────────────────────────────────────────────
 
-    async function loadEndpointActions(endpoint_cid) {
+    /**
+     * @param Keep_ — what this row ALREADY points at ({ keep_command } or
+     *   { keep_attribute_id }), so the server leaves it in a list it would
+     *   otherwise filter out. Passed ONLY when restoring a stored action; a
+     *   picker being filled in fresh sends nothing and is filtered as before.
+     *   See ROUTINE_GET_ENDPOINT_ACTIONS for what goes wrong without it.
+     */
+    async function loadEndpointActions(endpoint_cid, Keep_ = null) {
         if (!endpoint_cid) { setActionsList([]); return []; }
         setActionsLoading(true); setActionsList([]);
         try {
-            const result = await send(ROUTINE_GET_ENDPOINT_ACTIONS, { endpoint_cid });
+            const result = await send(ROUTINE_GET_ENDPOINT_ACTIONS, { endpoint_cid, ...Keep_ });
             const actions = result.actions || [];
             setActionsList(actions);
             return actions;
@@ -793,11 +800,11 @@ export default function RoutineEditPage({
     // Fetches the intersection of actions supported by all members of a group.
     // Response shape is identical to loadEndpointActions so the rest of the
     // picker renders without any branching.
-    async function loadGroupActions(cluster_group_cid) {
+    async function loadGroupActions(cluster_group_cid, Keep_ = null) {
         if (!cluster_group_cid) { setActionsList([]); return []; }
         setActionsLoading(true); setActionsList([]);
         try {
-            const result = await send(ROUTINE_GET_GROUP_ACTIONS, { cluster_group_cid });
+            const result = await send(ROUTINE_GET_GROUP_ACTIONS, { cluster_group_cid, ...Keep_ });
             const actions = result.actions || [];
             setActionsList(actions);
             return actions;
@@ -870,8 +877,15 @@ export default function RoutineEditPage({
 
     async function restoreActionSelection(cluster_cid, command_name_or_attr_name, existing_params_json) {
         const ep_cid  = parseId(cluster_cid).endpoint_cid;
-        const actions = await loadEndpointActions(ep_cid);
         const p       = tryParse(existing_params_json);
+        // What this row ALREADY points at, handed to the server so it is not
+        // filtered out of the list this restore has to match against. A "?"
+        // names no one command, so it keeps nothing — the stand-in below is
+        // found among the state commands, which are offered anyway.
+        const Keep_   = p.attribute_id !== undefined ? { keep_attribute_id: p.attribute_id }
+                      : isMark(command_name_or_attr_name) || !command_name_or_attr_name ? null
+                      : { keep_command: command_name_or_attr_name };
+        const actions = await loadEndpointActions(ep_cid, Keep_);
         let match     = null;
         let asking    = false;
 
@@ -929,8 +943,15 @@ export default function RoutineEditPage({
      * group cid, not the individual cluster cid.
      */
     async function restoreGroupActionSelection(group_cid, _firstClusterCid, _ep_cid, command_name, existing_params_json) {
-        const actions = await loadGroupActions(group_cid);
         const p       = tryParse(existing_params_json);
+        // What this row ALREADY points at, handed to the server so it is not
+        // filtered out of the list this restore has to match against. A "?"
+        // names no one command, so it keeps nothing — the stand-in below is
+        // found among the state commands, which are offered anyway.
+        const Keep_   = p.attribute_id !== undefined ? { keep_attribute_id: p.attribute_id }
+                      : isMark(command_name) || !command_name ? null
+                      : { keep_command: command_name };
+        const actions = await loadGroupActions(group_cid, Keep_);
         let match     = null;
 
         if (p.attribute_id !== undefined) {

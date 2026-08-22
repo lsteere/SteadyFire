@@ -480,13 +480,24 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
 // instead of Postgres DISTINCT ON, and IN(...) instead of = ANY(array).
 // `kind` selects the suppression filter: 'watch' or 'routine' (routine also
 // requires writable attributes). Single-cluster callers pass [cluster_id].
+// `keep_attribute_id` exempts one attribute from the routine filter — the one an
+// existing action already writes to; see the comment on the filter itself.
 // `supportedAttrs` (Set of "cluster_id.attribute_id") restricts the result to
 // the attributes the device actually exposes.
-export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol, cluster_ids, kind, supportedAttrs }) {
+export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol, cluster_ids, kind, supportedAttrs, keep_attribute_id = null }) {
     if (!cluster_ids || cluster_ids.length === 0) return [];
     const placeholders = cluster_ids.map(() => '?').join(', ');
+    // ⚠ FILTER WHAT MAY BE ADDED, NEVER WHAT IS SET. A picker that hides a value
+    // the record ALREADY holds does not decline the choice — it silently unmakes
+    // it, and here it unmakes it for real: the routine editor cannot match the
+    // stored attribute against a list it is missing from, so it never loads the
+    // value input, and the next Save writes the row back with its params gone.
+    // One attribute is exempted, by id, and only when the caller names it: the
+    // one this very row already points at. See pickableRoutines, which states
+    // the same rule for the same reason.
+    const keep = kind === 'routine' && keep_attribute_id != null ? ' OR ad.attribute_id = ?' : '';
     const filter = kind === 'routine'
-        ? 'ad.is_writable = 1 AND (ad.suppress_routine IS NULL OR ad.suppress_routine = 0)'
+        ? `((ad.is_writable = 1 AND (ad.suppress_routine IS NULL OR ad.suppress_routine = 0))${keep})`
         : '(ad.suppress_watch IS NULL OR ad.suppress_watch = 0)';
     const rows = await app.Database.all(
         `SELECT cluster_id, cluster_name, attribute_id, attribute_name, attribute_type, inbound_value, internal_value
@@ -522,7 +533,9 @@ export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol
          ) ranked
          WHERE _rn = 1
          ORDER BY cluster_id, attribute_id, inbound_value`,
-        [endpoint_type_id, protocol, ...cluster_ids]
+        // The kept id rides LAST because its placeholder is the last one in the
+        // statement — it sits inside `filter`, which follows the cluster list.
+        [endpoint_type_id, protocol, ...cluster_ids, ...(keep ? [keep_attribute_id] : [])]
     );
     return supportedAttrs
         ? rows.filter(row => supportedAttrs.has(`${row.cluster_id}.${row.attribute_id}`))
