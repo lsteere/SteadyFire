@@ -27,7 +27,7 @@ import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { isSystemRoutine, pickableRoutines } from '../utils/behavior.js';
-import { commandLabel, paramValueLabel, argApplies, isArgShown, isHiddenArg, argName, argToDisplay, argUnit } from '../utils/args.js';
+import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
 import { deviceNameFromCid, qualifyLabel } from '../utils/labels.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -147,11 +147,13 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             const cmd     = marksCommand(action) ? PARAM_MARK
                           : commandLabel(action.command || PARAM_MARK, t);
             const p       = tryParse(action.params);
-            // ⚠ THE ROW MUST NOT SAY WHAT THE FIELD DOES NOT. TransitionTime is
-            // hidden in the editor and written as 0 on the way out (see the save
-            // path), so printing it here puts an argument on the row that the
-            // step it opens has no control for. Same predicate, both places.
-            const entries = Object.entries(p).filter(([k]) => !isHiddenArg({ name: k }));
+            // ⚠ THE ROW MUST NOT SAY WHAT THE FIELD DOES NOT. A transition of 0
+            // is the absence of one — it is what the save path stores for a fade
+            // nobody asked for — so a row that printed "Transition: 0s" would
+            // report a decision on every colour and brightness step in the
+            // house. A fade the user actually typed is worth the words.
+            const entries = Object.entries(p)
+                .filter(([k, v]) => !(k === 'transition_ms' && !v));
             const paramStr = entries.map(([k, v]) => {
                 // ⚠ THE STORED NUMBER IS NOT THE ONE TO PRINT — the same rule
                 // write_attribute states above, and for the same reason. A Level
@@ -159,7 +161,8 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
                 // rides on the action (param_types) because the unit belongs to
                 // the ARGUMENT, and its descriptor is only fetched when a step
                 // is actually opened.
-                const Arg_ = { name: k, input_type: action.param_types?.[k] ?? null };
+                const Arg_ = { name: k, input_type: action.param_types?.[k]
+                                                 ?? COMPOSED_ARG_INPUT_TYPES[k] ?? null };
                 const label = argName(k, t);
                 if (v && typeof v === 'object') {
                     // Two composed values, each named by its SHAPE rather than by
@@ -1227,10 +1230,14 @@ export default function RoutineEditPage({
                             const val = argValues[arg.name];
                             if (val !== undefined) paramsObj[arg.name] = val;
                         }
-                        // Transition time is hidden in the UI; send 0 (instant) for
-                        // any command that takes it (LevelControl etc.). Asked of
-                        // _argInput so the hide rule and the substitution agree.
-                        if (argSchema.args.some(isHiddenArg)) paramsObj.TransitionTime = 0;
+                        // ⚠ A COMMAND THAT TAKES A TRANSITION MUST ALWAYS CARRY
+                        // ONE. ColorControl's wire field is mandatory and not
+                        // nullable, so an untouched field cannot simply be
+                        // absent the way every other unanswered argument is —
+                        // 0 (at once) is what this step has always sent, and
+                        // stays what it sends until somebody types a fade.
+                        const Ramp = argSchema.args.find(a => a.name === 'transition_ms');
+                        if (Ramp) paramsObj.transition_ms = argValues.transition_ms ?? 0;
                         if (Object.keys(paramsObj).length > 0) action.params = JSON.stringify(paramsObj);
                     }
                 }

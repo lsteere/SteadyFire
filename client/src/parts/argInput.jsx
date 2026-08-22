@@ -43,7 +43,7 @@ import MessageInput   from './messageInput.jsx';
 import AskMark        from './askMark.jsx';
 import { useT }       from '../context/I18nContext.jsx';
 import { useUser }    from '../context/UserContext.js';
-import { commandLabel, argLabel, isSliderArg, argBounds, argToDisplay, argFromDisplay, isHiddenArg } from '../utils/args.js';
+import { commandLabel, argLabel, isSliderArg, argBounds, argStep, argToDisplay, argFromDisplay, isHiddenArg } from '../utils/args.js';
 import { levelGradient, kelvinGradient, hueSatToRgb, rgbToCss } from '../utils/color.js';
 import { HueSatSquare } from './colorControl.jsx';
 import { PARAM_MARK, isMark } from '../../../shared/RoutineParam.js';
@@ -400,7 +400,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // in mireds — and all four convert through the one table in args.js, so
         // the label that reads a value back cannot disagree with the box that
         // took it. See argToDisplay / argFromDisplay / argBounds.
-        const isP100  = arg.input_type === 'percent100ths';
+        const step    = argStep(arg);
         const { min: dispMin, max: dispMax } = argBounds(arg, settings);
         const dispVal = argToDisplay(arg, value, settings);
 
@@ -408,8 +408,10 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // the command declares, which is the unit it is stored and sent in.
         const emit = (n) => onChange(argFromDisplay(arg, n, settings));
         const nulled  = arg.is_nullable && value === null;
-        // percent100ths keeps the box: its two decimals are the point of it.
-        const wheel   = isP100 ? null : wheelBounds(dispMin, dispMax);
+        // A quantity finer than whole units keeps the box: the wheel spins one
+        // row per unit, so it cannot say 50.25% or half a second of fade — and
+        // those decimals are the whole reason those types exist.
+        const wheel   = step < 1 ? null : wheelBounds(dispMin, dispMax);
 
         // ★ A PERCENT IS A MAGNITUDE, AND A MAGNITUDE WANTS A SLIDER. Volume and
         // brightness are set by feel — "a bit louder" — and nobody reaches for
@@ -499,15 +501,23 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
                             type="number"
                             min={dispMin ?? undefined}
                             max={dispMax ?? undefined}
-                            step={isP100 ? 0.01 : 1}
+                            step={step}
                             value={dispVal ?? ''}
                             onChange={e => {
                                 if (e.target.value === '') { onChange(undefined); return; }
-                                const n = isP100
-                                    ? Math.round(parseFloat(e.target.value) * 100)
-                                    : parseInt(e.target.value, 10);
+                                // ⚠ THE BOX CONVERTS ONCE, THROUGH emit, LIKE
+                                // EVERY OTHER CONTROL HERE. It used to scale
+                                // percent100ths itself and then hand the result
+                                // to emit, which scales again — 50% left the box
+                                // as 500000. Whatever a control reads with
+                                // argToDisplay it writes back with
+                                // argFromDisplay, and nothing in between.
+                                const n = parseFloat(e.target.value);
                                 if (isNaN(n)) { onChange(undefined); return; }
-                                emit(n);
+                                // Whole numbers unless the quantity says
+                                // otherwise: a Level of 127.2 is not a value any
+                                // device takes, while half a second of fade is.
+                                emit(step < 1 ? n : Math.round(n));
                             }}
                           />
                 )}

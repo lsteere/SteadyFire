@@ -28,6 +28,8 @@ export function argUnit(arg, settings) {
     // to fill in — including the routine list, which reads a stored param with
     // no descriptor anywhere near it.
     if (arg.input_type === 'color_temp') return 'K';
+    // Milliseconds on the wire, seconds to a person — see _SCALED below.
+    if (arg.input_type === 'duration_ms') return 's';
     if (arg.type === 'temperature') return tempUnitLabel(settings);
     return arg.unit ?? '';
 }
@@ -54,6 +56,42 @@ const _SCALED = {
     percent100ths: { toDisplay: v => v / 100,   fromDisplay: n => Math.round(n * 100) },
     level:         { toDisplay: levelToPercent, fromDisplay: percentToLevel },
     color_temp:    { toDisplay: miredsToKelvin, fromDisplay: kelvinToMireds },
+    duration_ms:   { toDisplay: v => v / 1000,  fromDisplay: n => Math.round(n * 1000) },
+};
+
+/**
+ * The smallest step a number control may take, in the unit it is SHOWN in.
+ *
+ * ★ IT IS A FACT ABOUT THE QUANTITY, NOT ABOUT THE BOX. The typed input used to
+ * decide this inline — one branch for percent100ths, whole numbers for
+ * everything else — which meant a quantity whose wire unit is finer than its
+ * display unit could not be typed at all. A transition is stored in
+ * milliseconds and read in seconds, so a half-second fade needs a tenth of a
+ * step; refusing decimals would round it to nothing and quietly hand the user a
+ * different fade from the one they asked for.
+ *
+ * Everything else stays whole: a Repeat of 3.5 or a Level of 127.2 is not a
+ * value any device accepts.
+ */
+export function argStep(arg) {
+    if (arg?.input_type === 'percent100ths') return 0.01;   // the two decimals ARE the type
+    if (arg?.input_type === 'duration_ms')   return 0.1;    // Matter times fades in tenths
+    return 1;
+}
+
+/**
+ * The display type of an argument that has no dictionary row — one the ADAPTER
+ * composed (Matter.reviseArgList) rather than one the protocol declares.
+ *
+ * ⚠ THE ROUTINE LIST READS STORED PARAMS WITH NO DESCRIPTOR ANYWHERE NEAR IT.
+ * The server stamps `param_types` for arguments it can look up in the arg
+ * dictionary, and a composed argument is by definition not in it — so a fade of
+ * 2000 ms would print on the row as "Transition: 2000" while the field that
+ * set it says 2 s. Keyed by name because a composed argument's name IS the
+ * contract: it is the field the adapter reads back off the payload.
+ */
+export const COMPOSED_ARG_INPUT_TYPES = {
+    transition_ms: 'duration_ms',
 };
 
 /** A stored value in the unit the user reads. Non-numbers pass through: null is
@@ -231,21 +269,19 @@ export function commandLabel(command_name, t, type_name) {
 /**
  * Is this argument deliberately never shown to anybody?
  *
- * Transition time is the only one — unreliable on real devices (the result
- * rarely reflects the value), so it is never exposed and 0 (instant) is sent
- * instead.
+ * ★ THE LIST IS EMPTY, AND THE HOOK STAYS — the same shape, and for the same
+ * reason, as _ARG_SUPPRESSED_NAMES on the server. TransitionTime was its one
+ * entry: hidden because tenths of a second is not a thing to put in front of a
+ * person, which held Save down on every colour and brightness command in the
+ * house until the gate learned to ask this. It is not hidden any more — the
+ * adapter now offers it as a transition in seconds — so nothing is.
  *
- * ★ IT LIVES BESIDE argApplies BECAUSE THE TWO ARE THE SAME QUESTION ASKED
- * TWICE, and holding them apart is what broke fourteen commands. This one used
- * to sit in argInput.jsx, where only the RENDERER could see it: the component
- * returned null for a hidden argument, so it vanished from the form without the
- * form's own filter — or the Save gate beside it — ever knowing. A mandatory
- * TransitionTime therefore held Save down on every colour and brightness
- * command in the house, with no field on screen to fill in. Both reasons an
- * argument is absent now answer to isArgShown below.
+ * ⚠ WHAT THE EMPTY HOOK IS KEEPING IS isArgShown BELOW, not this list. The rule
+ * "only an argument on screen may be demanded" is what the fourteen unsaveable
+ * commands cost, and it has to outlive the particular argument that taught it.
  */
 export function isHiddenArg(arg) {
-    return arg?.name === 'TransitionTime';
+    return false;
 }
 
 /**

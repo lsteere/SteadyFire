@@ -734,7 +734,58 @@ export class Matter extends ProtocolAdapter {
      * fields go, and _applyOptionBits puts those back.
      */
     reviseArgList(cluster_id, args) {
-        return this._collapseHueSaturation(this._collapseOptionBits(cluster_id, args));
+        return this._offerTransitionTime(
+            this._collapseHueSaturation(this._collapseOptionBits(cluster_id, args)));
+    }
+
+    /**
+     * Offer Matter's TransitionTime as the ramp duration the SYSTEM speaks.
+     *
+     * ★ transition_ms IS NOT A NEW IDEA HERE — it is the one this codebase has
+     * been using all along, and this is the last caller to reach it. A curve
+     * fades a lamp with `transition_ms: 5000` (DeviceService._levelCurveValue)
+     * and every interactive slider sends `AT_ONCE` ({ transition_ms: 0 }); both
+     * arrive as milliseconds and _applyTransitionTime renders them to the
+     * tenths-of-a-second the wire wants. Only the routine editor was still
+     * reading the raw dictionary argument, which is why a step could not say
+     * "fade over two seconds" while a curve could.
+     *
+     * ⚠ THE TENTHS STAY IN THIS FILE, and that is the whole reason the swap
+     * happens here rather than in the editor. 1/10 of a second is a Matter unit;
+     * a routine step that stored 20 to mean two seconds would be a protocol
+     * detail written into the database, waiting for the first adapter that
+     * counts in something else. Milliseconds are what every other duration in
+     * the system is in.
+     *
+     * OPTIONAL, WHERE THE WIRE FIELD IS MANDATORY. Nobody should have to answer
+     * "how long" to set a colour, so the form does not ask — the routine editor
+     * stores 0 when the field is untouched, exactly as it has always sent 0 for
+     * the hidden argument this replaces. ColorControl's TransitionTime is
+     * mandatory and NOT nullable, so something must always supply it; the
+     * difference is that now it can be a number the user chose.
+     */
+    _offerTransitionTime(args) {
+        const Transition = args.find(Arg => Arg.name === 'TransitionTime');
+        if (!Transition) return args;
+
+        const revised = args.filter(Arg => Arg !== Transition);
+        revised.push({
+            argument_id:  Transition.argument_id,
+            name:         'transition_ms',
+            input_type:   'duration_ms',
+            label:        'Transition',
+            unit:         null,     // derived from the input type — see argUnit
+            is_optional:  true,
+            is_nullable:  false,
+            hint:         'How long the change takes. Blank or 0 happens at once.',
+            applies_when: null,
+            default:      0,
+            min:          0,
+            // The wire field is a 16-bit count of tenths, so 6553.5 seconds is
+            // the ceiling however the value is spelled above it.
+            max:          65535 * 100,
+        });
+        return revised.sort((a, b) => a.argument_id - b.argument_id);
     }
 
     /** @see reviseArgList — the Options half of it. */
@@ -1447,7 +1498,10 @@ export class Matter extends ProtocolAdapter {
         const LEVEL_CONTROL = 8;
         if (cluster_id === LEVEL_CONTROL) {
             if (arg_name === 'Level')          return 'Raw level 0–254, not a percentage (254 = full, 127 ≈ 50%)';
-            if (arg_name === 'TransitionTime') return 'Tenths of a second: 10 = 1s, 50 = 5s (blank = device default)';
+            // TransitionTime is not answered here any more: reviseArgList
+            // replaces it with transition_ms, in milliseconds, and that
+            // descriptor carries its own wording. A hint about tenths of a
+            // second would now describe a field nobody is shown.
         }
         return null;
     }

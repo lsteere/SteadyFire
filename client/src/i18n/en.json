@@ -362,6 +362,7 @@
   "command.MoveToHueAndSaturation": "Set Color",
   "arg.Level": "Brightness",
   "arg.ColorTemperatureMireds": "Color Temperature",
+  "arg.transition_ms": "Transition",
   "detail.hold_engaged": "Hold engaged",
   "detail.hold_released": "Hold released",
   "detail.hold_held_on": "held On",

@@ -177,7 +177,11 @@ function CommandRow({ command, clusterCid, offline, onCommand, onToggleSuppress 
                 }
 
                 if (arg.input_type === 'enum' || arg.input_type === 'integer' ||
-                    arg.input_type === 'percent' || arg.input_type === 'percent100ths') {
+                    arg.input_type === 'percent' || arg.input_type === 'percent100ths' ||
+                    // Composed by the adapter and typed in milliseconds — a
+                    // number like any other, and sent as one rather than as the
+                    // string the box holds it in.
+                    arg.input_type === 'duration_ms') {
                     coercedArgs[arg.name] = parseInt(raw, 10);
                 } else if (arg.input_type === 'boolean') {
                     coercedArgs[arg.name] = raw === 'true' || raw === true;
