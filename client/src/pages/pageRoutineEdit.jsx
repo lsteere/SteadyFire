@@ -27,7 +27,7 @@ import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { isSystemRoutine, pickableRoutines } from '../utils/behavior.js';
-import { commandLabel, paramValueLabel, argApplies, argName, argToDisplay, argUnit } from '../utils/args.js';
+import { commandLabel, paramValueLabel, argApplies, isArgShown, isHiddenArg, argName, argToDisplay, argUnit } from '../utils/args.js';
 import { deviceNameFromCid, qualifyLabel } from '../utils/labels.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -40,7 +40,7 @@ import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/disabledBanner.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
 import SwipeRow from '../parts/swipeRow.jsx';
-import { AskableArg, isHiddenArg } from '../parts/argInput.jsx';
+import { AskableArg } from '../parts/argInput.jsx';
 import AskMark from '../parts/askMark.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import RoutineValueField from '../parts/routineValue.jsx';
@@ -1223,7 +1223,7 @@ export default function RoutineEditPage({
                             // the user was never shown (Duration on a sound that
                             // does not loop) must not be stored from a value left
                             // behind by an earlier urgency.
-                            if (!argApplies(arg, argValues)) continue;
+                            if (!isArgShown(arg, argValues)) continue;
                             const val = argValues[arg.name];
                             if (val !== undefined) paramsObj[arg.name] = val;
                         }
@@ -1308,7 +1308,7 @@ export default function RoutineEditPage({
         // Duration does nothing unless the urgency picks a sound that loops. The
         // save path asks the same question, so a value set and then stranded by a
         // changed urgency is never written.
-        return argSchema.args.filter(arg => argApplies(arg, argValues)).map(arg => (
+        return argSchema.args.filter(arg => isArgShown(arg, argValues)).map(arg => (
             <AskableArg
                 key={arg.argument_id}
                 arg={arg}
@@ -1363,7 +1363,7 @@ export default function RoutineEditPage({
         const values = { ...draft, Sound: soundArg(channels, draft.Sound) };
 
         return playArgSchema.args
-            .filter(arg => playArgApplies(channels, arg.name) && argApplies(arg, values))
+            .filter(arg => playArgApplies(channels, arg.name) && isArgShown(arg, values))
             .map(arg => (
                 // ★ AskableArg, NOT ArgInput. Every one of these could carry a
                 // "?" while it was a Play row, and a step that absorbed Play had
@@ -1748,10 +1748,17 @@ export default function RoutineEditPage({
                 if (canSave && argSchemaLoading) canSave = false;
                 if (canSave && argSchema?.args?.length > 0) {
                     for (const arg of argSchema.args) {
-                        // A mandatory argument that does not currently apply is
-                        // not rendered, so demanding it would make the form
-                        // unsaveable with nothing on screen to fix.
-                        if (!arg.is_optional && argApplies(arg, argValues)) {
+                        // ★ ONLY AN ARGUMENT ON SCREEN MAY HOLD SAVE DOWN. A
+                        // mandatory one the form does not render cannot be
+                        // answered, so demanding it disables Save with nothing
+                        // to act on. Both reasons for absence are asked at once
+                        // (isArgShown): this tested only the conditional one,
+                        // and the hidden one — a mandatory TransitionTime —
+                        // made every colour and brightness command in the
+                        // catalogue unsaveable as a step. The value is not
+                        // missing when it is stored: the save path writes
+                        // TransitionTime = 0 for exactly these commands.
+                        if (!arg.is_optional && isArgShown(arg, argValues)) {
                             const val = argValues[arg.name];
                             if (val === undefined) { canSave = false; break; }
                             if (!arg.is_nullable && val === null) { canSave = false; break; }

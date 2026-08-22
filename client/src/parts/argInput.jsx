@@ -43,7 +43,7 @@ import MessageInput   from './messageInput.jsx';
 import AskMark        from './askMark.jsx';
 import { useT }       from '../context/I18nContext.jsx';
 import { useUser }    from '../context/UserContext.js';
-import { commandLabel, argLabel, isSliderArg, argBounds, argToDisplay, argFromDisplay } from '../utils/args.js';
+import { commandLabel, argLabel, isSliderArg, argBounds, argToDisplay, argFromDisplay, isHiddenArg } from '../utils/args.js';
 import { levelGradient, kelvinGradient, hueSatToRgb, rgbToCss } from '../utils/color.js';
 import { HueSatSquare } from './colorControl.jsx';
 import { PARAM_MARK, isMark } from '../../../shared/RoutineParam.js';
@@ -71,14 +71,6 @@ function wheelBounds(min, max) {
     const lo = Math.ceil(min);
     const hi = Math.floor(max);
     return (hi > lo && (hi - lo) <= WHEEL_MAX_ROWS) ? { lo, hi } : null;
-}
-
-// Transition time is intentionally hidden — unreliable on real devices (the
-// result rarely reflects the value), so it is never exposed and 0 (instant) is
-// sent instead. Exported so the save path asks the same question rather than
-// repeating the name.
-export function isHiddenArg(arg) {
-    return arg?.name === 'TransitionTime';
 }
 
 /**

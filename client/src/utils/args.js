@@ -229,6 +229,43 @@ export function commandLabel(command_name, t, type_name) {
 }
 
 /**
+ * Is this argument deliberately never shown to anybody?
+ *
+ * Transition time is the only one — unreliable on real devices (the result
+ * rarely reflects the value), so it is never exposed and 0 (instant) is sent
+ * instead.
+ *
+ * ★ IT LIVES BESIDE argApplies BECAUSE THE TWO ARE THE SAME QUESTION ASKED
+ * TWICE, and holding them apart is what broke fourteen commands. This one used
+ * to sit in argInput.jsx, where only the RENDERER could see it: the component
+ * returned null for a hidden argument, so it vanished from the form without the
+ * form's own filter — or the Save gate beside it — ever knowing. A mandatory
+ * TransitionTime therefore held Save down on every colour and brightness
+ * command in the house, with no field on screen to fill in. Both reasons an
+ * argument is absent now answer to isArgShown below.
+ */
+export function isHiddenArg(arg) {
+    return arg?.name === 'TransitionTime';
+}
+
+/**
+ * Is this argument on screen right now — the ONE predicate for "the user can
+ * answer this".
+ *
+ * ⚠ EVERY GATE THAT DEMANDS A VALUE MUST ASK THIS, not is_optional alone. An
+ * argument the form does not render is one the user cannot supply, so demanding
+ * it makes the form unsaveable with nothing to act on. There are two ways to be
+ * absent and a gate that knows only one of them is a gate that will strand
+ * somebody: hidden outright, or conditional on another argument's value.
+ *
+ * Its three callers are the routine editor's render pass, its Save gate and its
+ * save path — show, demand and store, asking one question.
+ */
+export function isArgShown(arg, values = {}) {
+    return !isHiddenArg(arg) && argApplies(arg, values);
+}
+
+/**
  * Does this argument apply, given what the other arguments currently say?
  *
  * A command's argument list is STATIC — `cluster_command_arg_dict` says what the
