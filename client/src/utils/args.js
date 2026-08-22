@@ -11,16 +11,87 @@
 // ============================================================================
 
 import { formatPascalCase } from '../../../shared/Shared.js';
-import { tempUnitLabel, toDisplayTemp } from './display.js';
+import { tempUnitLabel, toDisplayTemp, fromDisplayTemp } from './display.js';
+import { levelToPercent, percentToLevel } from './level.js';
+import { miredsToKelvin, kelvinToMireds } from './color.js';
 
 // The unit a value is SHOWN in — '%' for either percent flavour, the user's own
 // temperature scale for a setpoint, otherwise whatever the descriptor names.
 // It belongs to the label and appears there once: a wheel that repeats it under
 // itself is saying "%" twice about the same number.
 export function argUnit(arg, settings) {
-    if (arg.input_type === 'percent100ths' || arg.input_type === 'percent') return '%';
+    if (arg.input_type === 'percent100ths' || arg.input_type === 'percent'
+        || arg.input_type === 'level') return '%';
+    // Kelvin, never the mireds the argument is named and stored in. Stated here
+    // rather than on the descriptor for the same reason '%' is: the unit IS the
+    // type, so every surface that meets one gets the right word without a column
+    // to fill in — including the routine list, which reads a stored param with
+    // no descriptor anywhere near it.
+    if (arg.input_type === 'color_temp') return 'K';
     if (arg.type === 'temperature') return tempUnitLabel(settings);
     return arg.unit ?? '';
+}
+
+
+// ── What a value is STORED in vs what it is SHOWN in ─────────────────────────
+// An argument is stored in the unit its command declares, because that is what
+// travels and nothing downstream converts it. Three of those units are not the
+// unit a person says the quantity in:
+//
+//   percent100ths  stored at 100x the percent it means
+//   level          0-254, where the whole rest of the app says 0-100%
+//   color_temp     mireds, which run BACKWARDS to the Kelvin on every label
+//
+// A temperature is the fourth and behaves the same way, except that its display
+// unit is the USER's setting rather than a fixed scale, so it is handled beside
+// these rather than in the table.
+//
+// ★ ONE TABLE, NOT A BRANCH PER CONTROL. The conversion has to be identical in
+// the control the value is typed into and in the label that reads it back, and
+// those are two different files. Written twice, a brightness would be dragged
+// to 54% and read back as 137.
+const _SCALED = {
+    percent100ths: { toDisplay: v => v / 100,   fromDisplay: n => Math.round(n * 100) },
+    level:         { toDisplay: levelToPercent, fromDisplay: percentToLevel },
+    color_temp:    { toDisplay: miredsToKelvin, fromDisplay: kelvinToMireds },
+};
+
+/** A stored value in the unit the user reads. Non-numbers pass through: null is
+ *  "use the default" and a mark is a question, and neither is a quantity. */
+export function argToDisplay(arg, value, settings) {
+    if (typeof value !== 'number') return value;
+    if (arg?.type === 'temperature') return Math.round(toDisplayTemp(value, settings));
+    return _SCALED[arg?.input_type]?.toDisplay(value) ?? value;
+}
+
+/** The single exit for a number LEAVING a control — back into the unit the
+ *  command declares. The inverse of argToDisplay, and its only caller is the
+ *  control's onChange. */
+export function argFromDisplay(arg, shown, settings) {
+    if (typeof shown !== 'number' || Number.isNaN(shown)) return shown;
+    if (arg?.type === 'temperature') return fromDisplayTemp(shown, settings);
+    return _SCALED[arg?.input_type]?.fromDisplay(shown) ?? shown;
+}
+
+/**
+ * The ends of an argument's control, in the unit it is shown in.
+ *
+ * ⚠⚠ CONVERTING A PAIR CAN SWAP IT. Mireds run inversely to Kelvin, so the
+ * argument's MINIMUM mireds is the maximum Kelvin: 153-500 mireds is 6536-2000 K.
+ * Converted without sorting, the slider is handed a min above its max and
+ * renders inert. The pair is sorted rather than the names trusted — the same
+ * rule kelvinRange states for the two physical limits it reads off the device.
+ */
+export function argBounds(arg, settings) {
+    // A percent's ends are the unit's own, whatever the dictionary happens to
+    // say about the wire: percent100ths declares 0-10000 and means 0-100.
+    if (arg?.input_type === 'percent' || arg?.input_type === 'percent100ths') {
+        return { min: 0, max: 100 };
+    }
+    const a = argToDisplay(arg, arg?.min, settings);
+    const b = argToDisplay(arg, arg?.max, settings);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return { min: a ?? null, max: b ?? null };
+    return { min: Math.min(a, b), max: Math.max(a, b) };
 }
 
 /**
@@ -49,7 +120,7 @@ export function argLabel(arg, t, settings, override, value = undefined) {
     // name is not the whole story (ProtocolAdapter.getArgLabel). It replaces the
     // spaced name and nothing else: the required marker and the unit still
     // apply, because they are facts about the argument rather than its name.
-    const shown = arg.label || formatPascalCase(arg.name);
+    const shown = arg.label || argName(arg.name, t);
     const base  = override ?? (arg.is_optional ? shown : `${shown} ${t('common.required')}`);
     const unit  = argUnit(arg, settings);
     const text  = unit ? `${base} (${unit})` : base;
@@ -62,8 +133,32 @@ export function argLabel(arg, t, settings, override, value = undefined) {
     // ⚠ ONLY WHEN THE USER HAS ACTUALLY CHOSEN. An untouched slider rests on
     // what would happen anyway, and printing that number would report a default
     // back as a decision. No number means nothing chosen.
-    const readout = sliderReadout(arg, value);
+    const readout = sliderReadout(arg, value, settings);
     return readout == null ? text : `${text} — ${readout}`;
+}
+
+/**
+ * The word for an argument — "Brightness", not 'Level'.
+ *
+ * The same courtesy commandLabel already extends to a command: a protocol
+ * identifier is not a phrase to show a person, and ColorTemperatureMireds is
+ * the proof — spaced out it puts a unit nobody uses in front of the user, above
+ * a control labelled in Kelvin.
+ *
+ * ★ KEYED ON THE ARGUMENT NAME AND NOT ON THE PROTOCOL, because the argument
+ * means the same thing wherever it appears: a Level is a brightness on Matter
+ * and on YoLink alike, and a word given to one of them only would leave two
+ * lamps labelled differently on the same page.
+ *
+ * Exported because the routine LIST names the same arguments from stored params,
+ * with no descriptor to hand — and the row and the field it opens must not use
+ * two different words for one value.
+ */
+export function argName(name, t) {
+    if (!name) return '';
+    const key   = `arg.${name}`;
+    const named = t(key);
+    return named === key ? formatPascalCase(name) : named;
 }
 
 /**
@@ -77,13 +172,16 @@ export function argLabel(arg, t, settings, override, value = undefined) {
  * decimals are the whole reason it exists, and a slider cannot express them.
  */
 export function isSliderArg(arg) {
-    return arg?.input_type === 'percent';
+    return ['percent', 'level', 'color_temp'].includes(arg?.input_type);
 }
 
-/** The number to print beside a slider's label, or null when none is chosen. */
-function sliderReadout(arg, value) {
+/** The number to print beside a slider's label, or null when none is chosen.
+ *  Shown in the unit the track is dragged in, never the unit it is stored in —
+ *  a label reading 137 beside a thumb two thirds along is the whole complaint
+ *  this set of changes exists to answer. */
+function sliderReadout(arg, value, settings) {
     if (!isSliderArg(arg)) return null;
-    return typeof value === 'number' ? value : null;
+    return typeof value === 'number' ? argToDisplay(arg, value, settings) : null;
 }
 
 /**

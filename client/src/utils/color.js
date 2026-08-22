@@ -20,6 +20,32 @@
 // telling the user their colour is gone when only the brightness is.
 // ============================================================================
 
+// Mireds are reciprocal megakelvin: K = MIRED_SCALE / mireds, and the same
+// expression inverts. Matter.js holds the identical constant for the SEND path,
+// where a control that speaks Kelvin has its value turned into the mireds the
+// command declares — see _applyColorTemperature.
+//
+// ⚠ THIS FILE IS THE ONE PLACE ON THE CLIENT THAT MAY SAY "MIREDS", and only
+// because a stored value can be in them: a routine's MoveToColorTemperature
+// param is the command's own argument, held in the argument's own unit, the way
+// every other stored param is. The conversion belongs at the control's edge —
+// exactly where a Celsius setpoint is turned into the Fahrenheit a user reads —
+// and nothing past that edge repeats the word.
+export const MIRED_SCALE = 1000000;
+
+/** Mireds → Kelvin. Also Kelvin → mireds: the expression is its own inverse. */
+export function miredsToKelvin(mireds) {
+    const m = Number(mireds);
+    return m > 0 ? Math.round(MIRED_SCALE / m) : null;
+}
+
+/** Kelvin → mireds. Named separately because the CALLER's direction is the
+ *  thing worth reading at the call site, even though the maths is one line. */
+export function kelvinToMireds(kelvin) {
+    const k = Number(kelvin);
+    return k > 0 ? Math.round(MIRED_SCALE / k) : null;
+}
+
 /** Clamp to a byte and round — the shape every channel below ends in. */
 function _byte(n) {
     return Math.max(0, Math.min(255, Math.round(n)));

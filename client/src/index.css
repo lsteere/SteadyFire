@@ -2501,6 +2501,47 @@ header h1 {
     gap: var(--space-xs);
 }
 
+/* ── Painted range track (_argInput.jsx) ──
+   A slider whose TRACK is the scale, not a bar with a number beside it: a
+   brightness ramp, or the Kelvin scale from candlelight to daylight. The
+   gradient itself is the information, which is why it is set inline — it is
+   computed from the argument's own ends, not from the theme — and why the
+   track is never filled: a fill covers the half being read against.
+
+   The UA draws its own track on top of the element's background, so the track
+   is cleared in both engines and the element's own background left showing.
+   The thumb has to be restyled the moment appearance is dropped, or WebKit
+   renders nothing to grab. */
+.range-painted {
+    -webkit-appearance: none;
+    appearance: none;
+    height: var(--space-lg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background-color: var(--surface2);
+    outline: none;
+}
+.range-painted::-webkit-slider-runnable-track { background: transparent; height: 100%; }
+.range-painted::-moz-range-track            { background: transparent; height: 100%; }
+.range-painted::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: var(--space-sm);
+    height: var(--space-lg);
+    border-radius: var(--radius-sm);
+    background: var(--palette-white);
+    border: 1px solid var(--palette-gray-700);
+    cursor: pointer;
+}
+.range-painted::-moz-range-thumb {
+    width: var(--space-sm);
+    height: var(--space-lg);
+    border-radius: var(--radius-sm);
+    background: var(--palette-white);
+    border: 1px solid var(--palette-gray-700);
+    cursor: pointer;
+}
+
 /* ── Block text input / select / textarea ── */
 input[type="text"],
 input[type="email"],

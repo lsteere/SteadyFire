@@ -140,6 +140,15 @@ export class Matter extends ProtocolAdapter {
     // reports one temperature and lands on another.
     static MIRED_SCALE = 1000000;
 
+    // ColorControl carries hue and saturation as BYTES — 0-254 across a full
+    // turn of the colour wheel, and 0-254 from grey to full strength. Nothing
+    // outside this file says colour that way: the app says degrees and percent,
+    // which is what a colour picker produces and what a swatch is painted from.
+    // The scaling is Matter's own encoding, so it lives here with the rest of
+    // the wire, beside the mired scale for the same reason.
+    static HUE_MAX = 254;
+    static SAT_MAX = 254;
+
     // ── The Options bits, in words ───────────────────────────────────────────
     // LevelControl and ColorControl both carry an Options bitmap, and both spell
     // it on the wire as a MASK and an OVERRIDE: the bit takes effect only when
@@ -725,6 +734,11 @@ export class Matter extends ProtocolAdapter {
      * fields go, and _applyOptionBits puts those back.
      */
     reviseArgList(cluster_id, args) {
+        return this._collapseHueSaturation(this._collapseOptionBits(cluster_id, args));
+    }
+
+    /** @see reviseArgList — the Options half of it. */
+    _collapseOptionBits(cluster_id, args) {
         const Bits = this.OPTION_BITS?.[cluster_id];
         if (!Bits) return args;
 
@@ -756,6 +770,83 @@ export class Matter extends ProtocolAdapter {
             });
 
         return revised.sort((a, b) => a.argument_id - b.argument_id);
+    }
+
+    /**
+     * Replace Hue and Saturation with the one thing they mean: a colour.
+     *
+     * ⚠ NEITHER HALF MEANS ANYTHING ALONE. Hue 85 is not a colour; it is a
+     * direction round a wheel, and the colour it names depends entirely on the
+     * saturation beside it. Offered as two boxes of 0-254 the pair is not an
+     * argument a person can answer — which is the same complaint the raw
+     * Options pair answers, and this is the same fix: one control for one
+     * decision, and the wire fields composed back on the way out.
+     *
+     * ★ IDENTIFIED BY THE PAIR, NOT BY THE COMMAND. reviseArgList is handed one
+     * command's arguments and not its name, and it does not need it: only
+     * MoveToHueAndSaturation declares both, so MoveToHue and MoveToSaturation —
+     * which set one axis on purpose — are left exactly as they are.
+     *
+     * The composed argument travels in DEGREES and PERCENT, so nothing above
+     * this file has to know that Matter counts colour in bytes.
+     * _applyHueSaturation is the half that puts the bytes back.
+     */
+    _collapseHueSaturation(args) {
+        const Hue = args.find(Arg => Arg.name === 'Hue');
+        const Sat = args.find(Arg => Arg.name === 'Saturation');
+        if (!Hue || !Sat) return args;
+
+        const revised = args.filter(Arg => Arg !== Hue && Arg !== Sat);
+        revised.push({
+            // The earlier of the two ids, so the colour lands where the pair
+            // stood rather than after the arguments filled in around it.
+            argument_id:  Math.min(Hue.argument_id, Sat.argument_id),
+            name:         'Color',
+            input_type:   'color_hs',
+            label:        null,
+            unit:         null,
+            // Both halves are mandatory on the wire and the composed argument
+            // inherits that: there is no colour with the hue left out.
+            is_optional:  false,
+            is_nullable:  false,
+            hint:         null,
+            applies_when: null,
+        });
+        return revised.sort((a, b) => a.argument_id - b.argument_id);
+    }
+
+    /**
+     * Compose the colour the picker chose back into the hue/saturation pair the
+     * command actually takes — the other half of _collapseHueSaturation.
+     *
+     * Keyed on what the DICTIONARY says the command declares, so a caller that
+     * already speaks hue and saturation is never second-guessed and a command
+     * that takes neither is left alone.
+     */
+    _applyHueSaturation(cluster_id, command_name, payload) {
+        if (payload.color == null || typeof payload.color !== 'object') return payload;
+
+        const out = { ...payload };
+        const { hue_deg, sat_pct } = out.color;
+        delete out.color;
+
+        // ⚠ A LOADED MAP WITH NO ENTRY IS PROOF OF ABSENCE; a map that never
+        // loaded is not. Without the first half a stray `color` would compose
+        // hue and saturation onto a command that takes neither; without the
+        // second, a failed load would silently drop the colour the user asked
+        // for. The two cases need different answers, so both are tested.
+        const Loaded   = this.COMMAND_ARGS;
+        const Declared = Loaded?.[`${cluster_id}.${command_name}`];
+        if (Loaded && !(Declared?.has('hue') && Declared?.has('saturation'))) return payload;
+        if (!Number.isFinite(Number(hue_deg)) || !Number.isFinite(Number(sat_pct))) return out;
+
+        const { HUE_MAX, SAT_MAX } = this.constructor;
+        // Hue wraps: 360° and 0° are the same red, and the wire has one byte for
+        // it. Modulo rather than clamp, so a picker that lands on the far edge
+        // does not stick at the last byte short of the turn.
+        out.hue        = Math.round(((Number(hue_deg) % 360) / 360) * HUE_MAX);
+        out.saturation = Math.round(Math.max(0, Math.min(100, Number(sat_pct))) / 100 * SAT_MAX);
+        return out;
     }
 
     /**
@@ -895,6 +986,7 @@ export class Matter extends ProtocolAdapter {
         payload = this._applyOptionBits(cluster_id, command_name, payload);
         payload = this._applyTransitionTime(payload);
         payload = this._applyColorTemperature(cluster_id, command_name, payload);
+        payload = this._applyHueSaturation(cluster_id, command_name, payload);
         // Last of the transforms: it fills only what nothing above supplied, so a
         // caller's own transition or colour survives and only the genuinely
         // unspoken arguments become an explicit null.

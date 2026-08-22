@@ -204,9 +204,62 @@ function _attrType(app, action) {
     return app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.type ?? null;
 }
 
+/**
+ * The declared types of the ARGUMENTS one command action stored, keyed by name.
+ *
+ * ⚠ THE SAME PROBLEM attr_type EXISTS FOR, one action type over. A stored 137
+ * is a raw LevelControl level and a stored 285 is mireds; both print as
+ * themselves, and the routine list would read "Level: 137" beside an editor
+ * that says 54%. The client cannot work it out — the unit is a property of the
+ * ARGUMENT, and the argument's descriptor is fetched only when a step is opened.
+ *
+ * ★ ONLY THE SCALED ONES ARE STAMPED. An integer that is already in the unit it
+ * reads in needs nothing said about it, so the query names the two types that
+ * are not and the map is empty for every other action — which is most of them.
+ *
+ * ⚠ cluster_command_arg_dict IS QUERIED LIVE, and deliberately: it is the one
+ * large on-demand dictionary table, not one of the in-memory ones. This is a
+ * single query for a whole list, not one per routine.
+ */
+async function _paramTypes(app, actions) {
+    const Rows_ = (actions || []).filter(a =>
+        a?.action_type === 'command' && a.command && a.params);
+    if (Rows_.length === 0) return;
+
+    const cluster_ids = [...new Set(
+        Rows_.map(a => parseId(a.target_cid ?? '').cluster_id).filter(id => id != null))];
+    if (cluster_ids.length === 0) return;
+
+    const dict_rows = await app.Database.all(
+        `SELECT protocol, cluster_id, name, type FROM cluster_command_arg_dict
+          WHERE type IN ('level', 'color_temp')
+            AND cluster_id IN (${cluster_ids.map(() => '?').join(',')})`,
+        cluster_ids
+    );
+    if (dict_rows.length === 0) return;
+
+    const By_type = new Map(
+        dict_rows.map(r => [`${r.protocol}.${r.cluster_id}.${r.name}`, r.type]));
+
+    for (const action of Rows_) {
+        const { protocol, cluster_id } = parseId(action.target_cid ?? '');
+        let Params_;
+        try { Params_ = JSON.parse(action.params); } catch { continue; }
+        if (!Params_ || typeof Params_ !== 'object') continue;
+
+        const Types_ = {};
+        for (const name of Object.keys(Params_)) {
+            const type = By_type.get(`${protocol}.${cluster_id}.${name}`);
+            if (type) Types_[name] = type;
+        }
+        if (Object.keys(Types_).length > 0) action.param_types = Types_;
+    }
+}
+
 /** Stamp every row of a loaded routine with what its value IS. */
-function _stampActionTypes(app, actions) {
+async function _stampActionTypes(app, actions) {
     for (const action of actions || []) action.attr_type = _attrType(app, action);
+    await _paramTypes(app, actions);
     return actions;
 }
 
@@ -257,7 +310,7 @@ export function routineHandlers(app) {
                      ORDER BY execution_order`,
                     [routine.routine_cid]
                 );
-                _stampActionTypes(app, routine.actions);
+                await _stampActionTypes(app, routine.actions);
                 routine.unavailable_cids = await unavailableCids(
                     app, routine.actions.map(a => a.target_cid));
                 // Enough for a picker to show the "?" and know it must ask. The
@@ -287,7 +340,7 @@ export function routineHandlers(app) {
                  ORDER BY execution_order`,
                 [params.routine_cid]
             );
-            _stampActionTypes(app, routine.actions);
+            await _stampActionTypes(app, routine.actions);
             routine.unavailable_cids = await unavailableCids(
                 app, routine.actions.map(a => a.target_cid));
             Object.assign(routine, _paramFields(app, routine.actions));

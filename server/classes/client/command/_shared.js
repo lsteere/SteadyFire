@@ -335,6 +335,13 @@ const _ARG_PRIMITIVE_MAP = {
     char_string:       'text',  long_char_string: 'text',
     percent:           'percent',  percent100ths: 'percent100ths',
     elapsed_s:         'integer',  temperature: 'integer',
+    // Two quantities whose WIRE unit is not the unit anyone says them in: a
+    // LevelControl Level is 0-254 and a colour temperature is mireds, which run
+    // backwards. Both keep their own input type all the way to the control,
+    // which converts at its own boundary and stores what the wire wants. The
+    // names are attribute_dict.conversion_type's, deliberately -- the read side
+    // has called these same two quantities 'level' and 'color_temp' all along.
+    level:             'level',    color_temp: 'color_temp',
     octet_string:      'suppressed',  long_octet_string: 'suppressed',
     node_id:           'suppressed',  group_id:    'suppressed',
     endpoint_no:       'suppressed',  fabric_idx:  'suppressed',
@@ -421,7 +428,7 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
             // fills the form in. See ProtocolAdapter.getArgApplies.
             applies_when: app[protocol]?.getArgApplies?.(cluster_id, row.name) ?? null,
         };
-        if (input_type === 'integer' || input_type === 'percent' || input_type === 'percent100ths') {
+        if (['integer', 'percent', 'percent100ths', 'level', 'color_temp'].includes(input_type)) {
             arg.min = row.min_value != null ? parseInt(row.min_value, 10) : null;
             arg.max = row.max_value != null ? parseInt(row.max_value, 10) : null;
             // Where the control OPENS, never what gets sent — absent still

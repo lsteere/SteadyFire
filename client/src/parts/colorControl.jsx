@@ -108,7 +108,11 @@ function pickerColorCss(Color) {
 // full-strength spectrum, so the gradient is the colour space itself rather
 // than a table of samples that would have to be kept in step with hueSatToRgb.
 
-function HueSatSquare({ hue_deg, sat_pct, onPick }) {
+// Exported: the routine editor picks a colour with the same square, so that a
+// colour authored into a routine is chosen exactly the way a colour set by hand
+// is. It takes and returns degrees and percent — the units the app says colour
+// in — and knows nothing about how any protocol encodes them.
+export function HueSatSquare({ hue_deg, sat_pct, onPick }) {
     const [pos, setPos] = useState({ h: hue_deg, s: sat_pct });
     const [box, setBox] = useState(null);
 

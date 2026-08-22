@@ -27,7 +27,7 @@ import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { isSystemRoutine, pickableRoutines } from '../utils/behavior.js';
-import { commandLabel, paramValueLabel, argApplies } from '../utils/args.js';
+import { commandLabel, paramValueLabel, argApplies, argName, argToDisplay, argUnit } from '../utils/args.js';
 import { deviceNameFromCid, qualifyLabel } from '../utils/labels.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -147,10 +147,29 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             const cmd     = marksCommand(action) ? PARAM_MARK
                           : commandLabel(action.command || PARAM_MARK, t);
             const p       = tryParse(action.params);
-            const entries = Object.entries(p);
+            // ⚠ THE ROW MUST NOT SAY WHAT THE FIELD DOES NOT. TransitionTime is
+            // hidden in the editor and written as 0 on the way out (see the save
+            // path), so printing it here puts an argument on the row that the
+            // step it opens has no control for. Same predicate, both places.
+            const entries = Object.entries(p).filter(([k]) => !isHiddenArg({ name: k }));
             const paramStr = entries.map(([k, v]) => {
-                const vStr = (v && typeof v === 'object' && Array.isArray(v.curve)) ? t('curve.mode_by_time') : v;
-                return `${toWords(k)}: ${vStr}`;
+                // ⚠ THE STORED NUMBER IS NOT THE ONE TO PRINT — the same rule
+                // write_attribute states above, and for the same reason. A Level
+                // is stored 0-254 and a colour temperature in mireds; the type
+                // rides on the action (param_types) because the unit belongs to
+                // the ARGUMENT, and its descriptor is only fetched when a step
+                // is actually opened.
+                const Arg_ = { name: k, input_type: action.param_types?.[k] ?? null };
+                const label = argName(k, t);
+                if (v && typeof v === 'object') {
+                    // Two composed values, each named by its SHAPE rather than by
+                    // the argument it arrived under: a curve, and a colour the
+                    // adapter offered as one control over hue and saturation.
+                    if (Array.isArray(v.curve))  return `${label}: ${t('curve.mode_by_time')}`;
+                    if (v.hue_deg != null)       return `${label}: ${Math.round(v.hue_deg)}°, ${Math.round(v.sat_pct)}%`;
+                    return `${label}: ${JSON.stringify(v)}`;
+                }
+                return `${label}: ${argToDisplay(Arg_, v, settings)}${argUnit(Arg_, settings)}`;
             }).join(', ');
             return compose(cmd, paramStr);
         }

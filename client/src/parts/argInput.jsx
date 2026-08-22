@@ -43,8 +43,9 @@ import MessageInput   from './messageInput.jsx';
 import AskMark        from './askMark.jsx';
 import { useT }       from '../context/I18nContext.jsx';
 import { useUser }    from '../context/UserContext.js';
-import { tempUnitLabel, toDisplayTemp, fromDisplayTemp } from '../utils/display.js';
-import { commandLabel, argLabel, isSliderArg } from '../utils/args.js';
+import { commandLabel, argLabel, isSliderArg, argBounds, argToDisplay, argFromDisplay } from '../utils/args.js';
+import { levelGradient, kelvinGradient, hueSatToRgb, rgbToCss } from '../utils/color.js';
+import { HueSatSquare } from './colorControl.jsx';
 import { PARAM_MARK, isMark } from '../../../shared/RoutineParam.js';
 // Re-exported: argLabel is a RULE and lives in helpers.js with the rest of
 // them, but callers have always reached it through the component that draws
@@ -133,7 +134,7 @@ function isPicklist(arg) {
 // "let the device decide", and a number is the one control that cannot say so
 // itself the way a picklist's blank row can.
 function isNumberArg(arg) {
-    return !isPicklist(arg) && !['boolean', 'bitmap', 'text', 'message'].includes(arg.input_type);
+    return !isPicklist(arg) && !['boolean', 'bitmap', 'text', 'message', 'color_hs'].includes(arg.input_type);
 }
 
 /**
@@ -328,6 +329,63 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
             );
         }
 
+        // ── Colour ──────────────────────────────────────────────────────────────
+        // ★ COLOUR IS NOT ONE LINE, so it is not a slider. Hue and saturation
+        // reach every colour together and neither means anything alone — which
+        // is exactly why the adapter hands them over as ONE argument (see
+        // Matter.reviseArgList) rather than two boxes of 0-254.
+        //
+        // The same square the device page opens, for the same reason the "?" and
+        // the picklist are shared: a colour authored into a routine is chosen
+        // the way a colour is chosen by hand, or the two surfaces teach two
+        // different gestures for one decision.
+        if (arg.input_type === 'color_hs') {
+            const Picked_ = value && typeof value === 'object' ? value : null;
+            const css     = Picked_
+                ? rgbToCss(hueSatToRgb(Picked_.hue_deg, Picked_.sat_pct))
+                : null;
+            return (
+                <>
+                    <button
+                        type="button"
+                        className="sheet-trigger"
+                        onClick={() => setSheetOpen(true)}
+                    >
+                        {css
+                            ? <span
+                                style={{
+                                    width:        22,
+                                    height:       22,
+                                    borderRadius: 'var(--radius-pill)',
+                                    border:       '1px solid var(--border)',
+                                    background:   css,
+                                }}
+                              />
+                            : <span className="sheet-trigger-placeholder">{t('routineedit.select')}</span>}
+                        <span className="sheet-trigger-arrow">▾</span>
+                    </button>
+                    {/* ⚠ NOT the live control's sheet. There the square applies
+                        as you pick and Done means "finished looking"; here there
+                        is no lamp to look at, so a pick is an ANSWER and closes
+                        the sheet the way every other picker in this file does. */}
+                    <BottomSheet
+                        open={sheetOpen}
+                        title={argLabel(arg, t, settings)}
+                        onClose={() => setSheetOpen(false)}
+                    >
+                        <HueSatSquare
+                            hue_deg={Picked_?.hue_deg ?? 0}
+                            sat_pct={Picked_?.sat_pct ?? 100}
+                            onPick={({ h, s }) => {
+                                onChange({ hue_deg: Math.round(h), sat_pct: Math.round(s) });
+                                setSheetOpen(false);
+                            }}
+                        />
+                    </BottomSheet>
+                </>
+            );
+        }
+
         // ── Number (integer, percent, percent100ths) ────────────────────────────
         // percent100ths is stored at 100× its displayed value; the scaling lives
         // here so every host shows and stores it identically.
@@ -344,19 +402,19 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // Everything on this side of `onChange` is the USER's unit; everything
         // past it is the system's (Celsius), and Matter's hundredths belong to
         // neither — those are applied on the server by ValueResolver.toWire.
-        const isTemp  = arg.type === 'temperature';
+        // ★ THE UNITS ARE NOT THIS CONTROL'S BUSINESS TO KNOW. Four arguments
+        // are stored in something other than the unit they are read in — a
+        // Celsius setpoint, a percent100ths, a 0-254 Level, a colour temperature
+        // in mireds — and all four convert through the one table in args.js, so
+        // the label that reads a value back cannot disagree with the box that
+        // took it. See argToDisplay / argFromDisplay / argBounds.
         const isP100  = arg.input_type === 'percent100ths';
-        const isP     = arg.input_type === 'percent';
-        const dispMin = isP100 || isP ? 0   : (isTemp ? toDisplayTemp(arg.min, settings) : arg.min);
-        const dispMax = isP100 || isP ? 100 : (isTemp ? toDisplayTemp(arg.max, settings) : arg.max);
-        const dispVal = isP100 && value != null ? (value / 100)
-                      : isTemp && value != null ? Math.round(toDisplayTemp(value, settings))
-                      : value;
+        const { min: dispMin, max: dispMax } = argBounds(arg, settings);
+        const dispVal = argToDisplay(arg, value, settings);
 
-        // The single exit for a number leaving this control. A temperature is
-        // handed back in Celsius; everything else is already in the units it is
-        // stored in and passes through.
-        const emit = (n) => onChange(isTemp ? fromDisplayTemp(n, settings) : n);
+        // The single exit for a number leaving this control — back into the unit
+        // the command declares, which is the unit it is stored and sent in.
+        const emit = (n) => onChange(argFromDisplay(arg, n, settings));
         const nulled  = arg.is_nullable && value === null;
         // percent100ths keeps the box: its two decimals are the point of it.
         const wheel   = isP100 ? null : wheelBounds(dispMin, dispMax);
@@ -371,7 +429,12 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // Deliberately NOT extended to every bounded integer: a Repeat of 0–10
         // or a setpoint are exact quantities, where naming the number is the
         // point and a slider fights the user for the last unit.
-        const slider = isP && Number.isFinite(dispMin) && Number.isFinite(dispMax);
+        //
+        // Brightness and colour temperature join it by the same reasoning, and
+        // they bring their own paint: the track IS the scale, dark-to-light for
+        // a level and warm-to-cool for a Kelvin, which is what makes a number
+        // in an unfamiliar unit readable at a glance. See trackPaint below.
+        const slider = isSliderArg(arg) && Number.isFinite(dispMin) && Number.isFinite(dispMax);
 
         // Where the wheel opens with nothing chosen yet. The descriptor answers
         // (`default_value` in cluster_command_arg_dict) because only the argument
@@ -383,7 +446,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // params object and the adapter's own default still governs.
         // Converted alongside the bounds it sits between, for the same reason
         // they are: the dictionary states a temperature in Celsius.
-        const dispDef = isTemp ? toDisplayTemp(arg.default, settings) : arg.default;
+        const dispDef = argToDisplay(arg, arg.default, settings);
         const wheelStart = !wheel ? 0
             : Math.min(wheel.hi, Math.max(wheel.lo, Math.round(dispDef ?? wheel.lo)));
         // Where a slider rests — the same "what would happen anyway" promise the
@@ -391,6 +454,16 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // honest answer for a percent whose descriptor names no default.
         const sliderValue = typeof dispVal === 'number' ? dispVal
             : (dispDef ?? Math.round(((dispMin ?? 0) + (dispMax ?? 100)) / 2));
+
+        // What the track is PAINTED with, when the quantity has a look of its
+        // own. Fixed greys and rgb rather than theme tokens, and deliberately:
+        // these depict a physical thing, so dim is dark and 2700 K is 2700 K on
+        // a white page or a black one. Same two painters the device page's
+        // sliders use — the ramp a person learns there is the ramp they meet
+        // here. A plain percent (a volume) has no such look and stays native.
+        const trackPaint = arg.input_type === 'level'      ? levelGradient('to right')
+                         : arg.input_type === 'color_temp' ? kelvinGradient(dispMin, dispMax, 'to right')
+                         : null;
 
         return (
             <>
@@ -413,7 +486,8 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
                         // number until there is one.
                         ? <input
                             type="range"
-                            className="w-full"
+                            className={trackPaint ? 'w-full range-painted' : 'w-full'}
+                            style={trackPaint ? { background: trackPaint } : undefined}
                             min={dispMin}
                             max={dispMax}
                             step={1}
