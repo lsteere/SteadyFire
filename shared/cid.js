@@ -185,6 +185,23 @@ export function withAttrSuffix(cid, attribute_id) {
     return `${cid}:${attribute_id}`;
 }
 
+/**
+ * The target_cid of a watch source aimed at a cluster EVENT:
+ * "<cluster_cid>:<cluster_event_id>".
+ *
+ * The colon slot is a discriminator whose meaning is set by target_type — an
+ * attribute_id for a group source, an event_id here — so this delegates to the
+ * one builder rather than growing a second spelling of ":".
+ *
+ * ⚠ It must NOT become a sixth dot segment. parseId() reads parts[5] as
+ * attribute_id AND event_id both, so "Matter.<fab>.47.1.257.2" is equally
+ * DoorLock's ActuatorEnabled attribute and its LockOperation event, and
+ * everything that resolves a cid to a name would read it as the attribute.
+ */
+export function eventTargetCid(cluster_cid, cluster_event_id) {
+    return withAttrSuffix(cluster_cid, cluster_event_id);
+}
+
 /** True when `cid` is the suffixed or bare form of `base`. */
 export function isAttrSuffixOf(cid, base) {
     return baseCid(cid) === base;

@@ -26,7 +26,7 @@
 // ============================================================================
 
 import { log, buildCid, cidName } from '../../../shared/Utils.js';
-import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, ENTITY } from '../../../shared/cid.js';
+import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, eventTargetCid, ENTITY } from '../../../shared/cid.js';
 import { formatDurationHMS, ORIGIN } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
@@ -258,7 +258,10 @@ export class Watch {
             origin:                  ORIGIN.WATCH,   // origin actor → recorded as initiated_by
             run_by:            watch.watch_cid,
             source_cluster_cid:  cluster_cid,
-            source_attribute_id: String(attribute_id),
+            // A cluster EVENT is addressed at the cluster, so there is no
+            // attribute in the cid — null says that, where String(undefined)
+            // would have put the word "undefined" into every alert template.
+            source_attribute_id: attribute_id == null ? null : String(attribute_id),
             source_value:        new_value,
             source_device_name,
             source_group_cid,
@@ -766,6 +769,236 @@ export class Watch {
         log(this.app, 'INFO', 'Watch',
             `Schedule source on "${watch.name}" fired ${count} action(s)${fired_label ? ` (${fired_label})` : ''}`);
         return true;
+    }
+
+    // ========================================================================
+    // CLUSTER EVENT SOURCES (target_type='event')
+    // ========================================================================
+    // A cluster event is a thing a device DID, not a value it now holds, and
+    // that difference drives everything below.
+    //
+    //   No edge detection. An attribute source fires on a rising edge because an
+    //   attribute has a before and an after. An event has neither — its ARRIVAL
+    //   is the edge — so there is nothing to compare against and no first-report
+    //   suppression to apply.
+    //
+    //   No fire_mode. `hold` asks "has this stayed true for N seconds", which an
+    //   instant cannot answer; `recurring` and `schedule_do` are clock-driven.
+    //   The column is therefore not consulted on this path — the mode is derived
+    //   from target_type rather than adding a value that only means "not the
+    //   others".
+    //
+    //   No AND across sources. _evaluateSources resolves an AND-sibling by
+    //   reading its CURRENT value, and an event has no current value to read.
+    //   The combining an event needs is between the FIELDS of one payload, and
+    //   that is what watch_source_field holds.
+    //
+    // Everything after the match — modifiers, event log, context, run-list — is
+    // the same path an attribute change takes.
+
+    /**
+     * Evaluate watches for an incoming cluster event.
+     * Called by Event.onClusterEvent as soon as the adapter has named the
+     * payload — deliberately BEFORE cluster_event_dict.log_changes is consulted,
+     * because whether an event is worth AUDITING and whether it can fire a WATCH
+     * are two questions and one flag answers one question.
+     *
+     * @param {string}   cluster_cid          - Cluster-level composite ID (depth 5)
+     * @param {number}   cluster_event_id     - The event's id within that cluster
+     * @param {object[]} fields               - Resolved fields: {field_id, name, value, display}
+     * @param {string}   event_name           - Catalog name, e.g. "LockOperation"
+     * @param {string}   cluster_event_log_id - event_log id of the cluster_event row, if one was written
+     * @returns {Promise<boolean>} true if any watch fired
+     */
+    async evaluateClusterEvent(cluster_cid, cluster_event_id, fields = [], event_name = null, cluster_event_log_id = null) {
+        const target_cid = eventTargetCid(cluster_cid, cluster_event_id);
+        const candidates = await this._findCandidateEventWatches(target_cid);
+
+        if (candidates.length === 0) return false;
+
+        log(this.app, 'DEBUG', 'Watch',
+            `Found ${candidates.length} candidate watch(s) for event ${target_cid}`);
+
+        // Serial and awaited, unlike the attribute path's configurable
+        // parallel/serial dispatch. onClusterEvent is already dispatched
+        // fire-and-forget by ProtocolAdapter (`safe(...)`, never awaited), so
+        // nothing upstream is being held while these run, and the driving case
+        // wants the mode actually SET before this returns.
+        let fired = false;
+        for (const { watch, source, conditions } of candidates) {
+            try {
+                if (await this._fireEventSource(watch, source, conditions, cluster_cid,
+                                                fields, event_name, cluster_event_log_id)) {
+                    fired = true;
+                }
+            } catch (err) {
+                log(this.app, 'ERROR', 'Watch',
+                    `Event watch evaluation failed: ${err?.message ?? err}`);
+            }
+        }
+        return fired;
+    }
+
+    /**
+     * Enabled, non-dangling watches with an event source aimed at this event,
+     * each with its own field conditions.
+     *
+     * @param {string} target_cid - "<cluster_cid>:<cluster_event_id>"
+     * @returns {Promise<Array<{watch: object, source: object, conditions: object[]}>>}
+     */
+    async _findCandidateEventWatches(target_cid) {
+        const rows = await this.app.Database.all(
+            `SELECT t.watch_cid, t.name,
+                    ts.source_cid AS src_source_cid
+               FROM watch t
+               JOIN watch_source ts ON ts.watch_cid = t.watch_cid
+              WHERE ts.target_type = 'event'
+                AND ts.target_cid  = ?
+                AND t.enabled      = 1
+                AND t.is_dangling  = 0
+                AND ts.enabled     = 1
+              ORDER BY t.watch_cid, ts.evaluation_order`,
+            [target_cid]
+        );
+
+        if (rows.length === 0) return [];
+
+        const placeholders = rows.map(() => '?').join(', ');
+        const conditionRows = await this.app.Database.all(
+            `SELECT source_cid, field_id, comparison_operator, internal_value, threshold_value
+               FROM watch_source_field
+              WHERE source_cid IN (${placeholders})
+              ORDER BY field_id`,
+            rows.map(r => r.src_source_cid)
+        );
+
+        const bySource = new Map();
+        for (const c of conditionRows) {
+            if (!bySource.has(c.source_cid)) bySource.set(c.source_cid, []);
+            bySource.get(c.source_cid).push(c);
+        }
+
+        return rows.map(row => ({
+            watch:      { watch_cid: row.watch_cid, name: row.name },
+            source:     { source_cid: row.src_source_cid, target_cid, target_type: 'event' },
+            conditions: bySource.get(row.src_source_cid) ?? [],
+        }));
+    }
+
+    /**
+     * Whether one event payload satisfies a source's field conditions.
+     *
+     * ★ THE GROUPING IS THE LOGIC, exactly as it is for watch_mod: rows sharing
+     * a field_id are an OR-set (any one of these values), and separate field_ids
+     * are ANDed (all of these fields must be right). That is what lets a single
+     * source say "Unlock, by any of keypad / fingerprint / app" — an AND of an
+     * OR, which no single per-watch flag can express.
+     *
+     * ★ A SOURCE WITH NO CONDITIONS MATCHES ANY OCCURRENCE of its event. That is
+     * the honest reading of "watch for this event" and it is safe here only
+     * because the conditions are not individually switchable — see migration
+     * 2055 on why watch_source_field has no `enabled` column. If one is ever
+     * added, an all-disabled source must NOT silently widen to fire on
+     * everything.
+     *
+     * Matching is against the field's resolved DISPLAY name ("Unlock",
+     * "Biometric") so a stored condition reads like every other watch source
+     * ("Open", "Motion"), falling back to the raw value when the catalog has no
+     * name for it — a numeric field like UserIndex has no display and is
+     * compared as the number it is.
+     *
+     * @param {object[]} conditions - watch_source_field rows for one source
+     * @param {object[]} fields     - resolved payload fields
+     * @returns {boolean}
+     */
+    _eventFieldsMatch(conditions, fields) {
+        if (conditions.length === 0) return true;
+
+        const byField = new Map();
+        for (const c of conditions) {
+            if (!byField.has(c.field_id)) byField.set(c.field_id, []);
+            byField.get(c.field_id).push(c);
+        }
+
+        for (const [field_id, orSet] of byField) {
+            const field = fields.find(f => f.field_id === Number(field_id));
+            // A condition on a field the device did not send can never be met.
+            // Optional fields are omitted from the payload entirely, so this is
+            // a real case, not a defensive one — and failing closed is the only
+            // safe reading when the condition exists to EXCLUDE something.
+            if (!field) return false;
+
+            const value = field.display ?? field.value;
+            if (!orSet.some(c => this._checkCondition(c, value))) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Match one event source against the payload and, if it matches and the
+     * watch's modifiers pass, run its actions.
+     *
+     * @returns {Promise<boolean>} true if the watch fired
+     */
+    async _fireEventSource(watch, source, conditions, cluster_cid, fields, event_name, cluster_event_log_id) {
+        if (!this._eventFieldsMatch(conditions, fields)) {
+            log(this.app, 'DEBUG', 'Watch',
+                `Watch "${watch.name}" event field conditions not met — skipping`);
+            return false;
+        }
+
+        const conditionsMet = await this._evaluateModifiers(watch.watch_cid);
+        if (!conditionsMet) {
+            log(this.app, 'DEBUG', 'Watch',
+                `Watch "${watch.name}" modifiers not met — skipping`);
+            return false;
+        }
+
+        const watch_event_id = buildCid(ENTITY.EVENT);
+
+        // The event's own summary, so the audit row says WHAT fired rather than
+        // just naming the event: "LockOperation (Unlock, Biometric)".
+        const matched = this._eventSummary(conditions, fields);
+
+        this.app.EventLog.record({
+            event_id:        watch_event_id,
+            // Parented to the cluster_event row when there is one, so the
+            // timeline reads unlock → watch → routine. There is not always one:
+            // firing does not require log_changes.
+            parent_event_id: cluster_event_log_id,
+            event_type:      'watch',
+            source:          'device',
+            target_cid:      source.target_cid,
+            new_value:       matched ? `${event_name} (${matched})` : event_name,
+            initiated_by:    ORIGIN.WATCH,
+            metadata:        { watch_name: watch.name, event_name },
+        });
+
+        // A cluster event has a real device behind it, so the full context
+        // builder applies — {source_device_name} resolves to the lock, with its
+        // location, exactly as it would for an attribute change.
+        const context = {
+            ...await this._buildContext(watch, cluster_cid, event_name, 0, null, null),
+            parent_event_id: watch_event_id,
+        };
+
+        const count = await this._runActions(source.source_cid, watch.watch_cid, context);
+        log(this.app, 'INFO', 'Watch',
+            `Watch "${watch.name}" fired ${count} action(s) on ${event_name}${matched ? ` (${matched})` : ''}`);
+        return true;
+    }
+
+    /**
+     * The matched fields, rendered for a log line: "Unlock, Biometric".
+     * Only the fields the source actually asked about — the rest of the payload
+     * is in the cluster_event row and repeating it here says nothing.
+     */
+    _eventSummary(conditions, fields) {
+        const asked = new Set(conditions.map(c => Number(c.field_id)));
+        return fields
+            .filter(f => asked.has(f.field_id))
+            .map(f => f.display ?? f.value)
+            .join(', ');
     }
 
     // ========================================================================

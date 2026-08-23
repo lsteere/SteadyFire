@@ -353,22 +353,33 @@ export class Event {
 
         const { protocol, cluster_id } = parseId(cluster_cid);
         const eventDef = this.app.Dictionaries.CLUSTER_EVENT_DICT?.[protocol]?.[cluster_id]?.[cluster_event_id];
-        if (eventDef?.log_changes !== 1) return;
 
-        // new_value carries the event NAME so a timeline row reads as the thing
-        // that happened. old_value stays null: an event has no "before" — that is
-        // the whole difference between it and an attribute change.
-        this.app.EventLog.record({
-            event_id:        buildCid(ENTITY.EVENT),
-            parent_event_id: null,
-            event_type:      'cluster_event',
-            source:          'device',
-            initiated_by:    ORIGIN.DEVICE,
-            target_cid:      cluster_cid,
-            old_value:       null,
-            new_value:       event_name ?? String(cluster_event_id),
-            metadata:        { cluster_event_id, fields, sequence },
-        });
+        // ★ THE AUDIT ROW IS WRITTEN FIRST, BUT AUDITING DOES NOT GATE FIRING.
+        // log_changes answers "does this belong in the audit log" and nothing
+        // else; an event can be worth acting on without being worth keeping, and
+        // the reverse. Writing the row first only buys the watch row a parent to
+        // hang off, so the timeline reads unlock → watch → routine.
+        let cluster_event_log_id = null;
+        if (eventDef?.log_changes === 1) {
+            cluster_event_log_id = buildCid(ENTITY.EVENT);
+            // new_value carries the event NAME so a timeline row reads as the thing
+            // that happened. old_value stays null: an event has no "before" — that is
+            // the whole difference between it and an attribute change.
+            this.app.EventLog.record({
+                event_id:        cluster_event_log_id,
+                parent_event_id: null,
+                event_type:      'cluster_event',
+                source:          'device',
+                initiated_by:    ORIGIN.DEVICE,
+                target_cid:      cluster_cid,
+                old_value:       null,
+                new_value:       event_name ?? String(cluster_event_id),
+                metadata:        { cluster_event_id, fields, sequence },
+            });
+        }
+
+        await this.app.Watch.evaluateClusterEvent(
+            cluster_cid, cluster_event_id, fields, event_name ?? String(cluster_event_id), cluster_event_log_id);
     }
 
     // ========================================================================

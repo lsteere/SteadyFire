@@ -333,6 +333,8 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'keep', note: 'identity of the source row itself' },
     { table: 'watch_source',   column: 'watch_cid',
       policy: 'keep', note: 'owned — deleted with its watch' },
+    { table: 'watch_source_field', column: 'source_cid',
+      policy: 'keep', note: 'owned — deleted with its watch source' },
     { table: 'watch_mod',      column: 'watch_cid',
       policy: 'keep', note: 'owned — deleted with its watch' },
     { table: 'schedule_allow_segment', column: 'schedule_allow_cid',

@@ -730,7 +730,11 @@ export class Matter extends ProtocolAdapter {
             // name for a shape the catalog does not describe is not.
             const scalar  = typeof value === 'number' || typeof value === 'string';
             const display = scalar ? (Values?.[Field_.type]?.[value]?.name ?? null) : null;
-            fields.push({ name: Field_.name, type: Field_.type, value, display });
+            // field_id travels with the field, because it is how a watch source
+            // addresses one: names in this catalog are not stable enough to key
+            // on (`FrontEsceutcheonRemoved`), and the array index is not the id —
+            // an optional field the device omitted is skipped above.
+            fields.push({ field_id: Number(field_id), name: Field_.name, type: Field_.type, value, display });
         }
 
         return { event_name: Event_?.name ?? null, fields };
