@@ -13,11 +13,12 @@
 // They differ in member identity (group = cluster_cid, kit = endpoint_cid) and
 // in that a group is an operational subject (fan-out command target, so it has
 // Behaviors) while a kit is a "dumb" bundle. Real devices are handled entirely
-// by the service page (pageServiceDetail) — the old device page was retired.
+// by the device page (pageDeviceDetail).
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
+import { containerStatus } from '../../../shared/Utils.js';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useT } from '../context/I18nContext.jsx';
@@ -91,7 +92,7 @@ export default function ContainerDetailPage({
             const kit = newKind === 'kit';
             setDevice({
                 device_cid: null, name: '', is_group: !kit, is_kit: kit,
-                services: [], status: 2, node_cid: null, bridge_cid: null,
+                services: [], status: containerStatus([]), node_cid: null, bridge_cid: null,
                 location_id: null, protocol: null, cluster_system_name: null,
             });
             origMembersRef.current = [];
@@ -273,11 +274,12 @@ export default function ContainerDetailPage({
         };
         return isKit ? { ...base, ...chrome } : { ...base, ...chrome, member_cluster_cid: c.cluster_cid };
     }
-    // A container is online when any member's parent device is online — same rule
-    // the server applies (anyOnline ? 1 : 2). Keeps the page + hero from reading
-    // offline while members are buffered.
+    // A container is online when any member's parent device is online, and an
+    // empty one is not offline — containerStatus() in shared/Utils.js is that
+    // rule, and the server builds the saved projection with the same call. Keeps
+    // the page + hero from reading offline while members are buffered.
     const withStatus = (dev, services) =>
-        ({ ...dev, services, status: services.some(s => s.status === 1) ? 1 : 2 });
+        ({ ...dev, services, status: containerStatus(services) });
 
     function togglePendingMember(member_id) {
         setPendingMembers(prev => prev.includes(member_id) ? prev.filter(c => c !== member_id) : [...prev, member_id]);

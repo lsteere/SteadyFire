@@ -24,7 +24,7 @@
 //   - WebSocket transport
 // ============================================================================
 
-import { log, buildCid, customName, productIdentity, qualifyLabel } from '../../../shared/Utils.js';
+import { log, buildCid, customName, productIdentity, qualifyLabel, containerStatus } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
@@ -1131,7 +1131,6 @@ export class Device {
         }
 
         const services = [];
-        let anyOnline = false;
         let cluster_system_name = null;
 
         for (const cluster_cid of (group.members || [])) {
@@ -1147,7 +1146,6 @@ export class Device {
                 continue;
             }
             const { svc, dev } = found;
-            if (dev.status === 1) anyOnline = true;
 
             // The shared cluster type drives the watch editor's Turn On / Turn
             // Off availability — same field GROUP_GET_ALL annotates.
@@ -1185,7 +1183,7 @@ export class Device {
             primary_endpoint_cid: null,
             protocol:            null,
             location_id:         null,
-            status:              anyOnline ? 1 : 2,
+            status:              containerStatus(services),
             // A container has no response of its own — nobody configures one on a
             // group — so it INHERITS the loudest of its members, the same way a
             // watch inherits from the devices it touches. Without this the field
@@ -1223,7 +1221,6 @@ export class Device {
         }
 
         const services = [];
-        let anyOnline = false;
 
         for (const endpoint_cid of (kit.members || [])) {
             const found = byEndpoint.get(endpoint_cid);
@@ -1234,7 +1231,6 @@ export class Device {
                 continue;
             }
             const { svc, dev } = found;
-            if (dev.status === 1) anyOnline = true;
 
             services.push({
                 ...svc,
@@ -1263,7 +1259,7 @@ export class Device {
             primary_endpoint_cid: null,
             protocol:            null,
             location_id:         null,
-            status:              anyOnline ? 1 : 2,
+            status:              containerStatus(services),
             // Inherited from the members — see buildGroupDevice above.
             importance:          inheritResponse(services.map(s => s.importance)),
             services,

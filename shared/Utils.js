@@ -189,6 +189,36 @@ export function nameList(names = [], max = 4) {
 }
 
 // ============================================================================
+// CONTAINER STATUS
+// ============================================================================
+
+/**
+ * A container's (group / kit) online status, rolled up from its members.
+ *
+ * ★ AN EMPTY CONTAINER IS NOT OFFLINE. It has no members, so it has nothing
+ * that could be dark — the same reasoning as inheritResponse([]) returning the
+ * default rather than the loudest of nothing. The old rule was `anyOnline ? 1 :
+ * 2`, which read "no members" and "every member offline" as the same fact, so a
+ * group or kit being CREATED — necessarily empty until the first member is
+ * picked — wore the offline border for its whole first visit.
+ *
+ * Emptiness is a structural problem, not a connectivity one, and the card says
+ * so in its own words.
+ *
+ * Both sides ask: the server builds the projection with it (Device.js
+ * buildGroupDevice / buildKitDevice) and the container editor mirrors it over
+ * BUFFERED members that have not been written yet. One rule, so a member added
+ * in the editor changes the border exactly the way saving it will.
+ *
+ * @param {{status?: number}[]} services - the container's members
+ * @returns {number} 1 (online) or 2 (offline)
+ */
+export function containerStatus(services = []) {
+    if (services.length === 0) return 1;
+    return services.some(svc => svc.status === 1) ? 1 : 2;
+}
+
+// ============================================================================
 // CID NAME RESOLVER
 // ============================================================================
 // The one place any composite ID is turned into a human-readable name. CIDs are
