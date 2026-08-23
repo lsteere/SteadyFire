@@ -104,6 +104,7 @@ export default function HomePage({
     onControl,
     onProperties,
     onToggleFavorite,
+    showToast,
     onFavoritesReorder,
     onRoutinesChange,
     onWatchesChange,
@@ -482,16 +483,12 @@ export default function HomePage({
         ));
     }
 
-    async function doAutoRun(routine_cid, _dryRun, value) {
-        await send(COMMANDS.ROUTINE_RUN,
-                   value === undefined ? { routine_cid } : { routine_cid, value }).catch(() => {});
-    }
-
-    // A favourited routine that asks for a value is asked here too. Without
-    // this the tap would send a run the server refuses, and the .catch above
-    // would swallow the refusal — a button that looks like it worked.
+    // A favourited routine that asks for a value is asked here too, and the run
+    // reports itself exactly as it does on the Routines page — same hook, same
+    // toast. The bare `.catch(() => {})` that used to stand in for this is why a
+    // refused run on a favourite looked like it worked.
     const { runRoutine: handleAutoRun, prompt: autoRunPrompt } =
-        useRoutineRun(send, routines, doAutoRun);
+        useRoutineRun(send, routines, showToast);
 
     // ── Mode bar ───────────────────────────────────────────────────────────────
 

@@ -12,11 +12,10 @@
 // HealthMonitor, SyncService and the fault handler reach BY NAME. They are the
 // same set the server refuses to delete, for the same reason.
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import IssueCard from '../parts/issueCard.jsx';
 import Page            from '../parts/page.jsx';
-import styles          from './pageRoutines.module.css';
 // Shared tab-strip styles (same reuse as pageDevices / pageDeviceCatalog).
 import CardRoutine from '../cards/cardRoutine.jsx';
 import ModalConfirm    from '../parts/modalConfirm.jsx';
@@ -26,7 +25,7 @@ import { isSystemRoutine } from '../utils/behavior.js';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function RoutineManagerPage({ open, onClose, send, devices, routines = [], onRoutinesChange, onOpenRoutineEdit }) {
+export default function RoutineManagerPage({ open, onClose, send, devices, routines = [], onRoutinesChange, onOpenRoutineEdit, showToast }) {
     const { t, tError } = useT();
     const setRoutines = onRoutinesChange ?? (() => {});
     const [listLoading, setListLoading] = useState(false);
@@ -38,21 +37,9 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
     const [deleteTarget,      setDeleteTarget]      = useState(null);
     const [deleteProbing,     setDeleteProbing]     = useState(false);
 
-    const [runMsg, setRunMsg] = useState(null);
-    const runMsgTimerRef = useRef(null);
-
-    // Auto-dismiss run message after 4 s (but not while still "Running…")
-    useEffect(() => {
-        if (!runMsg || runMsg.endsWith('…')) return;
-        clearTimeout(runMsgTimerRef.current);
-        runMsgTimerRef.current = setTimeout(() => setRunMsg(null), 4000);
-        return () => clearTimeout(runMsgTimerRef.current);
-    }, [runMsg]);
-
     useEffect(() => {
         if (!open) {
             setListError(null);
-            setRunMsg(null);
         } else {
             loadRoutines();
             send(COMMANDS.WATCH_GET_ALL).then(r => setWatches(r.watches || [])).catch(() => {});
@@ -89,7 +76,7 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
     // what learns whether the delete is possible, so a probe that fails is an
     // answer — never a reason to ask the question anyway.
     function reportError(err) {
-        setRunMsg(err?.code ? tError(err) : t('common.error', { error: err?.message ?? '' }));
+        showToast?.(err?.code ? tError(err) : t('common.error', { error: err?.message ?? '' }));
     }
 
     async function handleDeletePress(auto) {
@@ -118,20 +105,10 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
         setDeleteTarget(null);
     }
 
-    async function doRun(routine_cid, dryRun, value) {
-        setRunMsg(dryRun ? t('routines.running_dry') : t('routines.running'));
-        try {
-            await send(dryRun ? COMMANDS.ROUTINE_DRY_RUN : COMMANDS.ROUTINE_RUN,
-                       value === undefined ? { routine_cid } : { routine_cid, value });
-            setRunMsg(dryRun ? t('routines.dry_started') : t('routines.started'));
-        } catch (err) {
-            setRunMsg(t('common.error', { error: err.message }));
-        }
-    }
-
-    // Asks for the routine's value first when it has one; `runPrompt` is the
-    // modal that does the asking and is rendered below.
-    const { runRoutine, prompt: runPrompt } = useRoutineRun(send, routines, doRun);
+    // Asks for the routine's value first when it has one, runs it, and reports
+    // the outcome through the toast; `runPrompt` is the modal that does the
+    // asking and is rendered below.
+    const { runRoutine, prompt: runPrompt } = useRoutineRun(send, routines, showToast);
 
     // ── User Created / System ────────────────────────────────────────────────
     // Defaults to 'user': the list belongs to the person, and the fourteen
@@ -149,13 +126,6 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
 
         return (
             <>
-                {runMsg && (
-                    <div className={styles.runMsg}>
-                        {runMsg}
-                        <button className={styles.runMsgDismiss} onClick={() => setRunMsg(null)}>✕</button>
-                    </div>
-                )}
-
                 {/* ★ SYSTEM ROUTINES ARE NOT THINGS ANYONE HAND-AUTHORED. Migration
                     2036 converted the eighteen alerts, so fourteen routines
                     named by HealthMonitor and SyncService now sit in this list

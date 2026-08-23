@@ -478,15 +478,34 @@ export default function App() {
     // ---- Remove device ---------------------------------------------------------
 
     // ---- Toast -------------------------------------------------------------
+    // A sticky toast waits on work whose end is not on a clock, so it carries no
+    // timer and stays until the next showToast replaces it (or the user taps it
+    // away). Everything else auto-hides.
+    //
+    // ★ THE TIMER HANDLE MUST SURVIVE A RENDER. This was a bare `{ current: null }`
+    // object literal, rebuilt on every render, so clearTimeout was always handed a
+    // fresh null and never cancelled anything: two toasts in quick succession left
+    // both timers running, and the first one to fire hid the second one's message
+    // early. Harmless while every toast was timed and said roughly the same thing;
+    // not harmless now, because a stale timer firing over a sticky toast is exactly
+    // the "Running…" vanishing mid-run that sticky exists to prevent.
     const [toastMsg,     setToastMsg]     = useState('');
     const [toastVisible, setToastVisible] = useState(false);
-    const toastTimerRef = { current: null };
+    const [toastSticky,  setToastSticky]  = useState(false);
+    const toastTimerRef = useRef(null);
 
-    function showToast(msg) {
+    const hideToast = useCallback(() => {
+        clearTimeout(toastTimerRef.current);
+        setToastVisible(false);
+        setToastSticky(false);
+    }, []);
+
+    function showToast(msg, { sticky = false } = {}) {
         setToastMsg(msg);
         setToastVisible(true);
+        setToastSticky(sticky);
         clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = setTimeout(() => setToastVisible(false), 4500);
+        if (!sticky) toastTimerRef.current = setTimeout(() => setToastVisible(false), 4500);
     }
 
     // ---- Discovery (commissionable devices "waiting to be added") ----------
@@ -1338,6 +1357,7 @@ export default function App() {
                             pushPage({ page: 'properties', node_cid, ep_filter: ep_filter ?? null, device_cid })
                         }
                         onToggleFavorite={toggleFavorite}
+                        showToast={showToast}
                         onFavoritesReorder={setFavoritesOrder}
                         onRoutinesChange={setRoutines}
                         onWatchesChange={setWatches}
@@ -1522,6 +1542,7 @@ export default function App() {
                         routines={routines}
                         onRoutinesChange={setRoutines}
                         onOpenRoutineEdit={openRoutineEdit}
+                        showToast={showToast}
                     />
                 );
 
@@ -1824,7 +1845,7 @@ export default function App() {
             <>
                 <NavViewport stack={pageStack} renderPage={renderPage} />
 
-                <Toast message={toastMsg} visible={toastVisible} />
+                <Toast message={toastMsg} visible={toastVisible} sticky={toastSticky} onDismiss={hideToast} />
 
                 <QuickCaptureFab send={send} connected={connected} />
             </>

@@ -6,8 +6,9 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: var(--surface2);
-    border-top: 1px solid var(--border);
+    background: var(--toast-bg);
+    color: var(--toast-fg);
+    border-top: 1px solid var(--toast-border);
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     padding: var(--space-lg) var(--space-lg);
     padding-bottom: calc(var(--space-lg) + env(safe-area-inset-bottom, 0px));
@@ -21,3 +22,20 @@
 }
 
 .toast.show { transform: translateY(0); }
+
+/* A sticky toast waits on something that has not finished, so it is the one
+   kind the user has to be able to dismiss — and the only kind that may take a
+   tap. A timed toast keeps pointer-events:none so the 4.5s it is on screen
+   never swallows a tap meant for the page underneath it. */
+.toast.sticky {
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+.dismiss {
+    display: block;
+    margin-top: var(--space-xs);
+    font-size: var(--font-size-sm);
+    color: var(--toast-fg);
+    opacity: 0.75;
+}

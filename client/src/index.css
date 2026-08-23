@@ -311,6 +311,23 @@
     --warning-bg:       var(--palette-amber-100);
     --warning-border:   var(--palette-amber-300);
 
+    /* ── Toast (transient bottom bar) ──────────────────────────────────────
+       Cream, not a grey. The toast used to paint --surface2, one step off the
+       --surface every bottom sheet paints: 8 levels apart in the light theme,
+       sliding up from the same edge with the same radius. It read as a sheet.
+
+       These borrow the warning sticker's ramp because that ramp is already
+       the app's answer to "legible on a dark AND a light surface" — which is
+       why the toast needs no entry in the App.jsx light-theme block. They are
+       named separately so the two can diverge without touching each other.
+
+       ⚠ HUE HERE IS CHROME, NOT SEVERITY. A toast carries the failure as well
+       as the success, so this must never be tinted by outcome — see the
+       severity ramp below for the three ramps that died learning it. */
+    --toast-fg:         var(--palette-amber-700);
+    --toast-bg:         var(--palette-amber-100);
+    --toast-border:     var(--palette-amber-300);
+
     /* ── Protocol badges ── */
     --proto-default-bg: var(--palette-gray-600);
     --proto-default-fg: var(--palette-gray-300);

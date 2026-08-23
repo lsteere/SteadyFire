@@ -52,15 +52,37 @@ function fetchParam(send, routine_cid) {
  * skipping every action and reporting success), so a caller that did not ask
  * would look broken; asking is not optional decoration.
  *
+ * ★ THE RUN AND ITS REPORT BOTH LIVE HERE. This used to take an `onRun`
+ * callback, back when the two callers genuinely differed in what they did with
+ * the result: the Routines page raised a bar, and the home page's favourites
+ * dropped the outcome on the floor with a bare `.catch(() => {})` — so a
+ * favourited routine that the server REFUSED still looked like it worked.
+ * Reporting through the shared toast is now the same job on both surfaces, and
+ * the callback's only remaining purpose was to let them drift apart again.
+ *
  * @param {Function} send
  * @param {Array}    routines  - the routine list, for the is_parameterized flag
- * @param {Function} onRun     - fn(routine_cid, dryRun, value) — does the run
+ * @param {Function} showToast - fn(msg, opts) — how the run reports itself
  * @returns {{ runRoutine: Function, prompt: JSX.Element }}
  *          Spread `prompt` into the page; call runRoutine from the button.
  */
-export function useRoutineRun(send, routines, onRun) {
+export function useRoutineRun(send, routines, showToast) {
     const { t } = useT();
     const [ask, setAsk] = useState(null);   // { routine_cid, dryRun, name, value }
+
+    // ROUTINE_RUN is acked on COMPLETION, not on start, and a routine carrying a
+    // delay action can hold that ack for minutes — so the in-flight message is
+    // sticky and the settled one is not.
+    async function doRun(routine_cid, dryRun, value) {
+        showToast?.(dryRun ? t('routines.running_dry') : t('routines.running'), { sticky: true });
+        try {
+            await send(dryRun ? COMMANDS.ROUTINE_DRY_RUN : COMMANDS.ROUTINE_RUN,
+                       value === undefined ? { routine_cid } : { routine_cid, value });
+            showToast?.(dryRun ? t('routines.dry_started') : t('routines.started'));
+        } catch (err) {
+            showToast?.(t('common.error', { error: err.message }));
+        }
+    }
 
     function runRoutine(routine_cid, dryRun = false) {
         const routine = (routines || []).find(r => r.routine_cid === routine_cid);
@@ -68,7 +90,7 @@ export function useRoutineRun(send, routines, onRun) {
             setAsk({ routine_cid, dryRun, name: routine.name, value: undefined });
             return;
         }
-        return onRun(routine_cid, dryRun, undefined);
+        return doRun(routine_cid, dryRun, undefined);
     }
 
     const prompt = (
@@ -86,16 +108,17 @@ export function useRoutineRun(send, routines, onRun) {
             confirmLabel={t('cardroutine.run')}
             danger={false}
             // ⚠ RUNNING WITH NO ANSWER IS A NO-OP THAT REPORTS SUCCESS. The
-            // server refuses a parameterized run with no value, and the home
-            // page's Run swallows that refusal — so an untouched wheel (parking
-            // is not choosing: it rests on a number without having stored one)
-            // gave a button that looked like it worked. undefined is the
-            // absence; null stays a legitimate answer for a nullable argument.
+            // server refuses a parameterized run with no value, so an untouched
+            // wheel (parking is not choosing: it rests on a number without
+            // having stored one) gave a button that looked like it worked. The
+            // refusal now reaches a toast either way, but this still guards the
+            // question rather than letting it be asked and ignored. undefined is
+            // the absence; null stays a legitimate answer for a nullable arg.
             confirmDisabled={ask?.value === undefined}
             onConfirm={async () => {
                 const { routine_cid, dryRun, value } = ask;
                 setAsk(null);
-                await onRun(routine_cid, dryRun, value);
+                await doRun(routine_cid, dryRun, value);
             }}
             onCancel={() => setAsk(null)}
         />
