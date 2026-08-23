@@ -96,6 +96,30 @@ export const OFFLINE_ALERT_KEY = Object.freeze({
     [RESPONSE.WAKE]:   'node.offline.critical',
 });
 
+/**
+ * The same tiers for the device coming BACK, and the reason it is a second map
+ * rather than a suffix rule is that these are four independent user-editable
+ * routines — the keys are data, and deriving one string from another would make
+ * renaming or re-pointing one of them impossible.
+ *
+ * ★ IT EXISTS BECAUSE RECOVERY HAD ONE TIER FOR BOTH RESPONSES. "Wake me" woke
+ * the house at volume 100 when the freezer went dark and then mailed the
+ * all-clear to admins only: the people who were woken were never told it was
+ * over. A tier that can raise an alarm it cannot stand down is not a tier.
+ *
+ * ⚠ SAME AUDIENCE, NOT SAME LOUDNESS — see migration 2057 for what the seeded
+ * critical recovery does. Who needs to know carries over from the outage; how
+ * urgent it is does not, because the urgency was the outage and it has ended.
+ *
+ * ⚠ IGNORE AND SHOW ARE ABSENT HERE TOO. A device that says nothing going dark
+ * says nothing coming back — the gate in Notification._route is what enforces
+ * that, and it reads the same response for both phases.
+ */
+export const ONLINE_ALERT_KEY = Object.freeze({
+    [RESPONSE.NOTIFY]: 'node.online',
+    [RESPONSE.WAKE]:   'node.online.critical',
+});
+
 /** response -> level. The whole translation layer, deliberately trivial. */
 const _RESPONSE_LEVEL = Object.freeze({
     [RESPONSE.IGNORE]: LEVEL.NOMINAL,

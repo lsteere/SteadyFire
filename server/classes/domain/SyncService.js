@@ -1280,9 +1280,15 @@ export class SyncService {
         // recovery ones.
         if (this.App.DeviceService.getNode(node_cid)?.enabled === 0) return;
 
-        // Recovery notification follows the same importance policy as offline. Most
-        // levels stay quiet on recovery (no "back online" ping); critical
-        // announces it by default.
+        // Recovery is gated by the SAME response as the outage, and announced by
+        // that response's OWN recovery routine — Notify me and Wake me each have
+        // one, as they each have their own offline routine (migration 2057).
+        //
+        // ⚠ THIS DOES NOT MOSTLY STAY QUIET, whatever it used to say here. Every
+        // response from Notify me up announces the return, because the gate
+        // resolves one situation for both phases: a device worth mentioning when
+        // it goes dark is worth mentioning when it comes back, and an alarm that
+        // cannot be stood down is worse than one that was never raised.
         await this.App.Notification?.fireOffline(importance, 'recovered', {
             node_name: online_name,
             node_cid,

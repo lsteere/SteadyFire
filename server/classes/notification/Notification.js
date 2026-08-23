@@ -39,7 +39,7 @@ import { isSoundFile, soundLabel, soundLoops } from '../../../shared/Audio.js';
 import { log, buildCid, scrubCids, nameList } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid } from '../../../shared/cid.js';
 import { EVENTS, ORIGIN, EVENT_TYPE, DEFAULT_EVENT_TYPE } from '../../../shared/Shared.js';
-import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY } from '../../../shared/Severity.js';
+import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY, ONLINE_ALERT_KEY } from '../../../shared/Severity.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
 import { readAudience }       from '../../../shared/Notify.js';
 import { NAME as BRAND }      from '../../../shared/Brand.js';
@@ -513,9 +513,16 @@ export class Notification {
         // user says what each of those words means. The mapping is shared so the
         // device's own picker can NAME the alert it is about to tie you to —
         // an inline ternary here meant that promise was only in the server.
-        const key = phase === 'offline'
-            ? (OFFLINE_ALERT_KEY[response] ?? OFFLINE_ALERT_KEY[RESPONSE.NOTIFY])
-            : 'node.online';
+        //
+        // ⚠ THE PHASE PICKS A MAP, IT DOES NOT PICK A KEY. Recovery used to be
+        // the literal 'node.online' for every response, which is how "Wake me"
+        // came to raise an alarm it could not stand down — and, once the buckets
+        // below became the bundling buckets, how a critical device's return came
+        // to be merged into a digest of ordinary ones despite the rule two
+        // paragraphs down saying it never would. Both halves are lookups now, so
+        // the symmetry is structural rather than remembered (migration 2057).
+        const Alert_Key = phase === 'offline' ? OFFLINE_ALERT_KEY : ONLINE_ALERT_KEY;
+        const key = Alert_Key[response] ?? Alert_Key[RESPONSE.NOTIFY];
 
         const window_ms = (this.App.config?.notification_defaults?.offline_bundle_seconds ?? 20) * 1000;
 
