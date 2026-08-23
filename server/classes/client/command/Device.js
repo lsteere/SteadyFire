@@ -599,6 +599,7 @@ export function deviceHandlers(app) {
                         ...ev,
                         attr_name:     described?.label ?? ev.new_value,
                         display_value: described?.actor ?? null,
+                        event_method:  described?.method ?? null,
                     };
                 }
                 if (!ev.target_cid) return ev;

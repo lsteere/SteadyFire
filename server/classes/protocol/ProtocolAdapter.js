@@ -548,6 +548,18 @@ export class ProtocolAdapter {
     }
 
     /**
+     * Replace the secret on an existing credential, keeping its slot and name.
+     *
+     * @param {string} cluster_cid
+     * @param {number} index - the slot, as listCredentials reported it
+     * @param {string} pin
+     * @returns {Promise<void>}
+     */
+    async changeCredentialPin(cluster_cid, index, pin) {
+        throw new Error(`${this.constructor.name}.changeCredentialPin() not implemented`);
+    }
+
+    /**
      * Remove an access credential, and whatever slot held it.
      *
      * @param {string} cluster_cid

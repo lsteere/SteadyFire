@@ -2339,6 +2339,28 @@ export class DeviceService {
     }
 
     /**
+     * Change the code on an existing credential, and record that it happened.
+     *
+     * @param {string} cluster_cid
+     * @param {number} index
+     * @param {string} pin
+     * @param {string} initiated_by
+     */
+    async changeCredentialPin(cluster_cid, index, pin, initiated_by = null) {
+        const Adapter = this._credentialAdapter(cluster_cid);
+        await Adapter.changeCredentialPin(cluster_cid, index, pin);
+
+        this.app.EventLog.record({
+            event_id:   buildCid(ENTITY.EVENT),
+            event_type: 'command',
+            source:     'client',
+            initiated_by,
+            target_cid: cluster_cid,
+            metadata:   { action: 'credential_change', index: Number(index) },
+        });
+    }
+
+    /**
      * The adapter for a credential operation, refusing early if the service
      * cannot hold credentials or its device cannot be reached.
      *

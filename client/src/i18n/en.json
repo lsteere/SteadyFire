@@ -1356,5 +1356,9 @@
   "accesscodes.name_placeholder": "Whose code is this?",
   "accesscodes.pin_placeholder": "Code",
   "accesscodes.remove_title": "Remove this code?",
-  "accesscodes.remove_confirm": "{name} will no longer open this lock."
+  "accesscodes.remove_confirm": "{name} will no longer open this lock.",
+  "detail.method_biometric": "Opened by fingerprint",
+  "detail.method_keypad": "Opened with a code at the lock",
+  "accesscodes.change": "Change",
+  "accesscodes.new_pin_placeholder": "New code"
 }

@@ -1356,8 +1356,15 @@ export class Matter extends ProtocolAdapter {
         // vendor's own store.
         if (by.LockOperationType?.display) {
             return {
-                label: by.LockOperationType.display,
-                actor: name || by.OperationSource?.display || null,
+                label:  by.LockOperationType.display,
+                actor:  name || by.OperationSource?.display || null,
+                // ★ THE METHOD TRAVELS SEPARATELY FROM THE ACTOR. Once a slot
+                // resolves to a person the actor says "Cynthia", and HOW she
+                // opened the door would be lost — but that is exactly what a
+                // reader wants to see beside the name. A neutral token, not an
+                // icon name: which picture means "keypad" is the client's
+                // business, and this file has no opinion about artwork.
+                method: (by.OperationSource?.display ?? '').toLowerCase() || null,
             };
         }
 
@@ -1408,6 +1415,10 @@ export class Matter extends ProtocolAdapter {
         return {
             occupied,
             next_index: raw?.nextUserIndex ?? null,
+            // The credential list itself, for callers that must address one
+            // (changing a PIN). The listing below deliberately carries only its
+            // COUNT — see the method contract.
+            credentials: Array.isArray(raw?.credentials) ? raw.credentials : [],
             code: {
                 index,
                 // A slot created outside our UI can carry no name at all; the
@@ -1561,6 +1572,52 @@ export class Matter extends ProtocolAdapter {
         }
 
         return { index, name: code.name || null };
+    }
+
+    /**
+     * Replace the PIN on a slot that already exists, keeping its name.
+     *
+     * ★ MODIFY, NOT CLEAR-THEN-ADD. Removing and re-adding would free the slot
+     * between the two calls — a failure in the middle leaves the person with no
+     * code at all, and even a success would renumber nothing but would report
+     * itself to the lock's own log as a removal followed by an addition. Modify
+     * is one operation and reads as one.
+     *
+     * ★ THE CREDENTIAL INDEX IS READ, NOT ASSUMED. It usually matches the user
+     * slot because that is how addCredential assigns it, but a code added by
+     * another controller need not follow that, and writing to the wrong
+     * credential index would silently change someone else's code.
+     */
+    async changeCredentialPin(cluster_cid, index, pin) {
+        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+
+        const User_ = await this._getUserSlot(node_id, endpoint_id, cluster_id, Number(index));
+        if (!User_?.occupied) throw new Error('There is no code in that slot');
+
+        const PIN_TYPE   = this._enumValue(cluster_id, 'CredentialTypeEnum', 'PIN');
+        const credential = (User_.credentials ?? []).find(c => Number(c?.credentialType) === PIN_TYPE);
+        if (!credential) throw new Error('That code has no PIN to change');
+
+        const result = await this._userCommand(node_id, endpoint_id, cluster_id, 'SetCredential', {
+            operationType: this._enumValue(cluster_id, 'DataOperationTypeEnum', 'Modify'),
+            credential: {
+                credentialType:  PIN_TYPE,
+                credentialIndex: Number(credential.credentialIndex),
+            },
+            credentialData: pin,
+            userIndex:      Number(index),
+            // Null for both: this changes the CODE, and re-stating the slot's
+            // status and type would be asking for a decision nobody made here.
+            userStatus: null,
+            userType:   null,
+        });
+
+        const status = Number(result?.status ?? 0);
+        if (status !== 0) {
+            const named = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id]
+                ?.DlStatus?.[status]?.name ?? `status ${status}`;
+            throw new Error(`The lock refused the code (${named})`);
+        }
     }
 
     /**

@@ -97,6 +97,7 @@ export const COMMANDS = {
     CREDENTIAL_LIST:            'credential.list',
     CREDENTIAL_ADD:             'credential.add',
     CREDENTIAL_REMOVE:          'credential.remove',
+    CREDENTIAL_CHANGE_PIN:      'credential.changePin',
 
     // Modes
     MODE_GET_ALL:           'mode.getAll',

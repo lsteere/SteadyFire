@@ -38,7 +38,7 @@
 //   send        — command transport
 // ============================================================================
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { invalidPinReason } from '../../../shared/Credential.js';
 import CollapseCard from './collapseCard.jsx';
@@ -55,6 +55,8 @@ export default function AccessCodesSection({ cluster_cid, send }) {
     const [name,   setName]   = useState('');
     const [pin,    setPin]    = useState('');
     const [pending, setPending] = useState(null);        // code awaiting remove confirmation
+    const [changing, setChanging] = useState(null);      // slot whose code is being replaced
+    const [newPin, setNewPin]     = useState('');
 
     // Probe: does this service hold codes at all, and under what rules.
     useEffect(() => {
@@ -87,6 +89,23 @@ export default function AccessCodesSection({ cluster_cid, send }) {
             setCodes([...(codes ?? []), { index: added.index, name: added.name, status: 'OccupiedEnabled', credential_count: 1 }]
                 .sort((a, b) => a.index - b.index));
             setName(''); setPin(''); setAdding(false); setError(null);
+        } catch (err) {
+            setError(err?.message ?? String(err));
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    // Changing rather than remove-then-add: the slot and its name survive, and a
+    // failure halfway cannot leave someone with no code at all.
+    async function changePin(code) {
+        const invalid = invalidPinReason(newPin, limits);
+        if (invalid) { setError(invalid); return; }
+
+        setBusy(true);
+        try {
+            await send(COMMANDS.CREDENTIAL_CHANGE_PIN, { cluster_cid, index: code.index, pin: newPin });
+            setChanging(null); setNewPin(''); setError(null);
         } catch (err) {
             setError(err?.message ?? String(err));
         } finally {
@@ -142,7 +161,8 @@ export default function AccessCodesSection({ cluster_cid, send }) {
                 <div className="dim font-sm">{t('accesscodes.empty')}</div>
             ) : (
                 codes.map(code => (
-                    <div key={code.index} className="drawer-item drawer-item--spread">
+                    <Fragment key={code.index}>
+                    <div className="drawer-item drawer-item--spread">
                         <span>
                             {/* A slot filled outside this app can carry no name.
                                 Saying which slot is still useful — it is how the
@@ -157,12 +177,40 @@ export default function AccessCodesSection({ cluster_cid, send }) {
                                     : ''}
                             </span>
                             <button
+                                className="btn"
+                                disabled={busy}
+                                onClick={() => { setChanging(code.index); setNewPin(''); setError(null); }}
+                            >{t('accesscodes.change')}</button>
+                            <button
                                 className="btn btn-danger"
                                 disabled={busy}
                                 onClick={() => setPending(code)}
                             >{t('common.remove')}</button>
                         </span>
                     </div>
+                    {/* The replacement field sits under the row it belongs to,
+                        so there is never a doubt about whose code is changing. */}
+                    {changing === code.index && (
+                        <div className="mt-sm">
+                            <input
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                value={newPin}
+                                placeholder={t('accesscodes.new_pin_placeholder')}
+                                onChange={e => setNewPin(e.target.value)}
+                            />
+                            <div className="row mt-sm">
+                                <button className="btn btn-primary" disabled={busy} onClick={() => changePin(code)}>
+                                    {busy ? t('common.loading') : t('common.save')}
+                                </button>
+                                <button className="btn" disabled={busy} onClick={() => { setChanging(null); setNewPin(''); setError(null); }}>
+                                    {t('common.cancel')}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                    </Fragment>
                 ))
             )}
 

@@ -40,8 +40,26 @@ import { formatAttributeValue } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from '../pages/pageDeviceDetail.module.css';
+
+// How the door was opened, as a glyph. The server sends a neutral method token
+// (the lock's own OperationSource, lowercased) and the picture is chosen here —
+// artwork is the client's business.
+//
+// ⚠ ONLY THE METHODS THAT MEAN SOMETHING VISUALLY GET ONE. `manual` (thumbturn
+// or the lock's outside button) and `remote` (us) are left to read as words:
+// a glyph for every source would be decoration, and the two that earn one are
+// the two a person recognises at a glance.
+//
+// ⚠ `button` is deliberately absent. On THIS lock it means a code entered on
+// the keypad from the vendor's own store, but the Matter spec means a button
+// mounted on the lock — and picturing a keypad for what may be a physical
+// button would be guessing on every other lock.
+const _METHOD_ICON = {
+    biometric: { Icon: FingerprintIcon, labelKey: 'detail.method_biometric' },
+    keypad:    { Icon: KeypadIcon,      labelKey: 'detail.method_keypad' },
+};
 
 function formatEventTime(timestamp, settings) {
     const d    = new Date(timestamp);
@@ -352,6 +370,18 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
                                                             <>{' : '}
                                                                 {showRange && <span className="dim">{dispOld} → </span>}
                                                                 <span className={styles.eventValue}>{dispVal}</span>
+                                                                {(() => {
+                                                                    // Beside the value, because it qualifies the
+                                                                    // actor: "Cynthia 🔑" says who AND how, which
+                                                                    // the name alone cannot.
+                                                                    const M = _METHOD_ICON[ev.event_method];
+                                                                    if (!M) return null;
+                                                                    return (
+                                                                        <span className={styles.eventSource} title={t(M.labelKey)}>
+                                                                            <M.Icon size={ICON_SIZE_SM} />
+                                                                        </span>
+                                                                    );
+                                                                })()}
                                                             </>
                                                         )}
                                                     </span>

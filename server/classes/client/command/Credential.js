@@ -64,6 +64,23 @@ export function credentialHandlers(app) {
             );
         },
 
+        [COMMANDS.CREDENTIAL_CHANGE_PIN]: async (params, user) => {
+            requireParams(params, ['cluster_cid', 'index', 'pin']);
+
+            // Same rule, same limits, same wording as adding one.
+            const limits  = await app.DeviceService.listCredentials(params.cluster_cid, false);
+            const invalid = invalidPinReason(params.pin, limits);
+            if (invalid) throw new CommandError(ERRORS.INVALID_REQUEST, invalid);
+
+            await app.DeviceService.changeCredentialPin(
+                params.cluster_cid,
+                Number(params.index),
+                params.pin,
+                user?.user_id ?? null,
+            );
+            return { index: Number(params.index) };
+        },
+
         [COMMANDS.CREDENTIAL_REMOVE]: async (params, user) => {
             requireParams(params, ['cluster_cid', 'index']);
 
