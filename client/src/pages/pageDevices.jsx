@@ -302,14 +302,16 @@ function DeviceTab({
     }
 
     // ── Filter bottom-sheet model ────────────────────────────────────────────
-    // One flat multi-select list with category headers (Location / Type /
-    // Status) and a Clear Filters action at the top. Values are prefix-encoded
-    // so a single onSelect can route a tap to the right category.
+    // One flat multi-select list with category headers (Status / Type /
+    // Location) and a Clear Filters action at the top. Values are prefix-encoded
+    // so a single onSelect can route a tap to the right category. A container
+    // carries no location of its own, so the Location section simply has no
+    // options on the Groups/Kits tabs and drops out.
     const filterOptions = [
         ...clearFiltersOption(activeFilterCount > 0),
-        ...(availableLocations.length ? [{ header: true, label: t('devices.filter_location') }, ...availableLocations.map(n => ({ value: `loc:${n}`, label: n }))] : []),
-        ...(availableTypes.length     ? [{ header: true, label: t('devices.filter_type')     }, ...availableTypes.map(n => ({ value: `typ:${n}`, label: n }))]     : []),
         ...(availableStatuses.length  ? [{ header: true, label: t('devices.filter_status')   }, ...availableStatuses.map(b => ({ value: `sts:${b.key}`, label: t(b.labelKey) }))] : []),
+        ...(availableTypes.length     ? [{ header: true, label: t('devices.filter_type')     }, ...availableTypes.map(n => ({ value: `typ:${n}`, label: n }))]     : []),
+        ...(availableLocations.length ? [{ header: true, label: t('devices.filter_location') }, ...availableLocations.map(n => ({ value: `loc:${n}`, label: n }))] : []),
     ];
 
     function handleFilterSelect(val) {
