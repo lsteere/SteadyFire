@@ -26,6 +26,7 @@ import BottomSheet, { ADD_LOCATION, locationOptions }  from '../parts/bottomShee
 import Sheet                           from '../parts/sheet.jsx';
 import EventLogSection                 from '../parts/eventLogSection.jsx';
 import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
+import AccessCodesSection              from '../parts/accessCodesSection.jsx';
 import GroupMembershipPicker             from '../parts/groupMembershipPicker.jsx';
 import ServiceImagePicker               from '../parts/serviceImagePicker.jsx';
 import { LevelSlider }               from '../parts/levelSlider.jsx';
@@ -1332,6 +1333,19 @@ export default function ServiceDetailPage({
                         send={send}
                         onGroupsChange={onGroupsChange}
                         onOpenGroup={onOpenGroup}
+                    />
+                )}
+                {/* Access Codes — the codes this service admits people with.
+                    Gated on the command rather than on a role name: canRun asks
+                    what THIS user may dispatch, and the answer comes from the
+                    same authz_command row the server enforces, so the card and
+                    the handler can never disagree about who may see it. The card
+                    hides itself for anything that does not hold codes, so no
+                    test for "is this a lock" belongs here. */}
+                {!isGroup && canRun(user, COMMANDS.CREDENTIAL_LIST) && (
+                    <AccessCodesSection
+                        cluster_cid={targetPrimaryAttr?.cluster_cid ?? null}
+                        send={send}
                     />
                 )}
                 {/* Sensor history — telemetry charts for numeric sensor attrs */}

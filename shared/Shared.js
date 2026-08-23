@@ -93,6 +93,9 @@ export const COMMANDS = {
     COMMAND_GET_ARG_SCHEMA:         'cluster.getArgSchema',
     COMMAND_GET_ENDPOINT_COMMANDS:  'cluster.getEndpointCommands',
 
+    // Access codes (a lock's user credentials)
+    CREDENTIAL_LIST:            'credential.list',
+
     // Modes
     MODE_GET_ALL:           'mode.getAll',
     MODE_SET:               'mode.set',

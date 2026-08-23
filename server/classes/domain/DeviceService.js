@@ -2240,6 +2240,46 @@ export class DeviceService {
      * @param {*}      value        - Value to write, in the system's own units
      * @param {string} source       - 'client' | 'routine'
      */
+    /**
+     * Whether a service holds access credentials the UI can manage.
+     *
+     * Protocol-agnostic by delegation: the adapter answers from what ITS device
+     * declared, so nothing here needs to know what a lock is or which protocol
+     * grew credentials next.
+     *
+     * @param {string} cluster_cid
+     * @returns {boolean}
+     */
+    credentialsSupported(cluster_cid) {
+        const { protocol } = parseId(cluster_cid);
+        return this.app[protocol]?.supportsCredentials?.(cluster_cid) === true;
+    }
+
+    /**
+     * Read the access credentials a service holds.
+     *
+     * @param {string}  cluster_cid
+     * @param {boolean} include_codes - false to read only the limits
+     * @returns {Promise<object>} see ProtocolAdapter.listCredentials
+     */
+    async listCredentials(cluster_cid, include_codes = true) {
+        const { protocol, node_cid } = parseId(cluster_cid);
+        const Adapter = this.app[protocol];
+
+        if (!Adapter) {
+            throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
+        }
+
+        // An offline lock cannot be asked, and an empty list would read as "this
+        // lock has no codes" — a lie that looks exactly like the truth.
+        const Node = this.getNode(node_cid);
+        if (!Node?.isAvailable()) {
+            await this._throwNodeOffline('listCredentials', 'Access codes', node_cid);
+        }
+
+        return await Adapter.listCredentials(cluster_cid, include_codes);
+    }
+
     async writeClusterAttribute(cluster_cid, attribute_id, value, source, context = null) {
         const { protocol, cluster_id, node_cid } = parseId(cluster_cid);
         const Adapter = this.app[protocol];

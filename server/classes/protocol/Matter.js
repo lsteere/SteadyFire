@@ -103,6 +103,7 @@ export class Matter extends ProtocolAdapter {
         ON_OFF:            6,  // On/Off
         LEVEL_CONTROL:     8,  // Dimming (CurrentLevel 0–254)
         WIFI_DIAGNOSTICS: 54,  // Wi-FiNetworkDiagnostics (RSSI etc.) — Wi-Fi nodes only
+        DOOR_LOCK:       257,  // DoorLock — the only cluster carrying user credentials
     };
 
     // ── Well-known Matter spec attribute IDs, namespaced by cluster ──────────
@@ -128,9 +129,23 @@ export class Matter extends ProtocolAdapter {
         WIFI_DIAGNOSTICS: {
             RSSI: 4,   // int8s dBm (negative) — signal strength, read-only pull
         },
+        DOOR_LOCK: {
+            TOTAL_USERS:    17,  // uint16 — how many user slots exist at all
+            MAX_PIN_LENGTH: 23,  // uint8 — longest PIN this lock will accept
+            MIN_PIN_LENGTH: 24,  // uint8 — shortest PIN this lock will accept
+        },
         UNIVERSAL: {
             CLUSTER_REVISION: 65533,  // present on every cluster
         },
+    };
+
+    // Commands that must BOTH be accepted before a service is treated as holding
+    // credentials. Named rather than inferred from the cluster id: a device that
+    // implements DoorLock without the USR feature answers neither, and the
+    // AcceptedCommandList half catches a lock whose FeatureMap over-promises.
+    static CREDENTIAL_COMMAND = {
+        LIST: 'GetUser',
+        SET:  'SetUser',
     };
 
     // Mireds are reciprocal megakelvin: K = MIRED_SCALE / mireds, and the same
@@ -1141,6 +1156,126 @@ export class Matter extends ProtocolAdapter {
         });
     }
 
+    // ========================================================================
+    // ACCESS CREDENTIALS
+    // ========================================================================
+
+    /**
+     * Whether this cluster holds credentials we can read and write.
+     *
+     * Asks eligibleCommands, which already filters by the FeatureMap AND the
+     * AcceptedCommandList — the same two declarations that decide whether a
+     * command would work at all. Nothing here knows a lock's model or vendor,
+     * so a lock that declares users gets the surface and one that does not
+     * never shows it.
+     */
+    supportsCredentials(cluster_cid) {
+        const accepted = new Set(
+            this.app.DeviceService.eligibleCommands(cluster_cid).map(c => c.name)
+        );
+        return accepted.has(Matter.CREDENTIAL_COMMAND.LIST)
+            && accepted.has(Matter.CREDENTIAL_COMMAND.SET);
+    }
+
+    /**
+     * Read every occupied user slot on a lock.
+     *
+     * ★ SEQUENTIAL, NEVER PARALLEL. Ten concurrent GetUsers to a Thread lock
+     * had the last two answer "Operation aborted" — the device services these
+     * one at a time, and firing them together simply loses the tail.
+     *
+     * ★ The walk follows NextUserIndex when the lock offers one (O(occupied)
+     * rather than O(capacity), which matters on a 250-slot lock) and steps by
+     * one when it does not. Measured: an EMPTY lock answers null, so a walk
+     * that trusted NextUserIndex alone would stop at slot 1 and report an empty
+     * lock as empty — right by accident. A lock that names a NextUserIndex at
+     * or behind the current slot is not trusted either; that would loop.
+     *
+     * A PIN never appears here. Matter returns credential INDICES, not their
+     * data, so the list can say a slot holds two credentials and can never say
+     * what they are — which is the correct behaviour anyway.
+     */
+    async listCredentials(cluster_cid, include_codes = true) {
+        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+        const A = Matter.ATTRIBUTE.DOOR_LOCK;
+
+        const [capacity, max_length, min_length] = await Promise.all([
+            this.readAttribute(node_id, endpoint_id, cluster_id, A.TOTAL_USERS),
+            this.readAttribute(node_id, endpoint_id, cluster_id, A.MAX_PIN_LENGTH),
+            this.readAttribute(node_id, endpoint_id, cluster_id, A.MIN_PIN_LENGTH),
+        ]);
+
+        const slots  = Number(capacity) || 0;
+        const limits = {
+            capacity:   slots,
+            min_length: min_length == null ? null : Number(min_length),
+            max_length: max_length == null ? null : Number(max_length),
+        };
+        if (!include_codes) return limits;
+
+        const codes = [];
+
+        // Bounded by the slot count however the walk moves, so a lock that
+        // misreports NextUserIndex costs one wasted pass and not a hang.
+        for (let index = 1, visited = 0; index <= slots && visited < slots; visited++) {
+            const User_ = await this._getUserSlot(node_id, endpoint_id, cluster_id, index);
+            if (User_?.occupied) codes.push(User_.code);
+
+            const next = Number(User_?.next_index);
+            index = (Number.isInteger(next) && next > index) ? next : index + 1;
+        }
+
+        return { ...limits, used: codes.length, codes };
+    }
+
+    /**
+     * Read one user slot and name what it holds.
+     *
+     * An unoccupied slot answers with every field null rather than with a
+     * status of Available, so emptiness is read from the status being absent OR
+     * naming Available — locks do both.
+     */
+    async _getUserSlot(node_id, endpoint_id, cluster_id, index) {
+        let raw;
+        try {
+            raw = await this.sendCommand('device_command', {
+                node_id: this._wireNodeId(node_id),
+                endpoint_id,
+                cluster_id,
+                command_name: Matter.CREDENTIAL_COMMAND.LIST,
+                payload: { userIndex: index },
+            });
+        } catch (error) {
+            // One unreadable slot must not lose the slots after it: a sleepy
+            // lock can abort a single request under load. Reported, skipped.
+            log(this.app, 'WARN', 'Matter.listCredentials',
+                `Slot ${index} on ${node_id}/${endpoint_id}/${cluster_id} unreadable: ${error.message}`);
+            return null;
+        }
+
+        const Values  = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id] ?? {};
+        const nameOf  = (type, value) =>
+            (typeof value === 'number' ? Values?.[type]?.[value]?.name : null) ?? null;
+
+        const status   = raw?.userStatus ?? null;
+        const occupied = status != null && nameOf('UserStatusEnum', status) !== 'Available';
+
+        return {
+            occupied,
+            next_index: raw?.nextUserIndex ?? null,
+            code: {
+                index,
+                // A slot created outside our UI can carry no name at all; the
+                // client decides what to call a nameless slot, not this adapter.
+                name:             raw?.userName ?? null,
+                status:           nameOf('UserStatusEnum', status) ?? status,
+                type:             nameOf('UserTypeEnum', raw?.userType) ?? raw?.userType ?? null,
+                // Count only. See the method contract: never the credential data.
+                credential_count: Array.isArray(raw?.credentials) ? raw.credentials.length : 0,
+            },
+        };
+    }
+
     /**
      * Write a value to a single cluster attribute on a Matter device.
      *
@@ -1195,6 +1330,16 @@ export class Matter extends ProtocolAdapter {
                 node_id: this._wireNodeId(node_id),
                 attribute_path: `${endpoint_id}/${cluster_id}/${attribute_id}`
             });
+            // matterjs-server answers keyed by the attribute PATH
+            // ({"1/257/17": 10}), not as {value}. Reading only `value` returned
+            // null for every attribute, and every caller treats null as "not
+            // available" and moves on — so the failure was completely silent.
+            // Both shapes are accepted: the path-keyed one is what this server
+            // sends, `value` keeps an adapter answering the older shape working.
+            if (result && typeof result === 'object' && !('value' in result)) {
+                const first = Object.values(result)[0];
+                return first === undefined ? null : first;
+            }
             return result?.value ?? null;
         } catch (error) {
             log(this.app, 'ERROR', 'Matter.readAttribute',

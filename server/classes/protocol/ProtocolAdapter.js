@@ -459,6 +459,46 @@ export class ProtocolAdapter {
     }
 
     /**
+     * Whether this service can hold access credentials (a lock's PIN codes and
+     * the like) that we are able to read and write.
+     *
+     * Cheap and local — no device round-trip — because it decides whether a UI
+     * surface exists at all. An adapter answers from what the device DECLARED,
+     * never from its model or vendor.
+     *
+     * @param {string} cluster_cid - Composite cluster ID
+     * @returns {boolean}
+     */
+    supportsCredentials(cluster_cid) {
+        return false;
+    }
+
+    /**
+     * Read the access credentials a service holds.
+     *
+     * The returned shape is protocol-neutral: `capacity` bounds the list,
+     * `min_length`/`max_length` state the rules a new code must satisfy, and
+     * each entry names a slot without ever carrying the secret itself — a PIN
+     * is write-only, and no protocol we support hands one back.
+     *
+     * ★ `include_codes` false reads only the LIMITS, and exists because the two
+     * cost wildly different amounts: the limits are a few attribute reads, while
+     * the slots are one device round-trip EACH — measured at ~1s per slot on a
+     * Thread lock, so a 250-slot lock would spend minutes. A caller that only
+     * needs to know whether a surface exists must not pay for the walk. `used`
+     * and `codes` are absent, not empty, when the walk did not run: an empty
+     * list would claim the lock holds nothing.
+     *
+     * @param {string}  cluster_cid   - Composite ID of the credential-holding cluster
+     * @param {boolean} include_codes - false to read only the limits
+     * @returns {Promise<{capacity:number, min_length:number|null,
+     *                    max_length:number|null, used?:number, codes?:object[]}>}
+     */
+    async listCredentials(cluster_cid, include_codes = true) {
+        throw new Error(`${this.constructor.name}.listCredentials() not implemented`);
+    }
+
+    /**
      * Normalize an outbound command before DeviceService registers its write
      * confirmation and sends it. Adapters may rewrite the command here (e.g. a
      * value/command substitution) so the confirmation tracks the command that
