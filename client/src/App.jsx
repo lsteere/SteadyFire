@@ -29,7 +29,7 @@ import { NotificationEventsContext } from './context/NotificationEventsContext.j
 import { LabelProvider } from './context/LabelContext.jsx';
 import { SeverityProvider } from './context/SeverityContext.jsx';
 import { useT } from './context/I18nContext.jsx';
-import { getStoredEmail, clearEmail } from './utils/userIdentity.js';
+import { clearEmail } from './utils/userIdentity.js';
 import { retryChunk } from './utils/chunkRecovery.js';
 import { subsystemRoute } from './utils/subsystemRoutes.js';
 import LoginPage          from './pages/pageLogin.jsx';
@@ -42,7 +42,7 @@ import Toast                     from './parts/toast.jsx';
 import QuickCaptureFab           from './parts/quickCaptureFab.jsx';
 import NavViewport              from './parts/navViewport.jsx';
 // What a run-list link IS — needed here to route a tapped row to its editor.
-import { itemKind, itemId }      from './parts/routineLink.js';
+import { itemId }                from './parts/routineLink.js';
 
 // Route pages are lazy-loaded — each becomes its own chunk fetched on first
 // navigation, keeping the initial bundle small. The Suspense boundary lives in

@@ -14,7 +14,7 @@
 
 import { useState } from 'react';
 import Sheet        from './sheet.jsx';
-import { normalizeSpec, specSummary, DAY_LABELS } from './timeSpec.js';
+import { specSummary, DAY_LABELS } from './timeSpec.js';
 import { useT } from '../context/I18nContext.jsx';
 
 // Single-tap time editor. The collapsed field is one summary button; tapping it

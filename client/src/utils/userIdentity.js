@@ -4,10 +4,17 @@
 // ============================================================================
 // userIdentity.js
 // ============================================================================
-// Email-based client-side user identity.
+// Residue of the email-based client identity, kept for the sign-out path.
 //
-// The email is the only identifier stored on the client. The server returns
-// the full user row (including user_id) after a USER_GET call with the email.
+// The client is identified by `auto_token` now, not by a stored email, so
+// nothing in this build writes or reads `user_email` any more. What remains is
+// CLEANUP, and it is not dead: an older build did write that key, so a browser
+// carrying one from before the token migration still has it to clear. Sign-out
+// must leave nothing behind that a later build could mistake for a session —
+// same reason the LEGACY_KEY line below still drops the older UUID.
+//
+// getStoredEmail() and storeEmail() went with the migration and are gone; if
+// email identity ever comes back it comes back with its own reader and writer.
 
 const EMAIL_KEY   = 'user_email';
 const LEGACY_KEY  = 'user_id';
@@ -15,24 +22,6 @@ const LEGACY_KEY  = 'user_id';
 // One-time migration: clear the old UUID key if a user_email isn't present yet.
 if (!localStorage.getItem(EMAIL_KEY) && localStorage.getItem(LEGACY_KEY)) {
     localStorage.removeItem(LEGACY_KEY);
-}
-
-/**
- * Return the stored email, or null if the user has never logged in on this device.
- *
- * @returns {string|null}
- */
-export function getStoredEmail() {
-    return localStorage.getItem(EMAIL_KEY);
-}
-
-/**
- * Persist the user's email to localStorage.
- *
- * @param {string} email
- */
-export function storeEmail(email) {
-    localStorage.setItem(EMAIL_KEY, email.trim().toLowerCase());
 }
 
 /**

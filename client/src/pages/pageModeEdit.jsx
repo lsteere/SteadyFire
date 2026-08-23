@@ -31,7 +31,6 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { parseId, ENTITY }  from '../../../shared/cid.js';
 import { SaveIcon } from '../utils/Icons.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';

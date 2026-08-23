@@ -33,7 +33,7 @@ import { useState, useMemo } from 'react';
 import { TimeSpecField, DayChips } from './timeSpec.jsx';
 import { specLabel, specValid, DAY_LABELS, HOLIDAY_RULES, holidayRuleLabel } from './timeSpec.js';
 import RoutineList from './routineList.jsx';
-import { linkedName, itemKind } from './routineLink.js';
+import { linkedName } from './routineLink.js';
 import { newScheduleDoRow, sortScheduleDoRows, maskToDays } from './scheduleDoRow.js';
 import SwipeRow  from './swipeRow.jsx';
 import BottomSheet    from './bottomSheet.jsx';

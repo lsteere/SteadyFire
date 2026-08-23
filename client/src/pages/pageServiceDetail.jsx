@@ -8,7 +8,7 @@
 // ep_filter (a tap on a service card); otherwise shows the whole device.
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS, formatDurationHMS, userCan, canRun, CAP } from '../../../shared/Shared.js';
+import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
 import { useUser }                     from '../context/UserContext.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';

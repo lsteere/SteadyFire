@@ -48,7 +48,7 @@ import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
-import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
+import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from '../parts/deviceComponents.jsx';
 import Page                from '../parts/page.jsx';
 import NameInput           from '../parts/nameInput.jsx';
 import AutoNameFields      from '../parts/autoNameFields.jsx';

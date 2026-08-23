@@ -8,7 +8,7 @@
 // pairs (hot/cold variants) with previews. Allows selecting an image or
 // clearing the override.
 
-import { useRef, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { getServiceImageChoices } from '../utils/Icons.jsx';
 import Sheet from './sheet.jsx';
 import styles from './serviceImagePicker.module.css';
