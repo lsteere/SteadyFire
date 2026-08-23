@@ -503,7 +503,12 @@ export function deviceHandlers(app) {
 
             const epLikeClause  = endpoint_cids.map(() => 'target_cid LIKE ?').join(' OR ');
             const nodeInClause  = node_cids.map(() => '?').join(', ');
-            const whereClause   = `(((${epLikeClause}) AND event_type IN ('attribute_change', 'override_hold'))`
+            // cluster_event belongs to the endpoint prefix like an attribute
+            // change does: its target_cid is the CLUSTER, so `<endpoint>.%`
+            // already matches it. Included because a lock reporting that it was
+            // opened, and by whom, is the most consequential thing any device on
+            // this timeline says — it was simply never selected before.
+            const whereClause   = `(((${epLikeClause}) AND event_type IN ('attribute_change', 'override_hold', 'cluster_event'))`
                                 + ` OR (target_cid IN (${nodeInClause}) AND event_type = 'node_status'))`;
             const whereParams   = [...endpoint_cids.map(ep => `${ep}.%`), ...node_cids];
 
@@ -521,6 +526,22 @@ export function deviceHandlers(app) {
             ]);
 
             const attrDict = app.Dictionaries?.ATTRIBUTE_DICT;
+
+            // ★ WARM THE NAMES ONCE, NOT PER ROW. A cluster event carrying a
+            // credential index needs slot → name to say who; the adapter caches
+            // that and the lock invalidates it on every change, so this costs a
+            // device read only on the first timeline opened after a restart or a
+            // code change. Failure is not fatal — the rows then name the METHOD
+            // ("Keypad") instead of the person, which is the useful half.
+            const eventClusters = new Set(
+                events.filter(ev => ev.event_type === 'cluster_event' && ev.target_cid)
+                      .map(ev => ev.target_cid)
+            );
+            for (const cluster_cid of eventClusters) {
+                const { protocol } = parseId(cluster_cid);
+                try { await app[protocol]?.credentialNames?.(cluster_cid); }
+                catch { /* named by method instead of by person */ }
+            }
 
             // Collect unique (protocol, cluster_id, attribute_id) combos for internal_value lookup
             const lookupKeys = new Map();
@@ -563,6 +584,22 @@ export function deviceHandlers(app) {
                     let meta = {};
                     try { meta = ev.metadata ? JSON.parse(ev.metadata) : {}; } catch { /* ignore */ }
                     return { ...ev, hold_mode: meta.mode ?? null, held_state: meta.held_state ?? null, hold_reason: meta.reason ?? null };
+                }
+                // Cluster events read as "what happened — who did it", shaped by
+                // the adapter because which field names the operation and which
+                // names the actor is protocol vocabulary. An adapter with nothing
+                // to say leaves the row as the bare event name.
+                if (ev.event_type === 'cluster_event') {
+                    let meta = {};
+                    try { meta = ev.metadata ? JSON.parse(ev.metadata) : {}; } catch { /* ignore */ }
+                    const { protocol } = parseId(ev.target_cid ?? '');
+                    const described = app[protocol]?.describeClusterEvent?.(
+                        ev.target_cid, ev.new_value, meta.fields ?? []);
+                    return {
+                        ...ev,
+                        attr_name:     described?.label ?? ev.new_value,
+                        display_value: described?.actor ?? null,
+                    };
                 }
                 if (!ev.target_cid) return ev;
                 const { protocol, cluster_id, attribute_id, depth } = parseId(ev.target_cid);

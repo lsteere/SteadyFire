@@ -499,6 +499,37 @@ export class ProtocolAdapter {
     }
 
     /**
+     * Describe a cluster event for a human reading a timeline.
+     *
+     * The adapter answers because the vocabulary is its own: which field names
+     * the operation, which one names the actor, and how a credential index
+     * becomes a person are all protocol questions. Callers get two strings and
+     * need to know nothing about locks.
+     *
+     * @param {string} cluster_cid
+     * @param {string} event_name
+     * @param {object[]} fields - resolved event fields
+     * @returns {{label:string, actor:string|null}|null} null when unremarkable
+     */
+    describeClusterEvent(cluster_cid, event_name, fields) {
+        return null;
+    }
+
+    /**
+     * Names for the credentials a service holds, keyed by slot.
+     *
+     * Cached: a timeline showing who opened the door must not cost a device
+     * round-trip per row. `refresh` re-reads from the device.
+     *
+     * @param {string}  cluster_cid
+     * @param {boolean} refresh
+     * @returns {Promise<Map<number,string|null>>}
+     */
+    async credentialNames(cluster_cid, refresh = false) {
+        return new Map();
+    }
+
+    /**
      * Add an access credential to a service.
      *
      * The slot is chosen by the adapter, not the caller: which indices are free

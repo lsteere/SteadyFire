@@ -207,6 +207,12 @@ export class Matter extends ProtocolAdapter {
         // Fabric domain object -- populated by connect()
         this.Fabric = null;
 
+        // cluster_cid → Map(slot → name) for access codes. Filled by
+        // listCredentials, invalidated by the lock's own LockUserChange events,
+        // and read when a timeline row needs to say WHO opened the door rather
+        // than paying a device round-trip per row.
+        this._credentialNames = new Map();
+
         // Last-known server_info, cached so getServerInfo() never has to make a
         // blocking round-trip. Seeded at connect() and refreshed by the
         // server_info_updated event. A status/config read must never hang on
@@ -488,6 +494,16 @@ export class Matter extends ProtocolAdapter {
                 const event_cid  = buildId(this.Fabric.fabric_cid, raw?.node_id, raw?.endpoint_id, raw?.cluster_id, raw?.event_id);
                 const event_data = raw?.data ?? {};
                 const Resolved   = this._resolveEventPayload(raw?.cluster_id, raw?.event_id, event_data);
+
+                // ★ THE LOCK TELLS US WHEN OUR NAMES WENT STALE. Every add and
+                // clear arrives as a LockUserChange, so the cache is invalidated
+                // by the device rather than by a timer nobody can tune. Dropped
+                // rather than re-read: the next reader pays for the refresh, and
+                // an event burst then costs one read instead of one per event.
+                if (Resolved.event_name === 'LockUserChange') {
+                    this._credentialNames.delete(
+                        buildId(this.Fabric.fabric_cid, raw?.node_id, raw?.endpoint_id, raw?.cluster_id));
+                }
 
                 // ⚠ cluster_cid, NOT event_cid, is what travels as the ADDRESS.
                 // A cid's sixth segment is the attribute slot — parseId() reads
@@ -1290,7 +1306,71 @@ export class Matter extends ProtocolAdapter {
             index += 1;
         }
 
+        // Warm the name cache from the same read. A timeline that says who
+        // opened the door needs slot → name, and this is the one place that
+        // pairing is already in hand.
+        this._credentialNames.set(cluster_cid, new Map(codes.map(c => [c.index, c.name])));
+
         return { ...limits, used: codes.length, codes };
+    }
+
+    /**
+     * Slot → name for a service's credentials, from cache unless refreshed.
+     *
+     * ★ The cache is not a guess about staleness: the lock REPORTS every add
+     * and clear as a LockUserChange event, and that is what invalidates it (see
+     * normalizeEvent). So a name is wrong only between a change made on the
+     * lock's own keypad — which this protocol cannot see at all — and the next
+     * explicit read.
+     */
+    async credentialNames(cluster_cid, refresh = false) {
+        if (!refresh && this._credentialNames.has(cluster_cid)) {
+            return this._credentialNames.get(cluster_cid);
+        }
+        if (!this.supportsCredentials(cluster_cid)) return new Map();
+
+        await this.listCredentials(cluster_cid);          // fills the cache
+        return this._credentialNames.get(cluster_cid) ?? new Map();
+    }
+
+    /**
+     * Turn a lock event into the two strings a timeline row is made of.
+     *
+     * ★ WHO, NOT JUST HOW. A `UserIndex` on the event is the slot whose code was
+     * used, and the cache turns that into the name it was issued under — so the
+     * row reads "Cynthia" rather than "Keypad". A slot we have no name for falls
+     * back to how the door was opened, which is still the useful half.
+     *
+     * ⚠ Only credentials issued OVER MATTER carry a UserIndex. A code living in
+     * the lock vendor's own store reports `Button` with no index and can never
+     * be attributed — see the events project note. The fallback is not a bug.
+     */
+    describeClusterEvent(cluster_cid, event_name, fields) {
+        const by    = Object.fromEntries((fields ?? []).map(f => [f.name, f]));
+        const index = by.UserIndex?.value;
+        const name  = index == null ? null : this._credentialNames.get(cluster_cid)?.get(Number(index));
+        const who   = name || (index == null ? null : `Slot ${index}`);
+
+        // The door was operated. WHO if the credential was issued through us,
+        // otherwise HOW — which is all the lock knows about a code kept in its
+        // vendor's own store.
+        if (by.LockOperationType?.display) {
+            return {
+                label: by.LockOperationType.display,
+                actor: name || by.OperationSource?.display || null,
+            };
+        }
+
+        // The codes themselves changed. Two rows arrive per add — one for the
+        // slot, one for the code in it — so the label says WHICH, rather than
+        // printing the same sentence twice a second apart.
+        const op = { Add: 'added', Clear: 'removed', Modify: 'changed' }[by.DataOperationType?.display];
+        if (op) {
+            const subject = by.LockDataType?.display === 'PIN' ? 'Access code' : 'Access code slot';
+            return { label: `${subject} ${op}`, actor: who };
+        }
+
+        return null;
     }
 
     /**
