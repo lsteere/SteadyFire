@@ -736,7 +736,7 @@ export class Notification {
             if (!force) return { recipient };
 
             const cfg = this.App.config.email;
-            await this._emailTransporter.sendMail({
+            await this._deliverEmail({
                 from:    cfg.from || cfg.user,
                 to:      recipient,
                 subject: `${BRAND} Test Notification`,
@@ -964,6 +964,32 @@ export class Notification {
             });
     }
 
+    /**
+     * Send one email, and record what the attempt PROVES about deliverability.
+     *
+     * ★ THE ONLY PLACE sendMail IS CALLED. Health used to be recorded by the
+     * notice path alone, so the other two senders — the test button and the
+     * invite/reset mail — could deliver perfectly while the system went on
+     * reporting email as down. That is exactly what happened: an outage refused
+     * a notice at 22:39, a test email succeeded at 22:55, and the strip still
+     * read failed, because a test was never able to say so.
+     *
+     * A send is better evidence than any probe: it is the actual thing email is
+     * for. So every send reports, and every send reports the same way.
+     *
+     * @param {object} message - nodemailer message
+     */
+    async _deliverEmail(message) {
+        try {
+            const result = await this._emailTransporter.sendMail(message);
+            this._emailHealthy = true;
+            return result;
+        } catch (error) {
+            this._emailHealthy = false;
+            throw error;
+        }
+    }
+
     // Is email believed deliverable? TRUE unless we hold positive evidence of a
     // problem — a rejected verify, or a send that actually failed. Configured
     // but never exercised reads healthy: absence of evidence is not evidence.
@@ -991,7 +1017,7 @@ export class Notification {
         }
         const cfg  = this.App.config.email;
         const from = cfg.from || cfg.user;
-        await this._emailTransporter.sendMail({ from, to, subject, text });
+        await this._deliverEmail({ from, to, subject, text });
         log(this.App, 'INFO', 'Notification', `Direct email sent to ${to}`);
     }
 
@@ -1045,18 +1071,13 @@ export class Notification {
             const to = this.emailAddressOf(user_id);
 
             try {
-                await this._emailTransporter.sendMail({ from, to, subject, text: body });
-                // Real deliveries are the health signal the monitor runs on —
-                // cheaper and more truthful than any probe, because this is
-                // the actual thing we need email to do.
-                this._emailHealthy = true;
+                await this._deliverEmail({ from, to, subject, text: body });
                 await this._logOutcome(Notice_, 'email', 'sent', {
                     user_id, title: subject, message: body,
                 });
                 log(this.App, 'INFO', 'Notification',
                     `Email sent to ${to} for "${Notice_.name}"`);
             } catch (error) {
-                this._emailHealthy = false;
                 log(this.App, 'ERROR', 'Notification',
                     `Email failed for ${to}: ${error.message}`);
                 await this._logOutcome(Notice_, 'email', 'failed', {
