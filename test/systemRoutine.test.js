@@ -276,15 +276,39 @@ test('★★ but it keeps one the record ALREADY points at', () => {
     assert.deepEqual(pickableRoutines(list, '').map(r => r.routine_cid), ['Rout.a']);
 });
 
-test('★ every routine picklist asks — the rule is worthless in one of two', () => {
-    // Both pickers filtered for themselves before this, and the run_routine one
-    // wrote its self-exclusion twice. A second rule applied to one site and not
-    // the other is the shape in which the two quietly disagree.
-    for (const file of [['parts', 'routineList.jsx'], ['pages', 'pageRoutineEdit.jsx']]) {
-        const src = fs.readFileSync(
-            path.join(ROOT, 'client', 'src', ...file), 'utf8');
-        assert.match(src, /pickableRoutines/,
-            `${file.at(-1)} builds routine options without asking pickableRoutines`);
+test('★ every routine picklist asks — found by SCANNING, not by a list', () => {
+    // Both pickers filtered for themselves once, and the run_routine one wrote
+    // its self-exclusion twice: a rule applied at one site and not the other is
+    // the shape in which two pickers quietly disagree.
+    //
+    // ⚠ THIS USED TO NAME ITS TWO FILES, which made it useless against the case
+    // it exists for — a THIRD picker, written next year, passes a hardcoded list
+    // by not being on it. The failure is silent (a system routine simply appears
+    // in a picker), nothing else detects it, so the test has to sweep the tree.
+    //
+    // The detector is the shape a routine choice takes: an option whose `value:`
+    // is built out of a routine_cid. It cannot see a picker that reaches the cid
+    // through a helper — no regex can — so it is a floor, not a proof.
+    const jsx = [];
+    (function walk(dir) {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(full);
+            else if (entry.name.endsWith('.jsx') || entry.name.endsWith('.js')) jsx.push(full);
+        }
+    })(path.join(ROOT, 'client', 'src'));
+
+    const builders = jsx.filter(file =>
+        /value:\s*[^,\n]*routine_cid/.test(fs.readFileSync(file, 'utf8')));
+
+    // If this ever hits zero the detector has stopped matching the code and the
+    // sweep is passing by finding nothing — the exact way a scanner dies quietly.
+    assert.ok(builders.length >= 2,
+        `expected to find the routine pickers; matched ${builders.length}`);
+
+    for (const file of builders) {
+        assert.match(fs.readFileSync(file, 'utf8'), /pickableRoutines/,
+            `${path.basename(file)} builds routine options without asking pickableRoutines`);
     }
 });
 

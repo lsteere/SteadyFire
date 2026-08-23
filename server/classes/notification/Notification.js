@@ -405,10 +405,18 @@ export class Notification {
      * non-admins, and _isRepeatSuppressed only engages for it — so a flapping
      * subsystem still collapses into one email instead of a hundred.
      *
-     * ⚠ THE CONTEXT SPREAD COMES LAST so a caller can override event_type; the
-     * old fire() did the same. Tokens the caller passes ({source_device_name},
-     * {category}) reach the announcement's message unchanged, because the Tell
-     * Someone step resolves its sentence from this very object.
+     * ⚠ THE LINE BELOW IS NOW A STATEMENT, NOT A DECISION. executeRoutine
+     * DERIVES event_type from the routine's own system_key, so this value is
+     * confirmed rather than chosen and a caller can no longer override it — that
+     * is deliberate, because the caller overriding it is how the same routine
+     * came to answer to two different preference switches. It stays written here
+     * because reading fireSystem and having to leave to learn what kind of news
+     * it produces is worse than one redundant line.
+     *
+     * ⚠ THE CONTEXT SPREAD STILL COMES LAST, for the tokens: what the caller
+     * passes ({source_device_name}, {category}) reaches the announcement's
+     * message unchanged, because the Tell Someone step resolves its sentence
+     * from this very object.
      *
      * ⚠⚠ {message} IS ONE OF THOSE TOKENS, and it is the reason executeRoutine
      * no longer overwrites context.message unconditionally. System Fault's

@@ -36,7 +36,7 @@
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
-import { ORIGIN, COMMAND_STATUS, isStepFailure } from '../../../shared/Shared.js';
+import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE } from '../../../shared/Shared.js';
 import { bindParams, bindCommand, marksCommand, markedKeys, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 
@@ -124,6 +124,34 @@ export class Routine {
                     `Routine "${routine.name}" is disabled - skipping`);
                 return;
             }
+
+            // ★★ WHAT KIND OF NEWS THIS IS BELONGS TO THE ROUTINE, NOT THE CALLER.
+            // A notice's event_type decides which switch on Notification
+            // Preferences withholds it — System Alerts or Routine Alerts — and it
+            // used to be whatever the caller happened to put in the context.
+            // fireSystem said 'system'; everything else said nothing and fell
+            // through to DEFAULT_EVENT_TYPE, which is 'routine'. So one routine
+            // answered to two different switches depending on who started it.
+            //
+            // ⚠ THAT BROKE THE ONE THING RUN IS FOR. Running a system routine
+            // from its card is how a user tests it — the routines are editable on
+            // purpose, and firing them is the only way to see what they actually
+            // do — but the test posted as a Routine Alert. With System Alerts
+            // switched off and Routine Alerts on, the test mailed you and the
+            // real outage would not have: the test reported success about a path
+            // that was shut, which is the one direction a test must never fail in.
+            //
+            // ⚠ IT OVERRIDES, IT DOES NOT FILL IN. Filling in only when absent
+            // would leave the other half: _runRoutineAction spreads the parent
+            // context into the child, so a system routine's Run Routine step
+            // handed 'system' down to a user-created routine and its notices
+            // answered to a switch its author never chose. Derived every time,
+            // the label cannot be inherited or forgotten, and a system_key is
+            // exactly what the System tab means by "system".
+            context = {
+                ...context,
+                event_type: routine.system_key ? EVENT_TYPE.SYSTEM : EVENT_TYPE.ROUTINE,
+            };
 
             const actions = await this.app.Database.all(
                 `SELECT * FROM routine_action
