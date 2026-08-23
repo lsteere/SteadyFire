@@ -1275,7 +1275,19 @@ export class Matter extends ProtocolAdapter {
             if (User_?.occupied) codes.push(User_.code);
 
             const next = Number(User_?.next_index);
-            index = (Number.isInteger(next) && next > index) ? next : index + 1;
+            if (Number.isInteger(next) && next > index) { index = next; continue; }
+
+            // ★ A NULL NextUserIndex MEANS TWO DIFFERENT THINGS, and which one
+            // is told apart by the slot it came from. From an OCCUPIED slot it
+            // is the spec's "no more occupied users" — stop, because walking the
+            // remaining slots is a second of lock traffic each to be told what
+            // the lock already said. From an EMPTY slot it is ambiguous: an
+            // empty lock answers exactly this at slot 1 (measured), and so does
+            // a lock that does not implement the chain at all. Keep stepping
+            // there, because a code that is not listed is a code nobody can
+            // revoke, and that is the worse failure of the two.
+            if (User_?.occupied) break;
+            index += 1;
         }
 
         return { ...limits, used: codes.length, codes };
