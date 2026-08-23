@@ -503,13 +503,22 @@ export class ProtocolAdapter {
      *
      * The adapter answers because the vocabulary is its own: which field names
      * the operation, which one names the actor, and how a credential index
-     * becomes a person are all protocol questions. Callers get two strings and
+     * becomes a person are all protocol questions. Callers get plain strings and
      * need to know nothing about locks.
+     *
+     * `annotates` names the ATTRIBUTE this event explains and the VALUE it moved
+     * that attribute to, for a device that reports the same happening twice —
+     * once as the event, once as the attribute. The timeline folds such a pair
+     * into one row, the attribute's, so an unlock is not printed as two things
+     * that happened. Omitted by an event that stands alone; `value` may be null
+     * where the event does not say where the attribute landed.
      *
      * @param {string} cluster_cid
      * @param {string} event_name
      * @param {object[]} fields - resolved event fields
-     * @returns {{label:string, actor:string|null}|null} null when unremarkable
+     * @returns {{label:string, actor:string|null, method?:string|null,
+     *            annotates?:{attribute:string, value:string|null}}|null}
+     *          null when unremarkable
      */
     describeClusterEvent(cluster_cid, event_name, fields) {
         return null;

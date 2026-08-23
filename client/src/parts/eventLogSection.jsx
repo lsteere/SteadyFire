@@ -45,12 +45,16 @@ import styles from '../pages/pageDeviceDetail.module.css';
 
 // How the door was opened, as a glyph. The server sends a neutral method token
 // (the lock's own OperationSource, lowercased) and the picture is chosen here —
-// artwork is the client's business.
+// artwork is the client's business. It is drawn in the row's ICON COLUMN, at
+// the head of the cause chain, because HOW is a more exact answer to "who did
+// this" than the generic person glyph it replaces — and because every other
+// icon on this timeline lives there.
 //
 // ⚠ ONLY THE METHODS THAT MEAN SOMETHING VISUALLY GET ONE. `manual` (thumbturn
-// or the lock's outside button) and `remote` (us) are left to read as words:
-// a glyph for every source would be decoration, and the two that earn one are
-// the two a person recognises at a glance.
+// or the lock's outside button) and `remote` (us) have no glyph and are not
+// spelled out either — the row falls back to the generic actor icon, which is
+// what "no clear answer for how" should look like. The method is never printed
+// as a word beside the icon: that would say the same thing twice.
 //
 // ⚠ `button` is deliberately absent. On THIS lock it means a code entered on
 // the keypad from the vendor's own store, but the Matter spec means a button
@@ -111,7 +115,7 @@ const ORIGIN_META = {
 // spelling that drifted is readable straight off the timeline.
 const UNKNOWN_ORIGIN_META = { Icon: IssueIcon, labelKey: 'detail.origin_unknown' };
 
-function EventOrigin({ cause, initiated_by, is_level, t }) {
+function EventOrigin({ cause, initiated_by, is_level, method, t }) {
     // A row with no resolved chain still has its own origin to show.
     const chain = cause?.length ? cause : [{ origin: initiated_by ?? ORIGIN.DEVICE, name: null }];
 
@@ -140,6 +144,17 @@ function EventOrigin({ cause, initiated_by, is_level, t }) {
         const label = link.name ? `${t(meta.labelKey)}: ${link.name}` : t(meta.labelKey);
         links.push({ Icon, label });
     });
+
+    // HOW outranks WHO at the head of the chain: "a person" is what the origin
+    // knows, "at the keypad" is what the lock said, and the second contains the
+    // first. A row whose chain drew nothing (an autonomous device report — which
+    // is what a lock's own event is) gets the method as its only icon.
+    const M = _METHOD_ICON[method];
+    if (M) {
+        const methodLabel = t(M.labelKey);
+        if (links.length) links[0] = { ...links[0], Icon: M.Icon, label: `${links[0].label} — ${methodLabel}` };
+        else links.push({ Icon: M.Icon, label: methodLabel });
+    }
 
     if (links.length === 0) return <span className={styles.eventSource} />;
 
@@ -220,6 +235,12 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
 
     const [events,  setEvents]  = useState([]);
     const [total,   setTotal]   = useState(0);
+    // ★ PAGE ON ROWS CONSUMED, NOT ROWS SHOWN. The server folds a lock's
+    // operation event into the state change it explains, so a page of 30 log
+    // rows can render fewer than 30 lines. Asking for the next page at
+    // events.length would then re-walk ground already covered and never reach
+    // the end. next_offset is what the server actually consumed.
+    const [offset,  setOffset]  = useState(0);
     const [loading, setLoading] = useState(false);
     const [loaded,  setLoaded]  = useState(false);
     // null = not yet probed. The card renders nothing until the answer is known,
@@ -228,7 +249,7 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
 
     // Subject changed → collapse back to the on-demand button and re-probe.
     useEffect(() => {
-        setEvents([]); setTotal(0); setLoaded(false); setHasAny(null);
+        setEvents([]); setTotal(0); setOffset(0); setLoaded(false); setHasAny(null);
     }, [resetKey]);
 
     // Emptiness probe. Deliberately the SAME command the list uses, with
@@ -249,11 +270,12 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
 
     async function fetchPage(offset, replace) {
         // No endpoints (memberless group) → nothing to query.
-        if (cids.length === 0) { setEvents([]); setTotal(0); setLoaded(true); return; }
+        if (cids.length === 0) { setEvents([]); setTotal(0); setOffset(0); setLoaded(true); return; }
         setLoading(true);
         try {
             const result = await send(COMMANDS.DEVICE_GET_EVENTS, { endpoint_cids: cids, limit: 30, offset });
             setTotal(result.total || 0);
+            setOffset(result.next_offset ?? (offset + (result.events?.length || 0)));
             if (replace) {
                 setEvents(result.events || []);
             } else {
@@ -269,11 +291,11 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
 
     // loadEvents doubles as Refresh — always re-fetches the first page.
     function loadEvents() { if (!loading) fetchPage(0, true); }
-    function loadMore()   { if (!loading) fetchPage(events.length, false); }
-    function hideEvents() { setEvents([]); setTotal(0); setLoaded(false); }
+    function loadMore()   { if (!loading) fetchPage(offset, false); }
+    function hideEvents() { setEvents([]); setTotal(0); setOffset(0); setLoaded(false); }
 
     const eventGroups = groupEventsByDate(events, t);
-    const hasMore     = events.length < total;
+    const hasMore     = offset < total;
 
     // Probed empty (or still probing) → no card at all. An electrical sensor
     // whose only cluster is Identify can never produce a row this list shows,
@@ -370,24 +392,18 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
                                                             <>{' : '}
                                                                 {showRange && <span className="dim">{dispOld} → </span>}
                                                                 <span className={styles.eventValue}>{dispVal}</span>
-                                                                {(() => {
-                                                                    // Beside the value, because it qualifies the
-                                                                    // actor: "Cynthia 🔑" says who AND how, which
-                                                                    // the name alone cannot.
-                                                                    const M = _METHOD_ICON[ev.event_method];
-                                                                    if (!M) return null;
-                                                                    return (
-                                                                        <span className={styles.eventSource} title={t(M.labelKey)}>
-                                                                            <M.Icon size={ICON_SIZE_SM} />
-                                                                        </span>
-                                                                    );
-                                                                })()}
                                                             </>
                                                         )}
+                                                        {/* Who did it, when the device said. The server folds a
+                                                            lock's operation event into the state change it
+                                                            explains, so one row reads "Lock State : Locked →
+                                                            Unlocked : Larry" instead of two rows saying the
+                                                            door opened twice. */}
+                                                        {ev.actor && <>{' : '}{ev.actor}</>}
                                                     </span>
                                                     {/* Cause chain is the last element so its right edge
                                                         pins to the row's fixed right padding (rigid column). */}
-                                                    <EventOrigin cause={ev.cause} initiated_by={ev.initiated_by} is_level={ev.attr_name === 'CurrentLevel'} t={t} />
+                                                    <EventOrigin cause={ev.cause} initiated_by={ev.initiated_by} is_level={ev.attr_name === 'CurrentLevel'} method={ev.event_method} t={t} />
                                                 </EventRow>
                                             );
                                         })}

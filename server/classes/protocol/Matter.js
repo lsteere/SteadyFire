@@ -1338,12 +1338,17 @@ export class Matter extends ProtocolAdapter {
      *
      * ★ WHO, NOT JUST HOW. A `UserIndex` on the event is the slot whose code was
      * used, and the cache turns that into the name it was issued under — so the
-     * row reads "Cynthia" rather than "Keypad". A slot we have no name for falls
-     * back to how the door was opened, which is still the useful half.
+     * row reads "Cynthia" rather than "Keypad".
+     *
+     * ⚠ THE ACTOR IS A PERSON OR IT IS NOTHING. It used to fall back to the
+     * OperationSource, so an unattributable unlock read "Biometric" — but the
+     * method now travels in its own field and the timeline draws it as a glyph,
+     * so the word only said a second time what the picture already said. An
+     * event that names nobody names nobody, and the reader still sees how.
      *
      * ⚠ Only credentials issued OVER MATTER carry a UserIndex. A code living in
      * the lock vendor's own store reports `Button` with no index and can never
-     * be attributed — see the events project note. The fallback is not a bug.
+     * be attributed — see the events project note. The silence is not a bug.
      */
     describeClusterEvent(cluster_cid, event_name, fields) {
         const by    = Object.fromEntries((fields ?? []).map(f => [f.name, f]));
@@ -1351,13 +1356,34 @@ export class Matter extends ProtocolAdapter {
         const name  = index == null ? null : this._credentialNames.get(cluster_cid)?.get(Number(index));
         const who   = name || (index == null ? null : `Slot ${index}`);
 
-        // The door was operated. WHO if the credential was issued through us,
-        // otherwise HOW — which is all the lock knows about a code kept in its
-        // vendor's own store.
+        // The door was operated. Named only if the credential was issued through
+        // us — a code kept in the lock vendor's own store arrives with no index
+        // and nothing here can turn it into a person.
         if (by.LockOperationType?.display) {
             return {
                 label:  by.LockOperationType.display,
-                actor:  name || by.OperationSource?.display || null,
+                actor:  who,
+                // ★ THE OPERATION AND THE STATE ARE ONE HAPPENING. The lock
+                // reports an unlock TWICE — once as this event, once as
+                // LockState going Locked → Unlocked milliseconds either side of
+                // it — and a timeline that prints both says the door opened
+                // twice. Saying which attribute this event EXPLAINS, and what it
+                // moved that attribute TO, lets the reader fold the pair into the
+                // single line it always was. Which attribute a lock operation
+                // moves is DoorLock's vocabulary, so the answer belongs here and
+                // nowhere else.
+                //
+                // ⚠ THE VALUE IS WHAT KEEPS THE PAIRING HONEST. An unlock of an
+                // ALREADY-unlocked door moves nothing, so it has no partner, and
+                // proximity alone would let it claim the next real change — the
+                // timeline would then name the wrong person for locking the
+                // door. A `value` we cannot name (an operation type this map
+                // does not cover) pairs on proximity alone, as before.
+                annotates: {
+                    attribute: 'LockState',
+                    value:     { Lock: 'Locked', Unlock: 'Unlocked', Unlatch: 'Unlatched' }
+                                   [by.LockOperationType.display] ?? null,
+                },
                 // ★ THE METHOD TRAVELS SEPARATELY FROM THE ACTOR. Once a slot
                 // resolves to a person the actor says "Cynthia", and HOW she
                 // opened the door would be lost — but that is exactly what a

@@ -11,6 +11,70 @@ import { RESPONSE } from '../../../../shared/Severity.js';
 // DEVICE HANDLERS — user-facing device list (one card per device)
 // ============================================================================
 
+// How far apart the two halves of one happening may land. A lock reports an
+// unlock as an event AND as the LockState attribute it moved; measured at 3-5ms
+// apart, either order. Wide enough that a device which answers its own state
+// read a beat later still pairs, far short of the seconds between two real
+// operations on the same door.
+const ANNOTATION_WINDOW_MS = 5000;
+
+/**
+ * Fold each cluster event into the attribute change it explains.
+ *
+ * ★ ONE HAPPENING IS ONE ROW. A door being unlocked reaches us twice — as the
+ * lock's own LockOperation event, carrying WHO and HOW, and as LockState going
+ * Locked → Unlocked, carrying FROM and TO. Both are true, both are worth
+ * keeping, and printing both tells the reader the door opened twice. The
+ * attribute row survives because it is the one that reads as a sentence; the
+ * event hands over the half it alone knows.
+ *
+ * The pairing rule is the adapter's `annotates` (which attribute this event
+ * moved, and where to) plus proximity — nothing here knows what a lock is.
+ *
+ * ⚠ AN UNPAIRED EVENT KEEPS ITS OWN ROW. Unlocking an already-unlocked door
+ * moves no attribute, and that is still someone opening the door.
+ */
+function foldAnnotatedEvents(events) {
+    // Every (event, change) pairing inside the window, then claimed CLOSEST
+    // FIRST. Nearest-wins globally rather than per event: two operations on the
+    // same door seconds apart both sit inside each other's window, and taking
+    // them in row order would let the first event claim the second one's change.
+    const pairs = [];
+    for (const ev of events) {
+        if (ev.event_type !== 'cluster_event' || !ev.annotates) continue;
+        for (const row of events) {
+            if (row.event_type !== 'attribute_change')            continue;
+            if (row.attr_name !== ev.annotates.attribute)        continue;
+            // Where the operation says the attribute landed, when it says.
+            if (ev.annotates.value != null
+                && String(row.new_value) !== ev.annotates.value)  continue;
+            if (!row.target_cid?.startsWith(`${ev.target_cid}.`)) continue;
+            const gap = Math.abs(Date.parse(row.timestamp) - Date.parse(ev.timestamp));
+            if (gap <= ANNOTATION_WINDOW_MS) pairs.push({ ev, row, gap });
+        }
+    }
+    pairs.sort((a, b) => a.gap - b.gap);
+
+    const foldedEvents = new Set();
+    const takenRows    = new Set();
+    for (const { ev, row } of pairs) {
+        if (foldedEvents.has(ev.event_id) || takenRows.has(row.event_id)) continue;
+        foldedEvents.add(ev.event_id);
+        takenRows.add(row.event_id);
+        // display_value on the event row IS the actor — see the enrichment
+        // below. On the attribute row that name is a THIRD thing beside the old
+        // and new values, so it travels under its own name.
+        row.actor        = ev.display_value;
+        row.event_method = ev.event_method;
+    }
+
+    return events.filter(ev => {
+        if (foldedEvents.has(ev.event_id)) return false;
+        delete ev.annotates;                  // an internal pairing key, not wire data
+        return true;
+    });
+}
+
 export function deviceHandlers(app) {
 
     // Assemble a single device payload from a DB row (same shape as getAll).
@@ -600,6 +664,7 @@ export function deviceHandlers(app) {
                         attr_name:     described?.label ?? ev.new_value,
                         display_value: described?.actor ?? null,
                         event_method:  described?.method ?? null,
+                        annotates:     described?.annotates ?? null,
                     };
                 }
                 if (!ev.target_cid) return ev;
@@ -619,7 +684,15 @@ export function deviceHandlers(app) {
             // the chain says rather than inferring it from the origin.
             await app.EventLog?.resolveCauseChains(enriched);
 
-            return { events: enriched, total: countRow?.n ?? 0 };
+            const folded = foldAnnotatedEvents(enriched);
+
+            // ★ next_offset IS THE ROWS CONSUMED, NOT THE ROWS RETURNED. Folding
+            // makes those two numbers differ, and paging on the second one walks
+            // backwards over ground already covered — re-fetching rows the client
+            // then discards as duplicates, and leaving a "Load more" that can
+            // never reach the end. The client pages on this and asks `total` only
+            // whether anything is left.
+            return { events: folded, total: countRow?.n ?? 0, next_offset: offset + events.length };
         },
 
         // Returns the current primary-attribute state for every cluster in the
