@@ -36,7 +36,7 @@ import path                  from 'path';
 import nodemailer            from 'nodemailer';
 import { AudioPlayer }       from './AudioPlayer.js';
 import { isSoundFile, soundLabel, soundLoops } from '../../../shared/Audio.js';
-import { log, buildCid, scrubCids } from '../../../shared/Utils.js';
+import { log, buildCid, scrubCids, nameList } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid } from '../../../shared/cid.js';
 import { EVENTS, ORIGIN, EVENT_TYPE, DEFAULT_EVENT_TYPE } from '../../../shared/Shared.js';
 import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY } from '../../../shared/Severity.js';
@@ -96,6 +96,10 @@ export class Notification {
 
         // Repeat-suppression: dedup key → last-fired ms. See _isRepeatSuppressed.
         this._recentNotices = new Map();
+
+        // Offline/online bundling: system routine key → { Members, timer }.
+        // See fireOffline.
+        this._offlineBundles = new Map();
     }
 
     // ========================================================================
@@ -470,6 +474,33 @@ export class Notification {
      * Fire an offline / recovered alert for a node according to the SEVERITY of
      * it being offline, and the house routing policy in config.json.
      *
+     * ★ ONE OUTAGE IS ONE PIECE OF NEWS. A hub, a switch or a WiFi radio going
+     * down takes every device behind it with it, and the callers detect that one
+     * node at a time — _syncNodes marks each leftover offline in a loop,
+     * recheckOfflineNodes restores them the same way. Firing per node mailed the
+     * house twelve times about one event. So this no longer fires: it COLLECTS,
+     * and a short window later one notice names them all.
+     *
+     * ⚠ IT COLLECTS RATHER THAN TAKING A LIST, because the list is not reachable
+     * from every caller. The restore fires three frames below the loop that holds
+     * it (recheckOfflineNodes → syncNodeById → _syncNode → _handleNodeRestored),
+     * and single restores arrive from protocol events with no loop at all. A
+     * collector is indifferent to call depth; a list parameter would have covered
+     * two of the four paths.
+     *
+     * ⚠ THE BUCKET IS THE SYSTEM ROUTINE KEY, so "Notify me" and "Wake me"
+     * devices never merge. They are two different user-editable routines and
+     * folding a critical freezer into a digest of four lamps would demote the one
+     * alert the user asked to be woken for. Offline and recovered are likewise
+     * separate keys, so they cannot mix either.
+     *
+     * ⚠ EVERY OFFLINE NOTICE IS NOW UP TO ONE WINDOW LATE, including the critical
+     * one, and that is deliberate rather than overlooked: a node is not declared
+     * offline until it has missed VERIFY_MAX_ATTEMPTS pings VERIFY_INTERVAL_MS
+     * apart (60-90s), and recovery is found by a 300s recheck. A 20s window is
+     * noise against the detection latency it rides on, and a per-bucket exception
+     * would buy back nothing measurable in exchange for two code paths.
+     *
      * @param {string} response the device's own RESPONSE (node.importance)
      * @param {string} phase    'offline' | 'recovered'
      * @param {object} context  template tokens (node_name, node_cid, ...)
@@ -486,14 +517,91 @@ export class Notification {
             ? (OFFLINE_ALERT_KEY[response] ?? OFFLINE_ALERT_KEY[RESPONSE.NOTIFY])
             : 'node.online';
 
+        const window_ms = (this.App.config?.notification_defaults?.offline_bundle_seconds ?? 20) * 1000;
+
+        // Zero disables bundling — the notice fires on the spot, exactly as it
+        // did before. Same escape hatch repeat_suppress_seconds offers.
+        if (window_ms <= 0) {
+            await this._fireOfflineBundle(key, [context]);
+            return;
+        }
+
+        let Bundle = this._offlineBundles.get(key);
+        if (!Bundle) {
+            Bundle = { Members: [], timer: null };
+            this._offlineBundles.set(key, Bundle);
+
+            // A FIXED window from the first arrival, not a debounce that resets
+            // on each one: a slow trickle of failures must still be reported
+            // within a bounded time, and a resetting timer can be held open
+            // indefinitely by exactly the flapping fabric this exists to survive.
+            Bundle.timer = setTimeout(() => { this._flushOfflineBundle(key); }, window_ms);
+        }
+        Bundle.Members.push(context);
+    }
+
+    /**
+     * Send one bucket's collected transitions as a single notice, and forget it.
+     * Never throws — it runs off a timer, where a rejection has nowhere to go.
+     *
+     * @param {string} key system routine key ('node.offline', ...)
+     */
+    async _flushOfflineBundle(key) {
+        const Bundle = this._offlineBundles.get(key);
+        if (!Bundle) return;
+
+        this._offlineBundles.delete(key);
+        clearTimeout(Bundle.timer);
+
+        try {
+            await this._fireOfflineBundle(key, Bundle.Members);
+        } catch (error) {
+            log(this.App, 'ERROR', 'Notification', `Failed to fire bundled "${key}" notice`, error);
+        }
+    }
+
+    /**
+     * Flush every pending bucket now. Called on shutdown so an outage detected
+     * seconds before a restart is still reported — nothing re-detects it, because
+     * the node's status is already written and the restarted server sees no
+     * transition to announce.
+     */
+    async flushOfflineBundles() {
+        for (const key of [...this._offlineBundles.keys()]) {
+            await this._flushOfflineBundle(key);
+        }
+    }
+
+    /**
+     * Turn N collected transitions into the tokens the notice's template reads.
+     *
+     * @param {string}   key     system routine key
+     * @param {object[]} Members the collected fireOffline contexts
+     */
+    async _fireOfflineBundle(key, Members) {
+        if (Members.length === 0) return;
+
+        // One phrase, whether it names one device or stands in for twelve — see
+        // nameList, and migration 2056 for the templates that receive it.
+        const device_names = nameList(Members.map(m => m.node_name));
+
         await this.fireSystem(key, {
             // Expose the canonical {source_device_name} token (the only
             // "Device Name" token in the picker / TEMPLATE_TOKENS) alongside the
             // legacy {node_name} the seeded templates use, so a user who edits an
             // offline/online alert with the documented token gets the name, not
             // the literal placeholder.
-            source_device_name: context.node_name,
-            ...context,
+            source_device_name: device_names,
+            node_name:          device_names,
+            device_count:       Members.length,
+
+            // ⚠ THE DEEP LINK ONLY SURVIVES A BUNDLE OF ONE. node_cid is what
+            // gives the email its "View device" line and the inbox row its
+            // tap-target (_targetCidFromContext); carrying one member's cid on a
+            // notice about twelve would open an arbitrary one of them. Dropped
+            // instead, so the row falls through to the routine — which is the
+            // honest subject of a bundled notice.
+            ...(Members.length === 1 ? { node_cid: Members[0].node_cid } : {}),
         });
     }
 

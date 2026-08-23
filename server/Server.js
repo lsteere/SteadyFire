@@ -757,6 +757,12 @@ class AutoServer {
 
         this._releaseInstanceLock();
 
+        // Send any offline/online notice still inside its bundling window. The
+        // node's status is already written, so a restarted server sees no
+        // transition and would never mention the outage at all. Before the
+        // channels go — this needs email, the inbox and connected clients.
+        await this.Notification?.flushOfflineBundles();
+
         if (this.Client)   await this.Client.stop();
         if (this.Matter)   await this.Matter.disconnect();
         if (this.YoLink)   await this.YoLink.disconnect();

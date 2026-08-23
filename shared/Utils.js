@@ -157,6 +157,37 @@ export function qualifyLabel(label, location) {
     return location ? `${label} (${location})` : (label ?? '');
 }
 
+/**
+ * Join names into ONE readable phrase, spelling out at most `max` of them.
+ *
+ *   ["Kitchen Light"]                   → "Kitchen Light"
+ *   ["Kitchen Light", "Porch Sensor"]   → "Kitchen Light and Porch Sensor"
+ *   [A, B, C, D, E, F]                  → "A, B, C, D and 2 more"
+ *
+ * Written for the bundled offline/online notice: twelve devices dropping at once
+ * is one piece of news, and a subject line naming all twelve is unreadable on a
+ * phone. The cap is a parameter, not a constant, because the caller is the one
+ * that knows its medium.
+ *
+ * ⚠ THE PHRASE IS A SUBJECT, NEVER A SENTENCE. It is substituted into a
+ * user-authored template, so it must read correctly whether one name or twelve
+ * land in it — which is why the templates that take it say "Offline: {names}"
+ * rather than "{name} is offline" (migration 2056).
+ *
+ * @param {string[]} names
+ * @param {number}   [max] how many to spell out before " and N more"
+ * @returns {string}
+ */
+export function nameList(names = [], max = 4) {
+    const List = names.filter(Boolean);
+    if (List.length === 0) return '';
+    if (List.length === 1) return List[0];
+    if (List.length <= max) {
+        return `${List.slice(0, -1).join(', ')} and ${List[List.length - 1]}`;
+    }
+    return `${List.slice(0, max).join(', ')} and ${List.length - max} more`;
+}
+
 // ============================================================================
 // CID NAME RESOLVER
 // ============================================================================

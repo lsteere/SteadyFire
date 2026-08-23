@@ -626,6 +626,13 @@ export const TEMPLATE_TOKENS = [
     // any key the context holds. This list is the AUTHORING vocabulary, not the
     // resolver's — which is also why {category} was never in it either.
     { token: '{source_device_name}', label: 'Device Name',  description: 'Name of the device that fired' },
+    // ★ COUNT, NOT NAMES, and that is the whole reason it is its own token.
+    // {source_device_name} answers "which devices" — on a bundled offline notice
+    // it holds a phrase naming up to four of them and standing in for the rest.
+    // "How many went dark" is a different question with a different answer, and
+    // no other token carries it. Resolves to 1 on any single-device notice, so a
+    // template using it reads correctly everywhere.
+    { token: '{device_count}',       label: 'Device Count', description: 'How many devices this notice is about (offline/online notices)' },
     { token: '{source_group_name}',  label: 'Group Name',   description: 'Name of the group (if group watch)' },
     { token: '{source_value}',       label: 'Watch Value', description: 'The value that fired the watch (e.g. On, Off)' },
     { token: '{started_at}',             label: 'Time',          description: 'Timestamp when the watch fired' },
