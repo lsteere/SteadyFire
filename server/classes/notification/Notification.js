@@ -300,11 +300,12 @@ export class Notification {
      *
      * ★★ A ROUTINE STATES NO LEVEL, AND MUST NOT BE GIVEN A QUIET ONE.
      * `routine.level` was removed in migration 2035 — read that file for why —
-     * so the notice carries SERIOUS, which is the value every remaining reader
-     * already defaults to when the field is absent (_isSuppressed's emergency
-     * check, notification_log's badge). A literal 0 here is what produced the
-     * bug 2035 deletes: NOMINAL is the QUIETEST rung, and it was silently
-     * failing the delivery floor on every routine on the box.
+     * so the notice carries SERIOUS, which is the value the one remaining reader
+     * already defaults to when the field is absent — notification_log's badge.
+     * (The suppression gates read it too, until it turned out none of them could
+     * ever see anything but SERIOUS.) A literal 0 here is what produced the bug
+     * 2035 deletes: NOMINAL is the QUIETEST rung, and it was silently failing
+     * the delivery floor on every routine on the box.
      *
      * ⚠ THE MESSAGE IS ALREADY RESOLVED. `context.message` is computed once at
      * the top of the routine run, so a template of '{message}' is what every
@@ -345,8 +346,7 @@ export class Notification {
      * notice with the same resolved message within the cooldown window fires
      * once, then goes log-only. Stops error/flap storms (a failing component
      * logging ERROR every few seconds) from sending an email per occurrence.
-     * Routine-fired notices are exempt — repeats there are intentional. So are
-     * emergencies and explicit bypasses.
+     * Routine-fired notices are exempt — repeats there are intentional.
      *
      * Window: config notification_defaults.repeat_suppress_seconds (default 300).
      *
@@ -367,7 +367,6 @@ export class Notification {
      */
     _isRepeatSuppressed(Notice_, context, discriminator = '') {
         if (context.event_type !== EVENT_TYPE.SYSTEM) return false;
-        if (Notice_.level >= LEVEL.EMERGENCY || context.bypass_suppression) return false;
 
         const window_ms = (this.App.config?.notification_defaults?.repeat_suppress_seconds ?? 300) * 1000;
         if (window_ms <= 0) return false;
@@ -795,8 +794,8 @@ export class Notification {
     }
 
     /**
-     * Route a single action to its sender. Applies suppression checks unless
-     * the notice sits at EMERGENCY. Logs every outcome.
+     * Route a single action to its sender, applying the recipient's own
+     * suppression check on the way. Logs every outcome.
      */
     async _dispatch(action, Notice_, context) {
         // ★ A CHANNEL THAT WAS NEVER SET UP HAS NOT FAILED. Email is optional —
@@ -1000,7 +999,7 @@ export class Notification {
         // Recipients are independent — send concurrently so one slow SMTP
         // round-trip doesn't serialize the rest.
         await Promise.allSettled(user_ids.map(async user_id => {
-            if (this._isSuppressed('email', Notice_, user_id, context)) {
+            if (this._isSuppressed('email', user_id, context)) {
                 await this._logOutcome(Notice_, 'email', 'suppressed', {
                     user_id, title: subject, message: body,
                 });
@@ -1218,37 +1217,39 @@ export class Notification {
      * Delivery suppression gate. Returns true when a single notification should
      * be withheld from a recipient.
      *
-     * Rules:
-     *   - An EXPLICIT context.bypass_suppression (true OR false) wins outright.
-     *     The offline-tier policy sets it both ways, so the admin's toggle
-     *     controls delivery even when the alert row itself sits at EMERGENCY.
-     *   - Otherwise emergency alerts are never suppressed.
-     *   - Audio is a house annunciator with no per-user binding, so it is not
-     *     suppressed here (emergency-bypass only, by design).
+     * Rules — there is one:
+     *   - Audio is a house annunciator with no per-user binding, so a per-user
+     *     switch has nothing to say about it and it is never withheld here.
      *   - For per-user channels (email): opt-out model — deliver unless the user
      *     explicitly turned this event_type+channel off.
      *
      * ★ ONE QUESTION IS ASKED OF THE USER AND ONE IS HONOURED — the on/off
-     * toggle in cardNotificationPrefs. Migration 2035 removed the other two
-     * tests that used to live here, both for the same reason: neither was
-     * something a user could state. `min_level` had no control anywhere in the
-     * client and was written to SERIOUS by the server on every save, and quiet
-     * hours gated email, which makes no noise. Before adding a third test,
-     * check that a user can SEE the choice it reads.
+     * toggle in cardNotificationPrefs. Migration 2035 removed two of the tests
+     * that used to live here, both for the same reason: neither was something a
+     * user could state. `min_level` had no control anywhere in the client and was
+     * written to SERIOUS by the server on every save, and quiet hours gated
+     * email, which makes no noise. Before adding a second test, check that a
+     * user can SEE the choice it reads.
+     *
+     * ★★ THE EMERGENCY BYPASS AND `context.bypass_suppression` WERE THE LAST TWO
+     * TO GO, and they were not a policy anybody retired — they were code that
+     * could no longer run. Every notice is built in one place, notify(), which
+     * stamps SERIOUS, so no `level >= EMERGENCY` test could ever be true; that is
+     * a CONSEQUENCE of 2035 removing `routine.level`, not an oversight, because a
+     * routine states no level. And `bypass_suppression` had no writer anywhere in
+     * the repo: its setter was `config.offline_policy`, which Config.js now
+     * DELETES on sight as a retired key.
+     *
+     * ⚠ SO "CRITICAL" IS NOT A DELIVERY OVERRIDE, and must not be re-made into
+     * one here. How loud a device is speaks by choosing WHICH ROUTINE runs
+     * (OFFLINE_ALERT_KEY / ONLINE_ALERT_KEY) — the tier is already the answer,
+     * and a second answer at delivery time is the shape 2035 deleted.
      *
      * @param {string} channel_type  'email' | 'audio'
-     * @param {object} Notice_       the notice (uses level)
      * @param {string} user_id       recipient (per-user channels only)
-     * @param {object} [context]     may carry event_type and bypass_suppression
+     * @param {object} [context]     may carry event_type
      */
-    _isSuppressed(channel_type, Notice_, user_id, context = {}) {
-        if (context.bypass_suppression !== undefined) {
-            if (context.bypass_suppression) return false;
-            // explicit false → fall through to the normal per-user checks,
-            // even for an EMERGENCY notice
-        } else if (Notice_?.level >= LEVEL.EMERGENCY) {
-            return false;
-        }
+    _isSuppressed(channel_type, user_id, context = {}) {
         if (channel_type !== 'email') return false;
 
         // ⚠ THE SAME DEFAULT THE ROW IS LOGGED UNDER, and it used to be a
@@ -1263,9 +1264,7 @@ export class Notification {
         const pref  = prefs.find(p => p.event_type === event_type && p.channel_type === channel_type);
         // Only enforced when the user configured a pref row — users with no row
         // stay on the opt-out default of "deliver everything".
-        if (pref && !pref.is_active) return true;        // explicitly turned off
-
-        return false;
+        return !!pref && !pref.is_active;
     }
 
     // ========================================================================

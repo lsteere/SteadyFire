@@ -176,24 +176,30 @@ test('a channel is required — notify refuses rather than dispatching nowhere',
 });
 
 
-// ── suppression reads ONE ladder ────────────────────────────────────────────
-// The bug this pins is not a crash, it is a disagreement. An alert used to
-// carry BOTH `priority` ('normal' | 'urgent') and `is_emergency` (0 | 1), and
-// on the live database one row had drifted: "Speaker Unavailable" read urgent
-// in the list while is_emergency 0 meant it never bypassed anything. Only one
-// of the two was ever consulted, so the other was free to lie.
-//
-// Migration 2030 left one column, and these are the two facts that column has
-// to keep true.
+// ── suppression asks ONE question ───────────────────────────────────────────
+// ⚠ THE LEVEL LADDER NO LONGER PARTICIPATES, and the heading used to say it
+// did ("suppression reads ONE ladder"). These tests once guarded a column:
+// an alert carried BOTH `priority` and `is_emergency`, one row on the live
+// database had drifted, and only one of the two was ever consulted — so the
+// other was free to lie. Migration 2030 left one column; the EMERGENCY bypass
+// that read it is now gone too, so what is left to guard is not a ladder but a
+// switch.
 
-// ★ MIGRATION 2035 LEFT ONE QUESTION HERE, and it is the one the user is
-// actually asked: the on/off toggle in cardNotificationPrefs. The two tests
-// that stood here — a `min_level` floor and a quiet-hours window — pinned
-// behaviour that no user could reach. `min_level` had no control in the client
-// at all and the server wrote SERIOUS to it on every save, so it was a constant
-// enforced against the person it claimed to serve; quiet hours was checked for
-// email only, which makes no sound, while the annunciator it appeared to
-// promise silence from is a house output with no per-user binding.
+// ★ ONE QUESTION IS LEFT HERE, and it is the one the user is actually asked:
+// the on/off toggle in cardNotificationPrefs. Three tests that stood here pinned
+// behaviour no user could reach. A `min_level` floor and a quiet-hours window
+// went with migration 2035: min_level had no control in the client at all and
+// the server wrote SERIOUS to it on every save, so it was a constant enforced
+// against the person it claimed to serve; quiet hours was checked for email
+// only, which makes no sound, while the annunciator it appeared to promise
+// silence from is a house output with no per-user binding.
+//
+// The third was "an EMERGENCY alert is delivered through a switch that would
+// stop it", and it is the reason this list is worth keeping. It passed, against
+// a branch that could not run: notify() is the only place a notice is built and
+// it stamps SERIOUS, so `level >= EMERGENCY` was never true for anything. The
+// test fed it a hand-built `{ level: 3 }` no producer could ever emit and proved
+// the branch worked — which is precisely how the branch survived being dead.
 
 // ⚠ channel_type MUST match the channel under test. A stub holding only an
 // `email` row proves nothing about audio: the lookup misses, the function
@@ -207,25 +213,19 @@ function suppressor({ is_active = null, channel_type = 'email' } = {}) {
     return N;
 }
 
-test('an EMERGENCY alert is delivered through a switch that would stop it', () => {
-    // Level 3 is the whole meaning of the rung: it overrides the user's prefs.
-    const N = suppressor({ is_active: 0 });
-    assert.equal(N._isSuppressed('email', { level: 3 }, 'u1', { event_type: 'system' }), false);
-});
-
 test('a channel the user switched OFF is the one thing that withholds email', () => {
     const N = suppressor({ is_active: 0 });
-    assert.equal(N._isSuppressed('email', { level: 2 }, 'u1', { event_type: 'system' }), true);
+    assert.equal(N._isSuppressed('email', 'u1', { event_type: 'system' }), true);
     // ...and a switch left on delivers.
     assert.equal(suppressor({ is_active: 1 })
-        ._isSuppressed('email', { level: 2 }, 'u1', { event_type: 'system' }), false);
+        ._isSuppressed('email', 'u1', { event_type: 'system' }), false);
 });
 
 test('a user with no pref row at all is opted IN, never dark', () => {
     // Losing a value must make the system noisier, not darker — the same rule
     // DEFAULT_RESPONSE follows.
     const N = suppressor();
-    assert.equal(N._isSuppressed('email', {}, 'u1', { event_type: 'system' }), false);
+    assert.equal(N._isSuppressed('email', 'u1', { event_type: 'system' }), false);
 });
 
 test('★ audio is never withheld from a user preference', () => {
@@ -235,7 +235,7 @@ test('★ audio is never withheld from a user preference', () => {
     // an `audio` row that is switched OFF, so the only thing standing between
     // it and suppression is the rule this test names.
     const N = suppressor({ is_active: 0, channel_type: 'audio' });
-    assert.equal(N._isSuppressed('audio', { level: 1 }, 'u1', { event_type: 'system' }), false);
+    assert.equal(N._isSuppressed('audio', 'u1', { event_type: 'system' }), false);
 });
 
 
