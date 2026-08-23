@@ -649,7 +649,7 @@ export class Matter extends ProtocolAdapter {
             // carrying a field its command never declared.
             const Arg_Rows = await this.app.Database.all(
                 `SELECT Cmd.cluster_id, Cmd.name AS command_name, Arg.name AS arg_name,
-                        Arg.is_optional, Arg.is_nullable, Arg.is_secret
+                        Arg.is_optional, Arg.is_nullable, Arg.is_secret, Arg.type
                    FROM cluster_command_dict Cmd
                    JOIN cluster_command_arg_dict Arg
                      ON Arg.protocol   = Cmd.protocol
@@ -671,6 +671,7 @@ export class Matter extends ProtocolAdapter {
                     is_optional: !!Row.is_optional,
                     is_nullable: !!Row.is_nullable,
                     is_secret:   !!Row.is_secret,
+                    type:        Row.type ?? null,
                 });
             }
 
@@ -1138,6 +1139,7 @@ export class Matter extends ProtocolAdapter {
         // Last of the transforms: it fills only what nothing above supplied, so a
         // caller's own transition or colour survives and only the genuinely
         // unspoken arguments become an explicit null.
+        payload = this._applyOctetStrings(cluster_id, command_name, payload);
         payload = this._applyMandatoryNulls(cluster_id, command_name, payload);
         // Checked AFTER every transform, so what is verified is what is sent —
         // including the fields this adapter composed itself.
@@ -1328,6 +1330,46 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
+     * Base64-encode any argument the catalog declares as an octet string.
+     *
+     * ★ THE MIDDLEWARE DECODES, SO THE SENDER MUST ENCODE. matterjs-server runs
+     * every command argument through convertCommandDataToMatter, and a STRING
+     * for a bytes-typed field is read as base64 (Converters.ts). So a PIN sent
+     * as "1234" does not reach the lock as those four characters — it reaches
+     * it as the three bytes "1234" base64-DECODES to, and the lock rejects the
+     * result as InvalidField. Measured 2026-08-23 against a real lock.
+     *
+     * ⚠ THIS IS A WHOLE CLASS, NOT ONE FIELD. The catalog declares 90-odd octet
+     * string arguments — Thread datasets, certificates, network credentials, and
+     * DoorLock's OWN PINCode on LockDoor/UnlockDoor/UnboltDoor, which would have
+     * hit exactly this the day RequirePINforRemoteOperation was turned on.
+     * Keying on the declared TYPE rather than on argument names means none of
+     * them has to be discovered the hard way.
+     *
+     * Callers pass the value as it is meant to arrive at the device; encoding is
+     * this boundary's job. Only plain strings are touched — a caller that
+     * already built bytes is left alone.
+     *
+     * ⚠ TOP-LEVEL ARGUMENTS ONLY. An octet string nested inside a struct
+     * argument is not reached; no command we send has one, and guessing at the
+     * shape of a struct the catalog does not describe field-by-field would be
+     * inventing a conversion nobody asked for.
+     */
+    _applyOctetStrings(cluster_id, command_name, payload) {
+        const Declared = this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`];
+        if (!Declared || !payload || typeof payload !== 'object') return payload;
+
+        let encoded = null;
+        for (const [key, value] of Object.entries(payload)) {
+            if (typeof value !== 'string') continue;
+            if (!/octet/i.test(Declared.get(key)?.type ?? '')) continue;
+            encoded ??= { ...payload };
+            encoded[key] = Buffer.from(value, 'utf8').toString('base64');
+        }
+        return encoded ?? payload;
+    }
+
+    /**
      * Look a catalog enum value up BY NAME.
      *
      * The reverse of what _resolveEventPayload does with the same dictionary.
@@ -1453,6 +1495,8 @@ export class Matter extends ProtocolAdapter {
      * attribute for it to land on.
      */
     async _userCommand(node_id, endpoint_id, cluster_id, command_name, payload) {
+        payload = this._applyOctetStrings(cluster_id, command_name, payload);
+
         log(this.app, 'DEBUG', 'Matter._userCommand',
             `Sending ${command_name} to ${node_id}/${endpoint_id}/${cluster_id} ` +
             `payload=${JSON.stringify(this._redactSecrets(cluster_id, command_name, payload))}`);
