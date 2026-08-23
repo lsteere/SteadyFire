@@ -672,6 +672,7 @@ export class YoLink extends ProtocolAdapter {
                         params:        Cmd_.params ?? null,
                         param_builder: Cmd_.param_builder ?? null,
                         echo:          Cmd_.echo ?? null,
+                        max_attempts:  Cmd_.max_attempts ?? null,
                     });
                 }
             }
@@ -1114,13 +1115,23 @@ export class YoLink extends ProtocolAdapter {
 
     /** Send one command with bounded retry on transient failures (busy / cannot
      *  connect). Used for inline (On/Off) sends where a genuine, non-transient
-     *  failure should propagate to the caller. */
+     *  failure should propagate to the caller.
+     *
+     *  A definition can buy its command a longer ladder with `max_attempts`,
+     *  because how long a transient is worth outlasting is a property of the
+     *  COMMAND, not of the protocol. Giving up costs almost nothing on a light
+     *  and costs a great deal on a siren that is still screaming — and a siren
+     *  mid-alarm is exactly when the cloud struggles to reach it, so the one
+     *  command that most needs to land is the one most likely to be refused.
+     *  The backoff doubles either way, so extra attempts wait longer rather
+     *  than asking harder (see BUSY_MAX_ATTEMPTS). */
     async _sendCommand(Device, command) {
+        const max_attempts = command.max_attempts ?? YoLink.BUSY_MAX_ATTEMPTS;
         for (let attempt = 1; ; attempt++) {
             try {
                 return await this._sendCommandOnce(Device, command);
             } catch (err) {
-                if (YoLink.RETRYABLE_RE.test(err.message) && attempt < YoLink.BUSY_MAX_ATTEMPTS) {
+                if (YoLink.RETRYABLE_RE.test(err.message) && attempt < max_attempts) {
                     await new Promise(r => setTimeout(r, YoLink.busyBackoffMs(attempt)));
                     continue;
                 }
@@ -1267,6 +1278,7 @@ export class YoLink extends ProtocolAdapter {
             method: `${type}.${cmd.method}`,
             params,
             ...(cmd.echo ? { echo: cmd.echo } : {}),
+            ...(cmd.max_attempts ? { max_attempts: cmd.max_attempts } : {}),
         };
     }
 

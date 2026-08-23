@@ -55,7 +55,8 @@
             "alarm": false
           },
           "mute": true
-        }
+        },
+        "max_attempts": 6
       }
     }
   }
