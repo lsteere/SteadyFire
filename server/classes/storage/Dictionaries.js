@@ -64,8 +64,35 @@ export class Dictionaries {
 
         await this.loadNodeQuirkMap();
 
-//        await this.loadDictionary('cluster_event_dict',
-//            ['protocol', 'cluster_id', 'id']);
+        // ====================================================================
+        // CLUSTER EVENT DICTIONARIES
+        // ====================================================================
+        // A protocol cluster EVENT arrives as a bag of anonymous numbers. These
+        // three turn it into something nameable without a DB round-trip, which
+        // is the same constraint the runtime resolution dictionaries above are
+        // loaded for: event handling must stay synchronous.
+        //
+        //   CLUSTER_EVENT_DICT        [protocol][cluster_id][event_id]
+        //                             → the event itself (name, log_changes)
+        //   CLUSTER_EVENT_FIELD_DICT  [protocol][cluster_id][event_id][field_id]
+        //                             → one field (name, type) in payload order
+        //   CLUSTER_TYPE_VALUE_DICT   [protocol][cluster_id][type][item_id]
+        //                             → the NAME of an enum value
+        //
+        // ⚠ The key column is `event_id`, not `id`. These loaders sat commented
+        // out for weeks keyed on a column that does not exist, so restoring them
+        // as written would have thrown on the first boot.
+        await this.loadDictionary('cluster_event_dict',
+            ['protocol', 'cluster_id', 'event_id']);
+
+        await this.loadDictionary('cluster_event_field_dict',
+            ['protocol', 'cluster_id', 'event_id', 'field_id']);
+
+        // Not attribute-scoped like CLUSTER_ADAPTER_DICT: an event field names
+        // its TYPE ('OperationSourceEnum'), so the lookup is by type, not by the
+        // attribute that happens to share the vocabulary.
+        await this.loadDictionary('cluster_type_value_dict',
+            ['protocol', 'cluster_id', 'type', 'item_id']);
     }
 
     // ========================================================================

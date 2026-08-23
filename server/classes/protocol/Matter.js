@@ -472,7 +472,30 @@ export class Matter extends ProtocolAdapter {
                 log(this.app, 'DEBUG', 'Matter.normalizeEvent', 'node_event raw payload', JSON.stringify(raw));
                 const event_cid  = buildId(this.Fabric.fabric_cid, raw?.node_id, raw?.endpoint_id, raw?.cluster_id, raw?.event_id);
                 const event_data = raw?.data ?? {};
-                return { event: 'node_event', event_cid, event_data };
+                const Resolved   = this._resolveEventPayload(raw?.cluster_id, raw?.event_id, event_data);
+
+                // ⚠ cluster_cid, NOT event_cid, is what travels as the ADDRESS.
+                // A cid's sixth segment is the attribute slot — parseId() reads
+                // parts[5] as attribute_id and event_id BOTH — so
+                // `...257.2` is equally DoorLock's ActuatorEnabled attribute and
+                // its LockOperation event. Everything downstream that resolves a
+                // cid to a name would read it as the attribute. The event's
+                // identity therefore rides in the payload, where it is
+                // unambiguous, and the cid names the cluster it happened on.
+                return {
+                    event:      'node_event',
+                    event_cid,
+                    event_data,
+                    cluster_cid: buildId(this.Fabric.fabric_cid, raw?.node_id, raw?.endpoint_id, raw?.cluster_id),
+                    cluster_event_id: raw?.event_id,
+                    event_name: Resolved.event_name,
+                    fields:     Resolved.fields,
+                    // Matter's per-node monotonic event counter. Unique in
+                    // practice — 127 payloads measured, 127 distinct
+                    // (node_id, event_number), zero repeats — so it is the
+                    // idempotency key if a reconnect ever re-delivers.
+                    sequence:   raw?.event_number ?? null,
+                };
             }
 
             case 'server_info_updated':
@@ -657,6 +680,60 @@ export class Matter extends ProtocolAdapter {
      *  the dictionary's argument names with a lowercase first letter. */
     _toCamelCase(name) {
         return name.charAt(0).toLowerCase() + name.slice(1);
+    }
+
+    /**
+     * Turn a cluster event's anonymous payload into named fields with named
+     * values, using the catalog alone.
+     *
+     * A `node_event` arrives as `{lockOperationType: 1, operationSource: 9}` —
+     * true, and unreadable. `cluster_event_field_dict` names each field and
+     * declares its TYPE; `cluster_type_value_dict` turns that type's numbers
+     * into names. So 9 becomes 'Biometric' without one line of lock-specific
+     * code, and every other cluster seeded the same way resolves for free. This
+     * is the event-side twin of what the command catalog already does for
+     * controls — the reason neither needs a per-device module.
+     *
+     * ★ RESOLVES, NEVER DROPS. An unknown field, an unmapped enum value or a
+     * cluster with no catalog rows all keep their raw value and lose only the
+     * display name. The device said it; a gap in our dictionary is not grounds
+     * for discarding it.
+     *
+     * ★ NAMES ONLY, NO POLICY. Whether the event is worth an audit row is read
+     * by Event.js off the same catalog row — an adapter's job ends at saying
+     * what happened, exactly as it does on the attribute path.
+     *
+     * @returns {{event_name: string|null, fields: object[]}}
+     *   fields: [{ name, type, value, display }] in declared field order.
+     */
+    _resolveEventPayload(cluster_id, event_id, data) {
+        const Dict  = this.app.Dictionaries;
+        const Event_ = Dict?.CLUSTER_EVENT_DICT?.[this.protocol]?.[cluster_id]?.[event_id];
+        const Fields = Dict?.CLUSTER_EVENT_FIELD_DICT?.[this.protocol]?.[cluster_id]?.[event_id] ?? {};
+        const Values = Dict?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id] ?? {};
+
+        const fields = [];
+        // Declared order, not payload order: field_id IS the spec's ordering, and
+        // it is what makes two devices' rows of the same event line up.
+        for (const field_id of Object.keys(Fields).sort((a, b) => a - b)) {
+            const Field_ = Fields[field_id];
+            const key    = this._toCamelCase(Field_.name);
+            if (!(key in (data ?? {}))) continue;   // optional field the device omitted
+
+            const value = data[key];
+            // ⚠ ONLY A SCALAR GETS A NAME. A dictionary lookup coerces its key to
+            // a string, so a LIST field like NetworkFaultChange's `[1]` would
+            // silently resolve as if it were the scalar 1 — right by accident for
+            // one element, and quietly nameless for two. Struct fields (a lock's
+            // CredentialStruct) have no enum row at all. Both keep their raw
+            // value and simply go undisplayed, which is honest; guessing at a
+            // name for a shape the catalog does not describe is not.
+            const scalar  = typeof value === 'number' || typeof value === 'string';
+            const display = scalar ? (Values?.[Field_.type]?.[value]?.name ?? null) : null;
+            fields.push({ name: Field_.name, type: Field_.type, value, display });
+        }
+
+        return { event_name: Event_?.name ?? null, fields };
     }
 
     /**

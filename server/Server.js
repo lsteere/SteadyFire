@@ -396,6 +396,10 @@ class AutoServer {
             // chip flags on those payloads.
             await this.TelemetryLog.load();
 
+            // Which cluster events devices have actually emitted. Same evidence
+            // question as the line above, asked of events instead of readings.
+            await this.Event.loadReportedEvents();
+
             // Restore active timers from DB. Runs before any client connects so
             // clients always see the correct timer state on first connection.
             await this.Timer.load();

@@ -106,7 +106,10 @@ const _ATTR_FLAG_MEANING = Object.freeze({
     },
     log_changes: {
         editable: true,
-        means:    'Write a change of this attribute to the event_log audit trail.',
+        means:    'Write this to the event_log audit trail — a change of the '
+                + 'attribute, or (on cluster_event_dict, migration 2054) an '
+                + 'occurrence of the event. One question, asked of both kinds '
+                + 'of thing a device reports; the answer is read in one place.',
         read_by:  ['client/src/pages/pageDeviceCatalog.jsx',
                    'server/classes/routine/Event.js'],
     },

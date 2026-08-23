@@ -102,9 +102,11 @@ export class ProtocolAdapter {
                 break;
 
             case 'node_event':
-                // One-shot cluster events — acknowledged, no action yet.
-                log(this.app, 'INFO', 'ProtocolAdapter.dispatchEvent',
-                    `Node event: node_id=${Normalized.node_id} cluster_id=${Normalized.cluster_id}`, Normalized.data);
+                // One-shot cluster events — a thing the device DID, as opposed to
+                // a value it now holds. The adapter has already named the event
+                // and its fields from the catalog; routing is protocol-blind
+                // from here.
+                safe('onClusterEvent', this.app.Event?.onClusterEvent(Normalized));
                 break;
 
             case 'server_info_updated':
