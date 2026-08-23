@@ -40,7 +40,9 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
+import { invalidPinReason } from '../../../shared/Credential.js';
 import CollapseCard from './collapseCard.jsx';
+import ModalConfirm from './modalConfirm.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function AccessCodesSection({ cluster_cid, send }) {
@@ -49,6 +51,10 @@ export default function AccessCodesSection({ cluster_cid, send }) {
     const [codes,  setCodes]  = useState(null);   // null until the card is opened
     const [busy,   setBusy]   = useState(false);
     const [error,  setError]  = useState(null);
+    const [adding, setAdding] = useState(false);        // the add form is open
+    const [name,   setName]   = useState('');
+    const [pin,    setPin]    = useState('');
+    const [pending, setPending] = useState(null);        // code awaiting remove confirmation
 
     // Probe: does this service hold codes at all, and under what rules.
     useEffect(() => {
@@ -67,6 +73,39 @@ export default function AccessCodesSection({ cluster_cid, send }) {
     // probe that FAILED is not the same thing: an offline lock still holds its
     // codes, so the card stays and says so.
     if (!limits && !error) return null;
+
+    // ★ The list is patched from what the write RETURNED, never re-walked. A
+    // re-walk is ten seconds of lock traffic to re-learn what the server just
+    // told us, and it would make every add feel broken.
+    async function addCode() {
+        const invalid = invalidPinReason(pin, limits);
+        if (invalid) { setError(invalid); return; }
+
+        setBusy(true);
+        try {
+            const added = await send(COMMANDS.CREDENTIAL_ADD, { cluster_cid, name: name.trim() || null, pin });
+            setCodes([...(codes ?? []), { index: added.index, name: added.name, status: 'OccupiedEnabled', credential_count: 1 }]
+                .sort((a, b) => a.index - b.index));
+            setName(''); setPin(''); setAdding(false); setError(null);
+        } catch (err) {
+            setError(err?.message ?? String(err));
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function removeCode(code) {
+        setBusy(true);
+        try {
+            await send(COMMANDS.CREDENTIAL_REMOVE, { cluster_cid, index: code.index });
+            setCodes((codes ?? []).filter(c => c.index !== code.index));
+            setError(null);
+        } catch (err) {
+            setError(err?.message ?? String(err));
+        } finally {
+            setBusy(false);
+        }
+    }
 
     async function loadCodes() {
         if (codes || busy) return;   // walked once per visit; it is slow
@@ -89,7 +128,7 @@ export default function AccessCodesSection({ cluster_cid, send }) {
         ? t('accesscodes.summary',  { used: codes.length, capacity })
         : t('accesscodes.capacity', { capacity });
 
-    return (
+    return (<>
         <CollapseCard
             title={t('accesscodes.title')}
             summary={summary}
@@ -110,20 +149,80 @@ export default function AccessCodesSection({ cluster_cid, send }) {
                                 same entry is found again. */}
                             {code.name || t('accesscodes.unnamed', { index: code.index })}
                         </span>
-                        <span className="dim font-sm">
-                            {code.status ?? ''}
-                            {code.credential_count > 0
-                                ? ` · ${t('accesscodes.credential_count', { count: code.credential_count })}`
-                                : ''}
+                        <span className="row">
+                            <span className="dim font-sm">
+                                {code.status ?? ''}
+                                {code.credential_count > 0
+                                    ? ` · ${t('accesscodes.credential_count', { count: code.credential_count })}`
+                                    : ''}
+                            </span>
+                            <button
+                                className="btn btn-danger"
+                                disabled={busy}
+                                onClick={() => setPending(code)}
+                            >{t('common.remove')}</button>
                         </span>
                     </div>
                 ))
             )}
+
+            {/* Adding. The form only appears once the list has loaded: a free
+                slot is chosen from what the lock actually holds, so offering to
+                add before knowing that would be offering to guess. */}
+            {!error && codes && (adding ? (
+                <div className="mt-sm">
+                    <input
+                        type="text"
+                        value={name}
+                        placeholder={t('accesscodes.name_placeholder')}
+                        onChange={e => setName(e.target.value)}
+                    />
+                    <input
+                        className="mt-sm"
+                        /* Not type=password: this is being SET, not recalled, and
+                           a masked field a person cannot check is how a wrong
+                           code gets stored. inputMode brings up the digit pad,
+                           autoComplete off keeps it out of the browser's saved
+                           values. */
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={pin}
+                        placeholder={t('accesscodes.pin_placeholder')}
+                        onChange={e => setPin(e.target.value)}
+                    />
+                    <div className="row mt-sm">
+                        <button className="btn btn-primary" disabled={busy} onClick={addCode}>
+                            {busy ? t('common.loading') : t('common.save')}
+                        </button>
+                        <button className="btn" disabled={busy} onClick={() => { setAdding(false); setPin(''); setName(''); setError(null); }}>
+                            {t('common.cancel')}
+                        </button>
+                    </div>
+                </div>
+            ) : (
+                <button
+                    className="btn mt-sm"
+                    disabled={busy || codes.length >= capacity}
+                    onClick={() => setAdding(true)}
+                >{codes.length >= capacity ? t('accesscodes.full') : t('accesscodes.add')}</button>
+            ))}
             {!error && limits?.min_length != null && limits?.max_length != null && (
                 <div className="dim font-sm mt-sm">
                     {t('accesscodes.pin_rule', { min: limits.min_length, max: limits.max_length })}
                 </div>
             )}
         </CollapseCard>
-    );
+
+        <ModalConfirm
+            open={!!pending}
+            title={t('accesscodes.remove_title')}
+            body={t('accesscodes.remove_confirm', {
+                name: pending?.name || t('accesscodes.unnamed', { index: pending?.index }),
+            })}
+            confirmLabel={t('common.remove')}
+            onConfirm={async () => { await removeCode(pending); setPending(null); }}
+            onCancel={() => setPending(null)}
+        />
+    </>);
 }

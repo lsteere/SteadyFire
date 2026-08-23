@@ -95,6 +95,8 @@ export const COMMANDS = {
 
     // Access codes (a lock's user credentials)
     CREDENTIAL_LIST:            'credential.list',
+    CREDENTIAL_ADD:             'credential.add',
+    CREDENTIAL_REMOVE:          'credential.remove',
 
     // Modes
     MODE_GET_ALL:           'mode.getAll',

@@ -2196,7 +2196,14 @@ export class DeviceService {
             source,
             initiated_by,
             target_cid:      cluster_cid,
-            metadata:        { command_name, params: value },
+            // Params are recorded verbatim, which is right for a brightness and
+            // wrong for a door PIN. The adapter redacts what its catalog marks
+            // secret (migration 2059); an adapter with nothing marked, or none
+            // at all, returns the value unchanged.
+            metadata:        {
+                command_name,
+                params: Adapter.redactParams?.(cluster_cid, command_name, value) ?? value,
+            },
         });
 
         // Success is the adapter ack above — the device received and accepted the
@@ -2278,6 +2285,82 @@ export class DeviceService {
         }
 
         return await Adapter.listCredentials(cluster_cid, include_codes);
+    }
+
+    /**
+     * Add an access credential to a service, and record that it happened.
+     *
+     * ★ THE AUDIT LINE IS BUILT, NOT CAPTURED. Recording the command's params
+     * the way processClusterCommand does would mean recording the PIN; what is
+     * worth keeping is that a code was issued, for which slot, under what name,
+     * and by whom. The digits are the one part nobody may ever need again.
+     *
+     * @param {string} cluster_cid
+     * @param {object} code         - { name, pin }
+     * @param {string} initiated_by - who issued it
+     * @returns {Promise<{index:number, name:string|null}>}
+     */
+    async addCredential(cluster_cid, code, initiated_by = null) {
+        const Adapter = this._credentialAdapter(cluster_cid);
+        const added   = await Adapter.addCredential(cluster_cid, code);
+
+        this.app.EventLog.record({
+            event_id:   buildCid(ENTITY.EVENT),
+            event_type: 'command',
+            source:     'client',
+            initiated_by,
+            target_cid: cluster_cid,
+            new_value:  added.name,
+            metadata:   { action: 'credential_add', index: added.index },
+        });
+
+        return added;
+    }
+
+    /**
+     * Remove an access credential, and record that it happened.
+     *
+     * @param {string} cluster_cid
+     * @param {number} index
+     * @param {string} initiated_by
+     */
+    async removeCredential(cluster_cid, index, initiated_by = null) {
+        const Adapter = this._credentialAdapter(cluster_cid);
+        await Adapter.removeCredential(cluster_cid, index);
+
+        this.app.EventLog.record({
+            event_id:   buildCid(ENTITY.EVENT),
+            event_type: 'command',
+            source:     'client',
+            initiated_by,
+            target_cid: cluster_cid,
+            metadata:   { action: 'credential_remove', index: Number(index) },
+        });
+    }
+
+    /**
+     * The adapter for a credential operation, refusing early if the service
+     * cannot hold credentials or its device cannot be reached.
+     *
+     * Shared by both writes so the two cannot come to disagree about what they
+     * refuse — the listing does the same checks in listCredentials.
+     */
+    _credentialAdapter(cluster_cid) {
+        const { protocol, node_cid } = parseId(cluster_cid);
+        const Adapter = this.app[protocol];
+
+        if (!Adapter)                             throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
+        if (!this.credentialsSupported(cluster_cid)) throw new Error(`Service ${cluster_cid} does not hold access codes`);
+
+        const Node = this.getNode(node_cid);
+        if (!Node?.isAvailable()) {
+            // Deliberately NOT the shared offline throw's silent path: a write
+            // that did not happen must say so, or the card shows a code that
+            // does not exist.
+            throw new Error('That device is offline');
+        }
+
+        return Adapter;
     }
 
     async writeClusterAttribute(cluster_cid, attribute_id, value, source, context = null) {

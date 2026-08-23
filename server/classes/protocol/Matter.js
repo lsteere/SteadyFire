@@ -649,7 +649,7 @@ export class Matter extends ProtocolAdapter {
             // carrying a field its command never declared.
             const Arg_Rows = await this.app.Database.all(
                 `SELECT Cmd.cluster_id, Cmd.name AS command_name, Arg.name AS arg_name,
-                        Arg.is_optional, Arg.is_nullable
+                        Arg.is_optional, Arg.is_nullable, Arg.is_secret
                    FROM cluster_command_dict Cmd
                    JOIN cluster_command_arg_dict Arg
                      ON Arg.protocol   = Cmd.protocol
@@ -670,6 +670,7 @@ export class Matter extends ProtocolAdapter {
                 (Args[key] ??= new Map()).set(this._toCamelCase(Row.arg_name), {
                     is_optional: !!Row.is_optional,
                     is_nullable: !!Row.is_nullable,
+                    is_secret:   !!Row.is_secret,
                 });
             }
 
@@ -1142,8 +1143,13 @@ export class Matter extends ProtocolAdapter {
         // including the fields this adapter composed itself.
         this._warnPayloadMismatch(cluster_id, command_name, payload);
 
+        // ⚠ THE LOG LINE IS A RECORDER LIKE ANY OTHER. DEBUG is on in normal
+        // operation and system_log is readable, so a PIN printed here would be
+        // a stored PIN. Redacted by the catalog's own marker, which covers any
+        // secret argument added later without touching this line.
+        const logged     = this._redactSecrets(cluster_id, command_name, payload);
         const payloadStr = Object.keys(payload).length > 0
-            ? JSON.stringify(payload)
+            ? JSON.stringify(logged)
             : '(none)';
         log(this.app, 'DEBUG', 'Matter.sendClusterCommand', `Sending command: ${cluster_cid} command=${command_name} payload=${payloadStr}`);
 
@@ -1154,6 +1160,51 @@ export class Matter extends ProtocolAdapter {
             command_name,
             payload
         });
+    }
+
+    /**
+     * Replace every argument the catalog marks `is_secret` with a placeholder.
+     *
+     * The catalog decides, not this function: a door PIN is a secret because
+     * cluster_command_arg_dict says CredentialData is one (migration 2059), so
+     * an argument marked later is covered here with no code change. The keys
+     * stay — an audit line saying which command ran on which slot is worth
+     * having; only the value that would open the door goes.
+     *
+     * @param {number} cluster_id
+     * @param {string} command_name
+     * @param {*}      payload      - Command arguments, or any non-object value
+     * @returns {*} the payload with secret values replaced
+     */
+    _redactSecrets(cluster_id, command_name, payload) {
+        if (!payload || typeof payload !== 'object') return payload;
+
+        const Declared = this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`];
+        if (!Declared) return payload;
+
+        let redacted = null;
+        for (const key of Object.keys(payload)) {
+            if (!Declared.get(key)?.is_secret) continue;
+            redacted ??= { ...payload };
+            redacted[key] = '[redacted]';
+        }
+        return redacted ?? payload;
+    }
+
+    /**
+     * Redact a command's arguments for anything that RECORDS them — the event
+     * log, a debug line, an error report. Named on the adapter because the
+     * catalog that knows which argument is a secret is loaded here, and asked
+     * by DeviceService so no recorder needs to know the protocol.
+     *
+     * @param {string} cluster_cid
+     * @param {string} command_name
+     * @param {*}      value
+     * @returns {*} the value with secret arguments replaced
+     */
+    redactParams(cluster_cid, command_name, value) {
+        const { cluster_id } = parseId(cluster_cid);
+        return this._redactSecrets(cluster_id, command_name, value);
     }
 
     // ========================================================================
@@ -1274,6 +1325,145 @@ export class Matter extends ProtocolAdapter {
                 credential_count: Array.isArray(raw?.credentials) ? raw.credentials.length : 0,
             },
         };
+    }
+
+    /**
+     * Look a catalog enum value up BY NAME.
+     *
+     * The reverse of what _resolveEventPayload does with the same dictionary.
+     * Sending needs the number, and writing `1` for PIN in this file would be a
+     * spec constant nobody could grep for — the catalog already names them all.
+     */
+    _enumValue(cluster_id, type, name) {
+        const Values = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id]?.[type] ?? {};
+        for (const [item_id, Row] of Object.entries(Values)) {
+            if (Row?.name === name) return Number(item_id);
+        }
+        throw new Error(`Matter catalog has no ${type} named "${name}" on cluster ${cluster_id}`);
+    }
+
+    /**
+     * Add a PIN credential, in the two steps the protocol actually requires.
+     *
+     * ★ SetUser THEN SetCredential, not SetCredential alone. SetCredential can
+     * create its own user by passing a null UserIndex, which is one round-trip
+     * fewer and leaves the slot with NO NAME — and a list of nameless codes is
+     * exactly what this feature exists to avoid. The name is the reason for the
+     * extra call.
+     *
+     * ★ IF THE SECOND STEP FAILS THE FIRST IS UNDONE. Otherwise a failed add
+     * leaves an occupied, named, credential-less slot that looks like a working
+     * code in every listing and opens nothing.
+     *
+     * The lock is the authority on whether the code is acceptable — a duplicate
+     * PIN or an exhausted slot comes back as a status, and is reported as what
+     * it is rather than retried or smoothed over.
+     */
+    async addCredential(cluster_cid, code) {
+        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+
+        // The PIN feature is what makes a PIN credential meaningful; a lock
+        // holding users without it takes RFID or nothing.
+        const Cluster = this.app.DeviceService.getCluster(cluster_cid);
+        if (!(Cluster?.active_features ?? []).includes('PIN')) {
+            throw new Error('This lock does not accept PIN codes');
+        }
+
+        const { codes, capacity } = await this.listCredentials(cluster_cid);
+        const taken = new Set(codes.map(c => c.index));
+        let   index = 0;
+        for (let i = 1; i <= capacity; i++) {
+            if (!taken.has(i)) { index = i; break; }
+        }
+        if (!index) throw new Error('This lock has no free slots');
+
+        const ADD = this._enumValue(cluster_id, 'DataOperationTypeEnum', 'Add');
+
+        await this._userCommand(node_id, endpoint_id, cluster_id, 'SetUser', {
+            operationType:  ADD,
+            userIndex:      index,
+            userName:       code.name || null,
+            userUniqueId:   null,
+            userStatus:     this._enumValue(cluster_id, 'UserStatusEnum', 'OccupiedEnabled'),
+            userType:       this._enumValue(cluster_id, 'UserTypeEnum',   'UnrestrictedUser'),
+            credentialRule: this._enumValue(cluster_id, 'CredentialRuleEnum', 'Single'),
+        });
+
+        try {
+            const result = await this._userCommand(node_id, endpoint_id, cluster_id, 'SetCredential', {
+                operationType: ADD,
+                credential: {
+                    credentialType:  this._enumValue(cluster_id, 'CredentialTypeEnum', 'PIN'),
+                    credentialIndex: index,
+                },
+                credentialData: code.pin,
+                userIndex:      index,
+                // Null for BOTH on purpose: the spec reads these as "set the
+                // user's status/type" and the user was just created with the
+                // ones we want. Sending them again re-states a decision already
+                // made, and a lock is entitled to refuse the restatement.
+                userStatus: null,
+                userType:   null,
+            });
+
+            // DlStatus 0 is Success; anything else is the lock declining, and
+            // its own word for why is better than one we would invent.
+            const status = Number(result?.status ?? 0);
+            if (status !== 0) {
+                const named = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id]
+                    ?.DlStatus?.[status]?.name ?? `status ${status}`;
+                throw new Error(`The lock refused the code (${named})`);
+            }
+        } catch (error) {
+            // Best-effort: if the undo fails too, the original failure is still
+            // the one worth reporting.
+            try {
+                await this.removeCredential(cluster_cid, index);
+            } catch (undoError) {
+                log(this.app, 'ERROR', 'Matter.addCredential',
+                    `Slot ${index} on ${cluster_cid} was created but neither filled nor removed: ${undoError.message}`);
+            }
+            throw error;
+        }
+
+        return { index, name: code.name || null };
+    }
+
+    /**
+     * Clear a user slot and everything in it.
+     *
+     * ClearUser rather than ClearCredential: a slot whose only credential is
+     * gone still reads as occupied in every listing, so clearing the credential
+     * alone would look like a code that cannot be used and cannot be removed.
+     */
+    async removeCredential(cluster_cid, index) {
+        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+        await this._userCommand(node_id, endpoint_id, cluster_id, 'ClearUser', {
+            userIndex: Number(index),
+        });
+    }
+
+    /**
+     * Send one user-management command and hand back its response.
+     *
+     * Separate from sendClusterCommand because these are the only commands we
+     * send whose ANSWER is the point — SetCredential's status is how a duplicate
+     * PIN is discovered. Nothing here reaches the echo-verification or
+     * origin-stamp machinery: a user slot is not a device state, and there is no
+     * attribute for it to land on.
+     */
+    async _userCommand(node_id, endpoint_id, cluster_id, command_name, payload) {
+        log(this.app, 'DEBUG', 'Matter._userCommand',
+            `Sending ${command_name} to ${node_id}/${endpoint_id}/${cluster_id} ` +
+            `payload=${JSON.stringify(this._redactSecrets(cluster_id, command_name, payload))}`);
+
+        return await this.sendCommand('device_command', {
+            node_id: this._wireNodeId(node_id),
+            endpoint_id,
+            cluster_id,
+            command_name,
+            payload,
+        });
     }
 
     /**

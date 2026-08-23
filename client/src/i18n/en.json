@@ -1350,5 +1350,11 @@
   "accesscodes.unnamed": "Slot {index}",
   "accesscodes.credential_count": "{count} credential(s)",
   "accesscodes.pin_rule": "Codes are {min} to {max} digits.",
-  "accesscodes.capacity": "{capacity} slots"
+  "accesscodes.capacity": "{capacity} slots",
+  "accesscodes.add": "Add a code",
+  "accesscodes.full": "Every slot is in use",
+  "accesscodes.name_placeholder": "Whose code is this?",
+  "accesscodes.pin_placeholder": "Code",
+  "accesscodes.remove_title": "Remove this code?",
+  "accesscodes.remove_confirm": "{name} will no longer open this lock."
 }

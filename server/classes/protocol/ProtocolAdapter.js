@@ -499,6 +499,35 @@ export class ProtocolAdapter {
     }
 
     /**
+     * Add an access credential to a service.
+     *
+     * The slot is chosen by the adapter, not the caller: which indices are free
+     * is a protocol question, and a caller that picked one would be racing the
+     * device. Returns the slot actually written so the UI can name it.
+     *
+     * ⚠ THE SECRET GOES IN AND NEVER COMES BACK. Implementations must not log
+     * it, return it, or record it — see cluster_command_arg_dict.is_secret.
+     *
+     * @param {string} cluster_cid
+     * @param {object} code - { name, pin }
+     * @returns {Promise<{index:number, name:string|null}>}
+     */
+    async addCredential(cluster_cid, code) {
+        throw new Error(`${this.constructor.name}.addCredential() not implemented`);
+    }
+
+    /**
+     * Remove an access credential, and whatever slot held it.
+     *
+     * @param {string} cluster_cid
+     * @param {number} index - the slot, as listCredentials reported it
+     * @returns {Promise<void>}
+     */
+    async removeCredential(cluster_cid, index) {
+        throw new Error(`${this.constructor.name}.removeCredential() not implemented`);
+    }
+
+    /**
      * Normalize an outbound command before DeviceService registers its write
      * confirmation and sends it. Adapters may rewrite the command here (e.g. a
      * value/command substitution) so the confirmation tracks the command that

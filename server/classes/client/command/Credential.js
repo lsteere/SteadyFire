@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { requireParams } from './_shared.js';
-import { COMMANDS } from '../../../../shared/Shared.js';
+import { requireParams, CommandError } from './_shared.js';
+import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
+import { invalidPinReason } from '../../../../shared/Credential.js';
 
 // ============================================================================
 // ACCESS CREDENTIAL HANDLERS — the codes a service admits people with
@@ -42,6 +43,36 @@ export function credentialHandlers(app) {
                 supported: true,
                 ...await app.DeviceService.listCredentials(params.cluster_cid, include_codes),
             };
+        },
+
+        [COMMANDS.CREDENTIAL_ADD]: async (params, user) => {
+            requireParams(params, ['cluster_cid', 'pin']);
+
+            // ⚠ ONE definition of a valid code, in shared/Credential.js, so the
+            // card refuses the same PIN for the same stated reason before the
+            // round trip. The limits come from the DEVICE, not from a constant:
+            // asked here rather than trusted from the client, which could send
+            // any bounds it liked.
+            const limits  = await app.DeviceService.listCredentials(params.cluster_cid, false);
+            const invalid = invalidPinReason(params.pin, limits);
+            if (invalid) throw new CommandError(ERRORS.INVALID_REQUEST, invalid);
+
+            return await app.DeviceService.addCredential(
+                params.cluster_cid,
+                { name: params.name ?? null, pin: params.pin },
+                user?.user_id ?? null,
+            );
+        },
+
+        [COMMANDS.CREDENTIAL_REMOVE]: async (params, user) => {
+            requireParams(params, ['cluster_cid', 'index']);
+
+            await app.DeviceService.removeCredential(
+                params.cluster_cid,
+                Number(params.index),
+                user?.user_id ?? null,
+            );
+            return { index: Number(params.index) };
         },
 
     };
