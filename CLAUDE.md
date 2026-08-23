@@ -257,7 +257,11 @@ test/
 - Sunrise/sunset calculations with location data
 
 ### In Progress
-- Re-Commissioning. 
+- Re-Commissioning.
+- Cluster events. The pipe is built (mig 2054): protocol cluster events are
+  resolved to named fields and named enum values from the catalog and written to
+  `event_log` when `cluster_event_dict.log_changes = 1`. Event watch sources are
+  the next slice — a lock's unlock METHOD is not reachable any other way.
 
 ### Upcoming
 - Commission via device broadcast.
