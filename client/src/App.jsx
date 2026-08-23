@@ -59,7 +59,7 @@ const lazyPage = (load) => lazy(() => retryChunk(load));
 const DevicesPage          = lazyPage(() => import('./pages/pageDevices.jsx'));
 const HomePage             = lazyPage(() => import('./pages/pageHome.jsx'));
 const ModalCommission      = lazyPage(() => import('./parts/modalCommission.jsx'));
-const ServiceDetailPage    = lazyPage(() => import('./pages/pageServiceDetail.jsx'));
+const DeviceDetailPage     = lazyPage(() => import('./pages/pageDeviceDetail.jsx'));
 const ContainerDetailPage  = lazyPage(() => import('./pages/pageContainerDetail.jsx'));
 const DevicePropertiesPage = lazyPage(() => import('./pages/pageDeviceProperties.jsx'));
 const DeviceControlPage    = lazyPage(() => import('./pages/pageDeviceControl.jsx'));
@@ -401,7 +401,7 @@ export default function App() {
     }, [endpoints]);
 
     // ---- Live state patch refs (set by the pages themselves) ---------------
-    const devicePatchRef  = useRef(null); // updated by ServiceDetailPage
+    const devicePatchRef  = useRef(null); // updated by DeviceDetailPage
     const controlPatchRef = useRef(null); // updated by DeviceControlPage
     const propsPatchRef   = useRef(null); // updated by DevicePropertiesPage
     // Pub/sub channel for TIMER_UPDATED / TIMER_FIRED / TIMER_CANCELLED. Any
@@ -1027,7 +1027,7 @@ export default function App() {
             return;
         }
         pushPage({
-            page:       'service',
+            page:       'device-detail',
             node_cid,
             ep_filter:  ep_filter ?? firstServiceEpFilter(devices, node_cid),
             device_cid: null,
@@ -1426,7 +1426,7 @@ export default function App() {
                         navGuardRef={navGuardRef}
                         onClose={popPage}
                         onOpenService={(svc) => pushPage({
-                            page:       'service',
+                            page:       'device-detail',
                             node_cid:   nodeCidOf(svc.endpoint_cid),
                             ep_filter:  svc.endpoint_cid,
                             device_cid: null,
@@ -1438,9 +1438,9 @@ export default function App() {
                     />
                 );
 
-            case 'service':
+            case 'device-detail':
                 return (
-                    <ServiceDetailPage
+                    <DeviceDetailPage
                         open
                         node_cid={d.node_cid ?? null}
                         ep_filter={d.ep_filter ?? null}

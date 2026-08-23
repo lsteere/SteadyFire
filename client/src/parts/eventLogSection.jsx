@@ -41,7 +41,7 @@ import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
-import styles from '../pages/pageServiceDetail.module.css';
+import styles from '../pages/pageDeviceDetail.module.css';
 
 function formatEventTime(timestamp, settings) {
     const d    = new Date(timestamp);

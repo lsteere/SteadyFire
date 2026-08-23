@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// pageServiceDetail.jsx
+// pageDeviceDetail.jsx
 // ============================================================================
-// Service / device detail page. Scoped to a single service when opened with an
-// ep_filter (a tap on a service card); otherwise shows the whole device.
+// Device detail page. Scoped to a single service when opened with an ep_filter
+// (a tap on a service card); otherwise shows the whole device.
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
@@ -32,7 +32,7 @@ import { LevelSlider }               from '../parts/levelSlider.jsx';
 import { ColorControl }              from '../parts/colorControl.jsx';
 import { TelemetrySection }            from '../parts/telemetryChart.jsx';
 import DurationPicker                  from '../parts/durationPicker.jsx';
-import styles                          from './pageServiceDetail.module.css';
+import styles                          from './pageDeviceDetail.module.css';
 import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, EditIcon, FavoriteButton } from '../utils/Icons.jsx';
 import CollapseCard                 from '../parts/collapseCard.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
@@ -825,9 +825,9 @@ export default function ServiceDetailPage({
                 </>)}
 
                 {/* Device-level rows (location + When Offline). These are
-                    node-level and shared across a device's services, so every
-                    service page of a real device carries them — the device page is
-                    being retired. Groups have no underlying node, so skip.
+                    node-level and shared across a device's services, so this page
+                    carries them whichever service it was scoped to. Groups have no
+                    underlying node, so skip.
                     (Identity badges now sit in the hero name row via DeviceBadges.) */}
                 {!isGroup && (<>
                 {/* Reassigning the location sends DEVICE_UPDATE, so the row is
@@ -944,7 +944,7 @@ export default function ServiceDetailPage({
                                         {CustomControl ? (
                                             /* Contained, so a throw in the hero
                                                control costs the artwork and not
-                                               the whole service page. */
+                                               the whole page. */
                                             <FallbackBoundary
                                                 label={svc.endpoint_cid}
                                                 fallback={<EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} iconHeight={150} showValue />}>
@@ -1405,9 +1405,8 @@ export default function ServiceDetailPage({
                                 Since migration 0021 the choice IS the severity
                                 level — Ignore / Just show it / Notify me / Wake me
                                 — rather than an abstract importance that a matrix
-                                then had to decode. Node-level, so any of a device's
-                                service pages edits the same value (the device page
-                                is retired). */}
+                                then had to decode. Node-level, so this page edits
+                                the same value however it was scoped. */}
                             <div className="drawer-item drawer-item--spread" onClick={() => setOfflineSheetOpen(true)}>
                                 <span className="dim">{t('detail.when_offline')}</span>
                                 <span className="row">

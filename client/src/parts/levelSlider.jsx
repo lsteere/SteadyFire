@@ -15,7 +15,7 @@
 // temperature slider cannot drift apart. What is left here is what is actually
 // about brightness.
 //
-// It lives outside pageServiceDetail.jsx because pickLevelAttr decides who gets
+// It lives outside pageDeviceDetail.jsx because pickLevelAttr decides who gets
 // one, and already says yes to Matter.257, Matter.269 and YoLink.260. A control
 // chosen by what a service can do cannot belong to one page.
 // ============================================================================

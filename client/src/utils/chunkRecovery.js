@@ -10,7 +10,7 @@
 // the previous `assets/` files (Vite's emptyOutDir). A browser tab open across
 // that rebuild still holds the OLD module graph, so the first navigation to a
 // page it had not already loaded requests a chunk the server no longer has —
-// `pageServiceDetail-<oldhash>.js` 404s, the dynamic import rejects, React.lazy
+// `pageDeviceDetail-<oldhash>.js` 404s, the dynamic import rejects, React.lazy
 // throws through Suspense, and the user gets the crash screen for what is only
 // a stale tab. Hash rotation is correct and cannot be avoided; the client has to
 // be able to recover from it.

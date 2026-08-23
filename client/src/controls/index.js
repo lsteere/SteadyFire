@@ -71,7 +71,7 @@ export const CONTROL_REGISTRY = {
 /**
  * The custom control a service wears, or null for the generic icon treatment.
  *
- * THE one lookup — both call sites (_serviceCard and pageServiceDetail) go
+ * THE one lookup — both call sites (_serviceCard and pageDeviceDetail) go
  * through this, so the key can never be built two ways. The protocol comes from
  * the endpoint_cid, which always leads with it, rather than from a `protocol`
  * field that not every service POJO shape carries.

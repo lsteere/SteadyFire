@@ -254,7 +254,7 @@ export function infoBadgeAttrs(primary_attrs) {
  * reading, so the cluster name alone identifies it (e.g. "Illuminance
  * Measurement"). A secondary telemetry attribute appends its own name, since one
  * cluster can now produce several charts (e.g. "Electrical Power Measurement ·
- * Voltage"). Shared by pageServiceDetail and pageContainerDetail so the two
+ * Voltage"). Shared by pageDeviceDetail and pageContainerDetail so the two
  * telemetry lists label identically.
  *
  * @param {object} a         - a primary_attrs entry (cluster_system_name, system_name, attribute_id)
@@ -269,7 +269,7 @@ export function telemetryChartLabel(a, fallback) {
 }
 
 // Single source of truth for "is this target controllable via Turn On / Turn Off?".
-// Consumed by the device timer card and the watches editor (pageServiceDetail.jsx,
+// Consumed by the device timer card and the watches editor (pageDeviceDetail.jsx,
 // covering both individual services and groups) so the rule lives in one place.
 export const ONOFF_SYSTEM_NAME = 'OnOff';
 export function supportsOnOffActions(system_name) {

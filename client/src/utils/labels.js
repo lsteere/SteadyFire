@@ -115,7 +115,7 @@ export function deviceLabel(device) {
 /**
  * Resolve a location_id to its name parts, root → leaf. Single source for the
  * location half of a label — replaces the per-component parent_id walkers that
- * used to live in cardDevice / pageServiceDetail.
+ * used to live in cardDevice / pageDeviceDetail.
  *
  * @param {?number}  location_id
  * @param {object[]} locations - flat list with { location_id, parent_id, name }

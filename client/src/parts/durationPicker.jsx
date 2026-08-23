@@ -5,7 +5,7 @@
 // _durationPicker.jsx
 // ============================================================================
 // HH:MM:SS duration picker — three scroll wheels instead of typed fields. Used
-// by the adhoc Timer card (pageServiceDetail.jsx) and the Watch editor
+// by the adhoc Timer card (pageDeviceDetail.jsx) and the Watch editor
 // (pageWatchEdit.jsx) so both editors look and behave identically.
 //
 // Each wheel is an ordinary scroll container with CSS scroll-snap, so touch

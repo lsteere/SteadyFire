@@ -29,7 +29,7 @@ function storage(fails = false) {
 // are real strings from the browsers this runs on; losing any one of them means
 // that browser gets a crash screen instead of a reload.
 test('a chunk-load failure is recognised in every engine wording', () => {
-    assert.ok(isChunkLoadError(new Error('error loading dynamically imported module: http://192.168.1.99:8443/assets/pageServiceDetail-qvp0yz2I.js')));
+    assert.ok(isChunkLoadError(new Error('error loading dynamically imported module: http://192.168.1.99:8443/assets/pageDeviceDetail-qvp0yz2I.js')));
     assert.ok(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: /assets/pageHome-abc.js')));
     assert.ok(isChunkLoadError(new Error('Importing a module script failed.')));
 });

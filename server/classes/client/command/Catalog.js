@@ -135,7 +135,7 @@ const _ATTR_FLAG_MEANING = Object.freeze({
                 + 'SHOWN is the derived facet in managers/Device.js.',
         read_by:  ['client/src/pages/pageContainerDetail.jsx',
                    'client/src/pages/pageDeviceCatalog.jsx',
-                   'client/src/pages/pageServiceDetail.jsx',
+                   'client/src/pages/pageDeviceDetail.jsx',
                    'server/classes/managers/Device.js',
                    'server/classes/routine/TelemetryLog.js'],
     },

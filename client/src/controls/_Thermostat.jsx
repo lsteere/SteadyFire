@@ -24,7 +24,7 @@ import { COMMANDS }                         from '../../../shared/Shared.js';
 // against that one drawing. Point the catalog row at a differently-proportioned
 // image and the overlays land in the wrong places — a picture with numbers on
 // it, no error. Changing the image for a type with a custom control means
-// re-measuring here. Per-SERVICE overrides can't do this: pageServiceDetail
+// re-measuring here. Per-SERVICE overrides can't do this: pageDeviceDetail
 // withholds that setting for types a control renders (canPickServiceImage).
 
 const SVG_W = 260;
