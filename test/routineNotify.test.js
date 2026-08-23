@@ -61,6 +61,9 @@ function harness(routine, actions) {
             _renderText: async (tpl, ctx) => String(tpl ?? '').replace(
                 /\{(\w+)\}/g, (m, k) => (ctx[k] !== undefined ? String(ctx[k]) : m)),
             notify: async (spec) => { Notified_.push(spec); },
+            // The speaker passes the same repeat gate the senders do. Each test
+            // here fires once, so nothing is a repeat.
+            isRepeatSuppressed: () => false,
         },
         DeviceService: {
             isTargetAvailable: () => true,

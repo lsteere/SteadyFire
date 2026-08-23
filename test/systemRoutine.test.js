@@ -108,7 +108,7 @@ test('★★ a system key runs the routine registered under it', async () => {
 
 test("★ event_type stays 'system', which three things depend on", async () => {
     // notification_pref is keyed by it; getInbox hides system rows from
-    // non-admins; and _isRepeatSuppressed engages ONLY for it — so a flapping
+    // non-admins; and isRepeatSuppressed engages ONLY for it — so a flapping
     // subsystem collapses into one email instead of a hundred. Losing this
     // would be silent and would only show up as a mailbox full of duplicates.
     const H = firing();

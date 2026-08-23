@@ -1290,6 +1290,24 @@ export class Routine {
             return;
         }
 
+        // ★ THE SAME GATE THE OTHER CHANNELS PASSED, asked for this one. The
+        // speaker is reached as a Play command rather than through notify(), so
+        // without this a flapping subsystem sends one email and speaks on every
+        // cycle. 'speaker' is the discriminator for the same reason the senders
+        // use their channel name: this must collapse repeats of ITSELF without
+        // the email silencing it, or it silencing the email.
+        //
+        // ⚠ AFTER the availability check, not before. The gate stamps the clock
+        // when it lets one through, so asking first would spend the window on an
+        // announcement an offline speaker never made.
+        if (this.app.Notification.isRepeatSuppressed({
+            source_cid:       context.routine_cid,
+            name:             context.routine_name ?? '',
+            message_template: '{message}',
+            context,
+            discriminator:    'speaker',
+        })) return;
+
         // Read by case, not from a nested object — see playArgsOf for why the
         // arguments are leaves. By the time this runs any "?" among them has
         // already been bound by executeRoutine, exactly as on a Play row.

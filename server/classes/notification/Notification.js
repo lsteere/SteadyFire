@@ -94,7 +94,7 @@ export class Notification {
         // callers off one speaker. See AudioPlayer.js.
         this.Audio = new AudioPlayer(this.App);
 
-        // Repeat-suppression: dedup key → last-fired ms. See _isRepeatSuppressed.
+        // Repeat-suppression: dedup key → last-fired ms. See isRepeatSuppressed.
         this._recentNotices = new Map();
 
         // Offline/online bundling: system routine key → { Members, timer }.
@@ -333,9 +333,15 @@ export class Notification {
             event_type:       context.event_type ?? DEFAULT_EVENT_TYPE,
         };
 
-        // ⚠ Scoped to THIS action, not the routine — see _isRepeatSuppressed.
+        // ⚠ Scoped to THIS action, not the routine — see isRepeatSuppressed.
         // Suppressing the routine would skip the valve close on a repeat leak.
-        if (this._isRepeatSuppressed(Notice_, context, channel)) return;
+        if (this.isRepeatSuppressed({
+            source_cid:       Notice_.source_cid,
+            name:             Notice_.name,
+            message_template: Notice_.message_template,
+            context,
+            discriminator:    channel,
+        })) return;
 
         // _dispatch keys the sender off action_type, which IS the channel here.
         await this._dispatch({ ...action, action_type: channel }, Notice_, context);
@@ -361,22 +367,40 @@ export class Notification {
      * `discriminator` keeps two channels of the same routine from suppressing
      * each other (the app row would otherwise silence the email).
      *
-     * @param {object} Notice_       the notice notify() builds
-     * @param {object} context
-     * @param {string} [discriminator] extra key material for per-action scoping
+     * ★★ IT IS PUBLIC BECAUSE THE SPEAKER IS NOT A SENDER, and that is the whole
+     * reason it escaped. An alert dispatched `audio` through _senders alongside
+     * email, so ONE check at the top of the fire covered every channel. A Tell
+     * Someone step sounds its speaker as a Play COMMAND instead
+     * (Routine._announceOnSpeaker), which reaches a device rather than a person
+     * and so never passes through notify() — leaving the loudest channel in the
+     * house as the only one with no repeat gate. A flapping subsystem collapsed
+     * to one email and spoke every single cycle, which inverts what the gate is
+     * for. Routine asks this directly rather than growing its own copy of it.
+     *
+     * ⚠ THE KEY MATERIAL MUST STAY IDENTICAL ACROSS CALLERS except for the
+     * discriminator — same source_cid, same '{message}' resolved against the
+     * same context. That is what makes 'speaker' one more channel of the same
+     * announcement rather than a second, differently-keyed gate.
+     *
+     * @param {object} spec
+     * @param {string} spec.source_cid        routine_cid the notice came from
+     * @param {string} spec.name              routine name, the fallback text
+     * @param {string} [spec.message_template] resolved against context for the key
+     * @param {object} [spec.context]         execution context (carries event_type)
+     * @param {string} [spec.discriminator]   extra key material for per-channel scoping
      */
-    _isRepeatSuppressed(Notice_, context, discriminator = '') {
+    isRepeatSuppressed({ source_cid, name, message_template, context = {}, discriminator = '' }) {
         if (context.event_type !== EVENT_TYPE.SYSTEM) return false;
 
         const window_ms = (this.App.config?.notification_defaults?.repeat_suppress_seconds ?? 300) * 1000;
         if (window_ms <= 0) return false;
 
         const now = Date.now();
-        const key = `${Notice_.source_cid}|${discriminator}|${this._resolveTts(Notice_.message_template || Notice_.name, context)}`;
+        const key = `${source_cid}|${discriminator}|${this._resolveTts(message_template || name, context)}`;
         const last = this._recentNotices.get(key);
         if (last && now - last < window_ms) {
             log(this.App, 'INFO', 'Notification',
-                `Suppressed repeat of "${Notice_.name}" (${Math.round((now - last) / 1000)}s since last)`);
+                `Suppressed repeat of "${name}" (${Math.round((now - last) / 1000)}s since last)`);
             return true;
         }
 
@@ -402,7 +426,7 @@ export class Notification {
      *
      * ⚠ event_type STAYS 'system', and it is load-bearing three times over:
      * notification_pref is keyed by it, getInbox hides system rows from
-     * non-admins, and _isRepeatSuppressed only engages for it — so a flapping
+     * non-admins, and isRepeatSuppressed only engages for it — so a flapping
      * subsystem still collapses into one email instead of a hundred.
      *
      * ⚠ THE LINE BELOW IS NOW A STATEMENT, NOT A DECISION. executeRoutine
