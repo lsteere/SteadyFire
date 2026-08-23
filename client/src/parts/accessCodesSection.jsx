@@ -4,11 +4,18 @@
 // ============================================================================
 // accessCodesSection.jsx — the codes a service admits people with
 // ============================================================================
-// Device-page card listing the access codes a lock holds. Read-only: it names
-// the occupied slots and how full the lock is. Adding and removing are a later
-// slice, and a PIN is never among what comes back — the protocols return
+// Device-page card listing the access codes a lock holds — one row per SLOT,
+// occupied or not. A PIN is never among what comes back: the protocols return
 // credential indices, not credential data, so there is nothing to reveal even
 // if a reveal were wanted.
+//
+// ★ THE SLOT IS THE ROW, NOT THE CODE. A lock has a fixed number of numbered
+// slots and every one of them is a fact about the lock — an empty slot is where
+// the next code goes, and its number is what the lock will report when someone
+// opens the door with it. Listing only the occupied ones made "available" a
+// count in a summary line, so adding a code meant trusting the app to pick a
+// slot and reading back afterwards where it went. Now the empty row IS the add
+// button, and picking it says which slot to write.
 //
 // ★ THE CARD HIDES WHEN THE SERVICE DOES NOT HOLD CODES, NOT WHEN IT HOLDS
 // NONE. "Unsupported" and "empty" look identical in a listing and mean opposite
@@ -44,6 +51,7 @@ import { invalidPinReason } from '../../../shared/Credential.js';
 import CollapseCard from './collapseCard.jsx';
 import ModalConfirm from './modalConfirm.jsx';
 import { useT } from '../context/I18nContext.jsx';
+import { AddIcon, EditIcon, DeleteIcon } from '../utils/Icons.jsx';
 
 export default function AccessCodesSection({ cluster_cid, send }) {
     const { t } = useT();
@@ -51,7 +59,7 @@ export default function AccessCodesSection({ cluster_cid, send }) {
     const [codes,  setCodes]  = useState(null);   // null until the card is opened
     const [busy,   setBusy]   = useState(false);
     const [error,  setError]  = useState(null);
-    const [adding, setAdding] = useState(false);        // the add form is open
+    const [adding, setAdding] = useState(null);          // slot the add form is filling
     const [name,   setName]   = useState('');
     const [pin,    setPin]    = useState('');
     const [pending, setPending] = useState(null);        // code awaiting remove confirmation
@@ -79,16 +87,19 @@ export default function AccessCodesSection({ cluster_cid, send }) {
     // ★ The list is patched from what the write RETURNED, never re-walked. A
     // re-walk is ten seconds of lock traffic to re-learn what the server just
     // told us, and it would make every add feel broken.
-    async function addCode() {
+    async function addCode(index) {
         const invalid = invalidPinReason(pin, limits);
         if (invalid) { setError(invalid); return; }
 
         setBusy(true);
         try {
-            const added = await send(COMMANDS.CREDENTIAL_ADD, { cluster_cid, name: name.trim() || null, pin });
+            // The slot travels with the code. The server still has the last word
+            // on whether it is free — a code kept in the lock vendor's own store
+            // is invisible to the walk this list was built from.
+            const added = await send(COMMANDS.CREDENTIAL_ADD, { cluster_cid, name: name.trim() || null, pin, index });
             setCodes([...(codes ?? []), { index: added.index, name: added.name, status: 'OccupiedEnabled', credential_count: 1 }]
                 .sort((a, b) => a.index - b.index));
-            setName(''); setPin(''); setAdding(false); setError(null);
+            setName(''); setPin(''); setAdding(null); setError(null);
         } catch (err) {
             setError(err?.message ?? String(err));
         } finally {
@@ -141,6 +152,15 @@ export default function AccessCodesSection({ cluster_cid, send }) {
     }
 
     const capacity = limits?.capacity ?? 0;
+    // One entry per slot the lock has, occupied or not. Bounded by the greater
+    // of the two so a lock that under-reports its capacity still shows every
+    // code it actually handed back — a code that exists and is not listed is
+    // the one failure this card must never have.
+    const byIndex  = new Map((codes ?? []).map(c => [c.index, c]));
+    const slots    = Array.from(
+        { length: Math.max(capacity, ...(codes ?? []).map(c => c.index), 0) },
+        (_, i) => ({ index: i + 1, code: byIndex.get(i + 1) ?? null }),
+    );
     // Before the walk the honest summary is the capacity alone: how many slots
     // are USED is precisely what has not been read yet.
     const summary  = codes
@@ -155,42 +175,59 @@ export default function AccessCodesSection({ cluster_cid, send }) {
         >
             {error ? (
                 <div className="dim font-sm">{error}</div>
-            ) : busy || !codes ? (
+            ) : busy && !codes ? (
                 <div className="dim font-sm">{t('common.loading')}</div>
-            ) : codes.length === 0 ? (
-                <div className="dim font-sm">{t('accesscodes.empty')}</div>
-            ) : (
-                codes.map(code => (
-                    <Fragment key={code.index}>
+            ) : !codes ? null : (
+                slots.map(({ index, code }) => (
+                    <Fragment key={index}>
                     <div className="drawer-item drawer-item--spread">
-                        <span>
-                            {/* A slot filled outside this app can carry no name.
-                                Saying which slot is still useful — it is how the
-                                same entry is found again. */}
-                            {code.name || t('accesscodes.unnamed', { index: code.index })}
+                        {/* min-w-0 so a long name wraps instead of pushing the
+                            icons off the right edge. */}
+                        <span className="min-w-0">
+                            <span className="dim">{index})&nbsp;</span>
+                            {code
+                                ? (code.name || t('accesscodes.unnamed_code'))
+                                : <span className="dim">{t('accesscodes.available')}</span>}
+                            {/* Said only when it is NOT the ordinary case. A
+                                slot that is occupied, enabled and holds one
+                                credential is what every row would otherwise
+                                repeat; a slot holding NO credential is a name
+                                that opens nothing, and that is worth a line. */}
+                            {code?.credential_count === 0 && (
+                                <span className="dim font-sm">{` · ${t('accesscodes.no_credential')}`}</span>
+                            )}
+                            {code?.status && code.status !== 'OccupiedEnabled' && (
+                                <span className="dim font-sm">{` · ${code.status}`}</span>
+                            )}
                         </span>
-                        <span className="row">
-                            <span className="dim font-sm">
-                                {code.status ?? ''}
-                                {code.credential_count > 0
-                                    ? ` · ${t('accesscodes.credential_count', { count: code.credential_count })}`
-                                    : ''}
-                            </span>
-                            <button
-                                className="btn"
-                                disabled={busy}
-                                onClick={() => { setChanging(code.index); setNewPin(''); setError(null); }}
-                            >{t('accesscodes.change')}</button>
-                            <button
-                                className="btn btn-danger"
-                                disabled={busy}
-                                onClick={() => setPending(code)}
-                            >{t('common.remove')}</button>
+                        <span className="row shrink-0">
+                            {code ? (<>
+                                <button
+                                    className="btn btn-icon btn-icon--small"
+                                    title={t('accesscodes.change')}
+                                    disabled={busy}
+                                    onClick={() => { setChanging(index); setAdding(null); setNewPin(''); setError(null); }}
+                                ><EditIcon /></button>
+                                <button
+                                    className="btn btn-icon btn-icon--small"
+                                    title={t('common.remove')}
+                                    disabled={busy}
+                                    onClick={() => setPending(code)}
+                                ><DeleteIcon /></button>
+                            </>) : (
+                                <button
+                                    className="btn btn-icon btn-icon--small"
+                                    title={t('accesscodes.add')}
+                                    disabled={busy}
+                                    onClick={() => { setAdding(index); setChanging(null); setName(''); setPin(''); setError(null); }}
+                                ><AddIcon /></button>
+                            )}
                         </span>
                     </div>
-                    {/* The replacement field sits under the row it belongs to,
-                        so there is never a doubt about whose code is changing. */}
-                    {changing === code.index && (
+
+                    {/* Both forms open UNDER the row they belong to, so which
+                        slot is being written is never in doubt. */}
+                    {changing === index && (
                         <div className="mt-sm">
                             <input
                                 type="text"
@@ -210,51 +247,42 @@ export default function AccessCodesSection({ cluster_cid, send }) {
                             </div>
                         </div>
                     )}
+                    {adding === index && (
+                        <div className="mt-sm">
+                            <input
+                                type="text"
+                                value={name}
+                                placeholder={t('accesscodes.name_placeholder')}
+                                onChange={e => setName(e.target.value)}
+                            />
+                            <input
+                                className="mt-sm"
+                                /* Not type=password: this is being SET, not recalled, and
+                                   a masked field a person cannot check is how a wrong
+                                   code gets stored. inputMode brings up the digit pad,
+                                   autoComplete off keeps it out of the browser's saved
+                                   values. */
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                value={pin}
+                                placeholder={t('accesscodes.pin_placeholder')}
+                                onChange={e => setPin(e.target.value)}
+                            />
+                            <div className="row mt-sm">
+                                <button className="btn btn-primary" disabled={busy} onClick={() => addCode(index)}>
+                                    {busy ? t('common.loading') : t('common.save')}
+                                </button>
+                                <button className="btn" disabled={busy} onClick={() => { setAdding(null); setPin(''); setName(''); setError(null); }}>
+                                    {t('common.cancel')}
+                                </button>
+                            </div>
+                        </div>
+                    )}
                     </Fragment>
                 ))
             )}
 
-            {/* Adding. The form only appears once the list has loaded: a free
-                slot is chosen from what the lock actually holds, so offering to
-                add before knowing that would be offering to guess. */}
-            {!error && codes && (adding ? (
-                <div className="mt-sm">
-                    <input
-                        type="text"
-                        value={name}
-                        placeholder={t('accesscodes.name_placeholder')}
-                        onChange={e => setName(e.target.value)}
-                    />
-                    <input
-                        className="mt-sm"
-                        /* Not type=password: this is being SET, not recalled, and
-                           a masked field a person cannot check is how a wrong
-                           code gets stored. inputMode brings up the digit pad,
-                           autoComplete off keeps it out of the browser's saved
-                           values. */
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        value={pin}
-                        placeholder={t('accesscodes.pin_placeholder')}
-                        onChange={e => setPin(e.target.value)}
-                    />
-                    <div className="row mt-sm">
-                        <button className="btn btn-primary" disabled={busy} onClick={addCode}>
-                            {busy ? t('common.loading') : t('common.save')}
-                        </button>
-                        <button className="btn" disabled={busy} onClick={() => { setAdding(false); setPin(''); setName(''); setError(null); }}>
-                            {t('common.cancel')}
-                        </button>
-                    </div>
-                </div>
-            ) : (
-                <button
-                    className="btn mt-sm"
-                    disabled={busy || codes.length >= capacity}
-                    onClick={() => setAdding(true)}
-                >{codes.length >= capacity ? t('accesscodes.full') : t('accesscodes.add')}</button>
-            ))}
             {!error && limits?.min_length != null && limits?.max_length != null && (
                 <div className="dim font-sm mt-sm">
                     {t('accesscodes.pin_rule', { min: limits.min_length, max: limits.max_length })}

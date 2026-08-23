@@ -541,15 +541,20 @@ export class ProtocolAdapter {
     /**
      * Add an access credential to a service.
      *
-     * The slot is chosen by the adapter, not the caller: which indices are free
-     * is a protocol question, and a caller that picked one would be racing the
-     * device. Returns the slot actually written so the UI can name it.
+     * `code.index` names the slot to write. Omit it and the adapter takes the
+     * lowest free one — which is what a caller with no opinion wants, and what
+     * the card does when a person just asks for another code. A caller that DOES
+     * name one is answering a question only it can answer ("put this in slot 3,
+     * where the old one was"), so the adapter checks the slot is free and
+     * refuses rather than silently writing somewhere else.
+     *
+     * Returns the slot actually written so the UI can name it.
      *
      * ⚠ THE SECRET GOES IN AND NEVER COMES BACK. Implementations must not log
      * it, return it, or record it — see cluster_command_arg_dict.is_secret.
      *
      * @param {string} cluster_cid
-     * @param {object} code - { name, pin }
+     * @param {object} code - { name, pin, index? }
      * @returns {Promise<{index:number, name:string|null}>}
      */
     async addCredential(cluster_cid, code) {

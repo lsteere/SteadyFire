@@ -1542,11 +1542,24 @@ export class Matter extends ProtocolAdapter {
 
         const { codes, capacity } = await this.listCredentials(cluster_cid);
         const taken = new Set(codes.map(c => c.index));
-        let   index = 0;
-        for (let i = 1; i <= capacity; i++) {
-            if (!taken.has(i)) { index = i; break; }
+
+        // A named slot is checked and used; an unnamed one means "anywhere", and
+        // the lowest free slot is the answer that keeps a lock's numbering
+        // readable. Free is checked against what the WALK found — a code living
+        // in the lock vendor's own store is invisible to it, so the lock itself
+        // remains the last word and its refusal is reported as it comes.
+        let index = Number(code.index) || 0;
+        if (index) {
+            if (index < 1 || index > capacity) {
+                throw new Error(`This lock has slots 1 to ${capacity}`);
+            }
+            if (taken.has(index)) throw new Error(`Slot ${index} already holds a code`);
+        } else {
+            for (let i = 1; i <= capacity; i++) {
+                if (!taken.has(i)) { index = i; break; }
+            }
+            if (!index) throw new Error('This lock has no free slots');
         }
-        if (!index) throw new Error('This lock has no free slots');
 
         const ADD = this._enumValue(cluster_id, 'DataOperationTypeEnum', 'Add');
 

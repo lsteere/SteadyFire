@@ -59,7 +59,11 @@ export function credentialHandlers(app) {
 
             return await app.DeviceService.addCredential(
                 params.cluster_cid,
-                { name: params.name ?? null, pin: params.pin },
+                // index is optional: the card names a slot when a person picked
+                // an empty row, and omits it when they just asked for a code.
+                // The adapter validates it against the device — a bound checked
+                // here would be a second copy of what the lock declared.
+                { name: params.name ?? null, pin: params.pin, index: params.index ?? null },
                 user?.user_id ?? null,
             );
         },
