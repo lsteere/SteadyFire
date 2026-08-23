@@ -64,11 +64,40 @@ export function buildCid(type) {
 
 export const AUTO_NAME_PREFIX = '·';
 
-/** True when the server owns this text — blank (never named) or "·"-marked. */
-export function isAutoName(text) {
+/**
+ * Fields a record may legitimately NOT HAVE, and the reason this predicate takes
+ * a field at all.
+ *
+ * ⚠ BLANK ANSWERS TWO DIFFERENT QUESTIONS, and which one depends on the field.
+ * For a NAME it means "nobody has named this yet" — a record has to be called
+ * something in a list, so there is no such thing as a deliberately nameless one,
+ * and the server steps in. For a DESCRIPTION the same blank can also mean "this
+ * one has none, on purpose", and that reading had nowhere to live: clearing the
+ * box and saving stored a blank, a blank read as auto, and the sweep wrote a
+ * description straight back in. Turning Auto off was impossible to make stick.
+ *
+ * So an optional field is auto only when it is MARKED. The asymmetry is not new
+ * here — AutoName._refreshRow already applies the fallback to `name` alone, for
+ * exactly this reason ("a description it cannot write is better left empty").
+ * This is the same rule, stated one step earlier.
+ */
+export const OPTIONAL_AUTO_FIELDS = new Set(['description']);
+
+/**
+ * True when the server owns this text — "·"-marked, never set, or (for a field
+ * that is not optional) blank.
+ *
+ * @param {?string} text
+ * @param {string}  [field='name'] — which field this is; see OPTIONAL_AUTO_FIELDS
+ */
+export function isAutoName(text, field = 'name') {
+    // NULL is "never set" for EVERY field, optional or not — a row inserted
+    // without one has had no answer from anybody, which is not the same as a
+    // person clearing the box.
     if (text == null) return true;
     const trimmed = String(text).trim();
-    return trimmed === '' || trimmed.startsWith(AUTO_NAME_PREFIX);
+    if (trimmed === '') return !OPTIONAL_AUTO_FIELDS.has(field);
+    return trimmed.startsWith(AUTO_NAME_PREFIX);
 }
 
 /**

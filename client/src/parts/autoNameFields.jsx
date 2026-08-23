@@ -37,12 +37,16 @@
 // the empty string and then wrongly hold a freshly-loaded custom name read-only.
 //
 // `claimed` is the ONE thing state is needed for: the instant after Auto is
-// turned off, the field can legitimately be blank, and blank reads as auto. It
-// says "the user has taken this field back in this editing session" and nothing
-// more. Note the consequence — take a field back, type nothing, save, and the
-// server names it anyway, because a blank field means auto on the wire. That is
-// the load-bearing rule (a record nobody has named has no text to mark), not an
-// oversight here.
+// turned off, a NAME can legitimately be blank, and a blank name reads as auto.
+// It says "the user has taken this field back in this editing session" and
+// nothing more. It is needed only until the first keystroke, and only for a
+// field where blank still means auto.
+//
+// ⚠ WHICH FIELD IT IS DECIDES WHAT BLANK MEANS — pass `field`. A blank NAME is a
+// record nobody has named, so clearing one and saving hands it back to the
+// server; that is the load-bearing rule, not an oversight. A blank DESCRIPTION
+// is a person saying "none", and it sticks. See OPTIONAL_AUTO_FIELDS in
+// shared/Utils.js for why the two differ.
 
 import { useState } from 'react';
 import { isAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
@@ -86,9 +90,9 @@ export function AutoNameToggle({ auto, onToggle }) {
  * the claim have to move together, and a caller re-deriving `auto` by hand is
  * how the polarity trap got in the first time.
  */
-export function useAutoName(value, onChange) {
+export function useAutoName(value, onChange, field = 'name') {
     const [claimed, setClaimed] = useState(false);
-    const auto = !claimed && isAutoName(value);
+    const auto = !claimed && isAutoName(value, field);
 
     return {
         auto,
@@ -124,8 +128,8 @@ export function useAutoName(value, onChange) {
  * Sheet unmounts its children when it closes, so hosting this in one satisfies
  * that for free (the hero splits HeroNameEditor out for the same reason).
  */
-export function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline }) {
-    const { auto, toggle, change } = useAutoName(value, onChange);
+export function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline, field }) {
+    const { auto, toggle, change } = useAutoName(value, onChange, field);
 
     // The box shows the wording; the button beside it shows the marker. See
     // fieldText in _autoNameFields.js — this is what holds the caret still.
@@ -170,6 +174,7 @@ export default function AutoNameFields({ name, description, onNameChange, onDesc
                 onChange={onDescriptionChange}
                 placeholder={t('common.description_placeholder')}
                 autoPlaceholder={t('common.description_auto_placeholder')}
+                field="description"
                 multiline
             />
         </div>

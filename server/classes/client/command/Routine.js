@@ -647,7 +647,7 @@ export function routineHandlers(app) {
                      VALUES (?, ?, ?, 1, ?)`,
                     [routine_cid,
                      AutoName.pending(params.name),
-                     AutoName.pending(params.description),
+                     AutoName.pending(params.description, 'description'),
                      now]
                 );
                 for (let i = 0; i < (params.actions?.length ?? 0); i++) {
@@ -706,7 +706,7 @@ export function routineHandlers(app) {
                             ? AutoName.pending(params.name)
                             : AutoName.pending(existing?.name),
                         params.description !== undefined
-                            ? AutoName.pending(params.description)
+                            ? AutoName.pending(params.description, 'description')
                             : existing?.description ?? null,
                         params.enabled !== undefined ? (params.enabled ? 1 : 0) : 1,
                         params.routine_cid

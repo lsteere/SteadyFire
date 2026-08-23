@@ -30,6 +30,7 @@ import { isSystemRoutine, pickableRoutines } from '../utils/behavior.js';
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
 import { deviceNameFromCid, qualifyLabel } from '../utils/labels.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
+import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from '../parts/page.jsx';
@@ -543,11 +544,11 @@ export default function RoutineEditPage({
             const sorted = (full.actions || []).slice().sort((a, b) => a.execution_order - b.execution_order).map(a => ({ ...a, _key: nextActionKey() }));
             setEditAuto(full);
             setNameValue(full.name || '');
-            setDescValue(full.description || '');
+            setDescValue(full.description ?? AUTO_NAME_PREFIX);
             setEnabled(full.enabled !== 0);
             setEditActions(sorted);
             setActionForm(null);
-            loadedSig.current = `${(full.name || '').trim()}|${(full.description || '').trim()}|`
+            loadedSig.current = `${(full.name || '').trim()}|${(full.description ?? AUTO_NAME_PREFIX).trim()}|`
                 + `${actionsSig(sorted)}`;
 
             let cids = [];
@@ -621,11 +622,18 @@ export default function RoutineEditPage({
     }, [awaitingWatch, active, newWatchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Name / description ───────────────────────────────────────────────────
-    // Held verbatim, "*" and all. A field left blank or marked with a leading
-    // "*" is the SERVER's to word (AutoName.js), which is what lets an auto name
-    // follow a rename made anywhere else; deleting the "*" claims it back.
+    // Held verbatim, marker and all. A field marked with a leading "·" is the
+    // SERVER's to word (AutoName.js), which is what lets an auto name follow a
+    // rename made anywhere else; deleting the "·" claims it back.
+    //
+    // ⚠ A BLANK NAME IS ALSO THE SERVER'S; A BLANK DESCRIPTION IS NOT. Nobody
+    // deliberately leaves a routine nameless, so a blank name hands the wording
+    // over — but "this routine needs no description" is a real answer, and it
+    // can only be stored as the blank it is. That is why a routine with no
+    // description yet starts at the MARKER rather than at empty. See
+    // OPTIONAL_AUTO_FIELDS in shared/Utils.js.
     const [nameValue, setNameValue] = useState(auto?.name || '');
-    const [descValue, setDescValue] = useState(auto?.description || '');
+    const [descValue, setDescValue] = useState(auto?.description ?? AUTO_NAME_PREFIX);
     // What this routine is ABOUT — the situation, stated once (migration 2034).
     // It lives on the routine rather than on an action because the mechanism
     // (which channel, which speaker, what order) belongs to actions and the

@@ -133,9 +133,13 @@ export class AutoName {
      *
      * Callers pass whatever the client sent. The old text is NOT consulted —
      * discarding it is the point (see the file header).
+     *
+     * ⚠ PASS THE FIELD FOR A DESCRIPTION. A blank description is a person saying
+     * "none" and is stored as the blank it is; a blank name is a record nobody
+     * has named and becomes the marker. See OPTIONAL_AUTO_FIELDS.
      */
-    static pending(text) {
-        return isAutoName(text) ? AUTO_NAME_PREFIX : String(text).trim();
+    static pending(text, field = 'name') {
+        return isAutoName(text, field) ? AUTO_NAME_PREFIX : String(text).trim();
     }
 
     /**
@@ -163,7 +167,7 @@ export class AutoName {
         const current   = Object.fromEntries(deriver.fields.map(f => [f, row[f]]));
         const unchanged = { text: current, changed: false };
 
-        const auto = deriver.fields.filter(f => isAutoName(row[f]));
+        const auto = deriver.fields.filter(f => isAutoName(row[f], f));
         if (auto.length === 0) return unchanged;
 
         let derived;

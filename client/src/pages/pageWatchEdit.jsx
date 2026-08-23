@@ -45,6 +45,7 @@ import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine } from
 import { qualifyLabel } from '../utils/labels.js';
 import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
+import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
@@ -194,12 +195,20 @@ export default function WatchEditPage({
     const [enabled, setEnabled] = useState(watch.enabled !== 0);
 
     // ── Name / description ─────────────────────────────────────────────────
-    // Held verbatim, "*" and all. A field left blank or marked with a leading
-    // "*" is the SERVER's to word (AutoName.js): it derives from the watch's
-    // conditions, modes and run-list, and keeps doing so when something those
-    // quote gets renamed elsewhere. Deleting the "*" claims the field back.
+    // Held verbatim, marker and all. A field marked with a leading "·" is the
+    // SERVER's to word (AutoName.js): it derives from the watch's conditions,
+    // modes and run-list, and keeps doing so when something those quote gets
+    // renamed elsewhere. Deleting the "·" claims the field back.
+    //
+    // ⚠ A BLANK NAME IS ALSO THE SERVER'S; A BLANK DESCRIPTION IS NOT. Nobody
+    // deliberately leaves a watch nameless, so a blank name hands the wording
+    // over — but "this watch needs no description" is a real answer, and it can
+    // only be stored as the blank it is. That is why a watch with no description
+    // yet starts at the MARKER rather than at empty: the marker is what says the
+    // server owns it, and empty now means a person cleared it. See
+    // OPTIONAL_AUTO_FIELDS in shared/Utils.js.
     const [nameValue, setNameValue] = useState(watch.name || '');
-    const [descriptionValue, setDescriptionValue] = useState(watch.description || '');
+    const [descriptionValue, setDescriptionValue] = useState(watch.description ?? AUTO_NAME_PREFIX);
     const onNameChange = (v) => setNameValue(v);
     const onDescChange = (v) => setDescriptionValue(v);
 
@@ -417,7 +426,7 @@ export default function WatchEditPage({
                     const rows         = scheduleDoRowsFromSources(full.sources, acts);
 
                     setNameValue(full.name || '');
-                    setDescriptionValue(full.description || '');
+                    setDescriptionValue(full.description ?? AUTO_NAME_PREFIX);
                     setEnabled(full.enabled !== 0);
                     setSelectedModes(modeRows);
                     setSelectedScheduleAllowCids(scheduleAllowCids);
@@ -427,7 +436,7 @@ export default function WatchEditPage({
                     setSourceLogic(full.source_logic ?? 'or');
 
                     loadedSig.current = sigOf({
-                        name: full.name || '', description: full.description || '',
+                        name: full.name || '', description: full.description ?? AUTO_NAME_PREFIX,
                         mode: editorMode, sources: sortedSources,
                         sourceLogic: full.source_logic ?? 'or',
                         modes: modeRows, scheduleAllowCids, routines: acts, scheduleDoRows: rows,
@@ -442,7 +451,7 @@ export default function WatchEditPage({
             } else {
                 // New watch — baseline is the empty initial state.
                 loadedSig.current = sigOf({
-                    name: '', description: '', mode: editorMode, sources: [], sourceLogic,
+                    name: '', description: AUTO_NAME_PREFIX, mode: editorMode, sources: [], sourceLogic,
                     modes: [], scheduleAllowCids: [], routines: [], scheduleDoRows: [],
                 });
                 if (!isScheduleDo && sourceLocked && (watch.sources || []).length === 0) {

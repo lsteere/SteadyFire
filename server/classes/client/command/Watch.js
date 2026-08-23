@@ -441,7 +441,7 @@ export function watchHandlers(app) {
                         [
                             watch_cid,
                             AutoName.pending(params.name),
-                            AutoName.pending(params.description),
+                            AutoName.pending(params.description, 'description'),
                             now,
                             params.source_logic ?? 'or',
                         ]
@@ -502,7 +502,7 @@ export function watchHandlers(app) {
                          WHERE watch_cid = ?`,
                         [
                             params.name         !== undefined ? AutoName.pending(params.name)        : existing.name,
-                            params.description  !== undefined ? AutoName.pending(params.description) : existing.description,
+                            params.description  !== undefined ? AutoName.pending(params.description, 'description') : existing.description,
                             params.enabled      !== undefined ? (params.enabled === 1 ? 1 : 0)        : existing.enabled,
                             params.source_logic !== undefined ? params.source_logic                   : existing.source_logic,
                             watch_cid,
