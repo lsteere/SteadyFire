@@ -562,6 +562,13 @@ class AutoServer {
             this.Discovery = new Discovery(this);
             this.Discovery.start();
 
+            // Names may be swept from here on. Every adapter has had its turn at
+            // filling the device index, and a sweep is derived from that index —
+            // running one earlier could only refuse to name whatever had not
+            // arrived yet. AutoName has been collecting the requests meanwhile;
+            // this runs the one pass they coalesce into.
+            this.AutoName?.startSweeping();
+
             this.log('INFO', 'Server', 'Initialization complete');
 
             return true;

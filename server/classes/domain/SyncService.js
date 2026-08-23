@@ -157,6 +157,17 @@ export class SyncService {
         // answered "this node is online, nothing to acknowledge" and did
         // nothing. Stale data must never overwrite fresh.
         this._lastApplied = new Map();
+
+        // Protocols whose FULL sync is in flight right now. A full sync clears a
+        // fabric's index entries before refilling them, so anything that reads
+        // the index as a whole — AutoName's name sweep is the one — has to wait.
+        // A Set rather than a flag because two adapters can be syncing at once.
+        this._fullSyncs = new Set();
+    }
+
+    /** True while any adapter's full sync is rebuilding the device index. */
+    isSyncing() {
+        return this._fullSyncs.size > 0;
     }
 
     // ========================================================================
@@ -181,6 +192,20 @@ export class SyncService {
 
         log(this.App, 'INFO', 'SyncService', `Syncing adapter: ${Adapter.protocol}`);
 
+        this._fullSyncs.add(Adapter.protocol);
+        try {
+            await this._syncAdapter(Adapter);
+        } finally {
+            this._fullSyncs.delete(Adapter.protocol);
+            // The index this fabric owns is whole again, so a sweep this sync
+            // deferred can finally name what it created. Only one that was
+            // actually asked for runs — a sync that changed no names owes none.
+            if (!this.isSyncing()) this.App.AutoName?.sweepIfOwed();
+        }
+    }
+
+    /** syncAdapter's body — see there for why it is bracketed. */
+    async _syncAdapter(Adapter) {
         const Fabric_Result = await Adapter.Fabric.syncFabricToDatabase(this.App.Database);
         if (Fabric_Result === 'inserted') {
             log(this.App, 'INFO', 'SyncService', `New fabric registered: ${Adapter.Fabric.fabric_cid}`);

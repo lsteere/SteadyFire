@@ -525,11 +525,11 @@ export async function sweepCidReferences(App, { tables = null, reason = 'sweep' 
         // A repaired row points somewhere new — or nowhere — and auto-generated
         // names describe exactly that. Rebuilding them here is what stops a watch
         // from keeping a name that quotes a record the sweep just declared gone.
-        try {
-            await App.AutoName?.refreshAll();
-        } catch (error) {
-            log(App, 'ERROR', 'CidReferences', 'Name refresh after sweep failed', error);
-        }
+        //
+        // Through sweepSoon rather than refreshAll: this runs during a node
+        // rebuild too, and that is mid-sync, when the index a name comes from is
+        // half-filled. The debounce is also the one place that waits for it.
+        App.AutoName?.sweepSoon();
     }
 
     return summary;

@@ -105,6 +105,16 @@ export class AutoName {
         this._DERIVERS = {};
         this._sweepTimer = null;
 
+        // A sweep names records from the DEVICE INDEX, and boot spends its whole
+        // length filling that index one adapter at a time. Sweeping before it is
+        // settled cannot name what has not arrived yet, so every such pass was a
+        // full re-derivation of every record that ended in a page of "nothing can
+        // name it yet" — self-healing, and pure noise. `_sweeping_enabled` holds
+        // sweeps until Server says boot is done; `_sweep_owed` remembers that one
+        // was asked for meanwhile, so the wait costs a delay and never a sweep.
+        this._sweeping_enabled = false;
+        this._sweep_owed       = false;
+
         this._registerWatch();
         this._registerRoutine();
         this._registerDevice();
@@ -244,18 +254,54 @@ export class AutoName {
      * Schedule a sweep for something that is NOT a command.
      *
      * A protocol sync is the case that needs this: commissioning a node creates
-     * its services, and nothing a user typed did it. Sweeping is safe at any
-     * moment precisely because a deriver that cannot resolve throws rather than
-     * writing — a sweep landing mid-sync leaves those rows as they were and the
-     * next one names them.
+     * its services, and nothing a user typed did it. Sweeping remains SAFE at any
+     * moment — a deriver that cannot resolve throws rather than writing, so a
+     * sweep landing mid-sync leaves those rows as they were. That is the safety
+     * net, not the plan: _runSweep waits for the index to settle so the net is
+     * not what boot relies on.
      */
     sweepSoon() {
+        this._sweep_owed = true;
+        if (!this._sweeping_enabled) return;   // startSweeping() runs the owed one
+
         clearTimeout(this._sweepTimer);
-        this._sweepTimer = setTimeout(() => {
-            this.refreshAll().catch(err =>
-                log(this.App, 'ERROR', 'autoname', `Sweep failed: ${err.message}`));
-        }, _SWEEP_DEBOUNCE_MS);
+        this._sweepTimer = setTimeout(() => this._runSweep(), _SWEEP_DEBOUNCE_MS);
         this._sweepTimer.unref?.();
+    }
+
+    /**
+     * Open the gate, once, when boot has finished bringing every adapter up.
+     *
+     * Until then the index is still being filled, and a name derived from a
+     * half-filled index is not wrong — it is REFUSED, which is why nothing was
+     * ever damaged. What it cost was a boot-long stream of DEBUG lines saying so,
+     * plus a full re-derivation pass behind each one.
+     */
+    startSweeping() {
+        if (this._sweeping_enabled) return;
+        this._sweeping_enabled = true;
+        this.sweepIfOwed();
+    }
+
+    /** Re-arm a sweep that was deferred. Does nothing when none is owed. */
+    sweepIfOwed() {
+        if (this._sweep_owed) this.sweepSoon();
+    }
+
+    /**
+     * Run the owed sweep — unless a full sync is rebuilding the index right now.
+     *
+     * Boot is not the only time the index is unsettled: an adapter reconnect and
+     * a re-commission both run syncAdapter(), which CLEARS the fabric's entries
+     * before refilling them. The sweep stays owed and SyncService re-arms it when
+     * the last sync in flight finishes.
+     */
+    _runSweep() {
+        if (this.App.SyncService?.isSyncing()) return;
+
+        this._sweep_owed = false;
+        this.refreshAll().catch(err =>
+            log(this.App, 'ERROR', 'autoname', `Sweep failed: ${err.message}`));
     }
 
     // ------------------------------------------------------------------
