@@ -10,7 +10,7 @@
 //
 // Each wheel is an ordinary scroll container with CSS scroll-snap, so touch
 // momentum, the desktop mouse wheel and the landing animation are all native —
-// no drag maths, no gesture library. The value is simply whichever row sits in
+// no drag maths, no gesture library. The value is simply whichever cell sits in
 // the centre band once scrolling settles.
 //
 // Props:
@@ -23,7 +23,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useT }                       from '../context/I18nContext.jsx';
 import styles                         from './durationPicker.module.css';
 
-// Quiet time after the last scroll event before the centre row is committed.
+// Quiet time after the last scroll event before the centre cell is committed.
 // Long enough to sit out the gaps in a slowing momentum flick, short enough
 // that a deliberate nudge feels immediate.
 const SETTLE_MS = 150;
@@ -42,20 +42,19 @@ function pad2(n) {
 // range the device reports. `format` is what tells them apart (two-digit clock
 // parts vs a plain number).
 //
-// `axis` rotates the whole control: 'y' scrolls up/down, 'x' left/right. It is
-// one word here and one CSS class because the geometry is the same identity
-// either way — measuring the first cell along the scroll axis, rounding the
-// offset to the nearest one. Two components would have been two copies of the
-// settle-and-snap logic that is the only hard part.
+// Every wheel spins SIDEWAYS, and that is not decoration: these land in forms
+// and sheets that scroll, where an up/down wheel and the page want the same
+// flick — and the page usually wins, leaving a control that feels broken. A
+// duration is three of them stacked, each captioned to its left, rather than
+// three columns under three captions.
 //
-// Stays private — the geometry it depends on (--wheel-row and friends) is
+// Stays private — the geometry it depends on (--wheel-cell and friends) is
 // declared on .picker, so a bare Wheel mounted anywhere else collapses. Callers
 // outside this file use ValueWheel below, which brings the wrapper with it.
-function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2, axis = 'y' }) {
+function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2 }) {
     const scrollRef = useRef(null);
     const settleRef = useRef(null);
 
-    const sideways = axis === 'x';
     const count = Math.max(0, max - min);
     const idx   = Math.min(count, Math.max(0, value - min));
 
@@ -68,20 +67,13 @@ function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2,
     // CSS, so it follows the user's font size.
     function cellSize(el) {
         const first = el.firstElementChild;
-        if (!first) return 0;
-        const box = first.getBoundingClientRect();
-        return sideways ? box.width : box.height;
-    }
-
-    // How far the wheel is scrolled, along whichever axis it spins.
-    function offsetOf(el) {
-        return sideways ? el.scrollLeft : el.scrollTop;
+        return first ? first.getBoundingClientRect().width : 0;
     }
 
     function scrollTo(idx, behavior) {
         const el = scrollRef.current;
-        const h  = el ? cellSize(el) : 0;
-        if (h) el.scrollTo({ [sideways ? 'left' : 'top']: idx * h, behavior });
+        const w  = el ? cellSize(el) : 0;
+        if (w) el.scrollTo({ left: idx * w, behavior });
     }
 
     // Park the centre band on `value` whenever it changes from the outside
@@ -89,10 +81,10 @@ function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2,
     useEffect(() => {
         const el = scrollRef.current;
         if (!el) return;
-        const h = cellSize(el);
+        const w = cellSize(el);
         // Already within half a cell of the target — leave it alone rather than
         // yanking the wheel out from under a settling flick.
-        if (!h || Math.abs(offsetOf(el) - idx * h) < h / 2) return;
+        if (!w || Math.abs(el.scrollLeft - idx * w) < w / 2) return;
         scrollTo(idx, 'auto');
     }, [idx]);
 
@@ -104,9 +96,9 @@ function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2,
         settleRef.current = setTimeout(() => {
             const el = scrollRef.current;
             if (!el) return;
-            const h = cellSize(el);
-            if (!h) return;
-            const landed = Math.min(count, Math.max(0, Math.round(offsetOf(el) / h)));
+            const w = cellSize(el);
+            if (!w) return;
+            const landed = Math.min(count, Math.max(0, Math.round(el.scrollLeft / w)));
             if (min + landed !== value) onCommit(min + landed);
         }, SETTLE_MS);
     }
@@ -119,10 +111,10 @@ function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2,
         if (next !== value) onCommit(next);
     }
 
-    // The wheel is the single focus stop (a spinbutton), not its rows — 60 tab
-    // stops per column would be unusable. Both arrow pairs step it whichever way
-    // it spins: the key that points along the wheel is the obvious one to press,
-    // and the other pair costs nothing to honour.
+    // The wheel is the single focus stop (a spinbutton), not its cells — 60 tab
+    // stops per wheel would be unusable. Both arrow pairs step it: left/right
+    // points along the wheel and is the obvious one to press, and up/down costs
+    // nothing to honour.
     function handleKeyDown(e) {
         let next;
         if      (e.key === 'ArrowUp'   || e.key === 'ArrowLeft')  next = value - 1;
@@ -138,34 +130,40 @@ function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2,
 
     return (
         <div className={styles.column}>
-            <div
-                ref={scrollRef}
-                className={styles.wheel}
-                onScroll={handleScroll}
-                onKeyDown={handleKeyDown}
-                tabIndex={0}
-                role="spinbutton"
-                aria-label={ariaLabel}
-                aria-valuemin={min}
-                aria-valuemax={max}
-                aria-valuenow={value}
-                aria-valuetext={format(value)}
-            >
-                {/* Rows are decoration — the spinbutton above carries the value
-                    for assistive tech, so they stay out of the accessibility tree
-                    rather than reading out all 60 of them. */}
-                {options.map(n => (
-                    <div
-                        key={n}
-                        className={`${styles.row} ${n === value ? styles.rowSelected : ''}`}
-                        onClick={() => select(n)}
-                        aria-hidden="true"
-                    >
-                        {format(n)}
-                    </div>
-                ))}
+            {label && <span className={`${styles.label} font-sm dim`}>{label}</span>}
+            {/* The band belongs to the wheel it marks, so it is positioned
+                against the track rather than the picker — three stacked wheels
+                each get their own centre rules with no extra bookkeeping. */}
+            <div className={styles.track}>
+                <div className={styles.band} aria-hidden="true" />
+                <div
+                    ref={scrollRef}
+                    className={styles.wheel}
+                    onScroll={handleScroll}
+                    onKeyDown={handleKeyDown}
+                    tabIndex={0}
+                    role="spinbutton"
+                    aria-label={ariaLabel}
+                    aria-valuemin={min}
+                    aria-valuemax={max}
+                    aria-valuenow={value}
+                    aria-valuetext={format(value)}
+                >
+                    {/* Cells are decoration — the spinbutton above carries the
+                        value for assistive tech, so they stay out of the
+                        accessibility tree rather than reading out all 60. */}
+                    {options.map(n => (
+                        <div
+                            key={n}
+                            className={`${styles.row} ${n === value ? styles.rowSelected : ''}`}
+                            onClick={() => select(n)}
+                            aria-hidden="true"
+                        >
+                            {format(n)}
+                        </div>
+                    ))}
+                </div>
             </div>
-            {label && <span className="font-sm dim">{label}</span>}
         </div>
     );
 }
@@ -176,19 +174,13 @@ function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2,
  * Dialling a thermostat setpoint between the limits the device reports is the
  * same gesture as dialling minutes, so it is the same wheel rather than a
  * second implementation of scroll-snap and momentum. Brings the .picker wrapper
- * (which declares the geometry) and the centre band with it, so it can be
- * dropped into any form field.
- *
- * It spins SIDEWAYS, and that is not decoration: this one lands in ordinary
- * form fields on pages that scroll, where an up/down wheel and the page want the
- * same flick — and the page usually wins, leaving a control that feels broken.
- * The duration picker keeps its vertical wheels; it lives in a modal that
- * scrolls nowhere.
+ * (which declares the geometry) with it, so it can be dropped into any form
+ * field.
  *
  * It carries NO caption of its own. The duration picker's wheels need one each
- * because three of them stand side by side and only the words tell hours from
+ * because three of them stand stacked and only the words tell hours from
  * seconds; this one is a single wheel under a field title that already names it
- * and its unit, so a "%" beneath it would just say "%" twice.
+ * and its unit, so a "%" beside it would just say "%" twice.
  *
  * @param {number}   value
  * @param {number}   min
@@ -198,15 +190,13 @@ function Wheel({ value, min = 0, max, label, ariaLabel, onCommit, format = pad2,
  */
 export function ValueWheel({ value, min, max, ariaLabel, onChange }) {
     return (
-        <div className={`${styles.picker} ${styles.horizontal}`}>
-            <div className={styles.band} aria-hidden="true" />
+        <div className={styles.picker}>
             <Wheel
                 value={value}
                 min={min}
                 max={max}
                 ariaLabel={ariaLabel}
                 format={String}
-                axis="x"
                 onCommit={onChange}
             />
         </div>
@@ -227,20 +217,16 @@ export default function DurationPicker({ value, onChange, maxHours = 23 }) {
 
     return (
         <div className={styles.picker}>
-            <div className={styles.band} aria-hidden="true" />
-
             <Wheel
                 value={hrs} max={maxHours}
                 label={t('duration.hours')} ariaLabel={t('duration.aria_hours')}
                 onCommit={h => emit(h, mins, secs)}
             />
-            <span className={styles.separator}>:</span>
             <Wheel
                 value={mins} max={59}
                 label={t('duration.minutes')} ariaLabel={t('duration.aria_minutes')}
                 onCommit={m => emit(hrs, m, secs)}
             />
-            <span className={styles.separator}>:</span>
             <Wheel
                 value={secs} max={59}
                 label={t('duration.seconds')} ariaLabel={t('duration.aria_seconds')}
