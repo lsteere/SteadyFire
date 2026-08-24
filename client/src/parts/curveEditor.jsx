@@ -12,17 +12,18 @@
 // order is cosmetic).
 //
 // Edits a plain rows array ([{ from:<TimeSpec>, value:<number> }]); onChange fires
-// only when a row is committed (Done) or removed, never per keystroke.
+// only when a row is committed (Done) or removed, never per gesture.
+//
+// The value is a BRIGHTNESS PERCENT, and it is the brightness slider off the
+// service hero rather than a typed number — the same control, so a curve point
+// is dialled and read the way a lamp is. Hard-wired because a curve IS one
+// (value_type 'level_percent'); a second value type is what would make the
+// control a choice, and there isn't one.
 //
 // Props:
 //   rows        — [{ from, value }]
 //   onChange    — (rows) => void
 //   title       — section title
-//   valueLabel  — label for the value field (e.g. "Level (0–254)")
-//   min/max/step — value bounds (default 0–254 for raw Matter level)
-//   toInput     — stored value → number shown in the input (default identity)
-//   fromInput   — input string → stored value (default integer parse)
-//   formatValue — stored value → row-summary text (default String)
 // ============================================================================
 
 import { useState } from 'react';
@@ -30,15 +31,17 @@ import { TimeSpecField } from './timeSpec.jsx';
 import { specLabel, specValid, specMinutes } from './timeSpec.js';
 import SwipeRow from './swipeRow.jsx';
 import { AddIcon, SaveIcon, CancelIcon } from '../utils/Icons.jsx';
+import { LevelValueSlider } from './levelSlider.jsx';
+import { levelText } from '../utils/level.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 
-const _defaultFromInput = s => (s === '' ? undefined : parseInt(s, 10));
+// What a new row starts at. A slider has no empty state — wherever the track
+// sits IS the value — so a row being added has to open at a real brightness
+// rather than at nothing, and full is the one a person drags DOWN from.
+const _NEW_ROW_VALUE = 100;
 
-export default function CurveEditor({
-    rows = [], onChange, title, valueLabel, min = 0, max = 254, step = 1,
-    toInput = v => v, fromInput = _defaultFromInput, formatValue = v => v ?? '—',
-}) {
+export default function CurveEditor({ rows = [], onChange, title }) {
     const { t } = useT();
     const { settings } = useUser();
     const [form, setForm] = useState(null); // { mode:'add'|'edit', index?, from, value }
@@ -51,7 +54,7 @@ export default function CurveEditor({
 
     const valid = form && specValid(form.from) && form.value != null && !isNaN(form.value);
 
-    function openAdd()   { setForm({ mode: 'add', from: { type: 'fixed', time: '' }, value: undefined }); }
+    function openAdd()   { setForm({ mode: 'add', from: { type: 'fixed', time: '' }, value: _NEW_ROW_VALUE }); }
     function openEdit(i) { setForm({ mode: 'edit', index: i, from: sortedRows[i].from, value: sortedRows[i].value }); }
     function cancel()    { setForm(null); }
     function save() {
@@ -69,7 +72,7 @@ export default function CurveEditor({
 
     function rowSummary(r) {
         const time = specValid(r.from) ? specLabel(r.from, settings, t) : t('curve.pick_time');
-        return `${time} → ${formatValue(r.value)}`;
+        return `${time} → ${levelText(r.value)}`;
     }
 
     function renderForm() {
@@ -79,11 +82,14 @@ export default function CurveEditor({
                     <label className="font-sm dim">{t('curve.from')}</label>
                     <TimeSpecField value={form.from} onChange={spec => setForm(f => ({ ...f, from: spec }))} settings={settings} />
                 </div>
+                {/* No label above it: the slider says "Brightness 45%" under
+                    its own track, and a caption over one that repeats the word
+                    and the unit is the same sentence twice. */}
                 <div className="field">
-                    <label className="font-sm dim">{valueLabel ?? t('curve.value')}</label>
-                    <input type="number" min={min} max={max} step={step}
-                        value={form.value == null ? '' : toInput(form.value)}
-                        onChange={e => setForm(f => ({ ...f, value: fromInput(e.target.value) }))} />
+                    <LevelValueSlider
+                        value={form.value}
+                        onChange={v => setForm(f => ({ ...f, value: v }))}
+                    />
                 </div>
                 <div className="form-actions">
                     <button className="btn btn-icon" onClick={cancel} title={t('common.cancel')}><CancelIcon /></button>

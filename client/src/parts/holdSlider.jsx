@@ -56,6 +56,23 @@ export const STACKED_SLIDER = {
 };
 
 /**
+ * The geometry of a slider IN A FORM FIELD — a point on a time-curve, a
+ * routine's argument. Named beside STACKED_SLIDER because the two answer the
+ * same question differently, and the difference is the point:
+ *
+ * it takes the FIELD's width rather than a length of its own (a form is
+ * already as wide as it may be, and a fixed length either falls short of the
+ * field or runs past the edge of a phone), and it is thinner, because a form is
+ * a stack of fields and a control drawn at hero size in the middle of one has
+ * stopped reading as a field.
+ */
+export const FIELD_SLIDER = {
+    orientation: 'horizontal',
+    length:      '100%',
+    thickness:   24,
+};
+
+/**
  * The transition every slider on this page asks a device for: none.
  *
  * A HoldSlider holds its position from the send until the device echoes a
@@ -130,6 +147,14 @@ const _HOLD_NET_MS = 3000;
  *                                        survive its own round trip needs this: Kelvin is stored
  *                                        on the wire as reciprocal mireds, so asking for 3000
  *                                        comes back as 3003 and an exact test would hold forever.
+ * @param {boolean}  [props.local]      - the value lives in this app, not on a device (a
+ *                                        point on a time-curve being edited). There is no
+ *                                        round trip to spare and no echo to wait for, so
+ *                                        the debounce and the hold are both off: the commit
+ *                                        lands the moment the gesture ends. ⚠ Not a
+ *                                        refinement — an editor's Save can be pressed a
+ *                                        tenth of a second after the finger lifts, and what
+ *                                        it saves has to be what the track is showing.
  * @param {boolean}  props.online
  * @param {string}   [props.orientation]- 'vertical' (default) or 'horizontal'
  * @param {number|string} [props.length] - size along the axis of travel: a px number,
@@ -138,7 +163,14 @@ const _HOLD_NET_MS = 3000;
  * @param {number}   [props.thickness]  - px across it
  * @param {object}   [props.trackStyle] - extra CSS for the track (a gradient, usually)
  * @param {Function} [props.renderFill] - ({ pct, dragging }) => JSX drawn inside the track
- * @param {Function} props.format       - (value) => the text under the track
+ * @param {Function} [props.format]     - (value) => the text under the track. OMIT IT and
+ *                                        the track carries NO caption — which is what a
+ *                                        field whose own title already prints the value
+ *                                        needs (see argLabel): there the number appears
+ *                                        only once the user has actually chosen, and a
+ *                                        caption would print the resting default straight
+ *                                        back as a decision. `label` still names the − / +
+ *                                        buttons and the track for assistive tech.
  * @param {Function} props.onCommit     - (value) => Promise; the command itself
  * @param {string}   [props.ariaLabel]
  */
@@ -177,7 +209,8 @@ export function trackThumb({ pct, dragging, vertical }) {
 
 export function HoldSlider({
     value, min, max, floor, step = 1, nudge = 1, tolerance = () => 1,
-    online, inactive = false, orientation = 'vertical', length = 100, thickness = 35,
+    online, local = false, inactive = false,
+    orientation = 'vertical', length = 100, thickness = 35,
     trackStyle, renderFill, label, format, onCommit, ariaLabel,
 }) {
     const { t }         = useT();
@@ -311,6 +344,15 @@ export function HoldSlider({
     }
 
     function handleRelease(wait = _SEND_AFTER_DRAG_MS) {
+        // A LOCAL value has nothing to wait for — see the `local` prop. Every
+        // behaviour below exists because a device is on the other end of the
+        // commit, and none of them is free when it isn't.
+        if (local) {
+            setDragging(false);
+            onCommit(valRef.current);
+            return;
+        }
+
         // Set the hold immediately — a device report arriving during the
         // debounce would otherwise snap the track back before the command that
         // supersedes it has even been sent.
@@ -415,9 +457,11 @@ export function HoldSlider({
                 on its own under a track says what it is only to someone who
                 already knows which track they are looking at, and two stacked
                 sliders are exactly the case where they might not. */}
-            <span className="font-md dim">
-                {label ? `${label} ${format(val)}` : format(val)}
-            </span>
+            {format && (
+                <span className="font-md dim">
+                    {label ? `${label} ${format(val)}` : format(val)}
+                </span>
+            )}
         </div>
     );
 }

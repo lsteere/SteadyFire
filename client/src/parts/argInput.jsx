@@ -43,9 +43,10 @@ import MessageInput   from './messageInput.jsx';
 import AskMark        from './askMark.jsx';
 import { useT }       from '../context/I18nContext.jsx';
 import { useUser }    from '../context/UserContext.js';
-import { commandLabel, argLabel, isSliderArg, argBounds, argStep, argToDisplay, argFromDisplay, isHiddenArg } from '../utils/args.js';
+import { commandLabel, argLabel, argName, isSliderArg, argBounds, argStep, argToDisplay, argFromDisplay, isHiddenArg } from '../utils/args.js';
 import { levelGradient, kelvinGradient, hueSatToRgb, rgbToCss } from '../utils/color.js';
-import { HueSatSquare } from './colorControl.jsx';
+import { HueSatSquare, KELVIN_STEPS } from './colorControl.jsx';
+import { HoldSlider, FIELD_SLIDER, trackThumb } from './holdSlider.jsx';
 import { PARAM_MARK, isMark } from '../../../shared/RoutineParam.js';
 // Re-exported: argLabel is a RULE and lives in helpers.js with the rest of
 // them, but callers have always reached it through the component that draws
@@ -459,35 +460,50 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
                          : arg.input_type === 'color_temp' ? kelvinGradient(dispMin, dispMax, 'to right')
                          : null;
 
+        // How far one press of − / + moves it, in the unit the track is dragged
+        // in. A percent steps by one; the Kelvin scale has its own answer, and
+        // it is the device page's — see KELVIN_STEPS.
+        const sliderSteps = arg.input_type === 'color_temp' ? KELVIN_STEPS : { nudge: 1, step: 1 };
+
         return (
             <>
                 {!nulled && (
                     slider
-                        // ⚠ FULL WIDTH, and w-full is what makes it so. A range
-                        // input has an intrinsic width and does not stretch to
-                        // its container the way a text input does — dropped into
-                        // the same slot it rendered about a third as wide as
-                        // every other control on the form, which is both uglier
-                        // and harder to aim.
+                        // ★ THE SAME SLIDER THE DEVICE PAGE DIALS. A brightness
+                        // set here and a brightness set on a lamp are the same
+                        // quantity, so they are the same control — the gradient
+                        // track, the marker, the − / + either side, the drag
+                        // that follows a finger off the end of it. It used to be
+                        // a native range wearing the same gradient, which looked
+                        // near enough until the two were put side by side.
+                        //
+                        // ⚠ NO CAPTION (no `format`). This field's TITLE carries
+                        // the readout, and only once the user has actually
+                        // chosen — see argLabel. A caption under the track would
+                        // print the resting default straight back as a decision.
                         //
                         // ⚠ PARKING IS NOT CHOOSING, and a slider has no way to
                         // show "untouched" — it must rest somewhere. It rests on
                         // what the argument would ACTUALLY do if left alone (its
-                        // default, else mid-scale), and the value stays unset
-                        // until the user moves it, so an untouched Volume is
-                        // still absent from the params object and the server's
-                        // own default governs. The label says so by printing no
-                        // number until there is one.
-                        ? <input
-                            type="range"
-                            className={trackPaint ? 'w-full range-painted' : 'w-full'}
-                            style={trackPaint ? { background: trackPaint } : undefined}
+                        // default, else mid-scale), and nothing is emitted until
+                        // the track is moved, so an untouched Volume is still
+                        // absent from the params object and the server's own
+                        // default governs.
+                        ? <HoldSlider
+                            value={sliderValue}
                             min={dispMin}
                             max={dispMax}
-                            step={1}
-                            aria-label={arg.name}
-                            value={sliderValue}
-                            onChange={e => emit(Number(e.target.value))}
+                            {...sliderSteps}
+                            {...FIELD_SLIDER}
+                            // Local, so the value lands the moment the gesture
+                            // ends: there is no device on the other end of this
+                            // one to debounce for or wait on.
+                            local
+                            online
+                            label={argName(arg.name, t)}
+                            trackStyle={trackPaint ? { background: trackPaint } : undefined}
+                            renderFill={trackThumb}
+                            onCommit={emit}
                           />
                     : wheel
                         ? <ValueWheel

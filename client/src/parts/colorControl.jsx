@@ -69,6 +69,21 @@ const pctToSat = p => Math.round((p / 100) * SAT_MAX);
 // it: which attribute to paint the swatch from, and which of the two controls is
 // the one in effect. Two copies of these strings would be free to disagree, and
 // the disagreement would show as a control dimmed while it is the live one.
+/**
+ * How far the KELVIN SCALE moves per press of − / + and per arrow key.
+ *
+ * 10 K is a shade warmer or cooler rather than a jump across the scale, and 50
+ * is one comfortable arrow step. ⚠ 10 K IS FINER THAN THE WIRE up at the cool
+ * end, where a whole mired is worth ~36 K — several presses there land on the
+ * same mired and the lamp does not visibly move until they add up past one.
+ * Down at the warm end, where a mired is ~9 K, every press tells.
+ *
+ * Exported because a routine's colour-temperature ARGUMENT is dialled on the
+ * same scale by the same slider (_argInput.jsx), and a scale that steps
+ * differently in two places is two scales.
+ */
+export const KELVIN_STEPS = { nudge: 10, step: 50 };
+
 const CT_MODE = 'ColorTemperatureMireds';
 const HS_MODE = 'CurrentHueAndCurrentSaturation';
 const XY_MODE = 'CurrentXAndCurrentY';
@@ -285,24 +300,14 @@ export function ColorControl({ color, online, send }) {
                         value={color.kelvin}
                         min={warm}
                         max={cool}
-                        // A whole mired is the smallest step the wire can hold, and
-                        // it is worth ~9 K down at the warm end and ~36 K up at the
-                        // cool end. 50 is one comfortable arrow-key step.
-                        step={50}
                         // ⚠ THE ROUND TRIP DOES NOT RETURN WHAT IT WAS GIVEN. 3000 K
                         // is 333 mireds, which reads back as 3003. An exact echo test
                         // would hold the slider until the 3 s net gave up, every time.
                         // One mired's worth of Kelvin at the value asked for is the
                         // honest tolerance, and it widens where the scale does.
                         tolerance={k => Math.max(1, (k * k) / 1000000)}
-                        // One press of − / + is 10 K: a shade warmer or cooler,
-                        // not a jump across the scale. See HoldSlider's `nudge`.
-                        // ⚠ 10 K IS FINER THAN THE WIRE UP AT THE COOL END, where
-                        // a whole mired is worth ~36 K — several presses there
-                        // land on the same mired and the lamp does not visibly
-                        // move until they add up past one. Down at the warm end,
-                        // where a mired is ~9 K, every press tells.
-                        nudge={10}
+                        // The steps of the Kelvin scale itself — see KELVIN_STEPS.
+                        {...KELVIN_STEPS}
                         online={online}
                         inactive={!!ct_quiet}
                         // The same geometry as the brightness slider above it —

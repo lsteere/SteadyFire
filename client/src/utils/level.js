@@ -18,3 +18,8 @@ export function levelToPercent(raw) {
 export function percentToLevel(pct) {
     return Math.round((Number(pct) / 100) * 254);
 }
+
+/** Percent (0–100) → the text a person reads. */
+export function levelText(pct) {
+    return `${Math.round(Number(pct))}%`;
+}

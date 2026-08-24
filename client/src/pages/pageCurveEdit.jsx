@@ -127,9 +127,6 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                             rows={rows}
                             onChange={setRows}
                             title={t('curve.times')}
-                            valueLabel={t('curveedit.value_label')}
-                            min={0} max={100} step={1}
-                            formatValue={v => `${v}%`}
                         />
                     </div>
 
