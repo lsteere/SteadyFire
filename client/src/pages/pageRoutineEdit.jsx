@@ -1802,20 +1802,21 @@ export default function RoutineEditPage({
                 {/* The form shows only the controls the chosen type needs, so
                     what is on screen never adds up to the whole vocabulary —
                     the ⓘ is where the rest of it is written down. */}
+                {/* The ⓘ sits beside the heading it explains, not at the far
+                    edge of the row — same rule as every card header (see
+                    CollapseCard's `help` slot). */}
                 <div className="row mb-sm">
                     <h4>{isNewAction ? t('routineedit.add_action') : t('routineedit.edit_action')}</h4>
-                    <span className="ml-auto">
-                        <HelpButton title={t('help.action.title')}>
-                            <HelpBody lead={t('help.action.lead')}>
-                                <HelpItem term={t('routineedit.action_type')}      desc={t('help.action.type')} />
-                                <HelpItem term={t('common.device_or_group')}       desc={t('help.action.target')} />
-                                <HelpItem term={t('routineedit.action_singular')}  desc={t('help.action.action')} />
-                                <HelpItem term={t('help.action.settings_term')}    desc={t('help.action.settings')} />
-                                <HelpItem term={PARAM_MARK}                        desc={t('help.action.ask')} />
-                                <HelpItem term={t('routineedit.if_fails')}         desc={t('help.action.on_error')} />
-                            </HelpBody>
-                        </HelpButton>
-                    </span>
+                    <HelpButton title={t('help.action.title')}>
+                        <HelpBody lead={t('help.action.lead')}>
+                            <HelpItem term={t('routineedit.action_type')}      desc={t('help.action.type')} />
+                            <HelpItem term={t('common.device_or_group')}       desc={t('help.action.target')} />
+                            <HelpItem term={t('routineedit.action_singular')}  desc={t('help.action.action')} />
+                            <HelpItem term={t('help.action.settings_term')}    desc={t('help.action.settings')} />
+                            <HelpItem term={PARAM_MARK}                        desc={t('help.action.ask')} />
+                            <HelpItem term={t('routineedit.if_fails')}         desc={t('help.action.on_error')} />
+                        </HelpBody>
+                    </HelpButton>
                 </div>
 
                 <div className="field">

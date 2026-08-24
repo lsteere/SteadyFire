@@ -27,7 +27,15 @@
 //                     the card opens, scrolls into view and flashes
 //   onToggle        — chevron / header click (always fired; required when controlled)
 //   headerLeft      — optional content before the chevron (shown open or collapsed)
+//   help            — the ⓘ that explains this card (a HelpButton). It sits
+//                     IMMEDIATELY AFTER the title, open or collapsed, because it
+//                     annotates the title — it is not one of the card's actions.
+//                     Callers used to pass it through headerRight wrapped in
+//                     `ml-auto`, which flung it to the far edge where it read as
+//                     a control of the card rather than a note on its name, and
+//                     hid it whenever the card was collapsed.
 //   headerRight     — optional content at the right of the header while expanded
+//                     — the card's ACTIONS (an ＋, a toggle). Not for help.
 //   children        — card body, rendered only while expanded
 
 import { useState, useEffect } from 'react';
@@ -84,7 +92,7 @@ export function useCollapsed(persistKey, defaultExpanded = false) {
     return [open, toggle, set];
 }
 
-export default function CollapseCard({ title, summary, summaryBelow = false, expanded, defaultExpanded = false, persistKey, focus = null, onToggle, headerLeft, headerRight, children }) {
+export default function CollapseCard({ title, summary, summaryBelow = false, expanded, defaultExpanded = false, persistKey, focus = null, onToggle, headerLeft, help, headerRight, children }) {
     const isControlled = expanded !== undefined;
     const [internalOpen, toggleInternal, setInternalOpen] = useCollapsed(persistKey, defaultExpanded);
     const open = isControlled ? expanded : internalOpen;
@@ -111,6 +119,7 @@ export default function CollapseCard({ title, summary, summaryBelow = false, exp
             {headerLeft}
             <CollapseChevron open={open} onToggle={toggle} />
             <span className="font-lg dim">{title}</span>
+            {help}
             {!open && !summaryBelow && summary && <span className="font-md dim">{summary}</span>}
             {open && headerRight}
         </>

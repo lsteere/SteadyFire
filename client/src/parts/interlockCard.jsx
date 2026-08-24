@@ -218,14 +218,16 @@ export default function InterlockCard({ service, devices, send, active }) {
                 title={t('behaviors.interlocks')}
                 defaultExpanded={true}
                 persistKey="svc-interlock"
+                help={(
+                    <HelpButton title={t('help.interlock.title')}>
+                        <HelpBody lead={t('help.interlock.lead')}>
+                            <HelpItem term={t('help.interlock.unknown_term')} desc={t('help.interlock.unknown')} />
+                            <HelpItem term={t('help.interlock.everyone_term')} desc={t('help.interlock.everyone')} />
+                        </HelpBody>
+                    </HelpButton>
+                )}
                 headerRight={(
                     <span className="ml-auto flex items-center">
-                        <HelpButton title={t('help.interlock.title')}>
-                            <HelpBody lead={t('help.interlock.lead')}>
-                                <HelpItem term={t('help.interlock.unknown_term')} desc={t('help.interlock.unknown')} />
-                                <HelpItem term={t('help.interlock.everyone_term')} desc={t('help.interlock.everyone')} />
-                            </HelpBody>
-                        </HelpButton>
                         {canConfigure && (
                             <button className="btn btn-icon btn-icon--small" title={t('behaviors.add_interlock')}
                                     onClick={e => {

@@ -199,15 +199,13 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
                 title={t('detail.user_override')}
                 defaultExpanded={true}
                 persistKey="svc-override"
-                headerRight={(
-                    <span className="ml-auto">
-                        <HelpButton title={t('help.override.title')}>
-                            <HelpBody lead={t('help.override.lead')}>
-                                <HelpItem term={t('behaviors.override_when_manual')} desc={t('help.settings.override')} />
-                                <HelpItem term={t('detail.hold_indicator')}          desc={t('help.settings.indicator')} />
-                            </HelpBody>
-                        </HelpButton>
-                    </span>
+                help={(
+                    <HelpButton title={t('help.override.title')}>
+                        <HelpBody lead={t('help.override.lead')}>
+                            <HelpItem term={t('behaviors.override_when_manual')} desc={t('help.settings.override')} />
+                            <HelpItem term={t('detail.hold_indicator')}          desc={t('help.settings.indicator')} />
+                        </HelpBody>
+                    </HelpButton>
                 )}
             >
                 {/* Live: what is holding this service right now, and how to end

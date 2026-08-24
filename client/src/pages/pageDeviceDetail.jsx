@@ -1379,16 +1379,14 @@ export default function ServiceDetailPage({
                             title={t('detail.settings')}
                             expanded={deviceSettingsOpen}
                             onToggle={() => setDeviceSettingsOpen(o => !o)}
-                            headerRight={
-                                <span className="ml-auto">
-                                    <HelpButton title={t('help.settings.title')}>
-                                        <HelpBody lead={t('help.settings.lead')}>
-                                            <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
-                                            <HelpItem term={t('detail.when_offline')}       desc={t('help.settings.offline')} />
-                                            <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
-                                        </HelpBody>
-                                    </HelpButton>
-                                </span>
+                            help={
+                                <HelpButton title={t('help.settings.title')}>
+                                    <HelpBody lead={t('help.settings.lead')}>
+                                        <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
+                                        <HelpItem term={t('detail.when_offline')}       desc={t('help.settings.offline')} />
+                                        <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
+                                    </HelpBody>
+                                </HelpButton>
                             }
                         >
                             {/* State verification — confirm a command actually
