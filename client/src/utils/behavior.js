@@ -8,6 +8,10 @@
 // shared by the device page's Behaviors card and the behaviors page, so the two
 // can never disagree about which things touch a service. Pure matchers over
 // already-loaded watches / routines / groups.
+//
+// ★ "Runs" is TRANSITIVE. A routine can run another routine, so what a watch or
+// a mode reaches is not what it links to — see expandRuns, which every
+// reachability question here goes through.
 // ============================================================================
 
 import { isAttrSuffixOf } from '../../../shared/cid.js';
@@ -103,6 +107,75 @@ export function watchRoutineCids(watch) {
     return [...new Set(watchRoutineRuns(watch).map(r => r.routine_cid))];
 }
 
+// ── Following the chain: a routine is an INVOKER too ─────────────────────────
+// A watch or a mode names the first routine only. That routine may run another
+// through a `run_routine` action, and that one another — which is how a door
+// sensor ends up blinking a light three hops away. Walking only the direct
+// links answered "what runs this?" with "nothing", and the lenses then filed
+// every routine down the chain under "Manual only": run-by-a-routine is not
+// run-by-hand, and reachable is not the same as directly linked. Every
+// reachability question below goes through this walk so there is one answer to
+// "what does this owner reach".
+
+// The routines ONE routine runs itself, in execution order. A run_routine link
+// carries `params` like any other link, so a nested routine's "?" is answered
+// here exactly the way a watch answers one.
+export function nestedRoutineRuns(routine) {
+    return (routine?.actions || [])
+        .filter(a => a.action_type === 'run_routine' && a.target_routine_cid)
+        .map(a => routineRun(a.target_routine_cid, a.params));
+}
+
+// Everything a set of links REACHES, each run tagged with its `depth` — 0 for
+// the ones the owner names, +1 for each run_routine hop. Depth-first, so the
+// list reads as the tree it is: a run is immediately followed by what it runs.
+// Cycle-safe by construction — a run key is expanded at most once, which also
+// keeps a routine reached by two paths to a single row at its first depth.
+//   routineMap — Map(routine_cid → routine{actions})
+export function expandRuns(runs, routineMap) {
+    const out  = [];
+    const seen = new Set();
+    const walk = (list, depth) => {
+        for (const run of (list || [])) {
+            if (seen.has(run.key)) continue;
+            seen.add(run.key);
+            out.push({ ...run, depth });
+            walk(nestedRoutineRuns(routineMap?.get?.(run.routine_cid)), depth + 1);
+        }
+    };
+    walk(runs, 0);
+    return out;
+}
+
+// The identity view of the walk: every routine_cid these cids reach, themselves
+// included. This is what the "does X touch that service?" questions ask, where
+// the value a link supplies is beside the point.
+export function reachableRoutineCids(routineCids, routineMap) {
+    return [...new Set(expandRuns((routineCids || []).map(cid => routineRun(cid, null)), routineMap)
+        .map(r => r.routine_cid))];
+}
+
+// Trim an expanded list to the branches that END somewhere interesting: a run is
+// kept when `acts(run)` is true, or when one of its descendants is. The rows
+// kept for a descendant's sake are the PATH — they explain how the owner reaches
+// the thing that acts, and callers show them muted.
+//
+// In a depth-first list a run's descendants are exactly the rows that follow it
+// while the depth stays greater, so ancestry needs no tree: walking from the
+// deepest row upward, a row is an ancestor of something already kept when its
+// depth is less than the shallowest depth still looking for one.
+export function pruneRunsToActing(runs, acts) {
+    const list = runs || [];
+    const keep = new Array(list.length).fill(false);
+    let need = -1;                       // shallowest kept depth still wanting a parent
+    for (let i = list.length - 1; i >= 0; i--) {
+        if (!acts(list[i]) && !(need >= 0 && list[i].depth < need)) continue;
+        keep[i] = true;
+        need = list[i].depth;
+    }
+    return list.filter((_, i) => keep[i]);
+}
+
 // True if ONE routine has an action that acts on a cluster of `epCids` —
 // directly, or via a group whose members include such a cluster. The '@watch'
 // sentinel resolves to whatever fired (the source), not a fixed service, so it
@@ -143,10 +216,13 @@ export function findAtomicCommandRoutine(routines, cluster_cid, command) {
     }) ?? null;
 }
 
-// True if any routine in `routineCids` acts on `epCids` (see routineControlsEndpoint).
+// True if any routine `routineCids` REACHES acts on `epCids` (see
+// routineControlsEndpoint). Reaches, not holds: a routine that only runs another
+// routine still controls whatever that one touches.
 //   routineMap — Map(routine_cid → routine{actions})
 export function routinesControlEndpoint(routineCids, epCids, routineMap, groups) {
-    return (routineCids || []).some(rcid => routineControlsEndpoint(routineMap?.get?.(rcid), epCids, groups));
+    return reachableRoutineCids(routineCids, routineMap)
+        .some(rcid => routineControlsEndpoint(routineMap?.get?.(rcid), epCids, groups));
 }
 
 // "Control this" reverse lens for a WATCH: does any routine it runs act on the
@@ -206,7 +282,7 @@ export function groupBySharedParents(entries) {
 // "Control this" reverse lens for a WATCH against a GROUP subject: does any
 // routine it runs act on the group directly (action target_cid === group_cid)?
 export function watchControlsGroup(watch, cluster_group_cid, routineMap) {
-    return watchRoutineCids(watch).some(rcid =>
+    return reachableRoutineCids(watchRoutineCids(watch), routineMap).some(rcid =>
         routineControlsGroup(routineMap?.get?.(rcid), cluster_group_cid));
 }
 
@@ -247,9 +323,10 @@ export function subjectBehaviorCounts(subject, { watches = [], routines = [], gr
     // Split the controlling routines by their INVOKER: one run by a Do schedule
     // is the clock driving this service, and the Controls lens already heads it
     // with the schedule, so the card must say schedule too.
+    const routineMap = new Map((routines || []).map(r => [r.routine_cid, r]));
     const scheduledCids = new Set((watches || [])
         .filter(tg => watchFireMode(tg) === 'schedule_do')
-        .flatMap(watchRoutineCids));
+        .flatMap(tg => reachableRoutineCids(watchRoutineCids(tg), routineMap)));
     const controlling = (routines || []).filter(hitsSubject);
 
     return {

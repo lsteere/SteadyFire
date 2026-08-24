@@ -936,6 +936,16 @@ header h1 {
    twice just pushes the kind glyph away from the edge for nothing. */
 .behaviors-lens .drawer-item { padding: var(--space-xs) 0; }
 
+/* A routine reached through another routine's "Run routine" action is stepped in
+   under the one that runs it, so a watch → routine → routine cascade reads as the
+   chain it is instead of a flat list under the watch. `--indent` is the hop count
+   the row sits at (set by the row, since only it knows its depth); rows at the
+   top of a chain never set it and keep the flush edge. Higher specificity than
+   the padding shorthand above, which would otherwise zero this out. */
+.behaviors-lens .behavior-set .drawer-item {
+    padding-left: calc(var(--indent, 0) * var(--space-md));
+}
+
 /* …and a rule between sets marks where one ends and the next begins, so several
    watches stacked above a single routine are visibly tied to it. The card's own
    flex gap supplies the space above the rule; only the leading set is exempt. */

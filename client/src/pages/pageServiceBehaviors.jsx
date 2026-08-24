@@ -33,9 +33,23 @@
 //     with one routine under them, and a schedule over three routines is one
 //     row with three routines under it. A small kind glyph marks each invoker
 //     (schedule/device watch or mode). Routines nothing here invokes are run by
-//     hand (or by another routine), so they gather under a "Manual only"
-//     heading — by-hand is an execution method like the rest, and it appears
-//     only when nothing else executes them.
+//     hand, so they gather under a "Manual only" heading — by-hand is an
+//     execution method like the rest, and it appears only when nothing else
+//     executes them.
+//
+//     ★ THE CHAIN IS FOLLOWED. A routine may run another through a `run_routine`
+//     action, and an invoker names only the first: a door sensor's watch runs
+//     "Intruder Detected", which runs "Blink Lights", which runs "Blink
+//     Red/Blue". Walking the direct links alone answered "what runs this light?"
+//     with nothing and filed both leaf routines under "Manual only" — run by a
+//     ROUTINE is not run by hand. So each invoker's runs are expanded through
+//     every hop (behavior.js owns the walk) and each hop is indented under the
+//     routine that runs it. A branch that never reaches this subject is dropped
+//     entirely; a routine kept only because something it runs acts on the subject
+//     is the PATH, and it stays MUTED — it explains how the invoker gets here,
+//     it does not control this service. That is also why these rows are ordered
+//     depth-first rather than alphabetically: a chain read out of order is not a
+//     chain.
 //
 //     Controls also leads with the subject's brightness time-curve, if it has
 //     one. A curve drives the service on a clock with no watch and no routine in
@@ -71,7 +85,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { parseId, baseCid, isAttrSuffixOf } from '../../../shared/cid.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
-import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, groupBySharedParents } from '../utils/behavior.js';
+import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids } from '../utils/behavior.js';
 import { paramValueLabel } from '../utils/args.js';
 import { pickLevelAttr } from '../utils/attributes.js';
 import { deviceFromCid, compareLabels } from '../utils/labels.js';
@@ -179,14 +193,26 @@ export default function ServiceBehaviorsPage({
         const routine = routineMap.get(run.routine_cid);
         return routine && {
             ...routine,
-            key:  run.key,
+            key:   run.key,
+            // How far down the run_routine chain this row sits, and whether it
+            // is the row that actually TOUCHES the subject — the renderer
+            // indents by the first and tints by the second.
+            depth: run.depth ?? 0,
+            acts:  routineHitsSubject(routine),
             name: routineDisplayName(routine.name, !!routine.is_parameterized,
                                      paramValueLabel(run.value, t, settings, routine.param_type)),
         };
     };
-    // The routines a watch/mode runs that actually act on THIS subject.
-    const subjectRunsOf = (runs) => (runs || [])
-        .map(runViewOf).filter(r => r && routineHitsSubject(r));
+    // Everything an owner's links REACH, each run_routine hop one level below its
+    // caller. behavior.js owns the walk (and its cycle guard); the page only
+    // turns the runs into rows.
+    const reachOf = (runs) => expandRuns(runs, routineMap).map(runViewOf).filter(Boolean);
+    // The Controls lens keeps only the branches that END at this subject: the
+    // routines acting on it, plus the routines that run those — the PATH, which
+    // is how a watch three hops up reaches this service and is what the block
+    // would otherwise be unable to explain. A path routine touches nothing here,
+    // so it stays muted (see routineChildren).
+    const subjectRunsOf = (runs) => pruneRunsToActing(reachOf(runs), r => r.acts);
 
     // The cluster ids this service offers — used to decide which groups it can join.
     const svcClusterIds = new Set((service?.primary_attrs || [])
@@ -244,8 +270,11 @@ export default function ServiceBehaviorsPage({
         routines: b.children.map(k => runByKey.get(k).routine).filter(Boolean),
     })).sort((a, b) => whenOrder.get(a.sources[0].watch.watch_cid)
                      - whenOrder.get(b.sources[0].watch.watch_cid));
+    // Everything the watch sets off, the whole cascade — not just the routine it
+    // names. Nothing is pruned here: this lens shows what firing does, whether or
+    // not each step touches the subject that fired it.
     function subjectRoutinesAll(tg) {
-        return watchRoutineRuns(tg).map(runViewOf).filter(Boolean);
+        return reachOf(watchRoutineRuns(tg));
     }
     // Fan-out tier 2 (decision #6): existing condition watches this service is
     // NOT already part of — "add to existing" grows their inline source set.
@@ -278,7 +307,10 @@ export default function ServiceBehaviorsPage({
         const rs = subjectRunsOf(runs);
         if (rs.length === 0) return;
         invokerByKey.set(key, inv);
-        for (const r of rs) runByKeyCtl.set(r.key, r);
+        // First writer wins: one routine two invokers reach at different depths
+        // is still ONE row (the child key is what groups the block), so it keeps
+        // the depth it was first seen at rather than flickering to the last.
+        for (const r of rs) if (!runByKeyCtl.has(r.key)) runByKeyCtl.set(r.key, r);
         controlEntries.push([key, rs.map(r => r.key)]);
     };
     for (const tg of watches)
@@ -292,14 +324,19 @@ export default function ServiceBehaviorsPage({
     // Matched against the routines any invoker reaches (identity, not value): a
     // routine one schedule runs at 67 is not ALSO a by-hand routine.
     const invokedCids = new Set([...runByKeyCtl.values()].map(r => r.routine_cid));
-    const manualRuns  = (routines || [])
-        .filter(r => routineHitsSubject(r) && !invokedCids.has(r.routine_cid))
-        .map(r => {
-            const view = { ...r, key: r.routine_cid,
-                           name: routineDisplayName(r.name, !!r.is_parameterized) };
-            runByKeyCtl.set(view.key, view);
-            return view.key;
-        });
+    const byHand = (routines || [])
+        .filter(r => routineHitsSubject(r) && !invokedCids.has(r.routine_cid));
+    // ...and of those, one that ANOTHER by-hand routine runs is not itself run by
+    // hand — it belongs one level in under that routine, like every other link in
+    // a chain. Only the roots head the block; the walk supplies the rest.
+    const runByHand = new Set(byHand.flatMap(r =>
+        reachableRoutineCids([r.routine_cid], routineMap).filter(c => c !== r.routine_cid)));
+    const manualRuns = subjectRunsOf(linkedRoutineRuns({
+        routine_cids: byHand.filter(r => !runByHand.has(r.routine_cid)).map(r => r.routine_cid),
+    })).map(view => {
+        if (!runByKeyCtl.has(view.key)) runByKeyCtl.set(view.key, view);
+        return view.key;
+    });
     if (manualRuns.length > 0) {
         invokerByKey.set('manual', { kind: 'manual' });
         controlEntries.push(['manual', manualRuns]);
@@ -311,7 +348,10 @@ export default function ServiceBehaviorsPage({
         // always the single 'manual' invoker — never sorted against a record.
         invokers: b.parents.map(k => invokerByKey.get(k))
             .sort((x, y) => byName(x.record, y.record)),
-        routines: b.children.map(k => runByKeyCtl.get(k)).sort(byName),
+        // NOT sorted by name: these rows are a chain, so groupBySharedParents'
+        // first-seen order — which is the depth-first order they were expanded
+        // in — is what keeps each routine directly above the ones it runs.
+        routines: b.children.map(k => runByKeyCtl.get(k)),
     }));
     // Invoked blocks first (alphabetical by their leading invoker), manual last.
     const isManual = (b) => b.invokers[0].kind === 'manual';
@@ -425,10 +465,12 @@ export default function ServiceBehaviorsPage({
     // decision, and a second opinion here muted the name of a row the lens had
     // just called bright. Every row kind on this page funnels through here, so
     // watches, their nested routines, and mode invokers all show it.
-    function linkRow(key, label, onClick, { icon = null, prefix = null, counted = false, disabled = false } = {}) {
+    function linkRow(key, label, onClick, { icon = null, prefix = null, counted = false, disabled = false, depth = 0 } = {}) {
         const Row = onClick ? 'button' : 'div';
         return (
-            <Row key={key} className={`drawer-item${counted ? ' drawer-item--counted' : ''}`} onClick={onClick ?? undefined}>
+            <Row key={key} className={`drawer-item${counted ? ' drawer-item--counted' : ''}`}
+                 style={depth > 0 ? { '--indent': depth } : undefined}
+                 onClick={onClick ?? undefined}>
                 {prefix && <span className="row-inline shrink-0">{prefix}</span>}
                 {icon   && <span className="row-inline shrink-0">{icon}</span>}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
@@ -460,10 +502,15 @@ export default function ServiceBehaviorsPage({
     // Keyed on the RUN, not the routine: one schedule listing "Cool To ?=67" and
     // "Cool To ?=72" is two rows of one routine, and a routine_cid key would make
     // them one React key for two rows.
+    // A routine deeper in the chain is indented under the one that runs it, and
+    // only the rows that ACT on the subject take the tint: a routine kept purely
+    // because something it runs acts is the PATH, not a control of this service,
+    // and reading it as bright would name it as one.
     const routineChildren = (rs, keyPrefix, counted = false) => rs.map(r => linkRow(
         `${keyPrefix}-${r.key ?? r.routine_cid}`, r.name,
         () => onOpenRoutineEdit?.(r.routine_cid),
-        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />, counted, disabled: r.enabled === 0 },
+        { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />,
+          counted: counted && r.acts !== false, depth: r.depth ?? 0, disabled: r.enabled === 0 },
     ));
 
     // A heading row of a Controls block: one EXECUTION METHOD that runs the
