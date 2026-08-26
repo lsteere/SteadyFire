@@ -38,7 +38,7 @@ import { dirname, join }         from 'node:path';
 import { fileURLToPath }         from 'node:url';
 
 import { resolveMigrationFiles } from '../server/classes/storage/Migrator.js';
-import { auditCidCoverage }      from '../server/classes/storage/CidReferences.js';
+import { auditCidCoverage, auditUsedByDeclarations } from '../server/classes/storage/CidReferences.js';
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), '../server/data/migrations');
 
@@ -80,4 +80,27 @@ test('★ every cid column the schema has is declared in CID_REFERENCES', () => 
             'is a semantic decision: ask what an empty value MEANS before ' +
             'picking null_out, and what a skipped record means before flagging.');
     });
+});
+
+// The registry is read in BOTH directions — forward to repair orphans, backward
+// to answer "what is using this service". The backward read is only as complete
+// as the used_by declarations, and it fails the same silent way: the lens simply
+// shows nothing, which is indistinguishable from nothing being wired.
+//
+// Same argument as the test above, so the same enforcement: the boot audit
+// already reports both, as a WARN nobody reads.
+test('★ every registry entry says whether the user ever sees the reference', () => {
+    const { unshown } = auditUsedByDeclarations();
+    assert.deepEqual(unshown, [],
+        'add used_by to these entries in server/classes/storage/CidReferences.js: ' +
+        'false (not a usage edge), { shown_by } (something already renders it), ' +
+        'or { lens, kind, owner } (the behaviors lenses should).');
+});
+
+test('★ an entry the lenses render can actually match a cid', () => {
+    const { unusable } = auditUsedByDeclarations();
+    assert.deepEqual(unusable, [],
+        'these declare used_by.lens but no `accepts`, so referencesTo() filters ' +
+        'them out and the lens silently shows nothing. Easy to miss on a `keep` ' +
+        'entry, where the sweep never reads `accepts` and the field was optional.');
 });

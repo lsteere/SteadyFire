@@ -1477,6 +1477,7 @@ export default function App() {
                         onOpenWatchEdit={openWatchEdit}
                         onOpenServiceBehaviors={openServiceBehaviors}
                         onOpenGroup={g => openDeviceOrService(null, null, g.cluster_group_cid)}
+                        onOpenKit={k => openDeviceOrService(null, null, k.device_cid)}
                         onClusterStateChange={devicePatchRef}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
@@ -1645,6 +1646,7 @@ export default function App() {
                         onOpenWatchEdit={openWatchEdit}
                         onOpenRoutineEdit={openRoutineEdit}
                         onOpenModeEdit={openModeEdit}
+                        onOpenServiceBehaviors={openServiceBehaviors}
                         onAddCurve={openCurveEdit}
                         onEditCurve={curve => openCurveEdit({ curve })}
                         newCurveId={lastCreatedCurveId}

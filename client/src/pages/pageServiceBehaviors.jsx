@@ -63,6 +63,28 @@
 //     service, reading "add" while unassigned and "change or remove" once a
 //     curve is set. The row is therefore present exactly when a curve is.
 //
+//     ★ AND IT LEADS WITH WHATEVER ELSE IS USING THIS SERVICE. Both lenses ask
+//     the server what currently points AT this service (DEVICE_GET_USED_BY,
+//     which reads the cid reference registry backwards) and render the
+//     relationships that have no renderer of their own. That list used to be
+//     maintained by hand, one relationship at a time, and the newest one was
+//     always the one nobody had got to: an override indicator switched a plug
+//     whose page showed nothing at all, and a contact sensor stood between a
+//     door and a thrown bolt while its page said nothing either. The registry
+//     is the only complete list of what CAN point at a service, so it is what
+//     answers "what is using this one" — and a column added later has to
+//     declare where it shows or the boot audit says so.
+//
+//     ⚠ THE ROWS SPLIT BY DIRECTION, and the server decides which. Something
+//     that DRIVES this service is a Controls row; something that READS it is a
+//     Watches row. An interlock reads its sensor, so on the sensor's page it
+//     belongs with the watches — calling it a control of the sensor would state
+//     the reverse of what the rule does.
+//
+//     ⚠ A USED-BY ROW ALSO FORCES ITS LENS OPEN. The lenses are otherwise gated
+//     on capability probes, and hiding a live relationship behind one would just
+//     rebuild the invisibility this fixes, one layer up.
+//
 // Above both lenses sits the User Override card (_overrideCard) — not a lens at
 // all but the ARBITER over them: while a hold is engaged it suppresses every
 // watch, routine and mode listed below, so the page would otherwise explain a
@@ -95,7 +117,7 @@ import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import CurvePicker   from '../parts/curvePicker.jsx';
 import OverrideCard  from '../parts/overrideCard.jsx';
 import InterlockCard from '../parts/interlockCard.jsx';
-import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, HandIcon, LockIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useUser }   from '../context/UserContext.js';
@@ -103,9 +125,17 @@ import { useUser }   from '../context/UserContext.js';
 // Sentinel for the "＋ New schedule…" row in the add-to-schedule picker.
 const ADD_SCHEDULE = '__add_schedule__';
 
+// Glyph per used-by kind — the slug the server sends with each row. A kind with
+// no entry falls back to the generic "reads this" eye rather than rendering
+// nothing: an unrecognised relationship is still one the user has to see.
+const USED_BY_ICON = {
+    override_indicator: HandIcon,
+    interlock_target:   LockIcon,
+};
+
 export default function ServiceBehaviorsPage({
     open, send, service, group = null, node_cid, devices, onClose,
-    onOpenWatchEdit, onOpenRoutineEdit, onOpenModeEdit,
+    onOpenWatchEdit, onOpenRoutineEdit, onOpenModeEdit, onOpenServiceBehaviors,
     watches = [], routines = [], groups = [], modes = [],
     onWatchesChange, onGroupsChange, onRoutinesChange,
     // Brightness time-curve row (Controls lens). `active` is the pane-active flag
@@ -116,7 +146,7 @@ export default function ServiceBehaviorsPage({
 }) {
     const { t } = useT();
     const { user, settings } = useUser();
-    const { service: labelService, device: labelDevice } = useLabel();
+    const { service: labelService, device: labelDevice, fromCid } = useLabel();
 
     // The behavior SUBJECT is either a service (endpoint) or a group. Both share
     // the same lenses and editors; only the matching / preset / capability source
@@ -142,6 +172,9 @@ export default function ServiceBehaviorsPage({
     // per-subject capability flags are loaded locally.
     const [canWatch,   setCanWatch]   = useState(false);
     const [canControl, setCanControl] = useState(false);
+    // What currently points AT this service, from the cid reference registry read
+    // backwards — the relationships with no renderer of their own.
+    const [usedBy,     setUsedBy]     = useState([]);
     const [addExistingOpen, setAddExistingOpen] = useState(false);
     // When the chosen add-to-existing watch references a group this service could
     // join, hold it here so the user can pick: add individually vs add to the
@@ -178,6 +211,19 @@ export default function ServiceBehaviorsPage({
         })();
         return () => { cancelled = true; };
     }, [open, endpoint_cid, groupCid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Fetched on every activation rather than once on open: assigning an
+    // override indicator or a safety interlock happens on the OTHER service's
+    // page, so coming back here after doing that must show the new row. It is
+    // endpoint-scoped — a group is not a thing anything points at this way.
+    useEffect(() => {
+        if (!open || active === false || !endpoint_cid) return;
+        let cancelled = false;
+        send(COMMANDS.DEVICE_GET_USED_BY, { endpoint_cid })
+            .then(res => { if (!cancelled) setUsedBy(res.used_by || []); })
+            .catch(() => { if (!cancelled) setUsedBy([]); });
+        return () => { cancelled = true; };
+    }, [open, active, endpoint_cid]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const routineMap = new Map((routines || []).map(r => [r.routine_cid, r]));
     const routineHitsSubject = (r) => isGroup
@@ -538,6 +584,49 @@ export default function ServiceBehaviorsPage({
             { icon: props.icon, disabled: !!props.disabled });
     };
 
+    // ── What else is using this service ─────────────────────────────────────
+    // Split by the direction the server declared: 'controls' rows DRIVE this
+    // service, 'watches' rows READ it. Nothing here decides that — the registry
+    // entry does, next to the column it describes, which is the only place that
+    // can still be right when the relationship changes.
+    const drivenBy = usedBy.filter(u => u.lens === 'controls');
+    const readBy   = usedBy.filter(u => u.lens === 'watches');
+
+    // The service on the other end, resolved from the live device list. That page
+    // is where the relationship is AUTHORED — the override card holds the
+    // indicator picker, the interlock card holds the rule — so the row links
+    // there rather than offering a second editor for a setting that has one.
+    //
+    // Resolved BEFORE the row is built, not inside its onClick: a cid that names
+    // nothing in the list yields a row with no tap at all, rather than one that
+    // looks tappable and does nothing. linkRow already renders that case (it is
+    // how the "Manual only" heading works).
+    function ownerService(owner_cid) {
+        const dev = deviceFromCid(owner_cid, devices);
+        const ep  = parseId(owner_cid).endpoint_cid;
+        const svc = dev?.services?.find(s => s.endpoint_cid === ep);
+        return dev && svc ? { dev, svc } : null;
+    }
+
+    // One used-by row. The label leads with what the other service DOES with this
+    // one and then names it, so a column of them reads as a list of relationships
+    // rather than a list of names. `counted` (bright) throughout: every one is a
+    // live relationship acting on the subject, which is what the tint means on
+    // the rows around it.
+    const usedByRow = (u) => {
+        const Icon  = USED_BY_ICON[u.kind] ?? EyeIcon;
+        const Owner = ownerService(u.owner_cid);
+        const key   = `used-${u.kind}-${u.owner_cid}`;
+        return (
+            <div key={key} className="behavior-set">
+                {linkRow(key,
+                    t(`behaviors.used_${u.kind}`, { name: fromCid(u.owner_cid).qualified }),
+                    Owner ? () => onOpenServiceBehaviors?.(Owner.dev.node_cid ?? node_cid, Owner.svc) : null,
+                    { icon: <Icon size={ICON_SIZE_SM} />, counted: true, disabled: u.enabled === 0 })}
+            </div>
+        );
+    };
+
     // (An alertChildren renderer stood here — a watch runs only routines now.)
 
     return (
@@ -583,7 +672,7 @@ export default function ServiceBehaviorsPage({
                 {/* "Control this" — invoker-rooted hierarchy, grouped by kind.
                     Each row links to the shared object's editor (affects all
                     participants), same stance as group/shared-routine. */}
-                {canControl && (
+                {(canControl || drivenBy.length > 0) && (
                     <CollapseCard
                         title={t('behaviors.controls')}
                         defaultExpanded={true}
@@ -622,9 +711,18 @@ export default function ServiceBehaviorsPage({
                             />
                         )}
 
+                        {/* Then the other standing drivers with no card of their
+                            own — an override indicator, and whatever the registry
+                            declares next. Above the blocks for the same reason
+                            the curve is: they act continuously, the blocks are
+                            episodic. */}
+                        {drivenBy.map(usedByRow)}
+
                         {/* "Nothing controls this" must not sit under an assigned
-                            curve — that IS something controlling it. */}
-                        {controlCount === 0 && !levelCurveCid && emptyHint(t('behaviors.control_none'))}
+                            curve or a used-by row — each of those IS something
+                            controlling it. */}
+                        {controlCount === 0 && !levelCurveCid && drivenBy.length === 0
+                            && emptyHint(t('behaviors.control_none'))}
 
                         {/* Each block = the execution methods that run the SAME
                             routines over this subject, stacked, with those
@@ -644,7 +742,7 @@ export default function ServiceBehaviorsPage({
                 )}
 
                 {/* "When this changes" — service changes → watch fires → routines. */}
-                {canWatch && (
+                {(canWatch || readBy.length > 0) && (
                     <CollapseCard
                         title={t('behaviors.watches')}
                         defaultExpanded={true}
@@ -656,7 +754,13 @@ export default function ServiceBehaviorsPage({
                             </button>
                         )}
                     >
-                        {whenBlocks.length === 0 && emptyHint(t('behaviors.when_none'))}
+                        {/* The standing readers first — a safety interlock reads
+                            this service on every command to what it guards, while
+                            the watches below fire on change. */}
+                        {readBy.map(usedByRow)}
+
+                        {whenBlocks.length === 0 && readBy.length === 0
+                            && emptyHint(t('behaviors.when_none'))}
                         {/* Each block = the watches that fire the SAME things,
                             stacked, with those things named once beneath them. */}
                         {whenBlocks.map(({ key, sources, routines: rs }) => (
@@ -678,7 +782,8 @@ export default function ServiceBehaviorsPage({
                     </CollapseCard>
                 )}
 
-                {!canWatch && !canControl && emptyHint(t('behaviors.none_capable'))}
+                {!canWatch && !canControl && usedBy.length === 0
+                    && emptyHint(t('behaviors.none_capable'))}
             </main>
 
             {/* Add-to-existing: pick a watch → open it with the add-source form

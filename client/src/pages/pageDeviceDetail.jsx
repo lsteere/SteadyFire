@@ -28,6 +28,7 @@ import EventLogSection                 from '../parts/eventLogSection.jsx';
 import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
 import AccessCodesSection              from '../parts/accessCodesSection.jsx';
 import GroupMembershipPicker             from '../parts/groupMembershipPicker.jsx';
+import KitMembershipPicker               from '../parts/kitMembershipPicker.jsx';
 import ServiceImagePicker               from '../parts/serviceImagePicker.jsx';
 import { LevelSlider }               from '../parts/levelSlider.jsx';
 import { ColorControl }              from '../parts/colorControl.jsx';
@@ -148,6 +149,7 @@ export default function ServiceDetailPage({
     onOpenWatchEdit,
     onOpenServiceBehaviors,
     onOpenGroup,
+    onOpenKit,
     onClusterStateChange,
     favorites,
     onToggleFavorite,
@@ -1333,6 +1335,20 @@ export default function ServiceDetailPage({
                         send={send}
                         onGroupsChange={onGroupsChange}
                         onOpenGroup={onOpenGroup}
+                    />
+                )}
+                {/* Kits — the same card one below, for the looser container. A
+                    kit takes any service regardless of cluster type, so it is
+                    offered wherever a scoped service exists, on its own command
+                    gate rather than riding the group one: the two containers are
+                    separately authorized and a card must never be shown on the
+                    strength of a permission the server will not honour. */}
+                {!isGroup && targetService?.endpoint_cid && canRun(user, COMMANDS.KIT_ADD_MEMBER) && (
+                    <KitMembershipPicker
+                        endpoint_cid={targetService.endpoint_cid}
+                        devices={devices}
+                        send={send}
+                        onOpenKit={onOpenKit}
                     />
                 )}
                 {/* Access Codes — the codes this service admits people with.

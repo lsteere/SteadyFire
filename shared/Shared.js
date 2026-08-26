@@ -76,6 +76,7 @@ export const COMMANDS = {
     DEVICE_UPDATE:          'device.update',
     DEVICE_IDENTIFY:        'device.identify',
     DEVICE_GET_EVENTS:      'device.getEvents',
+    DEVICE_GET_USED_BY:     'device.getUsedBy',
     DEVICE_SYNC_STATE:      'device.syncState',
     DEVICE_ACK_OFFLINE:     'device.ackOffline',
     DEVICE_TOGGLE:          'device.toggle',

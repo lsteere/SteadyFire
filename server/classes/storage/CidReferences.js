@@ -26,6 +26,44 @@
 //   auditCidCoverage   boot check — warns about any cid column the schema has
 //                      and the registry does not, so the next such column
 //                      cannot leak unnoticed
+//   referencesTo       the registry read BACKWARDS — everything currently
+//                      pointing AT one cid, which is what "what is using this
+//                      service?" means
+//
+// THE REGISTRY IS READ IN BOTH DIRECTIONS. Forward (at deletion) it says what to
+// repair; backward it says who is using a record right now. That second reading
+// exists because the same omission kept recurring in the UI: a service was being
+// driven or read by something its own behaviors page did not list, because each
+// such relationship was surfaced by hand and the newest one always got missed.
+// An override indicator switched a plug that had no idea; a contact sensor
+// guarded a door lock and its page said nothing. Both are reference columns
+// declared right here, so the list of them is not something the UI should be
+// re-deriving by hand a third time.
+//
+// So every entry also declares `used_by` — where this reference SHOWS to the
+// user. That is a second question from `policy`, and the two genuinely diverge:
+// service_interlock.target_cid is `keep` (deleting the row would disarm a safety
+// guard) yet is unmistakably a user-visible edge, while device_service.device_cid
+// is `delete` yet is structural ownership nobody wants listed as "usage".
+//
+//   used_by: false             not an inbound usage edge, and the note says why
+//   used_by: { shown_by }      a purpose-built renderer already covers it
+//   used_by: { lens, kind,     rendered by the generic reverse walk:
+//              owner,            lens  — 'controls' (this record DRIVES the
+//              enabled_column }            subject) or 'watches' (it READS it)
+//                                kind  — the row's label/glyph slug
+//                                owner — the column holding the cid of whatever
+//                                        is doing the using
+//
+// ⚠ DIRECTION IS NOT COSMETIC. An interlock READS its sensor, so on the sensor's
+// page it belongs beside the watches; filing it under "what controls this" would
+// state the opposite of what the rule does. A single undifferentiated "used by"
+// bucket is the wrong shape for exactly that reason.
+//
+// auditCidCoverage demands `used_by` on every entry, so the next feature to
+// reference a service has to answer "and where does that show?" — including
+// answering "nowhere, deliberately", which is then on record rather than an
+// omission nobody noticed.
 //
 // Policies:
 //   delete    the row is meaningless without its target (a group member, a
@@ -172,30 +210,42 @@ export const CID_REFERENCES = Object.freeze([
     // ---- devices and services --------------------------------------------
     { table: 'device',         column: 'node_cid',    keys: ['device_cid'],
       policy: 'delete',   accepts: ['node'],
+      used_by: false,     // structural: a device BELONGS to a node, it does not use it
       note: 'device on a removed node' },
 
     { table: 'device_service', column: 'device_cid',  keys: ['endpoint_cid'],
       policy: 'delete',   accepts: ['device'],
+      used_by: false,     // structural ownership, not usage
       note: 'service on a removed device' },
 
     { table: 'device_service', column: 'endpoint_cid',
       policy: 'keep',
+      used_by: false,     // the record's own identity
       note: 'AUTHORITY — device_service is the record that a service exists' },
 
     { table: 'device',         column: 'bridge_cid',  keys: ['device_cid'],
       policy: 'null_out', accepts: ['device'],
+      used_by: { shown_by: 'device page — the bridge is part of how the device connects' },
       note: 'link to a removed bridge' },
 
     { table: 'service_settings', column: 'endpoint_cid', keys: ['endpoint_cid'],
       policy: 'delete',   accepts: ['endpoint'],
+      used_by: false,     // the service's own settings row
       note: 'settings for a removed service' },
 
+    // ★ The service named here is SWITCHED — on while the owner is held by a
+    //   user override, off when the hold ends (DeviceService._fireIndicator).
+    //   That is a driver with no watch, no routine and no mode in the loop, so
+    //   until this was declared the indicator's own behaviors page showed
+    //   nothing at all for it.
     { table: 'service_settings', column: 'override_indicator_cid', keys: ['endpoint_cid'],
       policy: 'null_out', accepts: ['endpoint'],
+      used_by: { lens: 'controls', kind: 'override_indicator', owner: 'endpoint_cid' },
       note: 'override indicator on a removed service' },
 
     { table: 'service_settings', column: 'level_curve_cid', keys: ['endpoint_cid'],
       policy: 'null_out', accepts: ['curve'],
+      used_by: { shown_by: 'behaviors Controls lens — the curve row on the service' },
       note: 'reference to a removed curve' },
 
     // ---- safety interlocks -------------------------------------------------
@@ -206,6 +256,7 @@ export const CID_REFERENCES = Object.freeze([
     // nothing left to refuse a command to — so the row goes with it.
     { table: 'service_interlock', column: 'cluster_cid', keys: ['interlock_cid'],
       policy: 'delete',   accepts: ['endpoint'],
+      used_by: { shown_by: 'Safety Interlocks card on the guarded service' },
       note: 'interlock guarding a removed service' },
 
     // ★★ THE CONDITION'S TARGET IS `keep`, AND MUST NEVER BE `delete`. Deleting
@@ -227,38 +278,67 @@ export const CID_REFERENCES = Object.freeze([
     // so a deleted target is refused by the same path as an offline one, with
     // no flag involved. test/Interlock.test.js asserts exactly that, and it was
     // checked by breaking it. See migration 2044 for the full argument.
+    //
+    // ★ `used_by` and `policy` part company here, which is why they are two
+    //   fields. The policy is `keep` because forgetting a sensor must never
+    //   disarm the guard; the reference is nonetheless one of the most important
+    //   things a person can learn about that sensor — it is standing between a
+    //   door and a thrown bolt — and its page used to say nothing, because
+    //   getInterlocksFor matches on the GUARDED service only.
+    //
+    //   The lens is 'watches', not 'controls': an interlock READS this service.
+    //   Filing it under what CONTROLS the sensor would state the reverse of what
+    //   the rule does.
+    //
+    //   ⚠ `accepts` is REQUIRED here even though the policy is `keep`. The sweep
+    //     skips keep entries before it ever reads that field, so keep entries
+    //     historically omitted it — but the reverse walk filters on it, and an
+    //     entry missing it matches nothing and renders nothing, in silence. The
+    //     boot audit now refuses that combination for exactly that reason.
     { table: 'service_interlock', column: 'target_cid',
-      policy: 'keep',
+      policy: 'keep', accepts: ['endpoint'],
+      used_by: { lens: 'watches', kind: 'interlock_target',
+                 owner: 'cluster_cid', enabled_column: 'enabled' },
       note: 'fail-closed by construction — an unresolvable target REFUSES the ' +
             'command (shared/Interlock.js); deleting the row would disarm the guard' },
 
     { table: 'service_interlock', column: 'interlock_cid',
-      policy: 'keep', note: 'identity of the interlock row itself' },
+      policy: 'keep', used_by: false, note: 'identity of the interlock row itself' },
 
     // ---- containers -------------------------------------------------------
     { table: 'cluster_group_member', column: 'cluster_cid',
       keys: ['cluster_group_cid', 'cluster_cid'],
       policy: 'delete',   accepts: ['endpoint'],
+      used_by: { shown_by: 'Group Membership card on the device page' },
       note: 'group member whose service is gone' },
 
     { table: 'cluster_group_member', column: 'cluster_group_cid',
       keys: ['cluster_group_cid', 'cluster_cid'],
       policy: 'delete',   accepts: ['group'],
+      used_by: false,     // owned — the membership row belongs to the group
       note: 'membership of a removed group' },
 
+    // ★ A kit is COMPOSITION, not usage: it co-locates dissimilar services on
+    //   one card and neither drives nor reads them, so it is not a behavior edge
+    //   and does not belong in either lens. It is still something a person needs
+    //   to see, which is what the Kit Membership card on the device page is for
+    //   — the same standing as group membership, one card down.
     { table: 'kit_member', column: 'endpoint_cid',
       keys: ['kit_cid', 'endpoint_cid'],
       policy: 'delete',   accepts: ['endpoint'],
+      used_by: { shown_by: 'Kit Membership card on the device page' },
       note: 'kit member whose service is gone' },
 
     { table: 'kit_member', column: 'kit_cid',
       keys: ['kit_cid', 'endpoint_cid'],
       policy: 'delete',   accepts: ['kit'],
+      used_by: false,     // owned — the membership row belongs to the kit
       note: 'membership of a removed kit' },
 
     // ---- user state -------------------------------------------------------
     { table: 'user_favorites', column: 'cid', keys: ['user_id', 'cid'],
       policy: 'delete',   accepts: ['device', 'group', 'kit', 'routine'],
+      used_by: false,     // one person's bookmark — it neither drives nor reads
       note: 'favorite pointing at something removed' },
 
     // ---- runtime ----------------------------------------------------------
@@ -267,6 +347,7 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'timer', column: 'target_cid', keys: ['timer_cid'],
       where: "status = 'active'",
       policy: 'delete',   accepts: ['endpoint', 'group'],
+      used_by: { shown_by: 'Active Timers card, on the home and device pages' },
       note: 'pending timer aimed at something removed' },
 
     // ---- user-authored logic: FLAGGED, never deleted ----------------------
@@ -278,12 +359,14 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'routine_action', column: 'target_cid',
       keys: ['routine_cid', 'execution_order'],
       policy: 'flag', accepts: ['endpoint', 'group', 'mode'],
+      used_by: { shown_by: 'behaviors Controls lens' },
       flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'action aimed at something removed' },
 
     { table: 'routine_action', column: 'target_routine_cid',
       keys: ['routine_cid', 'execution_order'],
       policy: 'flag', accepts: ['routine'],
+      used_by: { shown_by: 'behaviors Controls lens — the run_routine chain' },
       flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'action running a removed routine' },
 
@@ -297,6 +380,7 @@ export const CID_REFERENCES = Object.freeze([
     // entry above — the asymmetry is what made it read as "only groups break".
     { table: 'watch_source',   column: 'target_cid', keys: ['watch_cid'],
       policy: 'flag', accepts: ['endpoint', 'group'],
+      used_by: { shown_by: 'behaviors Watches lens' },
       flag_table: 'watch', flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'watch source aimed at something removed' },
 
@@ -319,39 +403,45 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'watch_mod',      column: 'ref_cid', keys: ['watch_cid'],
       set_keys: ['watch_cid', 'modifier'],
       policy: 'or_member', accepts: ['mode', 'schedule_allow'],
+      used_by: { shown_by: 'the watch editor — its modifier rows' },
       flag_table: 'watch', flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'watch gated on a mode or Allow schedule that was removed' },
 
     // ---- already owned by another record: nothing for the sweep to do -----
+    // Every one of these is the record's own identity, a column owned by its
+    // parent, or a note about something already gone — none of them is one
+    // record using another, so used_by is false throughout.
     { table: 'routine_action', column: 'dangling_cid',
-      policy: 'keep', note: 'records WHAT broke — deliberately outlives its target' },
+      policy: 'keep', used_by: false, note: 'records WHAT broke — deliberately outlives its target' },
     { table: 'routine_action', column: 'routine_cid',
-      policy: 'keep', note: 'owned — deleted with its routine' },
+      policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
     { table: 'watch',          column: 'dangling_cid',
-      policy: 'keep', note: 'records WHAT broke — deliberately outlives its target' },
+      policy: 'keep', used_by: false, note: 'records WHAT broke — deliberately outlives its target' },
     { table: 'watch_source',   column: 'source_cid',
-      policy: 'keep', note: 'identity of the source row itself' },
+      policy: 'keep', used_by: false, note: 'identity of the source row itself' },
     { table: 'watch_source',   column: 'watch_cid',
-      policy: 'keep', note: 'owned — deleted with its watch' },
+      policy: 'keep', used_by: false, note: 'owned — deleted with its watch' },
     { table: 'watch_source_field', column: 'source_cid',
-      policy: 'keep', note: 'owned — deleted with its watch source' },
+      policy: 'keep', used_by: false, note: 'owned — deleted with its watch source' },
     { table: 'watch_mod',      column: 'watch_cid',
-      policy: 'keep', note: 'owned — deleted with its watch' },
+      policy: 'keep', used_by: false, note: 'owned — deleted with its watch' },
     { table: 'schedule_allow_segment', column: 'schedule_allow_cid',
-      policy: 'keep', note: 'owned — deleted with its Allow schedule' },
+      policy: 'keep', used_by: false, note: 'owned — deleted with its Allow schedule' },
     { table: 'action',         column: 'owner_cid',
-      policy: 'keep', note: 'owned — deleted with its watch / source' },
+      policy: 'keep', used_by: false, note: 'owned — deleted with its watch / source' },
     { table: 'action',         column: 'action_cid',
-      policy: 'keep', note: 'the routine it runs — deleted with that record' },
+      policy: 'keep', used_by: false, note: 'the routine it runs — deleted with that record' },
 
     // ---- history: never touched ------------------------------------------
     // Scrubbing a cid out of the log would rewrite what happened. Age these out
     // through retention_policy (Maintenance), not referential integrity.
-    { table: 'event_log',        column: 'target_cid', policy: 'keep', note: 'history' },
-    { table: 'telemetry',        column: 'target_cid', policy: 'keep', note: 'history' },
-    { table: 'telemetry_rollup', column: 'target_cid', policy: 'keep', note: 'history' },
-    { table: 'notification_log', column: 'target_cid', policy: 'keep', note: 'history' },
-    { table: 'notification_log', column: 'source_cid', policy: 'keep', note: 'history' },
+    // History is what HAPPENED, never what is wired — and the Event Log card
+    // already shows it on the service's own page.
+    { table: 'event_log',        column: 'target_cid', policy: 'keep', used_by: false, note: 'history' },
+    { table: 'telemetry',        column: 'target_cid', policy: 'keep', used_by: false, note: 'history' },
+    { table: 'telemetry_rollup', column: 'target_cid', policy: 'keep', used_by: false, note: 'history' },
+    { table: 'notification_log', column: 'target_cid', policy: 'keep', used_by: false, note: 'history' },
+    { table: 'notification_log', column: 'source_cid', policy: 'keep', used_by: false, note: 'history' },
 ]);
 
 // ============================================================================
@@ -379,6 +469,87 @@ export async function cidExists(App, cid) {
         [ref.key]
     );
     return !!row;
+}
+
+// ============================================================================
+// REVERSE LOOKUP — what is using this record right now
+// ============================================================================
+
+/**
+ * Everything currently pointing AT `cid`, as rows a behavior lens can render.
+ *
+ * The registry read backwards. Only entries that declare `used_by.lens` come
+ * back — the rest either have their own renderer (`used_by.shown_by`) or are not
+ * a usage edge at all (`used_by: false`), and both of those are decisions the
+ * entry states rather than silences this has to guess at.
+ *
+ * Values are filtered in JS through referenceOf, exactly as the sweep does and
+ * for the same three reasons: a stored cid can be deeper than the record it
+ * names (an interlock reads an ATTRIBUTE of a service, an override indicator
+ * points at a CLUSTER), the volumes are tiny, and the statements stay plain
+ * enough to run unchanged on every database. Doing the depth normalization in
+ * SQL would mean a hand-written LIKE per call site, which is the drift this
+ * registry exists to prevent.
+ *
+ * ★ ROWS ARE COLLAPSED BY (kind, owner). Two interlock rules reading the same
+ * sensor to guard the same lock are ONE fact about that sensor; listing it twice
+ * would be the duplicate-row bug every other behavior listing already has a rule
+ * against (groupBySharedParents). A collapsed row is enabled if ANY of the rows
+ * behind it is — one disabled rule beside a live one does not make the
+ * relationship dormant.
+ *
+ * @param {AutoServer} App
+ * @param {string}     cid  - the record being used (endpoint cid, or deeper)
+ * @returns {Promise<Array<{kind: string, lens: string, owner_cid: string, enabled: number}>>}
+ */
+export async function referencesTo(App, cid) {
+    const target = referenceOf(cid);
+    if (!target) return [];
+
+    const collapsed = new Map();
+
+    for (const Reference of CID_REFERENCES) {
+        const Shown = Reference.used_by;
+        if (!Shown || !Shown.lens) continue;
+        if (!Reference.accepts?.includes(target.authority)) continue;
+
+        const columns = [...new Set([
+            Reference.column,
+            Shown.owner,
+            ...(Shown.enabled_column ? [Shown.enabled_column] : []),
+        ])];
+        const where = Reference.where ? ` WHERE ${Reference.where}` : '';
+
+        let rows;
+        try {
+            rows = await App.Database.all(
+                `SELECT ${columns.join(', ')} FROM ${Reference.table}${where}`
+            );
+        } catch (error) {
+            // One unreadable table must not blank the whole lens — a page that
+            // silently lists nothing is the exact failure this function exists
+            // to end.
+            log(App, 'ERROR', 'CidReferences',
+                `Reverse lookup failed on ${Reference.table}.${Reference.column}`, error);
+            continue;
+        }
+
+        for (const row of rows) {
+            const ref = referenceOf(row[Reference.column]);
+            if (!ref || ref.authority !== target.authority || ref.key !== target.key) continue;
+
+            const owner_cid = row[Shown.owner];
+            if (!owner_cid) continue;
+
+            const enabled = Shown.enabled_column ? Number(row[Shown.enabled_column] ?? 1) : 1;
+            const key     = `${Shown.kind}\u0000${owner_cid}`;
+            const Existing = collapsed.get(key);
+            if (Existing) Existing.enabled = (Existing.enabled || enabled) ? 1 : 0;
+            else collapsed.set(key, { kind: Shown.kind, lens: Shown.lens, owner_cid, enabled });
+        }
+    }
+
+    return [...collapsed.values()];
 }
 
 /**
@@ -731,6 +902,34 @@ async function _refreshMemory(App, summary) {
  * @param {object}     [db] - database handle (defaults to App.Database)
  * @returns {Promise<string[]>} undeclared "table.column" names
  */
+/**
+ * The registry's own shape, checked: does every entry say where its reference
+ * shows, and can every entry that claims a lens actually match anything?
+ *
+ * Split out of auditCidCoverage so the boot log and the test suite read the same
+ * rule rather than each spelling it out. auditCidCoverage needs a live database
+ * to enumerate columns; this needs nothing but the registry.
+ *
+ * @returns {{unshown: string[], unusable: string[]}}
+ *   unshown  — no used_by at all. `false` is a fine answer; silence is not, and
+ *              silence is how a service ends up driven by something its own page
+ *              never mentions.
+ *   unusable — declares used_by.lens but no `accepts`, so the reverse lookup can
+ *              never match it and the lens shows nothing while looking correct.
+ *              `accepts` is easy to omit on a `keep` entry, because the sweep
+ *              skips those before it reads the field. The reverse walk does not.
+ */
+export function auditUsedByDeclarations() {
+    return {
+        unshown: CID_REFERENCES
+            .filter(Reference => Reference.used_by === undefined)
+            .map(Reference => `${Reference.table}.${Reference.column}`),
+        unusable: CID_REFERENCES
+            .filter(Reference => Reference.used_by?.lens && !Reference.accepts?.length)
+            .map(Reference => `${Reference.table}.${Reference.column}`),
+    };
+}
+
 export async function auditCidCoverage(App, db = App.Database) {
     if (typeof db?.listCidColumns !== 'function') return [];
 
@@ -750,6 +949,23 @@ export async function auditCidCoverage(App, db = App.Database) {
             column !== `${table}_cid` &&
             !table.endsWith('_dict'))
         .map(({ table, column }) => `${table}.${column}`);
+
+    const { unshown, unusable } = auditUsedByDeclarations();
+
+    if (unusable.length > 0) {
+        log(App, 'WARN', 'CidReferences',
+            `${unusable.length} registry entr(ies) declare used_by.lens but no accepts — ` +
+            `the reverse lookup can never match them and the lens will silently show ` +
+            `nothing: ${unusable.join(', ')}`);
+    }
+
+    if (unshown.length > 0) {
+        log(App, 'WARN', 'CidReferences',
+            `${unshown.length} registry entr(ies) do not declare used_by — nothing says ` +
+            `whether the user ever sees this reference. Add used_by: false, ` +
+            `{ shown_by }, or { lens, kind, owner } in ` +
+            `server/classes/storage/CidReferences.js: ${unshown.join(', ')}`);
+    }
 
     if (undeclared.length > 0) {
         log(App, 'WARN', 'CidReferences',

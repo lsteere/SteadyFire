@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams } from './_shared.js';
+import { referencesTo } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
 import { log } from '../../../../shared/Utils.js';
@@ -693,6 +694,30 @@ export function deviceHandlers(app) {
             // never reach the end. The client pages on this and asks `total` only
             // whether anything is left.
             return { events: folded, total: countRow?.n ?? 0, next_offset: offset + events.length };
+        },
+
+        // Everything currently pointing AT this service — the reverse of the cid
+        // registry, which is the only complete list of what CAN point at one.
+        //
+        // ★ THIS IS A CATCH-ALL, NOT A REPLACEMENT. The relationships with a
+        // purpose-built renderer (routine actions, watch sources, group
+        // membership, timers) still come from those; the registry says so, entry
+        // by entry. What comes back here is the set that had no renderer at all,
+        // which is why a plug could be switched by an override indicator and a
+        // contact sensor could be guarding a door lock with neither page saying
+        // a word about it.
+        //
+        // Read on demand rather than projected onto the service POJO: it is a
+        // reverse index used by one page, and projecting it would mean a write
+        // to service A silently staling service B's copy — the exact bug
+        // override_engages_hold already hit once.
+        //
+        // Names are NOT resolved here. owner_cid goes back as a cid and the
+        // client names it through useLabel().fromCid, the one resolver, so these
+        // rows read "Name (Location)" like every other row on the page.
+        [COMMANDS.DEVICE_GET_USED_BY]: async (params, _user) => {
+            requireParams(params, ['endpoint_cid']);
+            return { used_by: await referencesTo(app, params.endpoint_cid) };
         },
 
         // Returns the current primary-attribute state for every cluster in the
