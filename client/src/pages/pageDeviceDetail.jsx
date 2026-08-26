@@ -1387,8 +1387,16 @@ export default function ServiceDetailPage({
                 {!isGroup && canRun(user, COMMANDS.DEVICE_UPDATE) && (() => {
                     const tier        = device.importance ?? 'notify';
                     const activeTier  = importanceLevel(tier);
-                    // State verification is offered per on/off service.
-                    const onOffSvcs   = serviceRows.filter(r => r.onOffAttr).map(r => r.svc);
+                    // State verification is offered per service whose state is
+                    // reached by a COMMAND that lands on a concrete value — a
+                    // toggle (On/Off) or a state command (Lock/Unlock). Those are
+                    // exactly the commands processClusterCommand can verify: it
+                    // registers a waiter only when resolveCommandExpectedValue
+                    // returns an expected_value, which every state_command has by
+                    // construction. Gating on the toggle alone excluded the lock —
+                    // LockState is a DlLockState enum, not a mapped boolean — which
+                    // is the one service the feature was built for.
+                    const verifiableSvcs = serviceRows.filter(r => r.onOffAttr || r.stateAttr).map(r => r.svc);
                     return (
                         <>
                         <CollapseCard
@@ -1407,13 +1415,13 @@ export default function ServiceDetailPage({
                         >
                             {/* State verification — confirm a command actually
                                 changed the device's state, not just that it was
-                                accepted. Opt-in per on/off service (locks, above
-                                all), so it leads the card. */}
-                            {onOffSvcs.map((svc, oi) => (
+                                accepted. Opt-in per commandable service (locks,
+                                above all), so it leads the card. */}
+                            {verifiableSvcs.map((svc, oi) => (
                                 <div key={`verify-${svc.endpoint_cid}`}>
                                     {oi > 0 && <div className="drawer-divider" />}
                                     <label className="drawer-item drawer-item--spread">
-                                        <span className="dim">{onOffSvcs.length > 1
+                                        <span className="dim">{verifiableSvcs.length > 1
                                             ? `${t('detail.state_verification')} · ${serviceLabel(svc)}`
                                             : t('detail.state_verification')}</span>
                                         <span className="toggle-switch">
@@ -1427,7 +1435,7 @@ export default function ServiceDetailPage({
                                     </label>
                                 </div>
                             ))}
-                            {onOffSvcs.length > 0 && <div className="drawer-divider" />}
+                            {verifiableSvcs.length > 0 && <div className="drawer-divider" />}
 
                             {/* "If this device goes offline, what should happen?"
                                 Since migration 0021 the choice IS the severity
