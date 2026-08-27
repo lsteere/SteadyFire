@@ -4,14 +4,20 @@
 // ============================================================================
 // modePicker.jsx
 // ============================================================================
-// One button per MODE a service can be put into, the current one selected —
-// the control for a writable enum attribute (Thermostat SystemMode today).
+// The MODE a service is in, as a picklist — the control for a writable enum
+// attribute (Thermostat SystemMode today). The trigger reads the current mode;
+// choosing another writes it.
 //
-// The same shape as StateCommandControl in pageDeviceDetail.jsx, and
-// deliberately so: to a person these are the same control, a row of mutually
-// exclusive positions with the present one lit. They differ only in HOW the
-// state is reached — that one sends a COMMAND, this WRITES A VALUE — which is a
-// protocol detail and no reason to draw two different things.
+// A picklist rather than a row of buttons because an enum is open-ended: nine
+// SystemMode values exist, a device may reach five, and FanMode and the lock's
+// OperatingMode are queued behind it. A button row is a control whose width is
+// the device's vocabulary, and it wraps to two ragged lines at the first long
+// word ("Emergency Heat"). The sheet costs one tap and stays one line however
+// many modes a future device turns out to have.
+//
+// ⚠ NOT StateCommandControl's shape, deliberately. That one stays buttons: a
+// lock has exactly two positions, both always present, and hiding either behind
+// a tap would be worse. The dividing line is whether the list is CLOSED.
 //
 // ★ IT NEVER DECIDES WHICH MODES EXIST. `modeAttr.options` arrives from the
 // server, already narrowed by the adapter to what this device can actually
@@ -32,6 +38,8 @@
 import { useState, useEffect }        from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { useT }                       from '../context/I18nContext.jsx';
+import BottomSheet                    from './bottomSheet.jsx';
+import { STACKED_SLIDER }             from './holdSlider.jsx';
 
 // How long a pressed mode stays lit before the device's own report is expected
 // to have taken over. Long enough to cover a sleepy Thread device's round trip,
@@ -40,11 +48,12 @@ const _ECHO_MS = 4000;
 
 export default function ModePicker({ modeAttr, online, send }) {
     const { t } = useT();
+    const [sheetOpen, setSheetOpen] = useState(false);
 
     // Optimistic selection: the value we asked for, held until the device
-    // reports back or the wait runs out. Without it the pressed button springs
-    // back to the old mode for as long as the write takes, which reads as a
-    // failure on a device that is merely slow.
+    // reports back or the wait runs out. Without it the trigger springs back to
+    // the old mode for as long as the write takes, which reads as a failure on
+    // a device that is merely slow.
     const [pending, setPending] = useState(null);
 
     // The report has arrived (or another one has) — the optimistic value has
@@ -62,8 +71,23 @@ export default function ModePicker({ modeAttr, online, send }) {
     // report are the same kind of thing and one can replace the other.
     const shown = pending ?? modeAttr.value;
 
-    function pick(Option_) {
-        if (!online || !send) return;
+    function modeLabel(label) {
+        const key = `mode.${label}`;
+        const word = t(key);
+        return word === key ? formatPascalCase(label) : word;
+    }
+
+    // ★ THE SHEET IS KEYED ON `state`, NOT `value`. The resolved spelling is
+    // what the attribute reports and therefore the only thing that can mark the
+    // current row; the wire number is recovered on the way out, where the write
+    // is the one thing that needs it.
+    const options = modeAttr.options.map(o => ({ value: o.state, label: modeLabel(o.label) }));
+    const current = shown == null ? null : String(shown);
+
+    function pick(state) {
+        setSheetOpen(false);
+        const Option_ = modeAttr.options.find(o => String(o.state) === String(state));
+        if (!Option_ || !online || !send) return;
         setPending(Option_.state);
         send(COMMANDS.CLUSTER_SET_STATE, {
             cluster_cid:  modeAttr.cluster_cid,
@@ -73,23 +97,32 @@ export default function ModePicker({ modeAttr, online, send }) {
     }
 
     return (
-        <div className="row gap-xs wrap center-x">
-            {modeAttr.options.map((Option_) => {
-                const { value, state, label } = Option_;
-                const active = String(shown) === String(state);
-                const key    = `mode.${label}`;
-                const word   = t(key);
-                return (
-                    <button
-                        key={value}
-                        className={`btn ${active ? 'btn-primary' : 'btn-secondary'} font-sm py-xs px-sm`}
-                        disabled={!online || active}
-                        onClick={() => pick(Option_)}
-                    >
-                        {word === key ? formatPascalCase(label) : word}
-                    </button>
-                );
-            })}
+        // The same width as the sliders below it — STACKED_SLIDER is where that
+        // geometry is written down, and lining up is a relationship between the
+        // controls rather than a property of any one of them.
+        <div style={{ width: STACKED_SLIDER.length }}>
+            <button
+                className="sheet-trigger"
+                disabled={!online}
+                onClick={() => setSheetOpen(true)}
+            >
+                {options.find(o => String(o.value) === current)
+                    ? <span>{options.find(o => String(o.value) === current).label}</span>
+                    : <span className="sheet-trigger-placeholder">{t('devices.unknown')}</span>}
+                <span className="sheet-trigger-arrow">▾</span>
+            </button>
+            {/* The attribute names itself — 'SystemMode' spaced. A literal "Mode"
+                would be wrong the first time this renders a lock's OperatingMode
+                or a fan's FanMode, which is the whole point of a control chosen
+                by capability. */}
+            <BottomSheet
+                open={sheetOpen}
+                title={formatPascalCase(modeAttr.system_name)}
+                options={options}
+                value={current}
+                onSelect={pick}
+                onClose={() => setSheetOpen(false)}
+            />
         </div>
     );
 }

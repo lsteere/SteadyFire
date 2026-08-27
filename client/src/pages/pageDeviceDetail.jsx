@@ -1017,6 +1017,7 @@ export default function ServiceDetailPage({
                                         </div>
                                     )}
 
+
                                     {/* Brightness, then colour — the stack of
                                         things this lamp can be TOLD, in the order
                                         a person reaches for them. Both sliders take
