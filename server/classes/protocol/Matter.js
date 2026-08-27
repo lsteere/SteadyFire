@@ -746,8 +746,9 @@ export class Matter extends ProtocolAdapter {
             // raw pair again, _applyOptionBits stops composing so commands still
             // carry the fields they must, and the unknown-key check goes quiet
             // rather than warning about everything. Worse form, working commands.
-            this.OPTION_BITS  = null;
-            this.COMMAND_ARGS = null;
+            this.OPTION_BITS     = null;
+            this.COMMAND_ARGS    = null;
+            this.COMMAND_REPLIES = null;
             log(this.app, 'ERROR', 'Matter._loadCommandMaps', 'Failed to load command maps', error);
         }
     }
