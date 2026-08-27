@@ -40,7 +40,7 @@ import { formatAttributeValue } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, ButtonIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from '../pages/pageDeviceDetail.module.css';
 
 // How the door was opened, as a glyph. The server sends a neutral method token
@@ -56,13 +56,14 @@ import styles from '../pages/pageDeviceDetail.module.css';
 // what "no clear answer for how" should look like. The method is never printed
 // as a word beside the icon: that would say the same thing twice.
 //
-// ⚠ `button` is deliberately absent. On THIS lock it means a code entered on
-// the keypad from the vendor's own store, but the Matter spec means a button
-// mounted on the lock — and picturing a keypad for what may be a physical
-// button would be guessing on every other lock.
+// ⚠ `button` is drawn as a plain rectangle — the SPEC's meaning, a button
+// mounted on the lock. On THIS lock it happens to mean a code entered from the
+// vendor's own store, but a keypad glyph would have guessed wrong on every
+// other lock, so the artwork stays with what the spec guarantees.
 const _METHOD_ICON = {
     biometric: { Icon: FingerprintIcon, labelKey: 'detail.method_biometric' },
     keypad:    { Icon: KeypadIcon,      labelKey: 'detail.method_keypad' },
+    button:    { Icon: ButtonIcon,      labelKey: 'detail.method_button' },
 };
 
 function formatEventTime(timestamp, settings) {

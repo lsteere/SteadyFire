@@ -985,6 +985,7 @@ async function _describeCommandParam(app, action, arg_name) {
     const arg_rows = await app.Database.all(
         `SELECT * FROM cluster_command_arg_dict
          WHERE protocol = ? AND cluster_id = ? AND command_id = ?
+           AND direction = 'client'
          ORDER BY argument_id`,
         [protocol, cluster_id, command_id]
     );

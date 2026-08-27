@@ -671,7 +671,8 @@ export class Matter extends ProtocolAdapter {
                      ON Arg.protocol   = Cmd.protocol
                     AND Arg.cluster_id = Cmd.cluster_id
                     AND Arg.command_id = Cmd.command_id
-                  WHERE Cmd.protocol = ?`,
+                    AND Arg.direction  = Cmd.direction
+                  WHERE Cmd.protocol = ? AND Cmd.direction = 'client'`,
                 [this.protocol]
             );
 

@@ -233,6 +233,7 @@ async function _paramTypes(app, actions) {
     const dict_rows = await app.Database.all(
         `SELECT protocol, cluster_id, name, type FROM cluster_command_arg_dict
           WHERE type IN ('level', 'color_temp')
+            AND direction = 'client'
             AND cluster_id IN (${cluster_ids.map(() => '?').join(',')})`,
         cluster_ids
     );
@@ -403,7 +404,8 @@ export function routineHandlers(app) {
             const clusterIds = [...new Set(epClusters.map(cl => cl.cluster_id))];
             const argRows    = await app.Database.all(
                 `SELECT DISTINCT cluster_id, command_id FROM cluster_command_arg_dict
-                 WHERE protocol = ? AND cluster_id IN (${clusterIds.map(() => '?').join(',')})`,
+                 WHERE protocol = ? AND direction = 'client'
+                   AND cluster_id IN (${clusterIds.map(() => '?').join(',')})`,
                 [protocol, ...clusterIds]
             );
             const hasArgs = new Set(argRows.map(r => `${r.cluster_id}.${r.command_id}`));

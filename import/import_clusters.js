@@ -614,6 +614,13 @@ function extract_required_feature(cmd) {
 
 // ─────────────────────────────────────────────────────────────
 // cluster_command_dict + cluster_command_arg_dict
+//
+// ⚠ DIRECTION IS PART OF THE KEY, and has to be. Matter numbers a cluster's
+// requests and its replies in two separate spaces, so GetWeekDaySchedule and
+// GetWeekDayScheduleResponse are both command 12 on DoorLock. Keying without
+// direction made this loop overwrite each request with its own reply — 43
+// client commands were missing from the catalog before migration 2065, and
+// nothing reported it because the INSERT succeeded every time.
 // ─────────────────────────────────────────────────────────────
 async function upsert_commands(client, cluster_id, cluster) {
     const commands = ensure_array(cluster.command);
@@ -633,9 +640,8 @@ async function upsert_commands(client, cluster_id, cluster) {
                 (protocol, cluster_id, command_id, name, direction,
                  is_provisional, description, required_feature)
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-            ON CONFLICT (protocol, cluster_id, command_id) DO UPDATE SET
+            ON CONFLICT (protocol, cluster_id, command_id, direction) DO UPDATE SET
                 name             = EXCLUDED.name,
-                direction        = EXCLUDED.direction,
                 is_provisional   = EXCLUDED.is_provisional,
                 description      = EXCLUDED.description,
                 required_feature = EXCLUDED.required_feature
@@ -657,10 +663,10 @@ async function upsert_commands(client, cluster_id, cluster) {
             const argument_id = arg['@_id'] !== undefined ? to_int(arg['@_id']) : arg_idx;
             await client.query(`
                 INSERT INTO cluster_command_arg_dict
-                    (protocol, cluster_id, command_id, argument_id, name, type,
+                    (protocol, cluster_id, command_id, direction, argument_id, name, type,
                      min_value, max_value, is_optional, is_nullable, notes)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-                ON CONFLICT (protocol, cluster_id, command_id, argument_id) DO UPDATE SET
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+                ON CONFLICT (protocol, cluster_id, command_id, direction, argument_id) DO UPDATE SET
                     name        = EXCLUDED.name,
                     type        = EXCLUDED.type,
                     min_value   = EXCLUDED.min_value,
@@ -672,6 +678,7 @@ async function upsert_commands(client, cluster_id, cluster) {
                 PROTOCOL,
                 cluster_id,
                 command_id,
+                direction,
                 argument_id,
                 arg['@_name']       || null,
                 arg['@_type']       || null,
@@ -978,7 +985,7 @@ async function resolve_arg_base_types(client, cluster_id) {
 
     // Find all command args for this cluster with a generic base type
     const { rows: args } = await client.query(`
-        SELECT command_id, argument_id, name, type
+        SELECT command_id, direction, argument_id, name, type
         FROM cluster_command_arg_dict
         WHERE protocol   = $1
           AND cluster_id = $2
@@ -1048,12 +1055,14 @@ async function resolve_arg_base_types(client, cluster_id) {
 
         await client.query(`
             UPDATE cluster_command_arg_dict
-            SET    type = $5
+            SET    type = $6
             WHERE  protocol    = $1
               AND  cluster_id  = $2
               AND  command_id  = $3
-              AND  argument_id = $4
-        `, [PROTOCOL, cluster_id, arg.command_id, arg.argument_id, resolved_type]);
+              AND  direction   = $4
+              AND  argument_id = $5
+        `, [PROTOCOL, cluster_id, arg.command_id, arg.direction,
+            arg.argument_id, resolved_type]);
 
         console.log(`    Resolved arg: ${arg.name} (${arg.type}) → ${resolved_type}`);
         counts.resolved_args++;

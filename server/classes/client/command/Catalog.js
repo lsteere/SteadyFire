@@ -422,7 +422,8 @@ export function catalogHandlers(app) {
                     const set = _CMD_FLAGS.map(f => `${f} = ?`).join(', ');
                     await tx.run(
                         `UPDATE cluster_command_dict SET ${set}
-                          WHERE protocol = ? AND cluster_id = ? AND command_id = ?`,
+                          WHERE protocol = ? AND cluster_id = ? AND command_id = ?
+                            AND direction = 'client'`,
                         [..._CMD_FLAGS.map(f => b01(c[f])),
                          c.protocol, c.cluster_id, c.command_id]);
                 }

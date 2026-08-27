@@ -296,6 +296,7 @@ export function nodeHandlers(app) {
                         ? await app.Database.all(
                             `SELECT * FROM cluster_command_arg_dict
                              WHERE protocol = ? AND cluster_id = ?
+                               AND direction = 'client'
                              ORDER BY command_id, argument_id`,
                             [protocol, cluster_id]
                         )

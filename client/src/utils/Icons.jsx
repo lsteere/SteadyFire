@@ -317,6 +317,7 @@ export const HandIcon             = (props) => <Glyph d={_d('Hand')} {...props} 
 // that picture is ever swapped.
 export const FingerprintIcon      = (props) => <Glyph d={_d('FingerprintPattern')} {...props} />;
 export const KeypadIcon           = (props) => <Glyph d={_d('Building')} {...props} />;
+export const ButtonIcon           = (props) => <Glyph d={_d('RectangleHorizontal')} {...props} />;
 export const TimerIcon            = (props) => <Glyph d={_d('Timer')} {...props} />;
 export const TokenIcon            = (props) => <Glyph d={_d('Braces')} {...props} />;
 export const NotesIcon            = (props) => <Glyph d={_d('NotebookPen')} {...props} />;

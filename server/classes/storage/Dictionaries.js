@@ -12,6 +12,17 @@
 
 import { log } from '../../../shared/Utils.js';
 
+// Rows a dictionary must NOT put in front of the runtime, by table.
+//
+// `cluster_command_dict` holds both halves of a request/reply pair, and since
+// migration 2065 it can hold both at the same command id. Only the client half
+// is a command anything may SEND; the server half is a shape we decode when it
+// comes back. Loading both would put them in the same in-memory slot — the
+// exact collision the migration removed from the table.
+const _DICT_FILTER = {
+    cluster_command_dict: "direction = 'client'",
+};
+
 export class Dictionaries {
     constructor(app) {
         this.app = app;
@@ -250,6 +261,12 @@ export class Dictionaries {
      */
     async loadDictionary(table_name, keys) {
         let Rows;
+        // A table may hold rows the runtime must never treat as callable. The
+        // filter lives HERE, keyed by table, rather than at the call sites: the
+        // command dictionary is loaded from two places (boot and the catalog
+        // editor's reload), and a filter passed as an argument is a filter one
+        // of them will eventually forget.
+        const filter = _DICT_FILTER[table_name];
         try {
             if (table_name === 'endpoint_type_dict') {
                 Rows = await this.app.Database.all(`
@@ -262,7 +279,8 @@ export class Dictionaries {
                     FROM attribute_dict cad
                 `);
             } else {
-                Rows = await this.app.Database.all(`SELECT * FROM ${table_name}`);
+                Rows = await this.app.Database.all(
+                    `SELECT * FROM ${table_name}${filter ? ` WHERE ${filter}` : ''}`);
             }
 
             if (Rows.length === 0) {

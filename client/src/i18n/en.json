@@ -1370,6 +1370,7 @@
   "accesscodes.remove_confirm": "{name} will no longer open this lock.",
   "detail.method_biometric": "Opened by fingerprint",
   "detail.method_keypad": "Opened with a code at the lock",
+  "detail.method_button": "Opened with the button on the lock",
   "accesscodes.change": "Change",
   "accesscodes.new_pin_placeholder": "New code"
 }
