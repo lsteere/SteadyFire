@@ -259,6 +259,12 @@ test/
   named enum values from the catalog, written to `event_log` when
   `cluster_event_dict.log_changes = 1`, and selectable as watch sources in the UI
   (a lock's unlock METHOD is not reachable any other way)
+- Controls chosen by CAPABILITY rather than device type — the artwork registry
+  and the control set are separate slots, so a stitched kit (which has no type)
+  still gets every control its members earn. Toggle, level, colour and mode
+  controls; `attribute_dict.earns_control` says which attributes earn one, and
+  `DeviceService.allowedAttrValues` is the single rule for which values a given
+  device can be set to, shared by the service page and the routine editor
 
 ### In Progress
 - Re-Commissioning.
