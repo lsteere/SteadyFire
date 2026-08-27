@@ -2247,6 +2247,50 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
+     * SystemMode (513.28) declares nine values, and a given thermostat can
+     * reach only some of them. ControlSequenceOfOperation (513.27) is what says
+     * which: a heating-only furnace that is offered "Cool" answers the write
+     * with CONSTRAINT_ERROR, which reaches the user as a control that visibly
+     * does nothing.
+     *
+     * ★ Auto is listed ONLY for the two sequences that do both. The spec ties
+     * it to supporting heat and cool together, and a thermostat that cannot
+     * cool has nothing to switch between.
+     *
+     * ⚠ Precooling (6), FanOnly (7), Dry (8) and Sleep (9) appear under NO
+     * sequence, so they are never offered. They are genuinely optional modes
+     * and ControlSequenceOfOperation says nothing about them — there is no
+     * declared fact here to read, and inventing one would put a mode on screen
+     * on the strength of a guess. A device that really does one of them earns
+     * its row by being added here, deliberately.
+     *
+     * @param {number} cluster_id
+     * @param {number} attribute_id
+     * @returns {{ gate_attr_id: number, allowed: Object<number, number[]> } | null}
+     */
+    getAttrOptionGate(cluster_id, attribute_id) {
+        const THERMOSTAT  = 513;
+        const SYSTEM_MODE = 28;
+        if (cluster_id !== THERMOSTAT || attribute_id !== SYSTEM_MODE) return null;
+
+        // SystemModeEnum:  0 Off · 1 Auto · 3 Cool · 4 Heat · 5 EmergencyHeat
+        const OFF = 0, AUTO = 1, COOL = 3, HEAT = 4, EMERGENCY_HEAT = 5;
+
+        // ControlSequenceOfOperationEnum, keyed by its value.
+        return {
+            gate_attr_id: 27,
+            allowed: {
+                0: [OFF, COOL],                                  // CoolingOnly
+                1: [OFF, COOL],                                  // CoolingWithReheat
+                2: [OFF, HEAT, EMERGENCY_HEAT],                  // HeatingOnly
+                3: [OFF, HEAT, EMERGENCY_HEAT],                  // HeatingWithReheat
+                4: [OFF, AUTO, COOL, HEAT, EMERGENCY_HEAT],      // CoolingAndHeating
+                5: [OFF, AUTO, COOL, HEAT, EMERGENCY_HEAT],      // CoolingAndHeatingWithReheat
+            },
+        };
+    }
+
+    /**
      * Short, human-readable hint for a command argument whose meaning isn't
      * obvious from its name/type — units, scale, or value semantics. Returned
      * to the client as arg.hint and shown beneath the input. Keeps Matter field

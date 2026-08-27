@@ -255,13 +255,13 @@ test/
 - Watch matching using modifiers (mode, time, day, device state)
 - Group management
 - Sunrise/sunset calculations with location data
+- Cluster events end to end: protocol cluster events resolved to named fields and
+  named enum values from the catalog, written to `event_log` when
+  `cluster_event_dict.log_changes = 1`, and selectable as watch sources in the UI
+  (a lock's unlock METHOD is not reachable any other way)
 
 ### In Progress
 - Re-Commissioning.
-- Cluster events. The pipe is built (mig 2054): protocol cluster events are
-  resolved to named fields and named enum values from the catalog and written to
-  `event_log` when `cluster_event_dict.log_changes = 1`. Event watch sources are
-  the next slice — a lock's unlock METHOD is not reachable any other way.
 
 ### Upcoming
 - Commission via device broadcast.

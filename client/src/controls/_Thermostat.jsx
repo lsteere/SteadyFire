@@ -64,12 +64,38 @@ export default function ThermostatControl({ service, online, variant = 'detail',
     const toC     = d => isF ? (d - 32) * 5 / 9 : d;
     const steppedC = (attr, dir) => toC(Math.round(toShown(attr.value ?? 0)) + dir);
 
+    // How far a setpoint may travel, in °C. TWO constraints, both real: the
+    // device's absolute limits, and — when the thermostat reports one — the
+    // MinSetpointDeadBand it insists on keeping between heat and cool. Only the
+    // first was applied before, so heat could be walked straight past cool.
+    //
+    // The deadband is honoured only when the device actually reports it. That
+    // report is what says the AUTO feature exists and the gap is enforced; a
+    // heat-only or cool-only thermostat has no second setpoint to collide with.
+    //
+    // ⚠ MinSetpointDeadBand arrives in whole degrees only because migration
+    // 2069 gives it multiplier 0.1 — the Matter attribute is int8s counted in
+    // 0.1 °C steps (spec default 20 = 2.0 °C). Read raw it clamps by ten times
+    // too much, and both setpoints freeze.
+    function setpointBounds(attr) {
+        const isHeat = attr.system_name === 'OccupiedHeatingSetpoint';
+        let minC = getAttrValue(isHeat ? 'AbsMinHeatSetpointLimit' : 'AbsMinCoolSetpointLimit');
+        let maxC = getAttrValue(isHeat ? 'AbsMaxHeatSetpointLimit' : 'AbsMaxCoolSetpointLimit');
+
+        const bandC  = getAttrValue('MinSetpointDeadBand');
+        const otherC = getAttrValue(isHeat ? 'OccupiedCoolingSetpoint' : 'OccupiedHeatingSetpoint');
+        if (bandC !== null && otherC !== null) {
+            const edgeC = isHeat ? otherC - bandC : otherC + bandC;
+            if (isHeat) maxC = maxC === null ? edgeC : Math.min(maxC, edgeC);
+            else        minC = minC === null ? edgeC : Math.max(minC, edgeC);
+        }
+        return { minC, maxC };
+    }
+
     function adjustSetpoint(attr, dir) {
         if (!online || !send) return;
-        const isHeat = attr.system_name === 'OccupiedHeatingSetpoint';
-        const minC   = getAttrValue(isHeat ? 'AbsMinHeatSetpointLimit' : 'AbsMinCoolSetpointLimit');
-        const maxC   = getAttrValue(isHeat ? 'AbsMaxHeatSetpointLimit' : 'AbsMaxCoolSetpointLimit');
-        const nextC  = steppedC(attr, dir);
+        const { minC, maxC } = setpointBounds(attr);
+        const nextC = steppedC(attr, dir);
         if (minC !== null && nextC < minC - 1e-6) return;
         if (maxC !== null && nextC > maxC + 1e-6) return;
         send(COMMANDS.CLUSTER_SET_STATE, {
@@ -80,10 +106,8 @@ export default function ThermostatControl({ service, online, variant = 'detail',
     }
 
     function isAtLimit(attr, dir) {
-        const isHeat = attr.system_name === 'OccupiedHeatingSetpoint';
-        const minC   = getAttrValue(isHeat ? 'AbsMinHeatSetpointLimit' : 'AbsMinCoolSetpointLimit');
-        const maxC   = getAttrValue(isHeat ? 'AbsMaxHeatSetpointLimit' : 'AbsMaxCoolSetpointLimit');
-        const nextC  = steppedC(attr, dir);
+        const { minC, maxC } = setpointBounds(attr);
+        const nextC = steppedC(attr, dir);
         if (dir > 0 && maxC !== null && nextC > maxC + 1e-6) return true;
         if (dir < 0 && minC !== null && nextC < minC - 1e-6) return true;
         return false;

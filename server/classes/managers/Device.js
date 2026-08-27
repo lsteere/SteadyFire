@@ -628,16 +628,14 @@ export class Device {
                 is_primary:          in_primary_cluster && (attrDef.attribute_id ?? 0) === headline_attr_id,
                 is_identity:         in_primary_cluster && (attrDef.attribute_id ?? 0) === identity_attr_id,
                 is_telemetry:        declares_telemetry && has_reported,
-                // ★ DERIVED, NOT THE RAW FLAG. attribute_dict.user_interactive
-                // answers "did a PERSON physically operate the device" and feeds
-                // origin attribution in Event.js. "Does this attribute earn a
-                // control" is a DIFFERENT question that happens to have the same
-                // answer for every row seeded today (LockState/OnOff/CurrentLevel),
-                // which is exactly why the two got conflated. Shipping a distinctly
-                // named facet keeps the client off the attribution flag and leaves
-                // ONE line to change when the capability layer seeds a real source.
-                // See _ATTR_FLAG_MEANING in command/Catalog.js.
-                earns_control:       !!attrDef.user_interactive,
+                // ★ ITS OWN COLUMN since migration 2070. This used to derive
+                // from attribute_dict.user_interactive, which answers "did a
+                // PERSON physically operate the device" and feeds origin
+                // attribution in Event.js. The two agreed on all six rows that
+                // existed, and diverged at the first row the capability layer
+                // needed: Thermostat SystemMode earns a control and is never
+                // touched by hand. See _ATTR_FLAG_MEANING in command/Catalog.js.
+                earns_control:       !!attrDef.earns_control,
                 display_in_ui:       !!attrDef.display_in_ui && has_reported,
                 value_category:      attrDef.value_category ?? null,
                 type:                attrDef.type ?? null,
@@ -655,6 +653,10 @@ export class Device {
                 // []) when there are none, so the client's pick is a plain
                 // presence test.
                 state_commands:      state_commands_by_attr[attrDef.attribute_id ?? 0] ?? null,
+                // The values this attribute may be SET to, when it is a writable
+                // enum that earns a control. Null (not []) when there are none,
+                // so the client's pick is a plain presence test.
+                options:             this._attributeOptions(ep.protocol, cl, attrDef),
             };
             };
 
@@ -686,6 +688,62 @@ export class Device {
         }
 
         return result;
+    }
+
+    /**
+     * The values a writable enum attribute may be set to — the picklist behind
+     * a mode control, resolved to {value, label} pairs.
+     *
+     * Null unless the attribute EARNS A CONTROL and is WRITABLE — both, and
+     * neither alone. Writable by itself is far too wide: 155 attributes are
+     * writable and most are configuration a person sets once, so offering all of
+     * them would put ACRefrigerantType on the service page; `earns_control` is
+     * the curated answer to that (migration 2070). Control-earning by itself is
+     * too wide the other way — see the LockState note below.
+     *
+     * ★ THE NARROWING IS THE ADAPTER'S. Which of an enum's values a particular
+     * device can actually reach is protocol knowledge — SystemMode's depends on
+     * ControlSequenceOfOperation, which means nothing outside Matter. The
+     * adapter states the RULE (getAttrOptionGate) and the live gate value is
+     * read here, off the cluster this loop already holds.
+     *
+     * @param {string}    protocol
+     * @param {Cluster}   cl
+     * @param {object}    attrDef  - the attribute_dict row
+     * @returns {Array<{value: number, label: string}>|null}
+     */
+    _attributeOptions(protocol, cl, attrDef) {
+        // ⚠ WRITABLE IS THE POINT, not an extra safety check. These are the
+        // values the attribute may be SET to, and LockState is the counter-
+        // example that proves it: it earns a control, it is a mapped enum, and
+        // it is is_writable=0 because a lock is COMMANDED (LockDoor/UnlockDoor,
+        // which arrive as state_commands). Without this line every lock grew a
+        // second control offering "Not Fully Locked / Locked / Unlocked /
+        // Unlatched" as if they were positions to write.
+        if (!attrDef?.earns_control || !attrDef.is_writable) return null;
+        if (attrDef.value_category !== 'mapped') return null;
+
+        const values = this.App.Dictionaries?.getEnumValues(protocol, cl.cluster_id, attrDef.type) ?? [];
+        if (values.length === 0) return null;
+
+        const attribute_id = attrDef.attribute_id ?? 0;
+        const gate = this.App[protocol]?.getAttrOptionGate?.(cl.cluster_id, attribute_id) ?? null;
+
+        let allowed = null;
+        if (gate) {
+            const gate_value = cl.getAttribute(gate.gate_attr_id);
+            // ⚠ A GATE WITH NOTHING TO READ OFFERS NOTHING. An unreported or
+            // unrecognised gate value means we cannot tell which modes the
+            // device can reach, and a full list would be a guess presented as a
+            // fact — the control simply does not appear until the device says.
+            allowed = new Set(gate.allowed?.[gate_value] ?? []);
+        }
+
+        const options = values
+            .filter(v => allowed === null || allowed.has(v.item_id))
+            .map(v => ({ value: v.item_id, label: v.name }));
+
+        return options.length > 0 ? options : null;
     }
 
     /**

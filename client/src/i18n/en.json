@@ -1200,6 +1200,7 @@
   "devicecatalog.flag.suppress_routine": "Exclude from Routines",
   "devicecatalog.flag.log_changes": "Log changes",
   "devicecatalog.flag.user_interactive": "Treat device change as a user action",
+  "devicecatalog.flag.earns_control": "Show a control for this on the service page",
   "devicecatalog.flag.is_telemetry": "Telemetry (chartable history)",
   "devicecatalog.flag.display_in_ui": "Show as info badge",
   "notefilter.hide_done": "Hide completed items",

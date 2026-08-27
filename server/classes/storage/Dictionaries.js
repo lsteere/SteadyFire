@@ -111,6 +111,37 @@ export class Dictionaries {
     // ========================================================================
 
     /**
+     * The VOCABULARY of an enum type — its values in numeric order.
+     *
+     * ⚠ ONLY AN ENUM IS A VOCABULARY. `cluster_type_value_dict` also holds
+     * STRUCT members and BITMAP bits under the identical shape, so asking it
+     * for a struct's type returns that struct's MEMBER NAMES (a lock's
+     * Credentials would offer "CredentialType, CredentialIndex") as if they
+     * were values to choose between. `cluster_type_def_dict.type_kind` is what
+     * separates the three, and it is checked here so no caller has to remember.
+     *
+     * Two callers ask this question — the watch event-source picker and the
+     * attribute option list on the service page — and they were about to ask it
+     * with two copies of the same three lookups.
+     *
+     * @param {string} protocol
+     * @param {number} cluster_id
+     * @param {string} type        - the type NAME ('SystemModeEnum')
+     * @returns {Array<{item_id: number, name: string}>} empty when the type is
+     *          unknown, or is not an enum
+     */
+    getEnumValues(protocol, cluster_id, type) {
+        if (!type) return [];
+        const typeDef = this.CLUSTER_TYPE_DEF_DICT?.[protocol]?.[cluster_id]?.[type];
+        if (typeDef?.type_kind !== 'enum') return [];
+
+        const vocab = this.CLUSTER_TYPE_VALUE_DICT?.[protocol]?.[cluster_id]?.[type] ?? {};
+        return Object.keys(vocab)
+            .sort((a, b) => a - b)
+            .map(item_id => ({ item_id: Number(item_id), name: vocab[item_id].name }));
+    }
+
+    /**
      * Resolve an endpoint type display name from the loaded dictionary.
      * Falls back to a formatted hex string when no entry is found.
      *

@@ -597,8 +597,6 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
         const catalog     = Dict?.CLUSTER_EVENT_DICT?.[protocol]?.[cluster_id] ?? {};
         const cluster_name = Dict?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? String(cluster_id);
         const fieldDict   = Dict?.CLUSTER_EVENT_FIELD_DICT?.[protocol]?.[cluster_id] ?? {};
-        const valueDict   = Dict?.CLUSTER_TYPE_VALUE_DICT?.[protocol]?.[cluster_id] ?? {};
-        const typeDict    = Dict?.CLUSTER_TYPE_DEF_DICT?.[protocol]?.[cluster_id] ?? {};
 
         for (const event_id of Object.keys(catalog).sort((a, b) => a - b)) {
             const Event_ = catalog[event_id];
@@ -608,16 +606,12 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
                 .sort((a, b) => a - b)
                 .map(field_id => {
                     const Field_ = fieldDict[event_id][field_id];
-                    // ⚠ ONLY AN ENUM IS A VOCABULARY. The value catalog also
-                    // holds STRUCT members and BITMAP bits under the same shape,
-                    // so a struct field (a lock's Credentials) would otherwise
-                    // offer "CredentialType, CredentialIndex" — its member
-                    // names — as if they were values to match. The adapter
+                    // Enum-only, and Dictionaries.getEnumValues enforces that:
+                    // a struct field (a lock's Credentials) would otherwise
+                    // offer "CredentialType, CredentialIndex" — its MEMBER
+                    // names — as if they were values to match, and the adapter
                     // resolves only scalars to names, so such a condition could
-                    // never match anything. Same rule as Matter._resolveEventPayload.
-                    const vocab  = typeDict[Field_.type]?.type_kind === 'enum'
-                        ? (valueDict[Field_.type] ?? {})
-                        : {};
+                    // never match anything.
                     return {
                         field_id: Number(field_id),
                         name:     Field_.name,
@@ -625,9 +619,8 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
                         // adapter resolves an arriving payload to, and a
                         // prettied copy would stop matching. Prettying is the
                         // client's business, on the way to the screen.
-                        values:   Object.keys(vocab)
-                                        .sort((a, b) => a - b)
-                                        .map(item_id => vocab[item_id].name),
+                        values:   Dict.getEnumValues(protocol, cluster_id, Field_.type)
+                                      .map(v => v.name),
                     };
                 })
                 .filter(f => f.values.length > 0);

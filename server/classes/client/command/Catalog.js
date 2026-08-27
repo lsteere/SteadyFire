@@ -121,12 +121,31 @@ const _ATTR_FLAG_MEANING = Object.freeze({
                 + 'flag: it feeds source=\'user\' / ORIGIN.PHYSICAL and from '
                 + 'there the override machinery and the event history. '
                 + '⚠⚠ IT IS NOT "this attribute earns a control" — that question '
-                + 'is answered by the derived `earns_control` facet in '
-                + 'managers/Device.js. Seeding this one wider to render controls '
-                + 'would attribute routine-driven changes to a person.',
+                + 'has its own column, `earns_control` (migration 2070), which '
+                + 'diverged from this one at the first row that needed it. '
+                + 'Seeding this one wider to render controls would attribute '
+                + 'routine-driven changes to a person.',
+        // ★ managers/Device.js LEFT THIS LIST at migration 2070, and that is the
+        // whole point of the split: the projection now reads `earns_control`
+        // and no client-facing code touches the attribution flag at all.
         read_by:  ['client/src/pages/pageDeviceCatalog.jsx',
-                   'server/classes/managers/Device.js',
                    'server/classes/routine/Event.js'],
+    },
+    earns_control: {
+        editable: true,
+        means:    'This attribute DESERVES A CONTROL on the service page — a '
+                + 'toggle, a slider, a mode picker. It is what a person goes to '
+                + 'the app to change. '
+                + '⚠⚠ IT IS NOT `user_interactive`, which says a person operated '
+                + 'the device BY HAND. The two agreed on all six rows that '
+                + 'existed until Thermostat SystemMode, which earns a control and '
+                + 'is never physically touched (migration 2070). Config that is '
+                + 'set once and forgotten — setpoint LIMITS, PIR delays, ballast '
+                + 'factor — is writable and does NOT earn a control; the catalog '
+                + 'editor is where those live.',
+        read_by:  ['client/src/pages/pageDeviceCatalog.jsx',
+                   'client/src/utils/attributes.js',
+                   'server/classes/managers/Device.js'],
     },
     is_telemetry: {
         editable: true,

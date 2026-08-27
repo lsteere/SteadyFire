@@ -37,7 +37,7 @@ import { useT }           from '../context/I18nContext.jsx';
 // The editable attribute_dict flags, in display order (label via i18n).
 const _ATTR_FLAGS = [
     'suppress_watch', 'suppress_routine', 'log_changes',
-    'user_interactive', 'is_telemetry', 'display_in_ui',
+    'user_interactive', 'earns_control', 'is_telemetry', 'display_in_ui',
 ];
 
 // The editable cluster_command_dict flags. Same label as the attribute flag of

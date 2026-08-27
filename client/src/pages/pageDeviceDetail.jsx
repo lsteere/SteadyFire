@@ -16,7 +16,7 @@ import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
 import { serviceTimestampLabel, primaryAttrText } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, infoBadgeAttrs, supportsOnOffActions, telemetryChartLabel } from '../utils/attributes.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, infoBadgeAttrs, supportsOnOffActions, telemetryChartLabel } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel } from '../utils/helpers.js';
@@ -31,6 +31,7 @@ import GroupMembershipPicker             from '../parts/groupMembershipPicker.js
 import KitMembershipPicker               from '../parts/kitMembershipPicker.jsx';
 import ServiceImagePicker               from '../parts/serviceImagePicker.jsx';
 import { LevelSlider }               from '../parts/levelSlider.jsx';
+import ModePicker                    from '../parts/modePicker.jsx';
 import { ColorControl }              from '../parts/colorControl.jsx';
 import { TelemetrySection }            from '../parts/telemetryChart.jsx';
 import DurationPicker                  from '../parts/durationPicker.jsx';
@@ -711,8 +712,9 @@ export default function ServiceDetailPage({
             const onOffAttr  = pickToggleAttr(svc.primary_attrs);
             const levelAttr  = pickLevelAttr(svc.primary_attrs);
             const stateAttr  = pickStateCommandAttr(svc.primary_attrs);
+            const modeAttr   = pickModeAttr(svc.primary_attrs);
             const color      = pickColorControl(svc.primary_attrs);
-            return { svc, primaryAttr, onOffAttr, levelAttr, stateAttr, color };
+            return { svc, primaryAttr, onOffAttr, levelAttr, stateAttr, modeAttr, color };
         });
 
     // First OnOff cluster across all services — drives the action-bar power button.
@@ -920,7 +922,7 @@ export default function ServiceDetailPage({
                 {/* Hero — the single scoped service. */}
                 {serviceRows.length > 0 && (
                     <div className={styles.servicesSection}>
-                        {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, stateAttr, color }) => {
+                        {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, stateAttr, modeAttr, color }) => {
                             // ★ TWO SLOTS, COMPOSED — NOT A BRANCH.
                             // The registry answers ONE question: what this service
                             // LOOKS like. Which controls it gets is a different
@@ -995,6 +997,24 @@ export default function ServiceDetailPage({
                                             online={online}
                                             send={send}
                                         />
+                                    )}
+
+                                    {/* The modes this service can be put into —
+                                        off / heat / cool on a thermostat. Above
+                                        the sliders on purpose: a setpoint is
+                                        meaningless until the thing is running,
+                                        so the mode is the first decision.
+                                        Written, not commanded, which is the only
+                                        thing separating it from the state
+                                        buttons above. */}
+                                    {!isGroup && modeAttr && canRun(user, COMMANDS.CLUSTER_SET_STATE) && (
+                                        <div style={{ marginTop: 'var(--space-md)' }}>
+                                            <ModePicker
+                                                modeAttr={modeAttr}
+                                                online={online}
+                                                send={send}
+                                            />
+                                        </div>
                                     )}
 
                                     {/* Brightness, then colour — the stack of

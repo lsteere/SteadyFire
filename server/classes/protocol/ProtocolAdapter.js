@@ -664,6 +664,31 @@ export class ProtocolAdapter {
     }
 
     /**
+     * When a writable enum attribute may only be set to SOME of its declared
+     * values, and which ones depends on another attribute of the same cluster.
+     * Default: no such rule — every value the catalog declares is offerable.
+     *
+     * ★ THE ADAPTER STATES THE RULE; THE CALLER READS THE VALUES. Same shape as
+     * getAttrLimits above, and for the same reason: the gate's value is LIVE
+     * state, and an adapter that reached for it here would be answering a
+     * question about a device it was only asked a question about a catalog.
+     * Device.js reads the gate attribute off the cluster it already has.
+     *
+     * ⚠ AN UNLISTED VALUE IS EXCLUDED, not passed through. A gate that only
+     * narrowed the values it had an opinion about would offer every mode it had
+     * never heard of, which is the behaviour this exists to prevent.
+     *
+     * @param {number} cluster_id
+     * @param {number} attribute_id
+     * @returns {{ gate_attr_id: number, allowed: Object<number, number[]> } | null}
+     *          `allowed` maps a VALUE of the gate attribute to the item_ids
+     *          permitted while it holds.
+     */
+    getAttrOptionGate(cluster_id, attribute_id) {
+        return null;
+    }
+
+    /**
      * When one of a command's arguments only applies for certain values of
      * ANOTHER argument. Default: no such rule — every declared argument applies.
      *

@@ -166,6 +166,28 @@ export function pickLevelAttr(primary_attrs) {
 }
 
 /**
+ * Pick the mode-picker control attribute: a control-earning enum whose values
+ * the server put on the wire (Thermostat SystemMode today).
+ *
+ * ★ THE OPTIONS ARE THE TEST, not the value_category. A mapped attribute with
+ * no `options` is one the server declined to offer — either it earns no control
+ * or its adapter gate could not read what the device supports — and a picker
+ * built from an empty list is a control that cannot be used. Presence of the
+ * list IS the permission to render one.
+ *
+ * Distinct from pickToggleAttr, which handles the two-state case as a switch.
+ * A three-plus-value enum is a segmented picker; a boolean is a toggle.
+ *
+ * @param {object[]} primary_attrs
+ * @returns {object|null}
+ */
+export function pickModeAttr(primary_attrs) {
+    return (primary_attrs || []).find(a =>
+        a.earns_control && a.options?.length > 0 && a.type !== 'boolean')
+        ?? null;
+}
+
+/**
  * What a service can do with COLOUR, or null if it cannot do any.
  *
  * ★ THE CAPABILITY IS THE DEVICE'S OWN ANSWER, NOT ITS TYPE'S. ColorControl's
