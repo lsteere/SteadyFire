@@ -11,6 +11,7 @@ import {
     mask_to_bit_position,
     parse_cluster_file
 } from './lib/xml_parser.js';
+import { build_command_rows } from './lib/commands.js';
 
 const _dir = path.dirname(fileURLToPath(import.meta.url));
 const VALUE_OVERRIDES = JSON.parse(
@@ -570,49 +571,6 @@ async function upsert_events(client, cluster_id, cluster) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// extract_required_feature
-//
-// Inspects mandatoryConform and optionalConform on a command
-// element and returns the single feature code if the conformance
-// is a simple single-feature expression, or null otherwise.
-//
-// Complex expressions (andTerm, orTerm, notTerm, multiple
-// children) are logged as warnings and return null.
-// ─────────────────────────────────────────────────────────────
-function extract_required_feature(cmd) {
-    const cmd_name = cmd['@_name'] || '(unknown)';
-
-    const conform = cmd.mandatoryConform ?? cmd.optionalConform ?? null;
-    if (!conform) return null;
-
-    // Collect all child keys (ignore XML attributes starting with @_)
-    const child_keys = Object.keys(conform).filter(k => !k.startsWith('@_'));
-
-    // Complex if it has more than one child key, or contains boolean operators
-    const COMPLEX_KEYS = new Set(['andTerm', 'orTerm', 'notTerm']);
-    const is_complex = child_keys.length !== 1 || COMPLEX_KEYS.has(child_keys[0]);
-
-    if (is_complex) {
-        console.warn(`    WARN: complex conformance on command "${cmd_name}" — required_feature set to NULL`);
-        return null;
-    }
-
-    if (child_keys[0] !== 'feature') {
-        // Some other single child (e.g. provisionalConform, otherwiseConform)
-        return null;
-    }
-
-    // feature may be a single object or an array — use ensure_array for safety
-    const features = ensure_array(conform.feature);
-    if (features.length !== 1) {
-        console.warn(`    WARN: complex conformance on command "${cmd_name}" — required_feature set to NULL`);
-        return null;
-    }
-
-    return features[0]['@_name'] || null;
-}
-
-// ─────────────────────────────────────────────────────────────
 // cluster_command_dict + cluster_command_arg_dict
 //
 // ⚠ DIRECTION IS PART OF THE KEY, and has to be. Matter numbers a cluster's
@@ -623,15 +581,11 @@ function extract_required_feature(cmd) {
 // nothing reported it because the INSERT succeeded every time.
 // ─────────────────────────────────────────────────────────────
 async function upsert_commands(client, cluster_id, cluster) {
-    const commands = ensure_array(cluster.command);
+    const { commands, args } = build_command_rows(cluster_id, cluster);
 
     for (const cmd of commands) {
-        const command_id       = to_int(cmd['@_code']);
-        const direction        = cmd['@_source'] === 'client' ? 'client' : 'server';
-        const required_feature = extract_required_feature(cmd);
-
-        if (required_feature) {
-            console.log(`    required_feature: ${cmd['@_name']} → ${required_feature}`);
+        if (cmd.required_feature) {
+            console.log(`    required_feature: ${cmd.name} → ${cmd.required_feature}`);
             counts.required_features++;
         }
 
@@ -646,50 +600,32 @@ async function upsert_commands(client, cluster_id, cluster) {
                 description      = EXCLUDED.description,
                 required_feature = EXCLUDED.required_feature
         `, [
-            PROTOCOL,
-            cluster_id,
-            command_id,
-            cmd['@_name']    || null,
-            direction,
-            cmd.provisionalConform !== undefined ? 1 : 0,
-            cmd.description?.trim() || null,
-            required_feature
+            PROTOCOL, cmd.cluster_id, cmd.command_id, cmd.name, cmd.direction,
+            cmd.is_provisional, cmd.description, cmd.required_feature
         ]);
         counts.commands++;
+    }
 
-        const args = ensure_array(cmd.arg);
-        for (let arg_idx = 0; arg_idx < args.length; arg_idx++) {
-            const arg = args[arg_idx];
-            const argument_id = arg['@_id'] !== undefined ? to_int(arg['@_id']) : arg_idx;
-            await client.query(`
-                INSERT INTO cluster_command_arg_dict
-                    (protocol, cluster_id, command_id, direction, argument_id, name, type,
-                     min_value, max_value, is_optional, is_nullable, notes)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-                ON CONFLICT (protocol, cluster_id, command_id, direction, argument_id) DO UPDATE SET
-                    name        = EXCLUDED.name,
-                    type        = EXCLUDED.type,
-                    min_value   = EXCLUDED.min_value,
-                    max_value   = EXCLUDED.max_value,
-                    is_optional = EXCLUDED.is_optional,
-                    is_nullable = EXCLUDED.is_nullable,
-                    notes       = EXCLUDED.notes
-            `, [
-                PROTOCOL,
-                cluster_id,
-                command_id,
-                direction,
-                argument_id,
-                arg['@_name']       || null,
-                arg['@_type']       || null,
-                to_int(arg['@_min']),
-                to_int(arg['@_max']),
-                arg['@_optional']   === 'true' ? 1 : 0,
-                arg['@_isNullable'] === 'true' ? 1 : 0,
-                null
-            ]);
-            counts.command_args++;
-        }
+    for (const arg of args) {
+        await client.query(`
+            INSERT INTO cluster_command_arg_dict
+                (protocol, cluster_id, command_id, direction, argument_id, name, type,
+                 min_value, max_value, is_optional, is_nullable, notes)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+            ON CONFLICT (protocol, cluster_id, command_id, direction, argument_id) DO UPDATE SET
+                name        = EXCLUDED.name,
+                type        = EXCLUDED.type,
+                min_value   = EXCLUDED.min_value,
+                max_value   = EXCLUDED.max_value,
+                is_optional = EXCLUDED.is_optional,
+                is_nullable = EXCLUDED.is_nullable,
+                notes       = EXCLUDED.notes
+        `, [
+            PROTOCOL, arg.cluster_id, arg.command_id, arg.direction, arg.argument_id,
+            arg.name, arg.type, arg.min_value, arg.max_value,
+            arg.is_optional, arg.is_nullable, null
+        ]);
+        counts.command_args++;
     }
 }
 
