@@ -592,16 +592,18 @@ async function upsert_commands(client, cluster_id, cluster) {
         await client.query(`
             INSERT INTO cluster_command_dict
                 (protocol, cluster_id, command_id, name, direction,
-                 is_provisional, description, required_feature)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                 is_provisional, description, required_feature, response_command_id)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
             ON CONFLICT (protocol, cluster_id, command_id, direction) DO UPDATE SET
-                name             = EXCLUDED.name,
-                is_provisional   = EXCLUDED.is_provisional,
-                description      = EXCLUDED.description,
-                required_feature = EXCLUDED.required_feature
+                name                = EXCLUDED.name,
+                is_provisional      = EXCLUDED.is_provisional,
+                description         = EXCLUDED.description,
+                required_feature    = EXCLUDED.required_feature,
+                response_command_id = EXCLUDED.response_command_id
         `, [
             PROTOCOL, cmd.cluster_id, cmd.command_id, cmd.name, cmd.direction,
-            cmd.is_provisional, cmd.description, cmd.required_feature
+            cmd.is_provisional, cmd.description, cmd.required_feature,
+            cmd.response_command_id
         ]);
         counts.commands++;
     }

@@ -78,6 +78,9 @@ export function build_command_rows(cluster_id, cluster, warn = console.warn) {
             is_provisional:   cmd.provisionalConform !== undefined ? 1 : 0,
             description:      cmd.description?.trim() || null,
             required_feature: extract_required_feature(cmd, warn),
+            // The NAME of this command's reply, as the spec states it. Resolved
+            // to an id by the caller, which needs the whole cluster to do it.
+            response_name:    cmd['@_response'] || null,
         });
 
         const cmd_args = ensure_array(cmd.arg);
@@ -96,6 +99,21 @@ export function build_command_rows(cluster_id, cluster, warn = console.warn) {
                 is_nullable: arg['@_isNullable'] === 'true' ? 1 : 0,
             });
         }
+    }
+
+    // ★ THE PAIRING IS DECLARED, NEVER INFERRED. A reply cannot be found by
+    // matching command ids: DoorLock numbers requests and replies in separate
+    // spaces so GetWeekDaySchedule and its reply are both 12, but
+    // OperationalCredentials shares one space and pairs CSRRequest (4) with
+    // CSRResponse (5). Only `response=` in the XML distinguishes the two, so it
+    // is the only thing consulted.
+    const by_name = new Map(commands
+        .filter(c => c.direction === 'server')
+        .map(c => [c.name, c.command_id]));
+    for (const c of commands) {
+        c.response_command_id = c.response_name === null
+            ? null
+            : (by_name.get(c.response_name) ?? null);
     }
 
     return { commands, args };

@@ -692,11 +692,53 @@ export class Matter extends ProtocolAdapter {
                 });
             }
 
-            this.OPTION_BITS  = Bits;
-            this.COMMAND_ARGS = Args;
+            // The shape of the ANSWER, for the commands that have one. Same
+            // read, opposite direction: a reply's fields are argument rows on
+            // the reply command, reached through the pairing the catalog now
+            // states (migration 2067) rather than by matching command ids —
+            // DoorLock pairs GetWeekDaySchedule 12 with reply 12 but GetUser 27
+            // with reply 28, so no id rule is right twice.
+            const Reply_Rows = await this.app.Database.all(
+                `SELECT Cmd.cluster_id, Cmd.name AS command_name,
+                        Reply.name AS reply_name,
+                        Arg.name AS arg_name, Arg.argument_id, Arg.type
+                   FROM cluster_command_dict Cmd
+                   JOIN cluster_command_dict Reply
+                     ON Reply.protocol   = Cmd.protocol
+                    AND Reply.cluster_id = Cmd.cluster_id
+                    AND Reply.command_id = Cmd.response_command_id
+                    AND Reply.direction  = 'server'
+                   LEFT JOIN cluster_command_arg_dict Arg
+                     ON Arg.protocol   = Reply.protocol
+                    AND Arg.cluster_id = Reply.cluster_id
+                    AND Arg.command_id = Reply.command_id
+                    AND Arg.direction  = 'server'
+                  WHERE Cmd.protocol = ? AND Cmd.direction = 'client'
+                    AND Cmd.response_command_id IS NOT NULL
+                  ORDER BY Cmd.cluster_id, Cmd.name, Arg.argument_id`,
+                [this.protocol]
+            );
+
+            const Replies = {};
+            for (const Row of Reply_Rows) {
+                const key = `${Row.cluster_id}.${Row.command_name}`;
+                const Reply_ = (Replies[key] ??= { name: Row.reply_name, fields: [] });
+                if (Row.arg_name === null) continue;   // a reply that carries nothing
+                Reply_.fields.push({
+                    argument_id: Row.argument_id,
+                    name:        Row.arg_name,
+                    key:         this._toCamelCase(Row.arg_name),
+                    type:        Row.type ?? null,
+                });
+            }
+
+            this.OPTION_BITS     = Bits;
+            this.COMMAND_ARGS    = Args;
+            this.COMMAND_REPLIES = Replies;
 
             log(this.app, 'INFO', 'Matter._loadCommandMaps',
                 `Loaded ${Object.keys(Args).length} command signatures, ` +
+                `${Object.keys(Replies).length} reply shapes, ` +
                 `Options bits for ${Object.keys(Bits).length} cluster(s)`);
 
         } catch (error) {
@@ -772,6 +814,69 @@ export class Matter extends ProtocolAdapter {
         }
 
         return { event_name: Event_?.name ?? null, fields };
+    }
+
+    /**
+     * Name the fields of a command's REPLY, and name their enum values.
+     *
+     * The mirror of _resolveEventPayload, deliberately: an event payload and a
+     * command reply are the same problem — a bag of values whose meaning lives
+     * in the catalog — and they resolve through the same type dictionary. What
+     * differs is only where the field list comes from, so that is the only part
+     * written twice.
+     *
+     * ★ THE REPLY IS FOUND BY WHAT THE COMMAND DECLARES, never by its id.
+     * `response_command_id` (migration 2067) carries the spec's own pairing:
+     * DoorLock answers GetWeekDaySchedule (12) with command 12 and GetUser (27)
+     * with command 28, and Thermostat answers GetWeeklySchedule (2) with
+     * command 0. An id rule would be right on one and wrong on the next.
+     *
+     * ⚠ THE VALUES ARRIVE ALREADY NAMED. matterjs-server hands back camelCased
+     * keys, so this does not have to reconstruct the payload — it says which of
+     * those keys the reply DECLARES, in declared order, and what each one
+     * means. A key the catalog does not declare is passed through untouched
+     * under `extra` rather than dropped: a device that answers with more than
+     * the spec promises is reporting something, and silently discarding it is
+     * how the last class of bug in this file stayed invisible.
+     *
+     * @returns {{reply_name: string|null, fields: object[], extra: object}}
+     *   fields: [{ argument_id, name, type, value, display }] in declared order.
+     */
+    _resolveCommandReply(cluster_id, command_name, data) {
+        const Reply_ = this.COMMAND_REPLIES?.[`${cluster_id}.${command_name}`];
+        if (!Reply_) return { reply_name: null, fields: [], extra: { ...(data ?? {}) } };
+
+        const Values = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id] ?? {};
+        const payload = data ?? {};
+        const claimed = new Set();
+        const fields  = [];
+
+        for (const Field_ of Reply_.fields) {
+            claimed.add(Field_.key);
+            if (!(Field_.key in payload)) continue;   // optional field the device omitted
+
+            const value = payload[Field_.key];
+            // ⚠ ONLY A SCALAR GETS A NAME — the same rule as the event path, for
+            // the same reason: a dictionary lookup coerces its key to a string,
+            // so a LIST would resolve as though it were its first element, and a
+            // STRUCT has no enum row at all. Both keep their raw value.
+            const scalar  = typeof value === 'number' || typeof value === 'string';
+            const display = scalar ? (Values?.[Field_.type]?.[value]?.name ?? null) : null;
+            fields.push({
+                argument_id: Field_.argument_id,
+                name:        Field_.name,
+                type:        Field_.type,
+                value,
+                display,
+            });
+        }
+
+        const extra = {};
+        for (const [key, value] of Object.entries(payload)) {
+            if (!claimed.has(key)) extra[key] = value;
+        }
+
+        return { reply_name: Reply_.name, fields, extra };
     }
 
     /**
@@ -1432,29 +1537,37 @@ export class Matter extends ProtocolAdapter {
             return null;
         }
 
-        const Values  = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id] ?? {};
-        const nameOf  = (type, value) =>
-            (typeof value === 'number' ? Values?.[type]?.[value]?.name : null) ?? null;
+        // The catalog knows this reply's shape and that UserStatus is a
+        // UserStatusEnum — it used to be named here by hand, which was a second
+        // copy of what _resolveCommandReply now reads off the dictionary.
+        const { fields } = this._resolveCommandReply(cluster_id, Matter.CREDENTIAL_COMMAND.LIST, raw);
+        const Field_ = new Map(fields.map(f => [f.name, f]));
+        const valueOf   = (name) => Field_.get(name)?.value ?? null;
+        const displayOf = (name) => Field_.get(name)?.display ?? null;
 
-        const status   = raw?.userStatus ?? null;
-        const occupied = status != null && nameOf('UserStatusEnum', status) !== 'Available';
+        const status      = valueOf('UserStatus');
+        const credentials = Array.isArray(raw?.credentials) ? raw.credentials : [];
+        // `Credentials` is a CredentialStruct list, so the resolver hands it
+        // back unnamed and by value — the scalar rule. Read from the payload for
+        // exactly that reason.
+        const occupied    = status != null && displayOf('UserStatus') !== 'Available';
 
         return {
             occupied,
-            next_index: raw?.nextUserIndex ?? null,
+            next_index: valueOf('NextUserIndex'),
             // The credential list itself, for callers that must address one
             // (changing a PIN). The listing below deliberately carries only its
             // COUNT — see the method contract.
-            credentials: Array.isArray(raw?.credentials) ? raw.credentials : [],
+            credentials,
             code: {
                 index,
                 // A slot created outside our UI can carry no name at all; the
                 // client decides what to call a nameless slot, not this adapter.
-                name:             raw?.userName ?? null,
-                status:           nameOf('UserStatusEnum', status) ?? status,
-                type:             nameOf('UserTypeEnum', raw?.userType) ?? raw?.userType ?? null,
+                name:             valueOf('UserName'),
+                status:           displayOf('UserStatus') ?? status,
+                type:             displayOf('UserType') ?? valueOf('UserType'),
                 // Count only. See the method contract: never the credential data.
-                credential_count: Array.isArray(raw?.credentials) ? raw.credentials.length : 0,
+                credential_count: credentials.length,
             },
         };
     }
