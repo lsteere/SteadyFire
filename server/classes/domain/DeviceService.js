@@ -277,6 +277,56 @@ export class DeviceService {
     }
 
     /**
+     * Which values of a mapped attribute THIS device can actually be set to,
+     * in the system's spelling (the resolved internal_value).
+     *
+     * ★★ ONE RULE, TWO SURFACES. The service page's mode picker and the routine
+     * editor's value list are the same question asked twice — "what may I set
+     * this to on this device" — and they answered it differently: the page
+     * offered the five modes a CoolingAndHeating thermostat can reach, the
+     * editor all nine the enum declares. Both now read this.
+     *
+     * Null means NO RULE APPLIES and every declared value stands. An empty set
+     * means a rule applies and nothing satisfies it — fail-closed, because an
+     * unreadable gate cannot be turned into a full list without guessing.
+     *
+     * ⚠ FOR WRITING, NOT FOR MATCHING. A watch compares what the device
+     * REPORTS, and a device may report a value outside what it accepts (or its
+     * gate may change later), so a watch source must keep the full vocabulary.
+     * Narrowing a read list would silently unmake stored conditions — the rule
+     * _resolveEndpointAttrRows states for attributes, applied to values.
+     *
+     * @param {string} cluster_cid
+     * @param {number} attribute_id
+     * @returns {Set<string>|null}
+     */
+    allowedAttrValues(cluster_cid, attribute_id) {
+        const { protocol, cluster_id, endpoint_cid } = parseId(cluster_cid);
+
+        const gate = this.app[protocol]?.getAttrOptionGate?.(cluster_id, attribute_id) ?? null;
+        if (!gate) return null;
+
+        const Dict            = this.app.Dictionaries;
+        const Cluster         = this.getCluster(cluster_cid);
+        const endpoint_type_id = this.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
+
+        // ⚠ THE GATE'S OWN VALUE IS RESOLVED TOO. getAttribute answers
+        // 'CoolingAndHeating', while an adapter states its rule in protocol
+        // numbers — as it should, being the only layer that speaks them. The
+        // translation belongs at this seam and nowhere else.
+        const gate_wire = Dict?.wireValueFor(protocol, cluster_id, gate.gate_attr_id,
+            Cluster?.getAttribute(gate.gate_attr_id), endpoint_type_id);
+
+        const rows = Dict?.adapterValues(protocol, cluster_id, attribute_id, endpoint_type_id) ?? {};
+        const allowed = new Set();
+        for (const item_id of gate.allowed?.[gate_wire] ?? []) {
+            const internal_value = rows[String(item_id)]?.internal_value;
+            if (internal_value != null) allowed.add(String(internal_value));
+        }
+        return allowed;
+    }
+
+    /**
      * Get all clusters in the flat index.
      * @returns {object} cluster_cid
      */

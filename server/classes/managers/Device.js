@@ -701,11 +701,10 @@ export class Device {
      * the curated answer to that (migration 2070). Control-earning by itself is
      * too wide the other way — see the LockState note below.
      *
-     * ★ THE NARROWING IS THE ADAPTER'S. Which of an enum's values a particular
-     * device can actually reach is protocol knowledge — SystemMode's depends on
-     * ControlSequenceOfOperation, which means nothing outside Matter. The
-     * adapter states the RULE (getAttrOptionGate) and the live gate value is
-     * read here, off the cluster this loop already holds.
+     * ★ THE NARROWING IS NOT DECIDED HERE. Which of an enum's values a device
+     * can actually reach is DeviceService.allowedAttrValues — shared with the
+     * routine editor, because "what may I set this to" is one question however
+     * many screens ask it.
      *
      * @param {Endpoint}  ep
      * @param {Cluster}   cl
@@ -754,24 +753,12 @@ export class Device {
 
         if (options.length === 0) return null;
 
-        // The adapter states which of them THIS device can reach; the live gate
-        // value is read here, off the cluster the loop already holds.
-        const gate = this.App[ep.protocol]?.getAttrOptionGate?.(cl.cluster_id, attribute_id) ?? null;
-        if (gate) {
-            // ⚠ THE GATE'S OWN VALUE IS RESOLVED TOO. getAttribute answers
-            // 'CoolingAndHeating', while an adapter states its rule in protocol
-            // numbers — as it should, being the only layer that speaks them.
-            // The translation belongs here, at the seam.
-            const gate_wire = Dict.wireValueFor(ep.protocol, cl.cluster_id, gate.gate_attr_id,
-                cl.getAttribute(gate.gate_attr_id), ep.endpoint_type_id);
-
-            // ⚠ A GATE WITH NOTHING TO READ OFFERS NOTHING. An unreported or
-            // unrecognised gate value means we cannot tell which modes the
-            // device can reach, and a full list would be a guess presented as a
-            // fact — the control does not appear until the device says.
-            const allowed = new Set(gate.allowed?.[gate_wire] ?? []);
-            options = options.filter(o => allowed.has(o.value));
-        }
+        // Which of them THIS device can reach. Shared with the routine editor —
+        // the same question, so deliberately not answered twice. A null means no
+        // rule applies; an empty set means one applies and nothing satisfies it,
+        // and the control does not appear until the device says otherwise.
+        const allowed = this.App.DeviceService.allowedAttrValues(cl.cluster_cid, attribute_id);
+        if (allowed) options = options.filter(o => allowed.has(String(o.state)));
 
         return options.length > 0 ? options : null;
     }

@@ -762,6 +762,41 @@ export function _liveAttrBounds(app, Cluster, protocol, cluster_id, attribute_id
 
 // Group resolved rows by (cluster, attribute), collecting mapped values into
 // value_options[]. Returns one entry per attribute.
+/**
+ * Narrow one attribute's value list to what the target device can actually be
+ * set to. A no-op unless an adapter states a rule for that attribute.
+ *
+ * ★ THE SERVICE PAGE AND THE ROUTINE EDITOR MUST OFFER THE SAME VALUES. They
+ * did not: the page showed the five modes a CoolingAndHeating thermostat can
+ * reach, the editor all nine SystemMode declares, and a routine could be
+ * authored to set a mode the device would refuse. One rule now, in
+ * DeviceService.allowedAttrValues.
+ *
+ * ⚠ FILTER WHAT MAY BE ADDED, NEVER WHAT IS SET — the same rule
+ * _resolveEndpointAttrRows states for attributes, and it bites harder here. A
+ * routine already holding a value the gate would drop cannot match it against
+ * the list, so the editor never loads the input and the next Save writes the
+ * row back with its params gone. `keep_value` is the caller naming the value
+ * that row already holds; it stays in the list whatever the gate says.
+ *
+ * @param {AutoServer}          app
+ * @param {string}              cluster_cid
+ * @param {number}              attribute_id
+ * @param {Array<{internal_value: *}>} value_options
+ * @param {*}                   keep_value - the stored value, exempt from the gate
+ * @returns {Array} the same option objects, filtered
+ */
+export function _gateValueOptions(app, cluster_cid, attribute_id, value_options, keep_value = null) {
+    if (!value_options || value_options.length === 0) return value_options;
+
+    const allowed = app.DeviceService?.allowedAttrValues?.(cluster_cid, attribute_id) ?? null;
+    if (!allowed) return value_options;
+
+    return value_options.filter(o =>
+        allowed.has(String(o.internal_value))
+        || (keep_value != null && String(o.internal_value) === String(keep_value)));
+}
+
 export function _groupAttrValueOptions(rows) {
     const attrMap = new Map();
     for (const row of rows) {
@@ -935,7 +970,11 @@ async function _describeAttrParam(app, action) {
         kind: 'routine',
     });
     const entry   = _groupAttrValueOptions(rows).find(a => a.attribute_id === attribute_id);
-    const options = entry?.value_options ?? [];
+    // Narrowed to what this device accepts, so the editor offers what the
+    // service page offers. The value this action ALREADY holds is exempt — see
+    // _gateValueOptions.
+    const options = _gateValueOptions(app, action.target_cid, attribute_id,
+        entry?.value_options ?? [], _tryParseJson(action.params).value ?? null);
 
     if (options.length > 0) {
         return {

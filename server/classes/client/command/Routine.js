@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueOptions, unavailableCids, _buildRoutineParam } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueOptions, _gateValueOptions, unavailableCids, _buildRoutineParam } from './_shared.js';
 import { hasParam, markedKeys } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
@@ -465,14 +465,19 @@ export function routineHandlers(app) {
                 });
 
                 for (const attr of _groupAttrValueOptions(rows)) {
+                    const cluster_cid = buildId(endpoint_cid, attr.cluster_id);
+                    // The same values the service page offers for this device —
+                    // one rule, in DeviceService.allowedAttrValues.
+                    const value_options = _gateValueOptions(app, cluster_cid,
+                        attr.attribute_id, attr.value_options);
                     attrActions.push({
                         kind:           'attribute',
-                        cluster_cid:    buildId(endpoint_cid, attr.cluster_id),
+                        cluster_cid,
                         cluster_name:   attr.cluster_name,
                         attribute_id:   attr.attribute_id,
                         action_name:    attr.attribute_name,
-                        value_category: attr.value_options.length > 0 ? 'discrete' : 'numeric',
-                        value_options:  attr.value_options,
+                        value_category: value_options.length > 0 ? 'discrete' : 'numeric',
+                        value_options,
                         // ⚠ NEEDED TO WRITE THE VALUE, not just to show it. A
                         // temperature is typed in the user's unit and stored in
                         // the system's, and 'numeric' alone cannot tell the
@@ -575,14 +580,21 @@ export function routineHandlers(app) {
                             const actionName = attr.attribute_name;
                             names.add(actionName);
                             if (!actionByName.has(actionName)) {
+                                // ⚠ GATED AGAINST THIS MEMBER, and the value list
+                                // is this member's — the intersection below is
+                                // over action NAMES only, as it always has been.
+                                // Two members whose gates differ is a narrower
+                                // question than this handler has ever answered.
+                                const value_options = _gateValueOptions(app, cl.cluster_cid,
+                                    attr.attribute_id, attr.value_options);
                                 actionByName.set(actionName, {
                                     kind:           'attribute',
                                     cluster_cid:    buildId(ep_cid, attr.cluster_id),
                                     cluster_name:   attr.cluster_name,
                                     attribute_id:   attr.attribute_id,
                                     action_name:    actionName,
-                                    value_category: attr.value_options.length > 0 ? 'discrete' : 'numeric',
-                                    value_options:  attr.value_options,
+                                    value_category: value_options.length > 0 ? 'discrete' : 'numeric',
+                                    value_options,
                                     type:           attr.attribute_type ?? null,
                                 });
                             }
