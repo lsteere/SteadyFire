@@ -19,7 +19,7 @@
 // declared these services belong together, and tabs re-separated exactly what
 // it unified. The chronology is the point: a door/lock kit's story is "lock
 // unlocked 3:01, door opened 3:02", and that relationship is invisible when the
-// two halves live in different tabs. DEVICE_GET_EVENTS already took an array of
+// two halves live in different tabs. EVENTS_GET already took an array of
 // endpoints and ordered the union by time, so this removes a client-side
 // narrowing rather than adding a server feature.
 //
@@ -34,7 +34,7 @@
 // reports, and an empty card teaches the user their app is broken.
 
 import { useState, useEffect, Fragment } from 'react';
-import { COMMANDS, formatPascalCase, ORIGIN } from '../../../shared/Shared.js';
+import { COMMANDS, formatPascalCase, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { formatAttributeValue } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
@@ -115,19 +115,35 @@ const ORIGIN_META = {
 // spelling that drifted is readable straight off the timeline.
 const UNKNOWN_ORIGIN_META = { Icon: IssueIcon, labelKey: 'detail.origin_unknown' };
 
-function EventOrigin({ cause, initiated_by, is_level, method, t }) {
+function EventOrigin({ cause, effect, effect_more = 0, initiated_by, is_level, method, t }) {
     // A row with no resolved chain still has its own origin to show.
     const chain = cause?.length ? cause : [{ origin: initiated_by ?? ORIGIN.DEVICE, name: null }];
+
+    // One link, mapped to its icon and tooltip. Shared by both directions so an
+    // unregistered origin renders as the same visible unknown either way — the
+    // fallback exists because a wrong icon gets noticed and a missing one does
+    // not, and that argument does not change with direction.
+    const toLink = (link) => {
+        const meta = ORIGIN_META[link.origin];
+        if (!meta) {
+            return {
+                Icon:  UNKNOWN_ORIGIN_META.Icon,
+                tone:  'accent-amber',
+                label: `${t(UNKNOWN_ORIGIN_META.labelKey)}: ${link.origin ?? '—'}`,
+            };
+        }
+        if (!meta.Icon) return null;                  // device — deliberately silent
+        return {
+            Icon:  meta.Icon,
+            label: link.name ? `${t(meta.labelKey)}: ${link.name}` : t(meta.labelKey),
+        };
+    };
 
     const links = [];
     chain.forEach((link, i) => {
         const meta = ORIGIN_META[link.origin];
         if (!meta) {
-            links.push({
-                Icon:  UNKNOWN_ORIGIN_META.Icon,
-                tone:  'accent-amber',
-                label: `${t(UNKNOWN_ORIGIN_META.labelKey)}: ${link.origin ?? '—'}`,
-            });
+            links.push(toLink(link));
             return;
         }
         if (!meta.Icon) return;                       // device — deliberately silent
@@ -156,6 +172,18 @@ function EventOrigin({ cause, initiated_by, is_level, method, t }) {
         else links.push({ Icon: M.Icon, label: methodLabel });
     }
 
+    // …and then what this row SET OFF, reading on in the same direction:
+    // "fingerprint → watch → routine → Home". A row that started something has
+    // no cause chain at all — it IS the start — so without this half its story
+    // ended at the icon for "the device said so".
+    const after = (effect ?? []).map(toLink).filter(Boolean);
+    // ⚠ NO MARK BETWEEN THE TWO HALVES. A dot was tried here to show where the
+    // row itself sat in the chain — and it answered a question nobody asks (the
+    // reader knows which row they are looking at) while rendering BESIDE the
+    // arrow rather than instead of it, so it read as clutter. The chain is one
+    // story, left to right.
+    links.push(...after);
+
     if (links.length === 0) return <span className={styles.eventSource} />;
 
     return (
@@ -166,6 +194,7 @@ function EventOrigin({ cause, initiated_by, is_level, method, t }) {
                     <Icon size={ICON_SIZE_SM} tone={tone} />
                 </Fragment>
             ))}
+            {effect_more > 0 && <span className="dim font-sm ml-xs">+{effect_more}</span>}
         </span>
     );
 }
@@ -198,12 +227,26 @@ function groupEventsByDate(events, t) {
 // leave no room for a name on a phone, and text running off the right edge is
 // the failure this layout exists to avoid.
 
-function EventRow({ timeStr, service, children }) {
+// ★ THE ICONS FLOAT, AND THEY COME FIRST. The chain is a rigid block of up to
+// five glyphs; as a flex sibling that could not shrink, it took its width out of
+// the text's column on every row, and a long line then wrapped inside whatever
+// was left. Floated, the text wraps AROUND the corner and then runs full width
+// beneath it — the same thing .card-flow-actions does on a card, for the same
+// reason. A float only affects the content that FOLLOWS it, so `icons` is
+// rendered before `children`, and .eventAttr clears it so the row is always at
+// least as tall as the chain.
+function EventRow({ timeStr, service, icons, children }) {
+    const body = (
+        <span className={styles.eventAttr}>
+            {icons}
+            {children}
+        </span>
+    );
     if (!service) {
         return (
             <div className={styles.eventRow}>
                 <span className={styles.eventTime}>{timeStr}</span>
-                {children}
+                {body}
             </div>
         );
     }
@@ -213,25 +256,34 @@ function EventRow({ timeStr, service, children }) {
                 <span className={styles.eventTime}>{timeStr}</span>
                 <span className={styles.eventService}>{service}</span>
             </div>
-            <div className={styles.eventBody}>{children}</div>
+            <div className={styles.eventBody}>{body}</div>
         </div>
     );
 }
 
-export default function EventLogSection({ send, resetKey, services = [] }) {
+// ── The list ─────────────────────────────────────────────────────────────────
+// Rows, date headers and paging, with no card around them. Extracted so the
+// device card and the mode bar's sheet render the SAME list: fold-aware paging
+// on next_offset, the two-directional chain and the date grouping are subtle
+// enough that a second copy would drift the first time either was touched.
+//
+// Owns its own fetching: mounting IS the request, which is what makes it drop
+// into a sheet (opened deliberately) as easily as into a card (expanded on
+// demand). `reloadKey` re-fetches the first page — that is the card's Refresh.
+export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }) {
     const { settings } = useUser();
     const { fromCid } = useLabel();
     const { t } = useT();
 
-    // Every service of the subject, queried as one union. serviceKey is the
-    // identity of that set — the effects below rerun when the membership
-    // changes, not when a member's live state ticks.
-    const cids       = (services || []).filter(s => s.endpoint_cid).map(s => s.endpoint_cid);
-    const serviceKey = cids.join(',');
-    // A single-service subject needs no per-row label — every row is that one
-    // service, and repeating its name down the page is noise. This is the same
+    // The subject, as cids: every service of a device or container, or the
+    // entities that keep their own history (every mode, for the switch log).
+    // subjectKey is the identity of that set — the effect below refetches when
+    // the membership changes, not when a member's live state ticks.
+    const subjectKey = (cids || []).join(',');
+    // A single-subject list needs no per-row label — every row is that one
+    // thing, and repeating its name down the page is noise. This is the same
     // condition the tab bar used to render on.
-    const showService = cids.length > 1;
+    const showService = (cids || []).length > 1;
 
     const [events,  setEvents]  = useState([]);
     const [total,   setTotal]   = useState(0);
@@ -243,37 +295,16 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
     const [offset,  setOffset]  = useState(0);
     const [loading, setLoading] = useState(false);
     const [loaded,  setLoaded]  = useState(false);
-    // null = not yet probed. The card renders nothing until the answer is known,
-    // so a subject with no events never flashes a card that then disappears.
-    const [hasAny,  setHasAny]  = useState(null);
 
-    // Subject changed → collapse back to the on-demand button and re-probe.
-    useEffect(() => {
-        setEvents([]); setTotal(0); setOffset(0); setLoaded(false); setHasAny(null);
-    }, [resetKey]);
-
-    // Emptiness probe. Deliberately the SAME command the list uses, with
-    // limit 1 — the handler returns the full count alongside, so one cheap
-    // round trip answers "is there anything here" without a second query that
-    // could drift from the first.
-    useEffect(() => {
-        let cancelled = false;
-        if (cids.length === 0) { setHasAny(false); return; }
-        send(COMMANDS.DEVICE_GET_EVENTS, { endpoint_cids: cids, limit: 1, offset: 0 })
-            .then(r => { if (!cancelled) setHasAny((r?.total ?? 0) > 0); })
-            // A failed probe must not hide a log that may well have content —
-            // show the card and let the expand report the real error.
-            .catch(() => { if (!cancelled) setHasAny(true); });
-        return () => { cancelled = true; };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [serviceKey, resetKey]);
+    useEffect(() => { fetchPage(0, true); }, [subjectKey, reloadKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { onLoadingChange?.(loading); }, [loading]);         // eslint-disable-line react-hooks/exhaustive-deps
 
     async function fetchPage(offset, replace) {
-        // No endpoints (memberless group) → nothing to query.
+        // No subject (a memberless group) → nothing to query.
         if (cids.length === 0) { setEvents([]); setTotal(0); setOffset(0); setLoaded(true); return; }
         setLoading(true);
         try {
-            const result = await send(COMMANDS.DEVICE_GET_EVENTS, { endpoint_cids: cids, limit: 30, offset });
+            const result = await send(COMMANDS.EVENTS_GET, { cids, limit: 30, offset });
             setTotal(result.total || 0);
             setOffset(result.next_offset ?? (offset + (result.events?.length || 0)));
             if (replace) {
@@ -289,47 +320,15 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
         finally { setLoading(false); }
     }
 
-    // loadEvents doubles as Refresh — always re-fetches the first page.
-    function loadEvents() { if (!loading) fetchPage(0, true); }
-    function loadMore()   { if (!loading) fetchPage(offset, false); }
-    function hideEvents() { setEvents([]); setTotal(0); setOffset(0); setLoaded(false); }
+    function loadMore() { if (!loading) fetchPage(offset, false); }
 
     const eventGroups = groupEventsByDate(events, t);
     const hasMore     = offset < total;
 
-    // Probed empty (or still probing) → no card at all. An electrical sensor
-    // whose only cluster is Identify can never produce a row this list shows,
-    // and an empty "View Events" reads as a broken app rather than a quiet
-    // device.
-    if (!hasAny) return null;
+    if (!loaded) return <div className={styles.emptyEvents}>{t('common.loading')}</div>;
 
     return (
-        <div className={styles.eventLog}>
-            <div className="card">
-                {/* Chevron header — toggles the on-demand event list. */}
-                <div className="card-header--sticky row pointer"
-                     onClick={loaded ? hideEvents : (!loading ? loadEvents : undefined)}>
-                    <button
-                        className="btn btn-icon"
-                        title={loaded ? t('common.collapse') : t('common.expand')}
-                        onClick={e => { e.stopPropagation(); loaded ? hideEvents() : loadEvents(); }}
-                        style={{ flexShrink: 0, transition: 'transform var(--t)', transform: loaded ? 'rotate(90deg)' : 'none' }}
-                    ><ChevyRightIcon /></button>
-                    <span className="font-lg dim">{t('detail.events')}</span>
-                    {loaded && (
-                        <button
-                            className="btn btn-secondary font-sm ml-auto py-xs px-sm"
-                            onClick={e => { e.stopPropagation(); loadEvents(); }}
-                            disabled={loading}
-                        >
-                            {loading ? '…' : t('common.refresh')}
-                        </button>
-                    )}
-                </div>
-
-                {/* Event list — directly on the card when expanded. */}
-                {loaded && (
-                    <div className="mt-sm">
+        <div className="mt-sm">
                         {eventGroups.length === 0 ? (
                             <div className={styles.emptyEvents}>{t('detail.no_events')}</div>
                         ) : (
@@ -346,7 +345,12 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
                                             // target_cid rather than a passed-in service, so the
                                             // node-level rows (online/offline) name their device
                                             // instead of coming out blank.
-                                            const svcName = showService
+                                            // ⚠ NOT FOR A MODE SWITCH. The row already reads
+                                            // "Away → Home", so a subject label would repeat the
+                                            // destination — and fromCid resolves a device cid,
+                                            // returning a Mode cid unchanged, which would print a
+                                            // raw cid on screen for the sake of that repetition.
+                                            const svcName = showService && ev.event_type !== LOG_EVENT.MODE_CHANGE
                                                 ? (fromCid(ev.target_cid)?.qualified || null)
                                                 : null;
                                             // Override-hold rows read as their own line ("Hold engaged
@@ -361,13 +365,32 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
                                                     : ((ev.hold_reason === 'expired' || ev.hold_reason === 'cancelled')
                                                         ? t(`detail.hold_reason_${ev.hold_reason}`) : null);
                                                 return (
-                                                    <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}>
-                                                        <span className={styles.eventAttr}>
-                                                            {label}{suffix ? ` — ${suffix}` : ''}
-                                                        </span>
-                                                        <span className={styles.eventSource} title={label}>
-                                                            <HandIcon size={ICON_SIZE_SM} />
-                                                        </span>
+                                                    <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}
+                                                        icons={
+                                                            <span className={styles.eventSource} title={label}>
+                                                                <HandIcon size={ICON_SIZE_SM} />
+                                                            </span>
+                                                        }>
+                                                        {label}{suffix ? ` — ${suffix}` : ''}
+                                                    </EventRow>
+                                                );
+                                            }
+                                            // A mode switch reads as the switch itself — "Away →
+                                            // Home" — because the row IS the transition, not an
+                                            // attribute that happens to have a value. Leaving a
+                                            // mode with nothing replacing it is recorded against
+                                            // the mode that ended, so it reads "Away → No mode".
+                                            if (ev.event_type === LOG_EVENT.MODE_CHANGE) {
+                                                const from = ev.old_value != null ? String(ev.old_value) : null;
+                                                const to   = ev.new_value != null ? String(ev.new_value) : t('detail.mode_cleared');
+                                                return (
+                                                    <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}
+                                                        icons={
+                                                            <EventOrigin cause={ev.cause} effect={ev.effect} effect_more={ev.effect_more}
+                                                                         initiated_by={ev.initiated_by} t={t} />
+                                                        }>
+                                                        {from && <span className="dim">{from} → </span>}
+                                                        <span className={styles.eventValue}>{to}</span>
                                                     </EventRow>
                                                 );
                                             }
@@ -385,25 +408,25 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
                                                 : (ev.attr_type ? (formatAttributeValue(ev.old_value, ev.attr_type, settings) ?? rawOld) : rawOld);
                                             const showRange = dispOld != null && dispVal != null && dispOld !== dispVal;
                                             return (
-                                                <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}>
-                                                    <span className={styles.eventAttr}>
-                                                        {formatPascalCase(attrName)}
-                                                        {dispVal != null && (
-                                                            <>{' : '}
-                                                                {showRange && <span className="dim">{dispOld} → </span>}
-                                                                <span className={styles.eventValue}>{dispVal}</span>
-                                                            </>
-                                                        )}
-                                                        {/* Who did it, when the device said. The server folds a
-                                                            lock's operation event into the state change it
-                                                            explains, so one row reads "Lock State : Locked →
-                                                            Unlocked : Larry" instead of two rows saying the
-                                                            door opened twice. */}
-                                                        {ev.actor && <>{' : '}{ev.actor}</>}
-                                                    </span>
-                                                    {/* Cause chain is the last element so its right edge
-                                                        pins to the row's fixed right padding (rigid column). */}
-                                                    <EventOrigin cause={ev.cause} initiated_by={ev.initiated_by} is_level={ev.attr_name === 'CurrentLevel'} method={ev.event_method} t={t} />
+                                                <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}
+                                                    icons={
+                                                        <EventOrigin cause={ev.cause} effect={ev.effect} effect_more={ev.effect_more}
+                                                                     initiated_by={ev.initiated_by} is_level={ev.attr_name === 'CurrentLevel'}
+                                                                     method={ev.event_method} t={t} />
+                                                    }>
+                                                    {formatPascalCase(attrName)}
+                                                    {dispVal != null && (
+                                                        <>{' : '}
+                                                            {showRange && <span className="dim">{dispOld} → </span>}
+                                                            <span className={styles.eventValue}>{dispVal}</span>
+                                                        </>
+                                                    )}
+                                                    {/* Who did it, when the device said. The server folds a
+                                                        lock's operation event into the state change it
+                                                        explains, so one row reads "Lock State : Locked →
+                                                        Unlocked : Larry" instead of two rows saying the
+                                                        door opened twice. */}
+                                                    {ev.actor && <>{' : '}{ev.actor}</>}
                                                 </EventRow>
                                             );
                                         })}
@@ -420,7 +443,76 @@ export default function EventLogSection({ send, resetKey, services = [] }) {
                                 )}
                             </>
                         )}
-                    </div>
+        </div>
+    );
+}
+
+// ── The card ─────────────────────────────────────────────────────────────────
+export default function EventLogSection({ send, resetKey, cids = [] }) {
+    const { t } = useT();
+
+    const subjectKey = (cids || []).join(',');
+
+    const [expanded,  setExpanded]  = useState(false);
+    const [reloadKey, setReloadKey] = useState(0);
+    const [loading,   setLoading]   = useState(false);
+    // null = not yet probed. The card renders nothing until the answer is known,
+    // so a subject with no events never flashes a card that then disappears.
+    const [hasAny,    setHasAny]    = useState(null);
+
+    // Subject changed → collapse back to the on-demand button and re-probe.
+    useEffect(() => { setExpanded(false); setHasAny(null); }, [resetKey]);
+
+    // Emptiness probe. Deliberately the SAME command the list uses, with
+    // limit 1 — the handler returns the full count alongside, so one cheap
+    // round trip answers "is there anything here" without a second query that
+    // could drift from the first.
+    useEffect(() => {
+        let cancelled = false;
+        if (cids.length === 0) { setHasAny(false); return; }
+        send(COMMANDS.EVENTS_GET, { cids, limit: 1, offset: 0 })
+            .then(r => { if (!cancelled) setHasAny((r?.total ?? 0) > 0); })
+            // A failed probe must not hide a log that may well have content —
+            // show the card and let the expand report the real error.
+            .catch(() => { if (!cancelled) setHasAny(true); });
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [subjectKey, resetKey]);
+
+    // Probed empty (or still probing) → no card at all. An electrical sensor
+    // whose only cluster is Identify can never produce a row this list shows,
+    // and an empty "View Events" reads as a broken app rather than a quiet
+    // device.
+    if (!hasAny) return null;
+
+    return (
+        <div className={styles.eventLog}>
+            <div className="card">
+                {/* Chevron header — toggles the on-demand event list. */}
+                <div className="card-header--sticky row pointer"
+                     onClick={() => setExpanded(e => !e)}>
+                    <button
+                        className="btn btn-icon"
+                        title={expanded ? t('common.collapse') : t('common.expand')}
+                        onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}
+                        style={{ flexShrink: 0, transition: 'transform var(--t)', transform: expanded ? 'rotate(90deg)' : 'none' }}
+                    ><ChevyRightIcon /></button>
+                    <span className="font-lg dim">{t('detail.events')}</span>
+                    {expanded && (
+                        <button
+                            className="btn btn-secondary font-sm ml-auto py-xs px-sm"
+                            onClick={e => { e.stopPropagation(); setReloadKey(k => k + 1); }}
+                            disabled={loading}
+                        >
+                            {loading ? '…' : t('common.refresh')}
+                        </button>
+                    )}
+                </div>
+
+                {/* Event list — directly on the card when expanded. */}
+                {expanded && (
+                    <EventLogList send={send} cids={cids} reloadKey={reloadKey}
+                                  onLoadingChange={setLoading} />
                 )}
             </div>
         </div>

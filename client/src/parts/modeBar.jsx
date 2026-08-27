@@ -19,8 +19,10 @@ import { useState, useEffect, useRef } from 'react';
 import { COMMANDS }          from '../../../shared/Shared.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
 import { useLongPress }      from '../hooks/useLongPress.js';
-import { getModeIcon, EditIcon, AddIcon, SaveIcon } from '../utils/Icons.jsx';
+import { getModeIcon, EditIcon, AddIcon, SaveIcon, LogsIcon } from '../utils/Icons.jsx';
 import ModalConfirm from './modalConfirm.jsx';
+import BottomSheet from './bottomSheet.jsx';
+import { EventLogList } from './eventLogSection.jsx';
 import { WatchImpacts } from './editorFooter.jsx';
 import Gate         from './gate.jsx';
 import styles       from './modeBar.module.css';
@@ -56,6 +58,13 @@ export default function ModeBar({
     const { t } = useT();
     const [editMode,     setEditMode]     = useState(false);
     const [orderedModes, setOrderedModes] = useState(modes || []);
+
+    // The switch log covers EVERY mode at once — one chronology, because the
+    // question is "when did the house change, and what changed it", which no
+    // single mode can answer on its own. The union is just every mode's cid:
+    // events.get already orders a multi-subject query by time.
+    const [logOpen, setLogOpen] = useState(false);
+    const modeCids = (modes || []).map(m => m.mode_cid).filter(Boolean);
 
     const [deleteTarget,      setDeleteTarget]      = useState(null);
     const [deleteImpacts,     setDeleteImpacts]     = useState({});
@@ -181,7 +190,31 @@ export default function ModeBar({
                         {editMode ? <SaveIcon /> : <EditIcon />}
                     </button>
                 </Gate>
+
+                {/* The switch log. Reading history is a `read`, not an edit, so
+                    it is gated on the command that fetches it rather than on
+                    the one that changes a mode. */}
+                <Gate run={COMMANDS.EVENTS_GET}>
+                    <button
+                        className="btn btn-icon"
+                        title={t('modebar.mode_log')}
+                        onClick={() => setLogOpen(true)}
+                    ><LogsIcon /></button>
+                </Gate>
             </div>
+
+            {/* Content-mode sheet: the same list the device card renders, with
+                no card frame — opening it IS the expand.
+                ⚠ THE SHEET BODY HAS NO SIDE PADDING, deliberately: a picklist row
+                carries its own so its tap highlight can span the full width. Content
+                brings its own instead — the same --space-lg the help sheet uses, so
+                the two content sheets sit on one margin rather than each picking a
+                number. Without it the rows run to the screen edge. */}
+            <BottomSheet open={logOpen} title={t('modebar.mode_log')} onClose={() => setLogOpen(false)}>
+                <div className="px-lg pb-lg">
+                    <EventLogList send={send} cids={modeCids} />
+                </div>
+            </BottomSheet>
 
             <ModalConfirm
                 open={deleteConfirmOpen}

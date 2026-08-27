@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams, _resolveEndpointAttrRows, _buildWatchAttrs, unavailableCids,
-         resolveSourceDisplayValue } from './_shared.js';
+         resolveSourceDisplayValue, _buildWatchEvents,
+} from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX } from '../../../../shared/Utils.js';
@@ -57,9 +58,39 @@ export function watchHandlers(app) {
     // Enrich loaded watch_source rows for the client: a display_value for
     // device sources, and the armed next_fire_at for Do sources.
     async function projectSources(sourceRows) {
+        // An event source's conditions, folded back into the OR-sets they were
+        // stored as (rows sharing a field_id). The editor has to see them to
+        // edit them, and WATCH_UPDATE now keeps an event source whose payload
+        // arrives WITHOUT them — so a client that cannot read this cannot
+        // silently widen a watch either.
+        const eventCids = sourceRows.filter(s => s.target_type === 'event').map(s => s.source_cid);
+        const fieldsBySource = new Map();
+        if (eventCids.length > 0) {
+            const ph   = eventCids.map(() => '?').join(', ');
+            const rows = await app.Database.all(
+                `SELECT source_cid, field_id, comparison_operator, internal_value
+                   FROM watch_source_field
+                  WHERE source_cid IN (${ph})
+                  ORDER BY field_id`,
+                eventCids
+            );
+            for (const r of rows) {
+                const byField = fieldsBySource.get(r.source_cid)
+                    ?? fieldsBySource.set(r.source_cid, new Map()).get(r.source_cid);
+                const entry = byField.get(r.field_id)
+                    ?? byField.set(r.field_id, {
+                           field_id: r.field_id,
+                           comparison_operator: r.comparison_operator,
+                           values: [],
+                       }).get(r.field_id);
+                entry.values.push(r.internal_value);
+            }
+        }
+
         return await Promise.all(sourceRows.map(async s => ({
             ...s,
             display_value: await resolveSourceDisplayValue(app, s),
+            fields:        [...(fieldsBySource.get(s.source_cid)?.values() ?? [])],
             next_fire_at:  s.fire_mode === 'schedule_do'
                 ? (app.ScheduleDoEngine?.nextFireForSource(s.source_cid) ?? null)
                 : null,
@@ -181,6 +212,17 @@ export function watchHandlers(app) {
             const fire_mode  = ['change', 'hold', 'schedule_do'].includes(s.fire_mode) ? s.fire_mode : 'change';
             const isHold     = fire_mode === 'hold';
             const isSchedule = fire_mode === 'schedule_do';
+            const isEvent    = s.target_type === 'event';
+
+            // ★★ FAIL CLOSED: an event source is only created by a caller that
+            // STATES its conditions, and the `fields` key is that statement —
+            // an empty array is a deliberate "any occurrence of this event",
+            // while an absent key is a caller that does not understand event
+            // sources at all. Creating one from the second would silently mint
+            // a source matching EVERY occurrence, which on a door lock means a
+            // watch for "unlocked by a person" firing on a thumbturn. One
+            // chokepoint, so create and update cannot disagree.
+            if (isEvent && !Array.isArray(s.fields)) continue;
             const holdInt    = (v) => isHold && v != null ? parseInt(v, 10) : null;
             const time_spec  = s.time_spec == null ? null
                 : (typeof s.time_spec === 'string' ? s.time_spec : JSON.stringify(s.time_spec));
@@ -211,6 +253,25 @@ export function watchHandlers(app) {
 
             // Per-source run override (Do-grid per-row Run).
             if (s.actions?.length) await insertOwnerActions(tx, source_cid, s.actions);
+
+            // An EVENT source's conditions. ★ THE GROUPING IS THE LOGIC, the
+            // same shape watch_mod uses: rows sharing a field_id are an OR-set,
+            // separate field_ids are ANDed. That is what says "Unlock AND (by
+            // keypad or fingerprint)" — an AND of an OR no per-watch flag can
+            // express. Written here rather than in a second command so a source
+            // and the conditions that qualify it land in ONE transaction:
+            // a source that briefly exists without them matches EVERY
+            // occurrence of its event.
+            for (const f of (isEvent ? s.fields ?? [] : [])) {
+                for (const value of (f.values ?? [])) {
+                    await tx.run(
+                        `INSERT INTO watch_source_field
+                             (source_cid, field_id, comparison_operator, internal_value, created_at)
+                         VALUES (?, ?, ?, ?, ?)`,
+                        [source_cid, f.field_id, f.comparison_operator ?? 'eq', value, now]
+                    );
+                }
+            }
         }
 
         // The watch's dangling flag is DERIVED from the sources just written, the
@@ -383,7 +444,13 @@ export function watchHandlers(app) {
             const attrs = _buildWatchAttrs(rows,
                 row => buildId(endpoint_cid, row.cluster_id, row.attribute_id));
 
-            return { attrs };
+            // Events ride the same round trip as the attributes: they are the
+            // other half of one question — "what about this service can be
+            // watched" — and a second command would mean a second load path in
+            // the editor for the same picker.
+            const events = _buildWatchEvents(app, endpoint_cid, protocol, epClusters);
+
+            return { attrs, events };
         },
 
         [COMMANDS.WATCH_GET_GROUP_ATTRS]: async (params, user) => {
@@ -526,16 +593,58 @@ export function watchHandlers(app) {
                 }
 
                 if (params.sources !== undefined) {
-                    // Sources are replaced wholesale and get fresh source_cids, so
-                    // their per-source run rows (owner_cid = old source_cid) must be
-                    // cleared first or they orphan.
-                    await tx.run(
-                        `DELETE FROM action WHERE owner_cid IN
-                            (SELECT source_cid FROM watch_source WHERE watch_cid = ?)`,
+                    // ★★ AN EVENT SOURCE IS REPLACED ONLY BY A CALLER THAT CAN
+                    // STATE ITS CONDITIONS. They live in watch_source_field
+                    // keyed by source_cid, so a wholesale replace mints a fresh
+                    // source_cid and orphans them — and a source with NO
+                    // conditions matches ANY occurrence of its event, so a lock
+                    // watch meant for "unlocked by a person" would start firing
+                    // on a thumbturn. Widening on save, silently, is the one
+                    // direction a safety watch must never move.
+                    //
+                    // So an incoming event source is honoured when it carries
+                    // its conditions and IGNORED when it does not — the stored
+                    // row is kept instead. That keeps an older client, or any
+                    // caller that round-trips a source it cannot render, from
+                    // deleting what it never understood.
+                    //
+                    // ⚠ Matched by CID, not by the target_type the payload
+                    // CLAIMS: an editor that loads an event source into an
+                    // attribute picker sends the same cid back labelled
+                    // 'cluster', which would slip past a type-only test.
+                    const stated = new Set(
+                        (params.sources ?? [])
+                            .filter(s => s.target_type === 'event' && Array.isArray(s.fields))
+                            .map(s => s.target_cid)
+                    );
+                    const storedEvents = await tx.all(
+                        `SELECT source_cid, target_cid FROM watch_source
+                          WHERE watch_cid = ? AND COALESCE(target_type, '') = 'event'`,
                         [watch_cid]
                     );
-                    await tx.run(`DELETE FROM watch_source WHERE watch_cid = ?`, [watch_cid]);
-                    await insertSources(tx, watch_cid, params.sources, new Date().toISOString());
+                    const keptCids  = new Set(storedEvents.filter(r => !stated.has(r.target_cid))
+                                                          .map(r => r.target_cid));
+                    const doomedIds = storedEvents.filter(r => stated.has(r.target_cid))
+                                                  .map(r => r.source_cid);
+
+                    const replaceable = (params.sources ?? []).filter(
+                        s => !keptCids.has(s.target_cid) &&
+                             (s.target_type !== 'event' || stated.has(s.target_cid))
+                    );
+
+                    // Sources are replaced wholesale and get fresh source_cids, so
+                    // their per-source run rows (owner_cid = old source_cid) and
+                    // field conditions must be cleared first or they orphan.
+                    const ph     = doomedIds.map(() => '?').join(', ');
+                    const doomed = `SELECT source_cid FROM watch_source
+                                     WHERE watch_cid = ?
+                                       AND (COALESCE(target_type, '') <> 'event'
+                                            ${doomedIds.length ? `OR source_cid IN (${ph})` : ''})`;
+                    const args   = [watch_cid, ...doomedIds];
+                    await tx.run(`DELETE FROM action             WHERE owner_cid  IN (${doomed})`, args);
+                    await tx.run(`DELETE FROM watch_source_field WHERE source_cid IN (${doomed})`, args);
+                    await tx.run(`DELETE FROM watch_source       WHERE source_cid IN (${doomed})`, args);
+                    await insertSources(tx, watch_cid, replaceable, new Date().toISOString());
                 }
 
             });
@@ -589,9 +698,15 @@ export function watchHandlers(app) {
                 );
                 if (!existing) throw new CommandError(ERRORS.WATCH_NOT_FOUND, `Watch not found: ${watch_cid}`);
 
-                // Per-source run rows (owner_cid = source_cid) before the sources.
+                // Per-source run rows (owner_cid = source_cid) and per-source
+                // field conditions before the sources they hang off.
                 await tx.run(
                     `DELETE FROM action WHERE owner_cid IN
+                        (SELECT source_cid FROM watch_source WHERE watch_cid = ?)`,
+                    [watch_cid]
+                );
+                await tx.run(
+                    `DELETE FROM watch_source_field WHERE source_cid IN
                         (SELECT source_cid FROM watch_source WHERE watch_cid = ?)`,
                     [watch_cid]
                 );
@@ -675,13 +790,14 @@ export function watchHandlers(app) {
             requireParams(params, ['watch_cid', 'target_cid', 'internal_value']);
 
             const { watch_cid, target_cid, internal_value } = params;
-            // Clear the source's per-source run rows first (owner_cid = source_cid).
-            await app.Database.run(
-                `DELETE FROM action WHERE owner_cid IN
-                    (SELECT source_cid FROM watch_source
-                     WHERE watch_cid = ? AND target_cid = ? AND internal_value = ?)`,
-                [watch_cid, target_cid, internal_value]
-            );
+            // Clear the source's per-source run rows and field conditions first
+            // (both keyed by source_cid).
+            const owned = `SELECT source_cid FROM watch_source
+                            WHERE watch_cid = ? AND target_cid = ? AND internal_value = ?`;
+            await app.Database.run(`DELETE FROM action             WHERE owner_cid  IN (${owned})`,
+                                   [watch_cid, target_cid, internal_value]);
+            await app.Database.run(`DELETE FROM watch_source_field WHERE source_cid IN (${owned})`,
+                                   [watch_cid, target_cid, internal_value]);
             const result = await app.Database.run(
                 `DELETE FROM watch_source WHERE watch_cid = ? AND target_cid = ? AND internal_value = ?`,
                 [watch_cid, target_cid, internal_value]

@@ -12,8 +12,8 @@
 
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { ERRORS, CAP } from '../../../../shared/Shared.js';
-import { isProtocolCid, nodeCidOf, parseId, baseCid, TARGET, isGroupCid } from '../../../../shared/cid.js';
+import { ERRORS, CAP, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
+import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
 import { markedKeys, marksCommand } from '../../../../shared/RoutineParam.js';
 
@@ -560,6 +560,176 @@ export function _buildWatchAttrs(rows, cidFor) {
     }));
 }
 
+/**
+ * The cluster EVENTS an endpoint can be watched for, each with the fields a
+ * condition can be set on.
+ *
+ * ⚠ AN EVENT IS NOT AN ATTRIBUTE, and the difference is why this exists at all:
+ * an attribute has a value that can be read back and compared, while an event
+ * is a happening whose detail lives in its PAYLOAD FIELDS. So the picker offers
+ * an event plus one condition per field, not a single value.
+ *
+ * ⚠ Offered from the CATALOG, not from what the device reports. A Matter device
+ * lists the attributes it supports, and WATCH_GET_ENDPOINT_ATTRS narrows to
+ * those; there is no equivalent for events (EventList is deprecated), so a
+ * cluster's presence on the endpoint is the only available filter. An event the
+ * device never sends is therefore offerable — it simply never fires. Compare
+ * project_declared_vs_reported: this is the "declared" side, knowingly.
+ *
+ * ★ Only fields with a NAMED VOCABULARY carry conditions. A field typed by an
+ * enum resolves to names the payload also resolves to, so a stored condition
+ * matches what arrives; a bare number (a lock's UserIndex) has no such list and
+ * would need a different control, so it is offered as a field with no values
+ * rather than pretended into a picklist.
+ *
+ * @param {AutoServer} app
+ * @param {string}     endpoint_cid
+ * @param {string}     protocol
+ * @param {object[]}   epClusters   - live Cluster objects on this endpoint
+ * @returns {object[]} [{ event_cid, cluster_id, cluster_name, event_name, fields: [{field_id, name, values}] }]
+ */
+export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
+    const Dict = app.Dictionaries;
+    const events = [];
+
+    for (const Cluster of epClusters) {
+        const cluster_id  = Cluster.cluster_id;
+        const catalog     = Dict?.CLUSTER_EVENT_DICT?.[protocol]?.[cluster_id] ?? {};
+        const cluster_name = Dict?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? String(cluster_id);
+        const fieldDict   = Dict?.CLUSTER_EVENT_FIELD_DICT?.[protocol]?.[cluster_id] ?? {};
+        const valueDict   = Dict?.CLUSTER_TYPE_VALUE_DICT?.[protocol]?.[cluster_id] ?? {};
+        const typeDict    = Dict?.CLUSTER_TYPE_DEF_DICT?.[protocol]?.[cluster_id] ?? {};
+
+        for (const event_id of Object.keys(catalog).sort((a, b) => a - b)) {
+            const Event_ = catalog[event_id];
+            if (!Event_?.name) continue;
+
+            const fields = Object.keys(fieldDict[event_id] ?? {})
+                .sort((a, b) => a - b)
+                .map(field_id => {
+                    const Field_ = fieldDict[event_id][field_id];
+                    // ⚠ ONLY AN ENUM IS A VOCABULARY. The value catalog also
+                    // holds STRUCT members and BITMAP bits under the same shape,
+                    // so a struct field (a lock's Credentials) would otherwise
+                    // offer "CredentialType, CredentialIndex" — its member
+                    // names — as if they were values to match. The adapter
+                    // resolves only scalars to names, so such a condition could
+                    // never match anything. Same rule as Matter._resolveEventPayload.
+                    const vocab  = typeDict[Field_.type]?.type_kind === 'enum'
+                        ? (valueDict[Field_.type] ?? {})
+                        : {};
+                    return {
+                        field_id: Number(field_id),
+                        name:     Field_.name,
+                        // The RAW catalog name is the value: it is what the
+                        // adapter resolves an arriving payload to, and a
+                        // prettied copy would stop matching. Prettying is the
+                        // client's business, on the way to the screen.
+                        values:   Object.keys(vocab)
+                                        .sort((a, b) => a - b)
+                                        .map(item_id => vocab[item_id].name),
+                    };
+                })
+                .filter(f => f.values.length > 0);
+
+            events.push({
+                event_cid:    eventTargetCid(buildId(endpoint_cid, cluster_id), Number(event_id)),
+                cluster_id,
+                cluster_name,
+                event_name:   Event_.name,
+                fields,
+            });
+        }
+    }
+    return events;
+}
+
+/**
+ * WHAT A SUBJECT'S TIMELINE IS MADE OF.
+ *
+ * ★ Two facts about a subject decide its whole event query, and they belong
+ * together: HOW its cid matches a row, and WHICH event types are worth showing.
+ * They used to be one hardcoded `event_type IN (…)` literal beside one
+ * `target_cid LIKE` — correct for the only subject that existed, a device, and
+ * silently wrong for anything else. A mode's cid names a row EXACTLY (there is
+ * nothing below it to prefix-match) and the type that matters is its own.
+ *
+ * ⚠ THE TYPE LIST IS PART OF THE SUBJECT, NOT A GLOBAL. That literal is what
+ * made an "empty View Events" surprising once already — a device whose only
+ * cluster is Identify has no row of any listed type, and the card was empty by
+ * construction rather than broken. Keeping the list beside the match rule is
+ * what stops the two drifting apart again.
+ *
+ * A device subject also carries its NODE: online/offline rows are recorded
+ * against the node_cid, above the endpoint, and belong on the timeline of every
+ * service that node serves.
+ */
+const EVENT_SUBJECT = Object.freeze({
+    // An endpoint owns everything beneath it — cluster, attribute, event.
+    endpoint: Object.freeze({
+        match: 'prefix',
+        types: [LOG_EVENT.ATTRIBUTE_CHANGE, LOG_EVENT.OVERRIDE_HOLD, LOG_EVENT.CLUSTER_EVENT],
+    }),
+    node: Object.freeze({
+        match: 'exact',
+        types: [LOG_EVENT.NODE_STATUS],
+    }),
+    [ENTITY.MODE]: Object.freeze({
+        match: 'exact',
+        types: [LOG_EVENT.MODE_CHANGE],
+    }),
+});
+
+/**
+ * The WHERE fragment selecting every row that belongs to these subjects.
+ *
+ * Each cid contributes one clause built from its kind. A cid of a kind with no
+ * timeline contributes NOTHING rather than matching everything — an unknown
+ * subject showing the whole log would be the loudest possible failure.
+ *
+ * @param {string[]} cids - subject cids (endpoint cids, entity cids)
+ * @returns {{where: string, params: string[]}} `where` is '0 = 1' when nothing matched
+ */
+export function eventSubjectWhere(cids) {
+    const clauses = [];
+    const params  = [];
+
+    const add = (subject, cid, value) => {
+        const list = subject.types.map(() => '?').join(', ');
+        clauses.push(`(target_cid ${subject.match === 'prefix' ? 'LIKE' : '='} ? AND event_type IN (${list}))`);
+        params.push(value, ...subject.types);
+    };
+
+    const seen = new Set();
+    for (const cid of cids ?? []) {
+        if (!cid || seen.has(cid)) continue;
+        seen.add(cid);
+
+        if (isProtocolCid(cid)) {
+            const { depth, node_cid } = parseId(cid);
+            if (depth >= 4) {
+                add(EVENT_SUBJECT.endpoint, cid, `${cid}.%`);
+                // The node's own rows, once per node however many of its
+                // endpoints were asked for.
+                if (node_cid && !seen.has(node_cid)) {
+                    seen.add(node_cid);
+                    add(EVENT_SUBJECT.node, node_cid, node_cid);
+                }
+                continue;
+            }
+            if (depth === 3) { add(EVENT_SUBJECT.node, cid, cid); continue; }
+            continue;
+        }
+
+        const subject = EVENT_SUBJECT[cid.split('.')[0]];
+        if (subject) add(subject, cid, cid);
+    }
+
+    return clauses.length > 0
+        ? { where: `(${clauses.join(' OR ')})`, params }
+        : { where: '0 = 1', params: [] };
+}
+
 // ============================================================================
 // LIVE ATTRIBUTE BOUNDS
 // ============================================================================
@@ -960,6 +1130,17 @@ export async function buildUnavailableContext(app) {
  * on-screen source row disagree about the same condition.
  */
 export async function resolveSourceDisplayValue(app, source) {
+    // An EVENT source reads as the happening it watches for, not as a value: an
+    // event has no before and after to compare, so "LockOperation" IS what the
+    // row has to say. Resolved through the loaded catalog rather than stored on
+    // the row, so the name follows the dictionary like every other label — and
+    // so nothing downstream has to fall back to printing the cid.
+    if (source.target_type === 'event') {
+        const { cid, attribute_id: event_id } = splitAttrSuffix(source.target_cid ?? '');
+        const { protocol, cluster_id } = parseId(cid ?? '');
+        const Event_ = app.Dictionaries?.CLUSTER_EVENT_DICT?.[protocol]?.[cluster_id]?.[event_id];
+        return Event_?.name ? formatPascalCase(Event_.name) : (source.internal_value ?? null);
+    }
     if (source.fire_mode === 'schedule_do' ||
         (source.target_type && source.target_type !== 'cluster' && source.target_type !== 'group')) {
         return null;

@@ -75,7 +75,7 @@ export const COMMANDS = {
     DEVICE_GET:             'device.get',
     DEVICE_UPDATE:          'device.update',
     DEVICE_IDENTIFY:        'device.identify',
-    DEVICE_GET_EVENTS:      'device.getEvents',
+    EVENTS_GET:             'events.get',
     DEVICE_GET_USED_BY:     'device.getUsedBy',
     DEVICE_SYNC_STATE:      'device.syncState',
     DEVICE_ACK_OFFLINE:     'device.ackOffline',
@@ -395,6 +395,30 @@ export const EVENTS = {
 //
 // Renaming one means exactly two things: change it here, and migrate the rows
 // already carrying the old spelling.
+
+// ========================================================================
+// LOG EVENT TYPES
+// ========================================================================
+// Every value event_log.event_type can carry — WHAT KIND of thing happened,
+// where ORIGIN says who caused it. Persisted the same way and read back the
+// same way, so it earns the same treatment: declared once, never spelled as a
+// literal in new code.
+//
+// ⚠ PARTIAL ADOPTION. Older call sites still write these as string literals;
+// the values here are exactly those strings, so both spellings mean the same
+// row. New readers and writers use the registry — notably EVENT_SUBJECT, which
+// pairs each kind of subject with the types worth showing on its timeline.
+
+export const LOG_EVENT = Object.freeze({
+    ATTRIBUTE_CHANGE: 'attribute_change',
+    CLUSTER_EVENT:    'cluster_event',
+    OVERRIDE_HOLD:    'override_hold',
+    NODE_STATUS:      'node_status',
+    MODE_CHANGE:      'mode_change',   // the house switched modes
+    COMMAND:          'command',
+    ROUTINE:          'routine',
+    WATCH:            'watch',
+});
 
 export const ORIGIN = Object.freeze({
     DEVICE:       'device',        // autonomous device report — nobody asked

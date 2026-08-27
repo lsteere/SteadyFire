@@ -86,6 +86,7 @@ function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows,
         desc:     (description || '').trim(),
         mode,
         sources:  (sources || []).map(s => [s.target_cid, s.internal_value, s.comparison_operator ?? 'eq', s.threshold_value ?? null,
+                                             (s.fields ?? []).map(f => [f.field_id, [...(f.values ?? [])].sort()]),
                                              s.fire_mode ?? 'change', s.hold_duration_seconds ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
                                              s.enabled === 0 ? 0 : 1]),
         logic:    sourceLogic,
@@ -366,6 +367,13 @@ export default function WatchEditPage({
     const [saveError, setSaveError] = useState(null);
     const [deviceSheetOpen,   setDeviceSheetOpen]   = useState(false);
     const [attrSheetOpen,     setAttrSheetOpen]     = useState(false);
+    // Cluster EVENTS this endpoint can be watched for, and the per-field
+    // conditions chosen on one. `pickerFields` is { field_id: [value, …] } —
+    // rows sharing a field_id are an OR-set and separate fields are ANDed, the
+    // same grouping the modifiers use, so the shape IS the logic.
+    const [endpointEvents,   setEndpointEvents]   = useState([]);
+    const [pickerFields,     setPickerFields]     = useState({});
+    const [fieldSheetId,     setFieldSheetId]     = useState(null);
     const [valueSheetOpen,    setValueSheetOpen]    = useState(false);
     const [operatorSheetOpen, setOperatorSheetOpen] = useState(false);
     const [modeSheetOpen,     setModeSheetOpen]     = useState(false);
@@ -499,10 +507,35 @@ export default function WatchEditPage({
             value: a.attribute_cid,
             label: a.cluster_name ? `${formatPascalCase(a.cluster_name)} — ${formatPascalCase(a.attribute_name)}` : formatPascalCase(a.attribute_name),
         }));
+    // ★ ONE PICKER, TWO KINDS. "What does this watch read" is a single question,
+    // so an event sits in the same list as the attributes rather than behind a
+    // mode switch the user would have to find first. What CHANGES is below the
+    // picker: an attribute has one value, an event has a condition per payload
+    // field.
+    const eventOptions = endpointEvents.map(e => ({
+        value: e.event_cid,
+        label: `${formatPascalCase(e.cluster_name)} — ${formatPascalCase(e.event_name)}`,
+    }));
+    const selectedEvent = endpointEvents.find(e => e.event_cid === pickerAttrCid) ?? null;
+
     const valueOptions = endpointAttrs
         .filter(a => a.attribute_cid === pickerAttrCid)
         .map(a => ({ value: a.internal_value, label: a.display_name || a.internal_value }));
     const selectedAttrCategory = endpointAttrs.find(a => a.attribute_cid === pickerAttrCid)?.value_category ?? 'discrete';
+
+    // ⚠ NEVER PRINT A CID ON SCREEN. The picker's options are ATTRIBUTES, so a
+    // source the editor has no picker for — an EVENT source, whose target is
+    // "<cluster_cid>:<event_id>" — matches no option and used to fall through to
+    // its raw target_cid in the Attribute field. The server projects the
+    // resolved event name onto the row (resolveSourceDisplayValue), which is
+    // what the field says instead. Shared by both pickers so neither can
+    // regrow the fallback on its own.
+    const editingSource = sourceForm?.mode === 'edit' ? editSources[sourceForm.index] : null;
+    const attrFieldLabel = (options) =>
+        options.find(o => o.value === pickerAttrCid)?.label
+        ?? eventOptions.find(o => o.value === pickerAttrCid)?.label
+        ?? editingSource?.display_value
+        ?? '—';
 
     // ── Data loading ──────────────────────────────────────────────────────────
     async function loadGroupAttrs(cluster_group_cid) {
@@ -523,7 +556,7 @@ export default function WatchEditPage({
     }
 
     async function loadEndpointAttrs(endpoint_cid, preserve) {
-        if (!endpoint_cid) { setEndpointAttrs([]); return []; }
+        if (!endpoint_cid) { setEndpointAttrs([]); setEndpointEvents([]); return []; }
         setAttrsLoading(true);
         setEndpointAttrs([]);
         if (!preserve) { setPickerAttrCid(''); setPickerValue(''); }
@@ -531,6 +564,7 @@ export default function WatchEditPage({
             const result = await send(COMMANDS.WATCH_GET_ENDPOINT_ATTRS, { endpoint_cid });
             const rows = result.attrs || [];
             setEndpointAttrs(rows);
+            setEndpointEvents(result.events || []);
             return rows;
         } catch { return []; }
         finally { setAttrsLoading(false); }
@@ -543,6 +577,7 @@ export default function WatchEditPage({
     }
 
     function resetPickers() {
+        setPickerFields({});
         setPickerNodeCid('');
         setPickerEpCid('');
         setPickerAttrCid('');
@@ -658,7 +693,10 @@ export default function WatchEditPage({
         setPickerNodeCid(node_cid || '');
         setPickerEpCid(endpoint_cid || '');
         setPickerAttrCid(source.target_cid || '');
-        setPickerValue(source.internal_value || '');
+        setPickerValue(source.target_type === 'event' ? '' : (source.internal_value || ''));
+        setPickerFields(Object.fromEntries(
+            (source.fields ?? []).map(f => [f.field_id, f.values ?? []])
+        ));
 
         if (endpoint_cid) await loadEndpointAttrs(endpoint_cid, true);
 
@@ -686,6 +724,26 @@ export default function WatchEditPage({
     // Build a source POJO from the current picker state (no list/state mutation).
     function buildSourceFromForm() {
         const target_cid = pickerAttrCid;
+
+        // An event source states its conditions as a field list — always, even
+        // when empty. The server treats a MISSING `fields` key as "this caller
+        // does not understand event sources" and refuses to write the source at
+        // all, precisely so a source that matches every occurrence can never be
+        // created by accident.
+        if (selectedEvent) {
+            return {
+                target_cid, target_type: 'event',
+                internal_value:      selectedEvent.event_name,
+                comparison_operator: 'eq',
+                threshold_value:     null,
+                display_value:       formatPascalCase(selectedEvent.event_name),
+                fields: selectedEvent.fields
+                    .map(f => ({ field_id: f.field_id, values: pickerFields[f.field_id] ?? [] }))
+                    .filter(f => f.values.length > 0),
+                fire_mode: 'change', hold_duration_seconds: null,
+                recurring_interval_minutes: null, max_repeats: null,
+            };
+        }
         const activeAttrs = sourceType === 'group' ? groupAttrs : endpointAttrs;
         const activeAttrCategory = activeAttrs.find(a => a.attribute_cid === target_cid)?.value_category ?? 'discrete';
 
@@ -1056,6 +1114,7 @@ export default function WatchEditPage({
 
     const canSaveSource = (() => {
         if (!pickerAttrCid) return false;
+        if (selectedEvent) return true;
         // A hold source needs a real duration.
         if (pickerFireMode === 'hold' && !(Math.floor(pickerHoldDuration) >= 1)) return false;
         const activeAttrs = sourceType === 'group' ? groupAttrs : endpointAttrs;
@@ -1121,6 +1180,11 @@ export default function WatchEditPage({
                 internal_value:             s.internal_value,
                 comparison_operator:        s.comparison_operator ?? 'eq',
                 threshold_value:            s.threshold_value ?? null,
+                // Present ONLY for an event source, and then always — its
+                // presence is what tells the server this client can state
+                // conditions, so a source that matches every occurrence is
+                // never written by a caller that simply did not know to ask.
+                ...(s.target_type === 'event' ? { fields: s.fields ?? [] } : {}),
                 fire_mode:                  s.fire_mode === 'hold' ? 'hold' : 'change',
                 hold_duration_seconds:      s.fire_mode === 'hold' ? (s.hold_duration_seconds ?? 0) : null,
                 recurring_interval_minutes: s.fire_mode === 'hold' ? (s.recurring_interval_minutes ?? null) : null,
@@ -1263,7 +1327,7 @@ export default function WatchEditPage({
                                 <label className="dim">{t('watchedit.attribute')}</label>
                                 <button className="sheet-trigger" onClick={() => setAttrSheetOpen(true)}>
                                     {pickerAttrCid
-                                        ? <span>{groupAttrOptions.find(o => o.value === pickerAttrCid)?.label ?? pickerAttrCid}</span>
+                                        ? <span>{attrFieldLabel(groupAttrOptions)}</span>
                                         : <span className="sheet-trigger-placeholder">{t('watchedit.select_attribute')}</span>}
                                     <span className="sheet-trigger-arrow">▾</span>
                                 </button>
@@ -1314,19 +1378,35 @@ export default function WatchEditPage({
                     <>
                     {attrsLoading && <span className="status-loading">{t('watchedit.loading_attrs')}</span>}
 
-                    {pickerEpCid && !attrsLoading && attrOptions.length > 1 && (
+                    {pickerEpCid && !attrsLoading && (attrOptions.length + eventOptions.length) > 1 && (
                         <div className="field">
                             <label className="dim">{t('watchedit.attribute')}</label>
                             <button className="sheet-trigger" onClick={() => setAttrSheetOpen(true)}>
                                 {pickerAttrCid
-                                    ? <span>{attrOptions.find(o => o.value === pickerAttrCid)?.label ?? pickerAttrCid}</span>
+                                    ? <span>{attrFieldLabel(attrOptions)}</span>
                                     : <span className="sheet-trigger-placeholder">— Select Attribute —</span>}
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
                         </div>
                     )}
 
-                    {pickerAttrCid && selectedAttrCategory === 'discrete' && valueOptions.length > 0 && (
+                    {/* An EVENT's conditions: one row per payload field. Values
+                        chosen within a row are alternatives (any of these), and
+                        the rows are ANDed — "Unlock, by keypad or fingerprint".
+                        A field left empty asks nothing of that field. */}
+                    {selectedEvent && selectedEvent.fields.map(f => (
+                        <div className="field" key={f.field_id}>
+                            <label className="dim">{formatPascalCase(f.name)}</label>
+                            <button className="sheet-trigger" onClick={() => setFieldSheetId(f.field_id)}>
+                                {(pickerFields[f.field_id] ?? []).length > 0
+                                    ? <span>{(pickerFields[f.field_id] ?? []).map(v => formatPascalCase(v)).join(', ')}</span>
+                                    : <span className="sheet-trigger-placeholder">{t('watchedit.any_value')}</span>}
+                                <span className="sheet-trigger-arrow">▾</span>
+                            </button>
+                        </div>
+                    ))}
+
+                    {pickerAttrCid && !selectedEvent && selectedAttrCategory === 'discrete' && valueOptions.length > 0 && (
                         <div className="field">
                             <label className="dim">{t('common.value')}</label>
                             <button className="sheet-trigger" onClick={() => setValueSheetOpen(true)}>
@@ -1338,7 +1418,7 @@ export default function WatchEditPage({
                         </div>
                     )}
 
-                    {pickerAttrCid && selectedAttrCategory === 'numeric' && (
+                    {pickerAttrCid && !selectedEvent && selectedAttrCategory === 'numeric' && (
                         <>
                             <div className="field">
                                 <label className="dim">{t('watchedit.condition')}</label>
@@ -1368,7 +1448,7 @@ export default function WatchEditPage({
 
                 {/* Per-source fire mode: fires the moment it changes, or after it
                     has stayed this way for a duration (hold). */}
-                {pickerAttrCid && condValueChosen && (
+                {pickerAttrCid && !selectedEvent && condValueChosen && (
                     <div className="field">
                         <label className="dim">{t('watchedit.when_happens')}</label>
                         <button className="sheet-trigger" onClick={() => setFireModeSheetOpen(true)}>
@@ -1701,9 +1781,23 @@ export default function WatchEditPage({
                 value={sourceType === 'group' ? pickerGroupCid : pickerEpCid}
                 onSelect={v => onSourceChange(v)} onClose={() => setDeviceSheetOpen(false)} searchable />
             <BottomSheet open={attrSheetOpen} title={t('watchedit.sheet_attr')}
-                options={sourceType === 'group' ? groupAttrOptions : attrOptions} value={pickerAttrCid}
+                options={sourceType === 'group' ? groupAttrOptions : [...attrOptions, ...eventOptions]} value={pickerAttrCid}
                 onSelect={v => { if (sourceType === 'group') { setPickerAttrCid(v); setAttrSheetOpen(false); } else onAttrChange(v); }}
                 onClose={() => setAttrSheetOpen(false)} />
+            {/* One field's alternatives. Multi-select because the values in a
+                field are an OR-set; dismissing keeps what was ticked, so there
+                is nothing to commit separately. */}
+            <BottomSheet open={fieldSheetId !== null}
+                title={formatPascalCase(selectedEvent?.fields.find(f => f.field_id === fieldSheetId)?.name ?? '')}
+                options={(selectedEvent?.fields.find(f => f.field_id === fieldSheetId)?.values ?? [])
+                            .map(v => ({ value: v, label: formatPascalCase(v) }))}
+                multiSelect values={pickerFields[fieldSheetId] ?? []}
+                onSelect={v => setPickerFields(prev => {
+                    const cur  = prev[fieldSheetId] ?? [];
+                    const next = cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v];
+                    return { ...prev, [fieldSheetId]: next };
+                })}
+                onClose={() => setFieldSheetId(null)} onCancel={() => setFieldSheetId(null)} />
             <BottomSheet open={valueSheetOpen} title={t('watchedit.sheet_value')}
                 options={sourceType === 'group' ? groupValueOptions : valueOptions} value={pickerValue}
                 onSelect={v => { if (sourceType === 'group') { setPickerValue(v); setValueSheetOpen(false); } else onValueChange(v); }}

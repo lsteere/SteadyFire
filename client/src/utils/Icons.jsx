@@ -139,6 +139,7 @@ const _SYSTEM_SVGS = import.meta.glob('../../images/icons/system/*.svg', { eager
 const _FILE_MAP = {
     // Action / UI glyphs
     EllipsisVertical:    'ellipsis-vertical',
+    Logs:                'logs',
     ArrowRight:          'arrow-right',
     ArrowLeft:           'arrow-left',
     ArrowLeftToLine:     'arrow-left-to-line',
@@ -258,6 +259,9 @@ export const AddIcon              = (props) => <Glyph d={_d('CirclePlus')} {...p
 export const IncreaseIcon         = (props) => <Glyph d={_d('Plus')} {...props} />;
 export const DecreaseIcon         = (props) => <Glyph d={_d('Minus')} {...props} />;
 export const EditIcon             = (props) => <Glyph d={_d('Pencil')} {...props} />;
+// The record of what happened — a LOG, not a list: it opens the event history,
+// never a picklist of things to choose from.
+export const LogsIcon             = (props) => <Glyph d={_d('Logs')} {...props} />;
 export const SaveIcon             = (props) => <Glyph d={_d('Save')} {...props} />;
 export const CancelIcon           = (props) => <Glyph d={_d('X')} {...props} />;
 export const DeleteIcon           = (props) => <Glyph d={_d('Trash2')} {...props} />;

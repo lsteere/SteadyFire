@@ -1373,7 +1373,7 @@ export default function ServiceDetailPage({
                     show. */}
                 <EventLogSection
                     send={send}
-                    services={scopedServices}
+                    cids={(scopedServices || []).map(s => s.endpoint_cid).filter(Boolean)}
                     resetKey={activeEp ?? device_cid ?? node_cid ?? null}
                 />
 

@@ -21,7 +21,7 @@
 // - Protocol-specific anything
 // ============================================================================
 
-import { EVENTS, ORIGIN }  from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { log, buildCid }    from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 
@@ -57,14 +57,18 @@ export class Mode {
      * (mutually exclusive).
      *
      * @param {string} mode_cid - Mode composite ID
-     * @param {number} [depth=0] - Cascade depth of the caller. A routine's
+     * @param {object} [context] - Who is switching, and from where.
+     * @param {number} [context.depth=0] - Cascade depth of the caller. A routine's
      *   set_mode action passes its own depth+1 so the mode's select/deselect
      *   routines continue the recursion count and the engine's MAX_DEPTH guard
      *   governs routine→mode→routine chains. User/watch-initiated changes
      *   start at 0.
+     * @param {string} [context.origin=ORIGIN.UI] - What caused the switch.
+     * @param {string} [context.parent_event_id] - The event this switch answers,
+     *   so the recorded row joins that chain instead of starting a new one.
      * @returns {object|null} The activated mode
      */
-    async setActiveMode(mode_cid, depth = 0) {
+    async setActiveMode(mode_cid, { depth = 0, origin = ORIGIN.UI, parent_event_id = null } = {}) {
         const mode = await this.getModeById(mode_cid);
         if (!mode) throw new Error(`Mode not found: ${mode_cid}`);
 
@@ -92,6 +96,28 @@ export class Mode {
 
             // Run select routines for the newly activated mode.
             await this._runModeActions(mode_cid, 'select', depth);
+
+            // ★ RECORDED HERE, WHERE THE SWITCH IS REAL. A mode is not changed
+            // until its routines have run, so a row written any earlier would
+            // claim a switch that could still fail — and the catch below exists
+            // precisely because that happens. This is the only place that knows
+            // both which mode is going and which is arriving.
+            //
+            // Recorded at all because nothing did: the mode was broadcast live
+            // and then forgotten, so "why is the house in Home?" was a question
+            // the log could not answer from any screen. The row carries its
+            // parent, so it joins the chain that caused it — the unlock, the
+            // watch and the routine that set it — rather than appearing as an
+            // event with no cause.
+            this.app.EventLog?.record({
+                parent_event_id,
+                event_type:   LOG_EVENT.MODE_CHANGE,
+                source:       'system',
+                target_cid:   mode_cid,
+                old_value:    outgoing?.name ?? null,
+                new_value:    mode.name,
+                initiated_by: origin,
+            });
         } catch (err) {
             // Nothing is going to arrive to retire the "working" state, so retire
             // it here before the failure propagates.
@@ -109,15 +135,31 @@ export class Mode {
     /**
      * Clear the active mode (no mode active).
      *
-     * @param {number} [depth=0] - Cascade depth of the caller (see setActiveMode).
+     * @param {object} [context] - See setActiveMode.
      */
-    async clearActiveMode(depth = 0) {
+    async clearActiveMode({ depth = 0, origin = ORIGIN.UI, parent_event_id = null } = {}) {
         const outgoing = await this.getActiveMode();
         if (outgoing) {
             await this._runModeActions(outgoing.mode_cid, 'deselect', depth);
         }
 
         await this.app.Database.run(`UPDATE mode SET is_active = 0`);
+
+        // The house leaving a mode is as much a switch as entering one, and it
+        // is recorded against the mode that ENDED — the only cid the row has to
+        // hang on, and the timeline that a reader asking "when did Away stop?"
+        // is looking at.
+        if (outgoing) {
+            this.app.EventLog?.record({
+                parent_event_id,
+                event_type:   LOG_EVENT.MODE_CHANGE,
+                source:       'system',
+                target_cid:   outgoing.mode_cid,
+                old_value:    outgoing.name,
+                new_value:    null,
+                initiated_by: origin,
+            });
+        }
 
         log(this.app, 'INFO', 'Mode', 'Active mode cleared');
 

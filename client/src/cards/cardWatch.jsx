@@ -71,6 +71,11 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
             target_cid:                 s.target_cid,
             target_type:                s.target_type ?? 'cluster',
             internal_value:             s.internal_value,
+            // An event source's conditions travel WITH it. Without them the
+            // copy would be created stating no conditions — and the server
+            // refuses that outright, so the duplicate would silently lose its
+            // event sources (it used to widen them, which was worse).
+            fields:                     s.target_type === 'event' ? (s.fields ?? []) : undefined,
             comparison_operator:        s.comparison_operator ?? 'eq',
             threshold_value:            s.threshold_value ?? null,
             fire_mode:                  s.fire_mode ?? 'change',

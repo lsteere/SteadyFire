@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams } from './_shared.js';
+import { CommandError, requireParams, eventSubjectWhere } from './_shared.js';
 import { referencesTo } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
@@ -67,6 +67,12 @@ function foldAnnotatedEvents(events) {
         // and new values, so it travels under its own name.
         row.actor        = ev.display_value;
         row.event_method = ev.event_method;
+        // ⚠ THE CHAIN HANGS OFF THE EVENT, NOT THE ATTRIBUTE. A watch on a
+        // cluster event parents its row to the EVENT's log id, and that half is
+        // the one this fold drops — so the surviving row has to carry the id
+        // forward or the whole "and then this ran" story disappears at exactly
+        // the moment the two rows became one.
+        (row.folded_event_ids ??= []).push(ev.event_id);
     }
 
     return events.filter(ev => {
@@ -544,38 +550,26 @@ export function deviceHandlers(app) {
             return { duration };
         },
 
-        // Query the event log for attribute_change events on a device, newest first, paginated.
-        // Events are scoped by endpoint_cids — the specific endpoints belonging to this
-        // device. This correctly handles bridge-child devices where multiple devices
-        // share the same node_cid.
-        [COMMANDS.DEVICE_GET_EVENTS]: async (params, user) => {
-            requireParams(params, ['endpoint_cids']);
+        // The event log for one SUBJECT, newest first, paginated.
+        //
+        // A subject is whatever has a timeline: the endpoints of a device (which
+        // carry their node's online/offline rows with them), or an entity that
+        // records its own history — a mode and its switches. `cids` is the
+        // union, so a multi-service device, a container and a mode all ask the
+        // same question and get one chronology back. Which rows belong to which
+        // kind of subject is EVENT_SUBJECT's answer, not this handler's.
+        [COMMANDS.EVENTS_GET]: async (params, user) => {
+            requireParams(params, ['cids']);
 
-            const limit         = params.limit  ?? 50;
-            const offset        = params.offset ?? 0;
-            const endpoint_cids = params.endpoint_cids;
+            const limit  = params.limit  ?? 50;
+            const offset = params.offset ?? 0;
+            const cids   = params.cids;
 
-            if (!Array.isArray(endpoint_cids) || endpoint_cids.length === 0) {
-                throw new CommandError(ERRORS.MISSING_PARAMS, 'endpoint_cids must be a non-empty array');
+            if (!Array.isArray(cids) || cids.length === 0) {
+                throw new CommandError(ERRORS.MISSING_PARAMS, 'cids must be a non-empty array');
             }
 
-            // node_cids = first 3 segments of each endpoint_cid (Protocol.fabric.node).
-            // Used to include node-level events (online/offline) alongside the
-            // attribute_change rows that match the endpoint prefix.
-            const node_cids = [...new Set(
-                endpoint_cids.map(ep => parseId(ep).node_cid)
-            )];
-
-            const epLikeClause  = endpoint_cids.map(() => 'target_cid LIKE ?').join(' OR ');
-            const nodeInClause  = node_cids.map(() => '?').join(', ');
-            // cluster_event belongs to the endpoint prefix like an attribute
-            // change does: its target_cid is the CLUSTER, so `<endpoint>.%`
-            // already matches it. Included because a lock reporting that it was
-            // opened, and by whom, is the most consequential thing any device on
-            // this timeline says — it was simply never selected before.
-            const whereClause   = `(((${epLikeClause}) AND event_type IN ('attribute_change', 'override_hold', 'cluster_event'))`
-                                + ` OR (target_cid IN (${nodeInClause}) AND event_type = 'node_status'))`;
-            const whereParams   = [...endpoint_cids.map(ep => `${ep}.%`), ...node_cids];
+            const { where: whereClause, params: whereParams } = eventSubjectWhere(cids);
 
             const [events, countRow] = await Promise.all([
                 app.Database.all(
@@ -686,6 +680,14 @@ export function deviceHandlers(app) {
             await app.EventLog?.resolveCauseChains(enriched);
 
             const folded = foldAnnotatedEvents(enriched);
+
+            // …and each surviving row's effect chain (what ran because of it),
+            // read from the same links downward. A row that STARTED something —
+            // a lock reporting it was unlocked — has no ancestors at all, so the
+            // cause chain has nothing to say about it and only this direction
+            // does. AFTER the fold, so a folded pair asks once, as one row, and
+            // its chain is capped once rather than twice.
+            await app.EventLog?.resolveEffectChains(folded);
 
             // ★ next_offset IS THE ROWS CONSUMED, NOT THE ROWS RETURNED. Folding
             // makes those two numbers differ, and paging on the second one walks

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams } from './_shared.js';
-import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
+import { COMMANDS, ERRORS, ORIGIN } from '../../../../shared/Shared.js';
 
 // ============================================================================
 // MODE HANDLERS — mode management
@@ -37,12 +37,12 @@ export function modeHandlers(app) {
 
         [COMMANDS.MODE_SET]: async (params, user) => {
             requireParams(params, ['mode_cid']);
-            await app.Mode?.setActiveMode(params.mode_cid);
+            await app.Mode?.setActiveMode(params.mode_cid, { origin: ORIGIN.UI });
             return { mode_cid: params.mode_cid };
         },
 
         [COMMANDS.MODE_CLEAR]: async (_params, _user) => {
-            await app.Mode?.clearActiveMode();
+            await app.Mode?.clearActiveMode({ origin: ORIGIN.UI });
             return {};
         },
 

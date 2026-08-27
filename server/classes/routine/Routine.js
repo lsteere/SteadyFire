@@ -1081,7 +1081,14 @@ export class Routine {
             return;
         }
 
-        await this.app.Mode.setActiveMode(mode_cid, context.depth + 1);
+        // The switch is recorded against THIS routine's event, so the mode row
+        // continues the chain that reached it (unlock → watch → routine → mode)
+        // instead of standing alone with no cause.
+        await this.app.Mode.setActiveMode(mode_cid, {
+            depth:           context.depth + 1,
+            origin:          context.origin ?? ORIGIN.ROUTINE,
+            parent_event_id: context.event_id,
+        });
     }
 
     /**
@@ -1100,7 +1107,11 @@ export class Routine {
             return;
         }
 
-        await this.app.Mode.clearActiveMode(context.depth + 1);
+        await this.app.Mode.clearActiveMode({
+            depth:           context.depth + 1,
+            origin:          context.origin ?? ORIGIN.ROUTINE,
+            parent_event_id: context.event_id,
+        });
     }
 
     /**

@@ -42,6 +42,11 @@ const DEFAULT_COALESCE_WINDOW_MS = 2000;
 // corrupt data can never spin.
 const MAX_CAUSE_DEPTH = 8;
 
+// How many effect links one row shows before it stops and counts the rest. A
+// row reporting its consequences is a summary, not the cascade itself — the
+// cascade is readable on the timelines of the things it touched.
+const MAX_EFFECT_LINKS = 4;
+
 export class EventLog {
     constructor(app) {
         this.app = app;
@@ -156,6 +161,74 @@ export class EventLog {
     }
 
     /**
+     * Attach each row's EFFECT CHAIN: the ordered actors that ran BECAUSE of it,
+     * newest last, read from the same parent_event_id links the cause chain
+     * walks — in the other direction.
+     *
+     *   rows[i].effect      = [{ origin, name }, …]
+     *   rows[i].effect_more = how many further links were left off
+     *
+     * ★ WHY BOTH DIRECTIONS EXIST. A cause chain answers "why did this happen",
+     * which is the question a row asks when something ACTED on the device. The
+     * row that STARTED a chain has no ancestors at all — a lock reporting that
+     * it was unlocked is the root of its story — so its timeline said nothing
+     * about the watch, the routine and the mode switch hanging beneath it. The
+     * links were always written; only one end of them was ever read.
+     *
+     * ⚠ EFFECTS BRANCH, CAUSES DO NOT. A row has one parent but any number of
+     * children — one watch can run several routines. The chain is therefore
+     * flattened in time order and CAPPED: a row reports the first few links and
+     * counts the rest, rather than growing without limit down the page.
+     *
+     * Batched by level, like the cause walk: a page of events costs a handful of
+     * queries however many rows it holds.
+     *
+     * @param {Array<object>} rows  event_log rows (mutated in place)
+     * @returns {Promise<Array<object>>} the same rows
+     */
+    async resolveEffectChains(rows) {
+        if (!Array.isArray(rows) || rows.length === 0) return rows;
+
+        // A row folded from two log rows (a lock's operation event and the state
+        // change it explains) seeds from BOTH ids — the watch hung off the half
+        // that the fold dropped.
+        const seedsOf  = (r) => [r.event_id, ...(r.folded_event_ids ?? [])].filter(Boolean);
+        const byParent = new Map();                    // parent_event_id -> child rows
+        const visited  = new Set(rows.flatMap(seedsOf));
+        let frontier   = [...visited];
+
+        for (let depth = 0; frontier.length > 0 && depth < MAX_CAUSE_DEPTH; depth++) {
+            const placeholders = frontier.map(() => '?').join(', ');
+            const fetched = await this.app.Database.all(
+                `SELECT event_id, parent_event_id, event_type, initiated_by, metadata,
+                        target_cid, new_value, timestamp
+                   FROM event_log
+                  WHERE parent_event_id IN (${placeholders})
+                  ORDER BY timestamp`,
+                frontier
+            );
+            const next = [];
+            for (const row of fetched) {
+                // A row recorded as its own parent would otherwise be its own
+                // child forever; `visited` also stops any longer cycle.
+                if (row.event_id === row.parent_event_id) continue;
+                if (!byParent.has(row.parent_event_id)) byParent.set(row.parent_event_id, []);
+                byParent.get(row.parent_event_id).push(row);
+                if (!visited.has(row.event_id)) { visited.add(row.event_id); next.push(row.event_id); }
+            }
+            frontier = next;
+        }
+
+        for (const row of rows) {
+            const links = this._effectChain(seedsOf(row), byParent);
+            row.effect      = links.slice(0, MAX_EFFECT_LINKS);
+            row.effect_more = Math.max(0, links.length - MAX_EFFECT_LINKS);
+            delete row.folded_event_ids;    // an internal seed, not wire data
+        }
+        return rows;
+    }
+
+    /**
      * Flush every pending burst immediately — writes each target's settled value
      * without waiting out its window. Called on graceful shutdown so an
      * in-flight ramp's final value is not lost.
@@ -202,6 +275,51 @@ export class EventLog {
             };
         }
         return null;
+    }
+
+    /**
+     * What a descendant row stands for on the EFFECT side.
+     *
+     * The actors are the same two the cause side names — a watch that noticed,
+     * a routine that ran — plus one an effect can reach that a cause never
+     * does: a MODE SWITCH. On the way up, a mode is never an actor (a routine
+     * the mode ran is a routine row carrying initiated_by 'mode', and reading
+     * the origin there would call the routine a mode). On the way down it is
+     * the outcome itself — the house changed state — and it is named by the
+     * mode it arrived at.
+     *
+     * A command row is still HOW an actor reached a device, and an
+     * attribute_change is still a reading; a device's own echo of what it was
+     * told belongs on that device's timeline, not appended to the row that set
+     * the whole thing off.
+     */
+    static _effectOf(row) {
+        if (row.event_type === 'mode_change') {
+            const to = row.new_value ?? null;
+            return { origin: ORIGIN.MODE, name: to };
+        }
+        return EventLog._actorOf(row);
+    }
+
+    // One row's descendants, flattened oldest-first. Breadth-first so a fan-out
+    // reads across before it reads down: a watch's three routines are three
+    // links at the same level, not a path through the first of them.
+    _effectChain(seeds, byParent) {
+        const links = [];
+        let frontier = seeds;
+
+        for (let depth = 0; frontier.length > 0 && depth < MAX_CAUSE_DEPTH; depth++) {
+            const next = [];
+            for (const id of frontier) {
+                for (const child of byParent.get(id) ?? []) {
+                    const link = EventLog._effectOf(child);
+                    if (link) links.push(link);
+                    next.push(child.event_id);
+                }
+            }
+            frontier = next;
+        }
+        return links;
     }
 
     // Build one row's chain from the ancestors already fetched.
