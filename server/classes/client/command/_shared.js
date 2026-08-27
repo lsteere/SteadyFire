@@ -1159,3 +1159,31 @@ export async function resolveSourceDisplayValue(app, source) {
     );
     return cadRow?.internal_value ?? source.internal_value;
 }
+
+/**
+ * When did we last hear ANYTHING from this node?
+ *
+ * Read from the event log rather than stored, because storing it was the bug:
+ * `node.last_seen` was written only by the sync loop, so it recorded when the
+ * node was last interviewed (Matter) or when the server last booted (YoLink,
+ * Local) and never what its name promised. Dropped in migration 2068.
+ *
+ * ★ THE RANGE IS THE WHOLE SUBTREE, and it is a range so the index can serve
+ * it. Every cid beneath a node is the node_cid plus '.' plus more, and '/' is
+ * the byte after '.', so [node_cid, node_cid + '/') is exactly this node and
+ * its descendants. It cannot spill into a sibling: node 4's range ends at
+ * `…4/`, and `…47` sorts after that because '7' is above '/'. A LIKE with a
+ * wildcard would have needed the same care and could not use
+ * idx_event_log_target_time.
+ *
+ * @returns {Promise<string|null>} ISO timestamp, or null if nothing is logged
+ */
+export async function nodeLastSeen(app, node_cid) {
+    if (!node_cid) return null;
+    const Row = await app.Database.get(
+        `SELECT MAX(timestamp) AS ts FROM event_log
+          WHERE target_cid >= ? AND target_cid < ?`,
+        [node_cid, node_cid + '/']
+    );
+    return Row?.ts ?? null;
+}

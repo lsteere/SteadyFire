@@ -372,7 +372,6 @@ export class ProtocolAdapter {
      *     serial_number:     string|null,
      *     is_bridge:         boolean,
      *     date_commissioned: string|null,
-     *     last_seen:         string|null,
      *     available:         boolean
      *   }
      */

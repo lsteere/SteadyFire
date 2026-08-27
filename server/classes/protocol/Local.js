@@ -824,7 +824,6 @@ export class Local extends ProtocolAdapter {
             serial_number:     null,
             is_bridge:         false,
             date_commissioned: null,
-            last_seen:         new Date().toISOString(),
             available:         true,
         };
     }

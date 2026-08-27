@@ -1,0 +1,34 @@
+-- ============================================================================
+-- 2068 — a column that cannot answer its own question     (schema v2.68)
+-- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
+-- Auto-applied at startup by Migrator.js; do NOT wrap in BEGIN/COMMIT (the
+-- runner already applies each migration in a transaction). Restart to apply.
+-- ============================================================================
+
+-- `node.last_seen` is dropped. It never held what its name promised.
+--
+-- Three writers, three different meanings, none of them "when did we last hear
+-- from this device":
+--   · Matter    — `Raw_Node.last_interview`, when matterjs-server last
+--                 INTERVIEWED the node. Measured hours to days stale while the
+--                 node was actively reporting.
+--   · YoLink    — `new Date()` evaluated during sync, so all 39 nodes carried
+--                 timestamps within six seconds of each other: it recorded when
+--                 the SERVER last booted, identically for a live node and a
+--                 dead one.
+--   · Local     — the same.
+--
+-- Nothing refreshed it on inbound traffic, because syncToDatabase was its only
+-- writer. The two families were not even comparable: Matter's arrived with six
+-- fractional digits and no Z (2026-08-26T22:33:50.704000), YoLink's as proper
+-- ISO-8601 (2026-08-27T03:05:57.153Z), and Node.syncToDatabase decided whether
+-- to write by comparing them as strings.
+--
+-- ★ NOTHING IS LOST AND NOTHING REPLACES IT. event_log already records the
+-- answer properly and is indexed for it (idx_event_log_target_time). One reader
+-- had already worked out that this column was unreliable and gone to the event
+-- log instead — see the comment in Device.js. The "Last Seen" row on the device
+-- properties page now derives from the same place, so the label finally tells
+-- the truth.
+
+ALTER TABLE node DROP COLUMN last_seen;

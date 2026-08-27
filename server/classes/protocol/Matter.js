@@ -2515,7 +2515,6 @@ export class Matter extends ProtocolAdapter {
             serial_number:     this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.SERIAL_NUMBER),
             is_bridge:         Raw_Node.is_bridge ? 1 : 0,
             date_commissioned: Raw_Node.date_commissioned || null,
-            last_seen:         Raw_Node.last_interview    || null,
             available:         Raw_Node.available ? 1 : 0
         };
     }

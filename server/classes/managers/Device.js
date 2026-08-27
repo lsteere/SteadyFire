@@ -915,7 +915,6 @@ export class Device {
      *   is_new, date_commissioned   list only — a single-device refresh dropped
      *                               them, so a renamed device silently left the
      *                               home page's "Newly Commissioned" queue
-     *   last_seen                   single only
      *   is_bridge                   the list read the stored column; the single
      *                               fetch derived a substitute from the node,
      *                               because its SELECT never asked for the
@@ -970,7 +969,6 @@ export class Device {
             // situationsForNode reads both, and only this one silences the
             // offline situation.
             enabled:              node?.enabled ?? 1,
-            last_seen:            node?.last_seen ?? null,
             is_bridge:            dev.is_bridge ? 1 : 0,
             can_remove:           this.canRemove(protocol),
             // One of the two operands of severity (the other is `status`). Both

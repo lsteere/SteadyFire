@@ -1351,7 +1351,6 @@ export class YoLink extends ProtocolAdapter {
             serial_number:     device.deviceId,
             is_bridge:         false,
             date_commissioned: null,
-            last_seen:         new Date().toISOString(),
             available:         true,
         };
     }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _buildArgList, _liveAttrBounds } from './_shared.js';
+import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 
 // ============================================================================
@@ -139,7 +139,7 @@ export function nodeHandlers(app) {
                     status:            node.status,
                     is_bridge:         node.is_bridge,
                     date_commissioned: node.date_commissioned,
-                    last_seen:         node.last_seen,
+                    last_seen:         await nodeLastSeen(app, node.node_cid),
                     endpoints
                 }
             };
@@ -244,7 +244,7 @@ export function nodeHandlers(app) {
                     product_id:        node.product_id,
                     serial_number:     node.serial_number,
                     date_commissioned: node.date_commissioned,
-                    last_seen:         node.last_seen,
+                    last_seen:         await nodeLastSeen(app, node.node_cid),
                     status:            node.status,
                     endpoints,
                 }

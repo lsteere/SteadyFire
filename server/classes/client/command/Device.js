@@ -110,8 +110,11 @@ export function deviceHandlers(app) {
         // importance is a persistent, admin-set node flag (not from protocol
         // sync) — the second operand of every severity lookup, inherited by
         // everything that references this device.
-        // offline_since is the timestamp of the last offline transition,
-        // read from the node_status event log (last_seen is not reliable).
+        // offline_since is the timestamp of the last offline transition, read
+        // from the node_status event log. That log is now the ONLY source for
+        // when a node was last heard from — the node.last_seen column was
+        // dropped in migration 2068 because no writer ever gave it that
+        // meaning; see nodeLastSeen() in _shared.js.
         const node_row    = await app.Database.get(
             `SELECT importance, date_commissioned, offline_acked_since, commission_acked_at
                FROM node WHERE node_cid = ?`, [dev.node_cid]);

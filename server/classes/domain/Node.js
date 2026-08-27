@@ -45,7 +45,6 @@ export class Node {
 
         // Timestamps
         this.date_commissioned = Data.date_commissioned || null;
-        this.last_seen         = Data.last_seen         || null;
 
         // Status: 1=ONLINE, 2=OFFLINE, 3=REMOVED, 4=PENDING
         // What the DEVICE says. Written by the adapters, overwritten on every
@@ -91,7 +90,7 @@ export class Node {
      *
      * Cases handled:
      *   New node:    INSERT with status = 1 (ONLINE) — only called for reachable nodes
-     *   Active node: UPDATE sets status = 1 (ONLINE) and refreshes last_seen
+     *   Active node: UPDATE sets status = 1 (ONLINE)
      *   Unchanged:   no write
      *
      * @param {object} Database - Database instance
@@ -99,7 +98,7 @@ export class Node {
      */
     async syncToDatabase(Database) {
         const existing = await Database.get(
-            'SELECT last_seen, status FROM node WHERE node_cid = ?',
+            'SELECT status FROM node WHERE node_cid = ?',
             [this.node_cid]
         );
 
@@ -114,8 +113,8 @@ export class Node {
             await Database.run(`
                 INSERT INTO node (
                     node_cid, protocol, fabric_id, node_id, vendor_id, product_id,
-                    date_commissioned, last_seen, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    date_commissioned, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)
             `, [
                 this.node_cid,
                 this.protocol,
@@ -123,8 +122,7 @@ export class Node {
                 this.node_id,
                 this.vendor_id,
                 this.product_id,
-                this.date_commissioned,
-                this.last_seen
+                this.date_commissioned
             ]);
             this.status = 1;
             return 'inserted';
@@ -132,22 +130,12 @@ export class Node {
 
         // Drive status to ONLINE — this is a meaningful change worth logging.
         if (existing.status !== 1) {
-            await Database.run(`
-                UPDATE node
-                SET last_seen = ?,
-                    status    = 1
-                WHERE node_cid = ?
-            `, [this.last_seen, this.node_cid]);
+            await Database.run(
+                'UPDATE node SET status = 1 WHERE node_cid = ?',
+                [this.node_cid]
+            );
             this.status = 1;
             return 'updated';
-        }
-
-        // Already ONLINE — silently refresh last_seen if it changed.
-        if (existing.last_seen !== this.last_seen) {
-            await Database.run(
-                'UPDATE node SET last_seen = ? WHERE node_cid = ?',
-                [this.last_seen, this.node_cid]
-            );
         }
 
         this.status = 1;
@@ -232,7 +220,6 @@ export class Node {
             serial_number:     Data.serial_number     || null,
             is_bridge:         Data.is_bridge         || 0,
             date_commissioned: Data.date_commissioned || null,
-            last_seen:         Data.last_seen         || null,
             status:            4
         });
     }
