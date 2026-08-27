@@ -656,7 +656,7 @@ export class Device {
                 // The values this attribute may be SET to, when it is a writable
                 // enum that earns a control. Null (not []) when there are none,
                 // so the client's pick is a plain presence test.
-                options:             this._attributeOptions(ep.protocol, cl, attrDef),
+                options:             this._attributeOptions(ep, cl, attrDef),
             };
             };
 
@@ -707,12 +707,12 @@ export class Device {
      * adapter states the RULE (getAttrOptionGate) and the live gate value is
      * read here, off the cluster this loop already holds.
      *
-     * @param {string}    protocol
+     * @param {Endpoint}  ep
      * @param {Cluster}   cl
      * @param {object}    attrDef  - the attribute_dict row
-     * @returns {Array<{value: number, label: string}>|null}
+     * @returns {Array<{value: number, state: *, label: string}>|null}
      */
-    _attributeOptions(protocol, cl, attrDef) {
+    _attributeOptions(ep, cl, attrDef) {
         // ⚠ WRITABLE IS THE POINT, not an extra safety check. These are the
         // values the attribute may be SET to, and LockState is the counter-
         // example that proves it: it earns a control, it is a mapped enum, and
@@ -721,27 +721,57 @@ export class Device {
         // second control offering "Not Fully Locked / Locked / Unlocked /
         // Unlatched" as if they were positions to write.
         if (!attrDef?.earns_control || !attrDef.is_writable) return null;
-        if (attrDef.value_category !== 'mapped') return null;
 
-        const values = this.App.Dictionaries?.getEnumValues(protocol, cl.cluster_id, attrDef.type) ?? [];
-        if (values.length === 0) return null;
+        // Enum only. A BITMAP is many values at once (RunningState is Heat AND
+        // Fan) and cannot be a pick-one list, and its adapter rows — one per bit
+        // — would read exactly like a vocabulary.
+        const Dict = this.App.Dictionaries;
+        if (!Dict?.isEnumType(ep.protocol, cl.cluster_id, attrDef.type)) return null;
 
         const attribute_id = attrDef.attribute_id ?? 0;
-        const gate = this.App[protocol]?.getAttrOptionGate?.(cl.cluster_id, attribute_id) ?? null;
 
-        let allowed = null;
+        // ★★ FROM THE SAME TABLE THAT RESOLVES THE REPORT. Every option carries
+        // BOTH spellings a mapped value has, because both are needed and they
+        // are not interchangeable:
+        //   · `value` — the protocol number, which is what a write must carry
+        //     (ValueResolver.toWire passes a mapped value through untouched).
+        //   · `state` — the resolved internal_value, which is what the device's
+        //     own report comes back as and therefore the only thing the current
+        //     selection can be compared against.
+        // Reading them from cluster_adapter_dict rather than the type catalog is
+        // what guarantees they agree: it is the table resolve() reads, so an
+        // option cannot be spelled differently from the report it produces, and
+        // a per-endpoint-type override is honoured on both sides at once.
+        const rows = Dict.adapterValues(ep.protocol, cl.cluster_id, attribute_id, ep.endpoint_type_id);
+
+        let options = Object.entries(rows)
+            .map(([inbound_value, Row_]) => ({
+                value: Number(inbound_value),
+                state: Row_.internal_value,
+                label: Row_.internal_value,
+            }))
+            .sort((a, b) => a.value - b.value);
+
+        if (options.length === 0) return null;
+
+        // The adapter states which of them THIS device can reach; the live gate
+        // value is read here, off the cluster the loop already holds.
+        const gate = this.App[ep.protocol]?.getAttrOptionGate?.(cl.cluster_id, attribute_id) ?? null;
         if (gate) {
-            const gate_value = cl.getAttribute(gate.gate_attr_id);
+            // ⚠ THE GATE'S OWN VALUE IS RESOLVED TOO. getAttribute answers
+            // 'CoolingAndHeating', while an adapter states its rule in protocol
+            // numbers — as it should, being the only layer that speaks them.
+            // The translation belongs here, at the seam.
+            const gate_wire = Dict.wireValueFor(ep.protocol, cl.cluster_id, gate.gate_attr_id,
+                cl.getAttribute(gate.gate_attr_id), ep.endpoint_type_id);
+
             // ⚠ A GATE WITH NOTHING TO READ OFFERS NOTHING. An unreported or
             // unrecognised gate value means we cannot tell which modes the
             // device can reach, and a full list would be a guess presented as a
-            // fact — the control simply does not appear until the device says.
-            allowed = new Set(gate.allowed?.[gate_value] ?? []);
+            // fact — the control does not appear until the device says.
+            const allowed = new Set(gate.allowed?.[gate_wire] ?? []);
+            options = options.filter(o => allowed.has(o.value));
         }
-
-        const options = values
-            .filter(v => allowed === null || allowed.has(v.item_id))
-            .map(v => ({ value: v.item_id, label: v.name }));
 
         return options.length > 0 ? options : null;
     }

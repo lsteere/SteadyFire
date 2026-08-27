@@ -18,6 +18,12 @@
 // reach (a heating-only furnace is not offered Cool). A picker that filtered
 // would be a second opinion about a device it cannot see.
 //
+// ⚠⚠ AN OPTION HAS TWO SPELLINGS AND THEY ARE NOT INTERCHANGEABLE. `value` is
+// the protocol number and is what a WRITE must carry; `state` is the resolved
+// name ('Auto') and is the only thing `modeAttr.value` can be compared against,
+// because a device's report arrives resolved. Comparing against `value` matches
+// nothing and lights no button.
+//
 // Labels come from i18n keyed by the catalog's value name, falling back to the
 // spaced name — so a newly seeded enum reads as "Emergency Heat" before anyone
 // writes it a better word, exactly as a newly seeded command does.
@@ -52,22 +58,25 @@ export default function ModePicker({ modeAttr, online, send }) {
         return () => clearTimeout(timer);
     }, [pending]);
 
+    // Held in the RESOLVED spelling, so the optimistic value and the device's
+    // report are the same kind of thing and one can replace the other.
     const shown = pending ?? modeAttr.value;
 
-    function pick(value) {
+    function pick(Option_) {
         if (!online || !send) return;
-        setPending(value);
+        setPending(Option_.state);
         send(COMMANDS.CLUSTER_SET_STATE, {
             cluster_cid:  modeAttr.cluster_cid,
             attribute_id: modeAttr.attribute_id,
-            value,
+            value:        Option_.value,
         }).catch(() => setPending(null));
     }
 
     return (
         <div className="row gap-xs wrap center-x">
-            {modeAttr.options.map(({ value, label }) => {
-                const active = String(shown) === String(value);
+            {modeAttr.options.map((Option_) => {
+                const { value, state, label } = Option_;
+                const active = String(shown) === String(state);
                 const key    = `mode.${label}`;
                 const word   = t(key);
                 return (
@@ -75,7 +84,7 @@ export default function ModePicker({ modeAttr, online, send }) {
                         key={value}
                         className={`btn ${active ? 'btn-primary' : 'btn-secondary'} font-sm py-xs px-sm`}
                         disabled={!online || active}
-                        onClick={() => pick(value)}
+                        onClick={() => pick(Option_)}
                     >
                         {word === key ? formatPascalCase(label) : word}
                     </button>

@@ -111,6 +111,59 @@ export class Dictionaries {
     // ========================================================================
 
     /**
+     * Is this type an ENUM — one value at a time from a fixed list?
+     *
+     * The one place `type_kind` is interpreted for callers deciding what kind of
+     * thing they are looking at. A BITMAP is many values at once (a thermostat's
+     * RunningState is Heat AND Fan) and a STRUCT is named members, and neither
+     * can be offered as a list to pick one from.
+     *
+     * @param {string} protocol
+     * @param {number} cluster_id
+     * @param {string} type
+     * @returns {boolean}
+     */
+    isEnumType(protocol, cluster_id, type) {
+        if (!type) return false;
+        return this.CLUSTER_TYPE_DEF_DICT?.[protocol]?.[cluster_id]?.[type]?.type_kind === 'enum';
+    }
+
+    /**
+     * The WIRE value behind a resolved one — 'CoolingAndHeating' back to 4.
+     *
+     * ★★ THE INVERSE OF THE RESOLUTION EVERY READER SEES. A mapped attribute is
+     * stored and reported as its `internal_value` (ValueResolver._resolveMapped),
+     * so `Cluster.getAttribute(27)` answers 'CoolingAndHeating', NOT 4 — and any
+     * code that compares that against a protocol number silently matches
+     * nothing. It cost the SystemMode gate exactly that, and the failure was
+     * invisible: the control simply never appeared.
+     *
+     * Read from CLUSTER_ADAPTER_DICT, the same table `resolve()` reads forward,
+     * so the two directions cannot drift and per-endpoint-type overrides are
+     * honoured in both.
+     *
+     * ⚠ NOT A CONVERTER FOR THE WRITE PATH. ValueResolver.toWire deliberately
+     * passes a mapped value through untouched, because callers there already
+     * hand it protocol numbers. This answers a narrower question — "what number
+     * IS this resolved value" — for code holding one and needing the other.
+     *
+     * @param {string} protocol
+     * @param {number} cluster_id
+     * @param {number} attribute_id
+     * @param {*}      internal_value
+     * @param {number} endpoint_type_id
+     * @returns {number|null} null when no row claims that value
+     */
+    wireValueFor(protocol, cluster_id, attribute_id, internal_value, endpoint_type_id = 0) {
+        if (internal_value == null) return null;
+        const rows = this.adapterValues(protocol, cluster_id, attribute_id, endpoint_type_id);
+        for (const [inbound_value, Row_] of Object.entries(rows)) {
+            if (String(Row_.internal_value) === String(internal_value)) return Number(inbound_value);
+        }
+        return null;
+    }
+
+    /**
      * The VOCABULARY of an enum type — its values in numeric order.
      *
      * ⚠ ONLY AN ENUM IS A VOCABULARY. `cluster_type_value_dict` also holds
@@ -131,9 +184,7 @@ export class Dictionaries {
      *          unknown, or is not an enum
      */
     getEnumValues(protocol, cluster_id, type) {
-        if (!type) return [];
-        const typeDef = this.CLUSTER_TYPE_DEF_DICT?.[protocol]?.[cluster_id]?.[type];
-        if (typeDef?.type_kind !== 'enum') return [];
+        if (!this.isEnumType(protocol, cluster_id, type)) return [];
 
         const vocab = this.CLUSTER_TYPE_VALUE_DICT?.[protocol]?.[cluster_id]?.[type] ?? {};
         return Object.keys(vocab)
