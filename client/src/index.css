@@ -2288,6 +2288,11 @@ header h1 {
     -webkit-touch-callout: none;
     touch-action: manipulation;
     transition: background 0.15s, color 0.15s, border-color 0.15s;
+    /* Both kinds of tile artwork track the button's own colour: a chosen icon is
+       a MASK painted in currentColor, and the fallback (a routine with no icon
+       yet gets the run glyph) is an .icon, which would otherwise fall through to
+       the brand default and shout louder than real artwork. */
+    --icon-color: currentColor;
 }
 
 /* Long-press fill-bar: grows from left to right over 600ms while holding */
@@ -2318,12 +2323,21 @@ header h1 {
     background-color: currentColor;
     -webkit-mask: var(--tile-icon-url) center / contain no-repeat;
             mask: var(--tile-icon-url) center / contain no-repeat;
-    opacity: 0.5;
+    opacity: 1;
     transition: opacity 0.15s;
 }
 
-.tile-btn:hover  .tile-btn-icon { opacity: 0.8; }
-.tile-btn.active .tile-btn-icon { opacity: 1; }
+/* ★ A DIM ICON IS A STATEMENT, AND ONLY ONE KIND OF BAR CAN MAKE IT: "this is
+   not the one you are in". The mode bar has a selected tile, so its other icons
+   recede. The favourited-routine bar has none — a routine is momentary, it is
+   never the one you are in — so a dim icon there would say nothing, and every
+   routine read as broken. Full strength is the default; a bar opts INTO the
+   dimming by declaring itself selectable, rather than every bar inheriting a
+   meaning only the mode bar has.
+
+   `.changing` is excluded: a blinking tile is mid-switch, not receding. */
+.tile-bar--selectable .tile-btn:not(.active):not(.changing) .tile-btn-icon       { opacity: 0.5; }
+.tile-bar--selectable .tile-btn:not(.active):not(.changing):hover .tile-btn-icon { opacity: 0.8; }
 
 /* A tile that cannot do anything if pressed — a switched-off routine, which the
    server skips silently (Routine.js: "is disabled - skipping"). It stays on the
@@ -2342,8 +2356,7 @@ header h1 {
       square wave — steps(1) with no fade, the full accent fill, fast enough to
       read as blinking rather than breathing. A soft colour pulse was tried
       first and could not be seen at all. ── */
-.tile-btn.changing                { animation: tile-changing 0.5s steps(1, end) infinite; }
-.tile-btn.changing .tile-btn-icon { opacity: 1; }
+.tile-btn.changing { animation: tile-changing 0.5s steps(1, end) infinite; }
 @keyframes tile-changing {
     0% {
         background: var(--accent);

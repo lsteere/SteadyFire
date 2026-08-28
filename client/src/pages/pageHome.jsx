@@ -21,7 +21,7 @@ import { ForwardIcon } from '../utils/Icons.jsx';
 import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
 import { useUser } from '../context/UserContext.js';
-import { FavoriteIcon, DragIcon, RunIcon, getIconUrl } from '../utils/Icons.jsx';
+import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
 import ModeBar from '../parts/modeBar.jsx';
 import TileBar from '../parts/tileBar.jsx';
@@ -792,6 +792,10 @@ export default function HomePage({
                         badge={{
                             title:   tile => t('home.unfavorite', { name: tile.label }),
                             onClick: tile => onToggleFavorite?.(tile.key),
+                            // The heart, not a minus: the pip draws the thing it
+                            // takes away, and the heart is what put the routine
+                            // here in the first place (FavoriteButton).
+                            glyph:   <FavoriteFilledIcon size={ICON_SIZE_XS} />,
                         }}
                         editGate={COMMANDS.ROUTINE_UPDATE}
                         editTitle={t('home.edit_fav_routines')}

@@ -107,6 +107,7 @@ export default function ModeBar({
             <TileBar
                 label={t('modebar.label')}
                 layout="strip"
+                selectable
                 items={tiles}
                 dragKey="mode-edit-row"
                 onReorder={handleReorder}

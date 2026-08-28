@@ -27,12 +27,17 @@
 // Props:
 //   label          vertical strip label to the left ("Mode"); null = none
 //   layout         'strip' (one horizontal scroller) | 'grid' (wraps)
+//   selectable     one tile on this bar can be THE selected one (a mode), so the
+//                  rest dim to say they are not it. Off for bars whose tiles are
+//                  momentary — a dim icon there would just read as broken.
 //   items          [{ key, label, iconUrl, glyph, active, changing, off }]
 //   dragKey        data-attribute name for useDragReorder2D (unique per bar)
 //   onReorder      (nextItems) => void — fired with the whole reordered array
 //   onPress        (item) => void — long-press, normal mode only
 //   onOpenEditor   (item) => void — tap, edit mode only
-//   badge          { title(item), onClick(item) } — omit for no badge
+//   badge          { title(item), onClick(item), glyph } — omit for no badge.
+//                  `glyph` is what the pip DRAWS, which is how it says what it
+//                  does: a minus deletes, a heart un-favourites.
 //   editGate       COMMANDS.* the pencil is gated on
 //   editTitle      tooltip for the pencil
 //   trailing       (editMode) => JSX — extra buttons above the pencil
@@ -79,6 +84,7 @@ export function Tile({ label, iconUrl, glyph = null, active, changing, off, edit
 export default function TileBar({
     label = null,
     layout = 'strip',
+    selectable = false,
     items,
     dragKey,
     onReorder,
@@ -115,7 +121,7 @@ export default function TileBar({
                     {t('tilebar.sort_hint')}
                 </div>
             )}
-            <div className="tile-bar">
+            <div className={`tile-bar${selectable ? ' tile-bar--selectable' : ''}`}>
                 {label && <span className="tile-bar-label font-md dim">{label}</span>}
 
                 <div className={layout === 'grid' ? 'tile-bar-grid' : 'tile-bar-scroll'}>
@@ -136,7 +142,7 @@ export default function TileBar({
                                     title={badge.title?.(item)}
                                     onPointerDown={e => e.stopPropagation()}
                                     onClick={e => { e.stopPropagation(); badge.onClick(item); }}
-                                >−</button>
+                                >{badge.glyph ?? '−'}</button>
                             )}
                             <Tile
                                 label={item.label}
