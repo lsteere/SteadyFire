@@ -267,9 +267,12 @@ test/
   device can be set to, shared by the service page and the routine editor
 
 ### In Progress
-- Re-Commissioning.
+- Nothing currently.
 
 ### Upcoming
+- **Re-Commissioning — PARKED (backburner).** Re-pair a factory-reset or replaced
+  device without losing its name, groups, kits, settings, watches and routines.
+  Scoped, not started: `design/Recommissioning_Design.md`. Do not start without asking.
 - Commission via device broadcast.
 - Routine and watch conflict detection logic
 - Zigbee/Z-Wave protocol adapters
