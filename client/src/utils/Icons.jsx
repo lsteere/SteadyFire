@@ -18,14 +18,14 @@
 // Four categories:
 //   1. Action/UI icons  — local inline-SVG components (currentColor, sizable)
 //   2. Protocol icons   — ProtoBadge / ThreadBadge for Matter, YoLink, Thread
-//   3. Mode icons       — getModeIcon(name) resolves an SVG URL from images/icons/
+//   3. Tile icons       — getIconUrl(name) resolves an SVG URL from images/icons/
 //   4. Endpoint icons   — getEndpointIcon(systemName, hotValue) resolves hot/cold SVG
 //
 // Glyph artwork lives in images/icons/system/*.svg — one cleaned file per glyph,
 // loaded at build time and resolved by name through _FILE_MAP + _d(). To add or
 // swap an icon: drop its .svg in system/, run scripts/normalize-icons.mjs, add a
 // _FILE_MAP entry, and wire a named export. The protocol badges are ordinary
-// glyphs too (line-art, currentColor); only the data-driven sets (mode,
+// glyphs too (line-art, currentColor); only the data-driven sets (tile,
 // endpoint/service) stay file-based via <img>, since those are multicolor art.
 //
 // ICON ARTWORK CREDIT: every vendored glyph comes from ONE set — Lucide (parts
@@ -92,7 +92,7 @@ const _STROKE = 1.5;
 const _PROTO_STROKE = 2.5;
 
 // Mirror the size constants into CSS custom properties so CSS-sized icons
-// (.card-icon, .btn-icon--small, .mode-btn-icon, .mode-card-icon)
+// (.card-icon, .btn-icon--small, .tile-btn-icon, .mode-card-icon)
 // resolve to the exact same values as the JS `size` prop.
 // Called once at boot from main.jsx — no CSS-side literal exists, so there's
 // nothing to keep in sync.
@@ -476,22 +476,25 @@ export function ThreadBadge({ isThread, repeaterRole = null, size = ICON_SIZE, c
     );
 }
 
-// ── Mode icons ────────────────────────────────────────────────────────────────
-// Resolves the mode-bar icon URL for a mode by name (case-insensitive): a
-// curated user/ icon first (the user's own picks win on a name clash), then any
-// system/ icon, and finally the generic shield-check default so every mode
-// button keeps a uniform size even when no specific icon resolves.
-const _modeIconModules = import.meta.glob(
+// ── Tile icons ────────────────────────────────────────────────────────────────
+// Resolves a tile-bar icon URL by name (case-insensitive): a curated user/ icon
+// first (the user's own picks win on a name clash), then any system/ icon, and
+// finally the generic shield-check default so every tile keeps a uniform size
+// even when no specific icon resolves.
+//
+// Both things drawn as a tile store a bare name in this set: a mode's `icon`
+// column and a routine's (migration 2071).
+const _iconModules = import.meta.glob(
     ['../../images/icons/user/*.svg', '../../images/icons/system/*.svg'],
     { eager: true, query: '?url', import: 'default' },
 );
-const _MODE_ICON_DEFAULT = '../../images/icons/system/shield-check.svg';
+const _ICON_DEFAULT = '../../images/icons/system/shield-check.svg';
 
-export function getModeIcon(name) {
+export function getIconUrl(name) {
     const key = (name || '').toLowerCase();
-    return _modeIconModules[`../../images/icons/user/${key}.svg`]
-        ?? _modeIconModules[`../../images/icons/system/${key}.svg`]
-        ?? _modeIconModules[_MODE_ICON_DEFAULT]
+    return _iconModules[`../../images/icons/user/${key}.svg`]
+        ?? _iconModules[`../../images/icons/system/${key}.svg`]
+        ?? _iconModules[_ICON_DEFAULT]
         ?? null;
 }
 
@@ -499,17 +502,17 @@ export function getModeIcon(name) {
 // the same artwork the mode bar shows, minus the bar's dim/active opacity states.
 // For picklists and list rows that need a mode's icon next to its name.
 export function ModeGlyph({ mode, style }) {
-    const url = getModeIcon(mode?.icon || mode?.name);
+    const url = getIconUrl(mode?.icon || mode?.name);
     if (!url) return null;
-    return <span className="mode-btn-icon" aria-hidden="true"
-        style={{ '--mode-icon-url': `url("${url}")`, opacity: 1,
+    return <span className="tile-btn-icon" aria-hidden="true"
+        style={{ '--tile-icon-url': `url("${url}")`, opacity: 1,
             backgroundColor: 'var(--icon-color, var(--icon-default))', ...style }} />;
 }
 
-// Curated user/ icons offered in the mode icon picker → [{ name, url }] sorted.
-export function getModeIconChoices() {
+// Curated user/ icons offered in the icon picker → [{ name, url }] sorted.
+export function getIconChoices() {
     const prefix = '../../images/icons/user/';
-    return Object.entries(_modeIconModules)
+    return Object.entries(_iconModules)
         .filter(([p]) => p.startsWith(prefix))
         .map(([p, url]) => ({ name: p.slice(prefix.length).replace('.svg', ''), url }))
         .sort((a, b) => a.name.localeCompare(b.name));

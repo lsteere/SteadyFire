@@ -123,6 +123,10 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
         const result = await send(COMMANDS.ROUTINE_CREATE, {
             name:        t('common.copy_of', { name: full.name }),
             description: full.description ?? null,
+            // The copy looks like the original on the Home page too — an icon
+            // dropped here would leave a duplicate that reads as a different
+            // kind of thing than the routine it was copied from.
+            icon:        full.icon ?? null,
             actions,
         });
         onDuplicate?.({
@@ -130,6 +134,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
             _local_key:  `dup-${result.routine_cid}`,
             name:        t('common.copy_of', { name: full.name }),
             description: full.description ?? null,
+            icon:        full.icon ?? null,
             actions:     full.actions || [],
             action_count: (full.actions || []).length,
             enabled:     1,

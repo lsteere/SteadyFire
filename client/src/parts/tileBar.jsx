@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// tileBar.jsx
+// ============================================================================
+// The home-screen tile bar: a row (or wrapped grid) of icon-over-name buttons
+// with an inline edit mode. Two callers — the mode bar (modeBar.jsx) and the
+// favourited routines on the Home page — and one set of gestures between them,
+// which is the point of it being one component:
+//
+//   Normal:  long-press a tile = do the thing (activate a mode / run a routine)
+//            pencil = enter edit mode
+//   Edit:    tap a tile = open its editor · drag = reorder · ⊖ badge = the
+//            caller's destructive verb · Done = exit
+//
+// ★ LONG-PRESS IS THE WHOLE REASON THIS IS SHARED. Two tiles that look
+// identical must not answer to different gestures — a favourited routine used
+// to run on double-tap while a mode activated on hold, so the same square meant
+// two things depending on which row it sat in. The tile owns the gesture; the
+// caller owns only what it does.
+//
+// What the bar does NOT own: what the badge means, what a tile's press does,
+// and any extra trailing buttons (the mode bar's Add and History). Those are
+// props, so neither caller has to carry the other's features.
+//
+// Props:
+//   label          vertical strip label to the left ("Mode"); null = none
+//   layout         'strip' (one horizontal scroller) | 'grid' (wraps)
+//   items          [{ key, label, iconUrl, glyph, active, changing, off }]
+//   dragKey        data-attribute name for useDragReorder2D (unique per bar)
+//   onReorder      (nextItems) => void — fired with the whole reordered array
+//   onPress        (item) => void — long-press, normal mode only
+//   onOpenEditor   (item) => void — tap, edit mode only
+//   badge          { title(item), onClick(item) } — omit for no badge
+//   editGate       COMMANDS.* the pencil is gated on
+//   editTitle      tooltip for the pencil
+//   trailing       (editMode) => JSX — extra buttons above the pencil
+
+import { useState, useEffect } from 'react';
+import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
+import { useLongPress }     from '../hooks/useLongPress.js';
+import { EditIcon, SaveIcon } from '../utils/Icons.jsx';
+import Gate     from './gate.jsx';
+import styles   from './tileBar.module.css';
+import { useT } from '../context/I18nContext.jsx';
+
+// ── Tile ─────────────────────────────────────────────────────────────────────
+// One button. Normal mode: long-press fires onPress (the .pressing fill-bar in
+// index.css shows the hold building). Edit mode: a single tap opens the editor.
+//
+// `iconUrl` is a chosen icon from the curated set, masked so it inherits the
+// button's currentColor; `glyph` is the fallback element when nothing is chosen.
+export function Tile({ label, iconUrl, glyph = null, active, changing, off, editMode, onPress, onOpenEditor }) {
+    // Called unconditionally — the props are only spread when the tile is
+    // pressable, but the hook itself can't sit behind a branch.
+    const longPress = useLongPress(() => onPress?.());
+
+    const cls = 'tile-btn'
+        + (active   ? ' active'   : '')
+        + (changing ? ' changing' : '')
+        + (off      ? ' off'      : '');
+
+    const inner = (
+        <>
+            {iconUrl
+                ? <span className="tile-btn-icon" style={{ '--tile-icon-url': `url("${iconUrl}")` }} aria-hidden="true" />
+                : glyph}
+            {label}
+        </>
+    );
+
+    if (editMode) return <button className={cls} onClick={onOpenEditor}>{inner}</button>;
+    return <button className={cls} {...(onPress ? longPress : {})}>{inner}</button>;
+}
+
+// ── TileBar ──────────────────────────────────────────────────────────────────
+
+export default function TileBar({
+    label = null,
+    layout = 'strip',
+    items,
+    dragKey,
+    onReorder,
+    onPress,
+    onOpenEditor,
+    badge = null,
+    editGate = null,
+    editTitle,
+    trailing = null,
+}) {
+    const { t } = useT();
+    const [editMode, setEditMode] = useState(false);
+    const [ordered,  setOrdered]  = useState(items || []);
+
+    useEffect(() => { setOrdered(items || []); }, [items]);
+
+    // Drag-reorder (edit mode only). Long-press a tile to lift it, then drag; a
+    // quick swipe just scrolls the strip so off-screen tiles stay reachable, and
+    // a plain tap opens the editor.
+    const dnd = useDragReorder2D(dragKey, (from, to) => {
+        setOrdered(prev => {
+            const next = [...prev];
+            const [moved] = next.splice(from, 1);
+            next.splice(to, 0, moved);
+            onReorder?.(next);
+            return next;
+        });
+    });
+
+    return (
+        <>
+            {editMode && (
+                <div className="font-sm dim" style={{ gridColumn: '1 / -1', columnSpan: 'all', padding: 'var(--space-xs) 0 0' }}>
+                    {t('tilebar.sort_hint')}
+                </div>
+            )}
+            <div className="tile-bar">
+                {label && <span className="tile-bar-label font-md dim">{label}</span>}
+
+                <div className={layout === 'grid' ? 'tile-bar-grid' : 'tile-bar-scroll'}>
+                    {ordered.map((item, index) => (
+                        <div
+                            key={item.key}
+                            {...{ [`data-${dragKey}`]: index }}
+                            className={styles.tileSlot}
+                            style={editMode ? dnd.getRowStyle(index) : undefined}
+                            onPointerDown={editMode ? e => dnd.onPointerDown(e, index) : undefined}
+                            onPointerMove={editMode ? dnd.onPointerMove : undefined}
+                            onPointerUp={editMode ? dnd.onPointerUp : undefined}
+                            onPointerCancel={editMode ? dnd.onPointerCancel : undefined}
+                        >
+                            {editMode && badge && (
+                                <button
+                                    className={styles.badge}
+                                    title={badge.title?.(item)}
+                                    onPointerDown={e => e.stopPropagation()}
+                                    onClick={e => { e.stopPropagation(); badge.onClick(item); }}
+                                >−</button>
+                            )}
+                            <Tile
+                                label={item.label}
+                                iconUrl={item.iconUrl}
+                                glyph={item.glyph}
+                                active={item.active}
+                                changing={item.changing}
+                                off={item.off}
+                                editMode={editMode}
+                                onPress={item.off ? null : () => onPress?.(item)}
+                                onOpenEditor={() => onOpenEditor?.(item)}
+                            />
+                        </div>
+                    ))}
+                </div>
+
+                {/* Trailing controls — fixed (never shrink or scroll away). The
+                    caller's extras stack directly above the Done/pencil toggle. */}
+                <div className="col gap-sm shrink-0">
+                    {trailing?.(editMode)}
+
+                    {/* Entering edit mode (reorder/badge/open editor) is a step
+                        beyond pressing a tile, so it is gated on the caller's
+                        editing command rather than on the one a press runs. */}
+                    <Gate run={editGate}>
+                        <button
+                            className="btn btn-icon"
+                            title={editMode ? t('common.done') : editTitle}
+                            onClick={() => setEditMode(e => !e)}
+                        >
+                            {editMode ? <SaveIcon /> : <EditIcon />}
+                        </button>
+                    </Gate>
+                </div>
+            </div>
+        </>
+    );
+}

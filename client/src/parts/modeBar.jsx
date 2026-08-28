@@ -2,62 +2,34 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _modeBar.jsx
+// modeBar.jsx
 // ============================================================================
-// Home-screen mode bar with an inline edit mode (replaces the old Modes page).
+// Home-screen mode bar (replaces the old Modes page).
 //
-//   Normal:  long-press a button = activate/deactivate · pencil = edit mode
-//            a mode whose switch is still running its routines pulses; the
-//            mode it is replacing stays the active one until they finish
-//   Edit:    tap a button = open its editor (pushes the Mode editor page) ·
-//            drag = reorder · ⊖ badge = delete · ＋ = add · Done = exit
+// The tiles, the gestures, the edit mode, the drag-reorder and the ⊖ badge all
+// live in tileBar.jsx — this file is what a mode MEANS on that bar: long-press
+// activates or deactivates, the badge deletes (after showing what breaks), the
+// trailing buttons add a mode and open the switch log. The favourited routines
+// on the Home page ride the same component, so a tile in either row answers to
+// the same hold.
 //
-// The bar owns activate/reorder/delete; create/rename + linked actions live in
-// the pushed Mode editor page (pageModeEdit).
+// Create/rename + linked actions live in the pushed Mode editor (pageModeEdit).
 
-import { useState, useEffect, useRef } from 'react';
-import { COMMANDS }          from '../../../shared/Shared.js';
-import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
-import { useLongPress }      from '../hooks/useLongPress.js';
-import { getModeIcon, EditIcon, AddIcon, SaveIcon, LogsIcon } from '../utils/Icons.jsx';
+import { useMemo, useState, useRef } from 'react';
+import { COMMANDS }         from '../../../shared/Shared.js';
+import { getIconUrl, AddIcon, LogsIcon } from '../utils/Icons.jsx';
+import TileBar      from './tileBar.jsx';
 import ModalConfirm from './modalConfirm.jsx';
-import BottomSheet from './bottomSheet.jsx';
+import BottomSheet  from './bottomSheet.jsx';
 import { EventLogList } from './eventLogSection.jsx';
 import { WatchImpacts } from './editorFooter.jsx';
 import Gate         from './gate.jsx';
-import styles       from './modeBar.module.css';
 import { useT }     from '../context/I18nContext.jsx';
-
-// ── ModeButton ───────────────────────────────────────────────────────────────
-// Normal mode: long-press activates/deactivates (edit mode via the pencil button).
-// Edit mode:   a single tap opens the editor.
-
-function ModeButton({ mode, isActive, isChanging, editMode, onActivate, onDeactivate, onEnterEdit, onOpenEditor }) {
-    const icon        = getModeIcon(mode.icon || mode.name);
-    const longPress   = useLongPress(() => { isActive ? onDeactivate?.() : onActivate?.(mode.mode_cid); });
-    const cls         = `mode-btn${isActive ? ' active' : ''}${isChanging ? ' changing' : ''}`;
-
-    const inner = (
-        <>
-            {icon && <span className="mode-btn-icon" style={{ '--mode-icon-url': `url("${icon}")` }} aria-hidden="true" />}
-            {mode.name}
-        </>
-    );
-
-    if (editMode) {
-        return <button className={cls} onClick={onOpenEditor}>{inner}</button>;
-    }
-    return <button className={cls} {...longPress}>{inner}</button>;
-}
-
-// ── ModeBar ──────────────────────────────────────────────────────────────────
 
 export default function ModeBar({
     modes, activeModeCid, changingModeCid, onModeActivate, onModeDeactivate, onModesChange, send, onOpenModeEdit,
 }) {
     const { t } = useT();
-    const [editMode,     setEditMode]     = useState(false);
-    const [orderedModes, setOrderedModes] = useState(modes || []);
 
     // The switch log covers EVERY mode at once — one chronology, because the
     // question is "when did the house change, and what changed it", which no
@@ -71,31 +43,39 @@ export default function ModeBar({
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const deleteProbingRef = useRef(false);
 
-    useEffect(() => { setOrderedModes(modes || []); }, [modes]);
+    // A mode with no icon of its own falls back to a name match ("Away" →
+    // away.svg), then to the generic shield — the resolver's own default.
+    //
+    // ⚠ MEMOIZED FOR ITS IDENTITY, not for the cost of building it. TileBar
+    // re-syncs its working order from `items` whenever that array changes, so a
+    // fresh one per render would snap a just-dropped tile back to where it was
+    // until the server confirmed the new order.
+    const tiles = useMemo(() => (modes || []).map(m => ({
+        key:      m.mode_cid,
+        label:    m.name,
+        iconUrl:  getIconUrl(m.icon || m.name),
+        active:   m.mode_cid === activeModeCid,
+        // NOT active yet: the mode it is replacing keeps its solid fill until
+        // the switch routines finish. Blinking is what separates the two.
+        changing: m.mode_cid === changingModeCid,
+        mode:     m,
+    })), [modes, activeModeCid, changingModeCid]);
 
-    // Drag-reorder (edit mode only). Long-press a button to lift it, then drag;
-    // a quick horizontal swipe just scrolls the bar so off-screen modes stay
-    // reachable, and a plain tap opens the editor.
-    const dnd = useDragReorder2D('mode-edit-row', (from, to) => {
-        setOrderedModes(prev => {
-            const arr = [...prev];
-            const [moved] = arr.splice(from, 1);
-            arr.splice(to, 0, moved);
-            const orders = arr.filter(m => m.mode_cid).map((m, idx) => ({ mode_cid: m.mode_cid, sort: idx + 1 }));
-            send(COMMANDS.MODE_SAVE_ORDER, { orders })
-                .then(() => {
-                    const ordered = orders.slice().sort((a, b) => a.sort - b.sort)
-                        .map(o => modes.find(m => m.mode_cid === o.mode_cid)).filter(Boolean);
-                    onModesChange?.(ordered);
-                })
-                .catch(() => {});
-            return arr;
-        });
-    });
+    function handleReorder(next) {
+        const orders = next.map(tile => tile.mode).filter(m => m.mode_cid)
+            .map((m, idx) => ({ mode_cid: m.mode_cid, sort: idx + 1 }));
+        send(COMMANDS.MODE_SAVE_ORDER, { orders })
+            .then(() => {
+                const ordered = orders.slice().sort((a, b) => a.sort - b.sort)
+                    .map(o => modes.find(m => m.mode_cid === o.mode_cid)).filter(Boolean);
+                onModesChange?.(ordered);
+            })
+            .catch(() => {});
+    }
 
-    // ── CRUD ──────────────────────────────────────────────────────────────────
-    // Create/rename + linked actions live in the mode editor page (pageModeEdit);
-    // the bar owns only activate/reorder/delete.
+    // ── Delete ────────────────────────────────────────────────────────────────
+    // Probe first (force: false returns what the deletion would break), then
+    // confirm with that list in front of the user.
 
     async function handleDeletePress(mode) {
         if (deleteProbingRef.current) return;
@@ -120,88 +100,47 @@ export default function ModeBar({
         setDeleteTarget(null);
     }
 
-    // ── Render ──────────────────────────────────────────────────────────────────
+    // ── Render ────────────────────────────────────────────────────────────────
 
     return (
         <>
-        {editMode && (
-            <div className="font-sm dim" style={{ gridColumn: '1 / -1', columnSpan: 'all', padding: 'var(--space-xs) 0 0' }}>
-                long-press to sort
-            </div>
-        )}
-        <div className="mode-bar">
-            <span className="mode-bar-label font-md dim">{t('modebar.label')}</span>
-
-            <div className="mode-bar-scroll">
-                {orderedModes.map((m, index) => (
-                    <div
-                        key={m.mode_cid}
-                        data-mode-edit-row={index}
-                        className={styles.modeSlot}
-                        style={editMode ? dnd.getRowStyle(index) : undefined}
-                        onPointerDown={editMode ? e => dnd.onPointerDown(e, index) : undefined}
-                        onPointerMove={editMode ? dnd.onPointerMove : undefined}
-                        onPointerUp={editMode ? dnd.onPointerUp : undefined}
-                        onPointerCancel={editMode ? dnd.onPointerCancel : undefined}
-                    >
+            <TileBar
+                label={t('modebar.label')}
+                layout="strip"
+                items={tiles}
+                dragKey="mode-edit-row"
+                onReorder={handleReorder}
+                onPress={tile => tile.active ? onModeDeactivate?.() : onModeActivate?.(tile.key)}
+                onOpenEditor={tile => onOpenModeEdit(tile.mode)}
+                badge={{
+                    title:   tile => t('modebar.delete_one', { name: tile.label }),
+                    onClick: tile => handleDeletePress(tile.mode),
+                }}
+                editGate={COMMANDS.MODE_UPDATE}
+                editTitle={t('modebar.edit_modes')}
+                trailing={editMode => (
+                    <>
                         {editMode && (
                             <button
-                                className={styles.deleteBadge}
-                                title={`Delete ${m.name}`}
-                                onPointerDown={e => e.stopPropagation()}
-                                onClick={e => { e.stopPropagation(); handleDeletePress(m); }}
-                            >−</button>
+                                className="btn btn-icon"
+                                title={t('modebar.add_mode')}
+                                onClick={() => onOpenModeEdit(null)}
+                            ><AddIcon /></button>
                         )}
-                        <ModeButton
-                            mode={m}
-                            isActive={m.mode_cid === activeModeCid}
-                            isChanging={m.mode_cid === changingModeCid}
-                            editMode={editMode}
-                            onActivate={onModeActivate}
-                            onDeactivate={onModeDeactivate}
-                            onEnterEdit={() => setEditMode(true)}
-                            onOpenEditor={() => onOpenModeEdit(m)}
-                        />
-                    </div>
-                ))}
 
-            </div>
-
-            {/* Trailing controls — fixed (never shrink or scroll away). In edit
-                mode the Add button stacks directly above Done. */}
-            <div className="col gap-sm shrink-0">
-                {editMode && (
-                    <button
-                        className="btn btn-icon"
-                        title={t('modebar.add_mode')}
-                        onClick={() => onOpenModeEdit(null)}
-                    ><AddIcon /></button>
+                        {/* The switch log. Reading history is a `read`, not an
+                            edit, so it is gated on the command that fetches it
+                            rather than on the one that changes a mode. */}
+                        <Gate run={COMMANDS.EVENTS_GET}>
+                            <button
+                                className="btn btn-icon"
+                                title={t('modebar.mode_log')}
+                                onClick={() => setLogOpen(true)}
+                            ><LogsIcon /></button>
+                        </Gate>
+                    </>
                 )}
-
-                {/* Entering edit mode (reorder/delete/add/open editor) is a step
-                    beyond activating — gate it on the editing command in case
-                    policy ever splits mode.set from mode.update. */}
-                <Gate run={COMMANDS.MODE_UPDATE}>
-                    <button
-                        className="btn btn-icon"
-                        title={editMode ? t('common.done') : t('modebar.edit_modes')}
-                        onClick={() => setEditMode(e => !e)}
-                    >
-                        {editMode ? <SaveIcon /> : <EditIcon />}
-                    </button>
-                </Gate>
-
-                {/* The switch log. Reading history is a `read`, not an edit, so
-                    it is gated on the command that fetches it rather than on
-                    the one that changes a mode. */}
-                <Gate run={COMMANDS.EVENTS_GET}>
-                    <button
-                        className="btn btn-icon"
-                        title={t('modebar.mode_log')}
-                        onClick={() => setLogOpen(true)}
-                    ><LogsIcon /></button>
-                </Gate>
-            </div>
+            />
 
             {/* Content-mode sheet: the same list the device card renders, with
                 no card frame — opening it IS the expand.
@@ -234,7 +173,6 @@ export default function ModeBar({
                 onConfirm={handleDeleteConfirm}
                 onCancel={() => { setDeleteConfirmOpen(false); setDeleteTarget(null); }}
             />
-        </div>
         </>
     );
 }

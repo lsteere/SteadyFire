@@ -27,7 +27,7 @@
 //   • system/ — inline via <Glyph>, which DISCARDS the root and supplies its
 //     own paint.
 //   • user/   — mode icons resolved to a URL and used as a CSS MASK
-//     (.mode-btn-icon in index.css). A mask reads ALPHA ONLY: paint comes from
+//     (.tile-btn-icon in index.css). A mask reads ALPHA ONLY: paint comes from
 //     the element's background-color: currentColor, and `center / contain`
 //     against a fixed --icon-size makes the file's own width/height irrelevant.
 //     So a source colour, fill, stroke or intrinsic size cannot reach the

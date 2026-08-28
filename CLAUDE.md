@@ -265,6 +265,13 @@ test/
   controls; `attribute_dict.earns_control` says which attributes earn one, and
   `DeviceService.allowedAttrValues` is the single rule for which values a given
   device can be set to, shared by the service page and the routine editor
+- Home-screen TILES, one widget for both rows (`client/src/parts/tileBar.jsx`): a
+  favourited routine is drawn exactly like a mode — icon over name, HOLD to fire,
+  pencil to edit, drag to reorder, ⊖ to unfavourite (it does NOT delete). Routines
+  carry their own `icon` (migration 2071), chosen from the same curated set a mode
+  picks from through the same IconPicker. Two rows of identical-looking buttons
+  cannot answer to two different gestures, which is why the favourites' old
+  double-tap-to-run is gone
 
 ### In Progress
 - Nothing currently.
@@ -273,6 +280,11 @@ test/
 - **Re-Commissioning — PARKED (backburner).** Re-pair a factory-reset or replaced
   device without losing its name, groups, kits, settings, watches and routines.
   Scoped, not started: `design/Recommissioning_Design.md`. Do not start without asking.
+- **Group-source exclusions ("the group, minus these") — PARKED (backburner).**
+  A watch When that fires on a group EXCEPT one or two named services. Scoped, not
+  started. Today's answer is the "Save as group" subset, which is a snapshot and
+  silently misses members added later. When side only — the Then/Do sides were
+  deliberately deferred. Do not start without asking.
 - Commission via device broadcast.
 - Routine and watch conflict detection logic
 - Zigbee/Z-Wave protocol adapters

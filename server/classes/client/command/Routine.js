@@ -646,7 +646,7 @@ export function routineHandlers(app) {
                 // in by AutoName after the transaction commits — the actions it
                 // derives from are written below, so there is nothing to read
                 // from yet.
-                // ⚠ 5 columns, 4 placeholders, 4 params (enabled is the literal
+                // ⚠ 6 columns, 5 placeholders, 5 params (enabled is the literal
                 // 1). Counted deliberately — node:sqlite binds a MISSING param
                 // as NULL silently.
                 //
@@ -656,12 +656,13 @@ export function routineHandlers(app) {
                 // step could not show what it said, and a routine could say only
                 // one thing however many times it spoke.
                 await tx.run(
-                    `INSERT INTO routine (routine_cid, name, description,
+                    `INSERT INTO routine (routine_cid, name, description, icon,
                                           enabled, created_at)
-                     VALUES (?, ?, ?, 1, ?)`,
+                     VALUES (?, ?, ?, ?, 1, ?)`,
                     [routine_cid,
                      AutoName.pending(params.name),
                      AutoName.pending(params.description, 'description'),
+                     params.icon || null,
                      now]
                 );
                 for (let i = 0; i < (params.actions?.length ?? 0); i++) {
@@ -696,10 +697,10 @@ export function routineHandlers(app) {
                 // its marker if it was auto. One the caller sent is normalized
                 // to a bare marker when marked or blank, then derived below.
                 const existing = await tx.get(
-                    `SELECT name, description FROM routine WHERE routine_cid = ?`,
+                    `SELECT name, description, icon FROM routine WHERE routine_cid = ?`,
                     [params.routine_cid]
                 );
-                // ⚠ 4 placeholders, 4 params. node:sqlite binds a MISSING param
+                // ⚠ 5 placeholders, 5 params. node:sqlite binds a MISSING param
                 // as NULL silently, so the count is stated rather than trusted.
                 //
                 // A field the caller LEFT OUT keeps whatever it has, matching
@@ -713,7 +714,7 @@ export function routineHandlers(app) {
                 // report its own NAME instead of the fault text. 2041 drops it.
                 await tx.run(
                     `UPDATE routine
-                     SET name = ?, description = ?, enabled = ?
+                     SET name = ?, description = ?, icon = ?, enabled = ?
                      WHERE routine_cid = ?`,
                     [
                         params.name !== undefined
@@ -722,6 +723,12 @@ export function routineHandlers(app) {
                         params.description !== undefined
                             ? AutoName.pending(params.description, 'description')
                             : existing?.description ?? null,
+                        // An icon the caller left out keeps whatever it has;
+                        // one sent as null or '' clears it back to the default
+                        // glyph, which is how the picker says "Default".
+                        params.icon !== undefined
+                            ? (params.icon || null)
+                            : existing?.icon ?? null,
                         params.enabled !== undefined ? (params.enabled ? 1 : 0) : 1,
                         params.routine_cid
                     ]

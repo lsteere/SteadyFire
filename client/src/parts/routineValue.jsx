@@ -70,17 +70,26 @@ export function useRoutineRun(send, routines, showToast) {
     const { t } = useT();
     const [ask, setAsk] = useState(null);   // { routine_cid, dryRun, name, value }
 
+    // Which routines are mid-run. Kept here rather than in each caller because
+    // the run's lifetime is this hook's — a caller that timed it itself would be
+    // guessing at when the ack lands. The Home tiles blink while a cid is in
+    // this set, the same way a mode blinks while its switch routines run.
+    const [running, setRunning] = useState(() => new Set());
+
     // ROUTINE_RUN is acked on COMPLETION, not on start, and a routine carrying a
     // delay action can hold that ack for minutes — so the in-flight message is
     // sticky and the settled one is not.
     async function doRun(routine_cid, dryRun, value) {
         showToast?.(dryRun ? t('routines.running_dry') : t('routines.running'), { sticky: true });
+        setRunning(prev => new Set(prev).add(routine_cid));
         try {
             await send(dryRun ? COMMANDS.ROUTINE_DRY_RUN : COMMANDS.ROUTINE_RUN,
                        value === undefined ? { routine_cid } : { routine_cid, value });
             showToast?.(dryRun ? t('routines.dry_started') : t('routines.started'));
         } catch (err) {
             showToast?.(t('common.error', { error: err.message }));
+        } finally {
+            setRunning(prev => { const next = new Set(prev); next.delete(routine_cid); return next; });
         }
     }
 
@@ -124,7 +133,7 @@ export function useRoutineRun(send, routines, showToast) {
         />
     );
 
-    return { runRoutine, prompt };
+    return { runRoutine, prompt, running };
 }
 
 export default function RoutineValueField({ send, routine_cid, value, onChange, label }) {

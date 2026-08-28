@@ -2,18 +2,19 @@
 /* Copyright (C) 2026 Larry Steere */
 
 /* ============================================================================
-   modeBar.module.css — home-screen mode bar (normal + edit mode)
-   Reuses global .mode-bar / .mode-btn / .btn. Only edit-mode extras here.
+   tileBar.module.css — the tile bar's edit-mode extras (modes, favourites)
+   Reuses global .tile-bar / .tile-btn / .btn. Only edit-mode extras here.
    ============================================================================ */
 
-.modeSlot {
+.tileSlot {
     position: relative;
     flex-shrink: 0;
 }
 
-/* Delete badge sits inside the button's top-right corner (the bar clips
-   vertical overflow, so it can't hang outside the slot). */
-.deleteBadge {
+/* Edit-mode badge, inside the button's top-right corner (the bar clips vertical
+   overflow, so it can't hang outside the slot). What it MEANS is the caller's:
+   delete for a mode, un-favourite for a routine. */
+.badge {
     position: absolute;
     top: 1px;
     right: 1px;

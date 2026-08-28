@@ -20,7 +20,7 @@
 //   onClose()        — dismiss the page (pop the nav stack)
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
-import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
@@ -35,6 +35,7 @@ import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from '../parts/page.jsx';
 import AutoNameFields from '../parts/autoNameFields.jsx';
+import IconPicker     from '../parts/iconPicker.jsx';
 import MessageInput   from '../parts/messageInput.jsx';
 import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
@@ -443,9 +444,9 @@ export default function RoutineEditPage({
             // without a re-fetch.
             let stored;
             if (cid) {
-                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, enabled: enabled ? 1 : 0, actions });
+                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, icon: iconValue, enabled: enabled ? 1 : 0, actions });
             } else {
-                stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, actions });
+                stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, icon: iconValue, actions });
                 cid = stored.routine_cid;
             }
             onSaved({ ...auto, routine_cid: cid,
@@ -457,6 +458,10 @@ export default function RoutineEditPage({
                 // omit it and a new "Cool To ?" shows no value input anywhere
                 // until the next full refetch.
                 is_parameterized: stored?.is_parameterized ?? false,
+                // Sent, not echoed: the icon is exactly what was chosen here, so
+                // the upsert carries it rather than waiting for a refetch — the
+                // Home tile is drawn from this same list entry.
+                icon: iconValue,
                 enabled: enabled ? 1 : 0, actions: currentActions, action_count: currentActions.length });
             // Save watch links: update any fires that were added or removed
             if (cid) {
@@ -546,10 +551,11 @@ export default function RoutineEditPage({
             setNameValue(full.name || '');
             setDescValue(full.description ?? AUTO_NAME_PREFIX);
             setEnabled(full.enabled !== 0);
+            setIconValue(full.icon ?? null);
             setEditActions(sorted);
             setActionForm(null);
             loadedSig.current = `${(full.name || '').trim()}|${(full.description ?? AUTO_NAME_PREFIX).trim()}|`
-                + `${actionsSig(sorted)}`;
+                + `${full.icon ?? ''}|${actionsSig(sorted)}`;
 
             let cids = [];
             if (full.routine_cid) {
@@ -634,6 +640,10 @@ export default function RoutineEditPage({
     // OPTIONAL_AUTO_FIELDS in shared/Utils.js.
     const [nameValue, setNameValue] = useState(auto?.name || '');
     const [descValue, setDescValue] = useState(auto?.description ?? AUTO_NAME_PREFIX);
+    // The tile artwork, for when this routine is favourited onto the Home page
+    // (migration 2071). A bare icon name from the curated set; null = no choice
+    // made, and the tile falls back to the run glyph.
+    const [iconValue, setIconValue] = useState(auto?.icon ?? null);
     // What this routine is ABOUT — the situation, stated once (migration 2034).
     // It lives on the routine rather than on an action because the mechanism
     // (which channel, which speaker, what order) belongs to actions and the
@@ -1880,7 +1890,7 @@ export default function RoutineEditPage({
 
     const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
     const isDirty = open && editAuto !== null && (
-        `${nameValue.trim()}|${descValue.trim()}|${actionsSig(editActions)}` !== loadedSig.current
+        `${nameValue.trim()}|${descValue.trim()}|${iconValue ?? ''}|${actionsSig(editActions)}` !== loadedSig.current
         || !sameSet(selectedWatchCids, origWatchCids)
         || !!actionForm?.dirty
     );
@@ -1949,6 +1959,17 @@ export default function RoutineEditPage({
                     <AutoNameFields
                         name={nameValue}        onNameChange={onNameChange}
                         description={descValue} onDescriptionChange={onDescChange}
+                    />
+
+                    {/* Tile artwork for the Home page, from the same curated set
+                        a mode picks from — one picker, one icon set, so the two
+                        rows of tiles cannot drift apart. Unset falls back to the
+                        run glyph, which is what the Default swatch shows. */}
+                    <IconPicker
+                        value={iconValue}
+                        onChange={setIconValue}
+                        label={t('routineedit.icon_label')}
+                        defaultGlyph={<RunIcon />}
                     />
 
                     {/* ★★ THE MESSAGE CARD USED TO BE HERE, AND ITS ABSENCE IS

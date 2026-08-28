@@ -1359,8 +1359,6 @@ export default function App() {
                         onToggleFavorite={toggleFavorite}
                         showToast={showToast}
                         onFavoritesReorder={setFavoritesOrder}
-                        onRoutinesChange={setRoutines}
-                        onWatchesChange={setWatches}
                         onOpenRoutineEdit={openRoutineEdit}
                         onNavigateToCid={navigateToCid}
                         onOpenSubsystem={openSubsystem}

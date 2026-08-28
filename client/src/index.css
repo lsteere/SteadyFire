@@ -1633,7 +1633,7 @@ header h1 {
 .card-grid > .empty-state,
 .card-grid > .grid-toolbar,
 .card-grid > .grid-section-header,
-.card-grid > .mode-bar,
+.card-grid > .tile-bar,
 .card-grid > .editor-content,
 .card-grid > .fav-list { column-span: all; }
 
@@ -2223,8 +2223,11 @@ header h1 {
     border-bottom: 1px solid var(--border);
 }
 
-/* ── Mode bar (home page) ── */
-.mode-bar {
+/* ── Tile bar (home page) ──
+   The mode bar and the favourited-routine row are the same widget: a strip or a
+   wrapped grid of icon-over-name tiles (tileBar.jsx). Everything here is shared
+   by both — only what a tile MEANS differs between them. ── */
+.tile-bar {
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
@@ -2234,13 +2237,13 @@ header h1 {
     overflow: hidden;
 }
 
-.mode-bar-label {
+.tile-bar-label {
     flex-shrink: 0;
     writing-mode: vertical-rl;
     transform: rotate(180deg);
 }
 
-.mode-bar-scroll {
+.tile-bar-scroll {
     display: flex;
     gap: var(--space-sm);
     overflow-x: auto;
@@ -2250,9 +2253,20 @@ header h1 {
     min-width: 0;
 }
 
-.mode-bar-scroll::-webkit-scrollbar { display: none; }
+.tile-bar-scroll::-webkit-scrollbar { display: none; }
 
-.mode-btn {
+/* Wrapping variant. A house has three or four modes and they fit one scrolling
+   row; favourites grow without limit, and tile eleven on a hidden second screen
+   of a horizontal scroller is a tile nobody finds. */
+.tile-bar-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+    flex: 1;
+    min-width: 0;
+}
+
+.tile-btn {
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
@@ -2277,7 +2291,7 @@ header h1 {
 }
 
 /* Long-press fill-bar: grows from left to right over 600ms while holding */
-.mode-btn::after {
+.tile-btn::after {
     content: '';
     position: absolute;
     top: 0;
@@ -2288,28 +2302,38 @@ header h1 {
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     transition: none;
 }
-.mode-btn.pressing::after {
+.tile-btn.pressing::after {
     width: 100%;
     transition: width 600ms linear;
 }
 
-.mode-btn:hover  { border-color: var(--accent); color: var(--accent); }
-.mode-btn.active { background: var(--accent); color: var(--text-on-accent); border-color: var(--accent); }
+.tile-btn:hover  { border-color: var(--accent); color: var(--accent); }
+.tile-btn.active { background: var(--accent); color: var(--text-on-accent); border-color: var(--accent); }
 
 /* Masked so the icon inherits the button's currentColor (text/hover/active)
    regardless of the source SVG's own colour, fill, stroke, or viewBox. */
-.mode-btn-icon {
+.tile-btn-icon {
     width: var(--icon-size);
     height: var(--icon-size);
     background-color: currentColor;
-    -webkit-mask: var(--mode-icon-url) center / contain no-repeat;
-            mask: var(--mode-icon-url) center / contain no-repeat;
+    -webkit-mask: var(--tile-icon-url) center / contain no-repeat;
+            mask: var(--tile-icon-url) center / contain no-repeat;
     opacity: 0.5;
     transition: opacity 0.15s;
 }
 
-.mode-btn:hover  .mode-btn-icon { opacity: 0.8; }
-.mode-btn.active .mode-btn-icon { opacity: 1; }
+.tile-btn:hover  .tile-btn-icon { opacity: 0.8; }
+.tile-btn.active .tile-btn-icon { opacity: 1; }
+
+/* A tile that cannot do anything if pressed — a switched-off routine, which the
+   server skips silently (Routine.js: "is disabled - skipping"). It stays on the
+   bar so the favourite doesn't vanish, and stays tappable in edit mode so it can
+   be opened and switched back on; it just refuses the hold.
+   ★ OPACITY, NOT COLOUR — the whole tile recedes, icon included. */
+.tile-btn.off {
+    opacity: 0.45;
+    cursor: default;
+}
 
 /* ── Mode switching — the picked mode blinks while the switch runs its deselect
       and select routines, which can take several seconds. It is NOT the active
@@ -2318,9 +2342,9 @@ header h1 {
       square wave — steps(1) with no fade, the full accent fill, fast enough to
       read as blinking rather than breathing. A soft colour pulse was tried
       first and could not be seen at all. ── */
-.mode-btn.changing                { animation: mode-changing 0.5s steps(1, end) infinite; }
-.mode-btn.changing .mode-btn-icon { opacity: 1; }
-@keyframes mode-changing {
+.tile-btn.changing                { animation: tile-changing 0.5s steps(1, end) infinite; }
+.tile-btn.changing .tile-btn-icon { opacity: 1; }
+@keyframes tile-changing {
     0% {
         background: var(--accent);
         border-color: var(--accent);
@@ -2335,14 +2359,14 @@ header h1 {
 
 @media (prefers-reduced-motion: reduce) {
     /* Same message held still — the outline stays lit for the duration. */
-    .mode-btn.changing {
+    .tile-btn.changing {
         animation: none;
         border-color: var(--accent);
         color: var(--accent);
     }
 }
 
-/* ── Icon picker (mode editor): visual single-select grid of mode icons ── */
+/* ── Icon picker (mode + routine editors): visual single-select icon grid ── */
 .icon-picker-grid {
     display: flex;
     flex-wrap: wrap;
@@ -2361,7 +2385,7 @@ header h1 {
     cursor: pointer;
 }
 .icon-picker-swatch.selected { border-color: var(--accent); color: var(--accent); }
-.icon-picker-swatch .mode-btn-icon { opacity: 1; }   /* full strength in the picker */
+.icon-picker-swatch .tile-btn-icon { opacity: 1; }   /* full strength in the picker */
 
 /* ── Mode icon on the mode manager card ── */
 .mode-card-icon {
@@ -2807,7 +2831,7 @@ textarea:focus { border-color: var(--accent); }
    22 call sites; the default now wraps, so every one of those cancellations was
    a no-op sitting in the markup implying a problem that no longer exists. The
    only remaining nowrap in this file is .ellipsis (which asks to be clipped),
-   .drawer-toggle and .mode-btn — all narrow enough that nothing has needed to
+   .drawer-toggle and .tile-btn — all narrow enough that nothing has needed to
    opt out of them. If something ever does, declare the override LATE like this
    one was: specificity between two single-class selectors is a tie, so source
    order decides, and an override placed early loses silently. */
@@ -2883,7 +2907,7 @@ textarea:focus { border-color: var(--accent); }
    ★ OPACITY, NOT COLOUR, because what has to recede is a painted CONTROL and
    not a run of text: .dim above re-colours glyphs and letters and would leave a
    Kelvin gradient at full strength, which is the part actually claiming to be
-   live. Whole-control opacity is also what .mode-btn-icon already uses to say
+   live. Whole-control opacity is also what .tile-btn-icon already uses to say
    "this one is not the selected mode", so the two read alike.
 
    ⚠ NOT :disabled. Pressing the quiet control is how a person switches to it,

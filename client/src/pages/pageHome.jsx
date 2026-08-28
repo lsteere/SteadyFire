@@ -9,7 +9,6 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import DeviceSummary    from '../cards/cardDevice.jsx';
 import NotificationsCard from '../cards/cardNotifications.jsx';
-import CardRoutine from '../cards/cardRoutine.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { formatElapsedSince } from '../utils/display.js';
 import { groupBySharedParents } from '../utils/behavior.js';
@@ -22,10 +21,10 @@ import { ForwardIcon } from '../utils/Icons.jsx';
 import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
 import { useUser } from '../context/UserContext.js';
-import { FavoriteIcon, DragIcon } from '../utils/Icons.jsx';
+import { FavoriteIcon, DragIcon, RunIcon, getIconUrl } from '../utils/Icons.jsx';
 import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
-import { useDoubleTap } from '../hooks/useDoubleTap.js';
 import ModeBar from '../parts/modeBar.jsx';
+import TileBar from '../parts/tileBar.jsx';
 import SubsystemStatusStrip from '../parts/subsystemStatusStrip.jsx';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
 import Gate    from '../parts/gate.jsx';
@@ -106,8 +105,6 @@ export default function HomePage({
     onToggleFavorite,
     showToast,
     onFavoritesReorder,
-    onRoutinesChange,
-    onWatchesChange,
     onOpenRoutineEdit,
     onNavigateToCid,
     onOpenSubsystem,
@@ -279,19 +276,9 @@ export default function HomePage({
         send(COMMANDS.FAVORITE_SAVE_ORDER, { user_id: user.user_id, orders }).catch(() => {});
     }
 
-    // ── Double-tap to run a favourite routine ─────────────────────────────────
-    const onRoutineDoubleTap = useDoubleTap(routine_cid => handleAutoRun(routine_cid));
-
     // ── Drag hooks ────────────────────────────────────────────────────────────
-
-    const autosDrag = useDragReorder2D('fav-auto-row', (from, to) => {
-        setOrderedfavRoutines(prev => {
-            const next = reorder(prev, from, to);
-            orderedfavRoutinesRef.current = next;
-            saveOrder(next, orderedFavDevicesRef.current);
-            return next;
-        });
-    });
+    // Routines reorder inside TileBar (it owns the tile drag); only the device
+    // cards need a hook here.
 
     const devicesDrag = useDragReorder2D('fav-device-row', (from, to) => {
         setOrderedFavDevices(prev => {
@@ -475,20 +462,38 @@ export default function HomePage({
 
     const hasAny = favDevices.length > 0 || favRoutines.length > 0 || hasIssues || hasDiscovered || hasNewlyCommissioned;
 
-    // ── Routine update/delete helpers ─────────────────────────────────────────
-    function handleAutoUpdate(updated) {
-        if (!updated) return;
-        onRoutinesChange?.(prev => prev.map(r =>
-            r.routine_cid === updated.routine_cid ? updated : r
-        ));
-    }
-
     // A favourited routine that asks for a value is asked here too, and the run
     // reports itself exactly as it does on the Routines page — same hook, same
     // toast. The bare `.catch(() => {})` that used to stand in for this is why a
     // refused run on a favourite looked like it worked.
-    const { runRoutine: handleAutoRun, prompt: autoRunPrompt } =
+    const { runRoutine: handleAutoRun, prompt: autoRunPrompt, running } =
         useRoutineRun(send, routines, showToast);
+
+    // ── Favourite routine tiles ───────────────────────────────────────────────
+    // The same tile a mode gets (tileBar.jsx), so the gesture is the same one:
+    // HOLD to run. A routine has no on/off state to show — it is momentary — so
+    // it is never `active`; it blinks while it runs and settles back.
+    const routineTiles = useMemo(() => orderedfavRoutines.map(r => ({
+        key:      r.routine_cid,
+        label:    r.name,
+        // No name-match fallback (unlike a mode): a routine name is a sentence,
+        // so the run glyph stands in until someone picks artwork. Migration 2071.
+        iconUrl:  r.icon ? getIconUrl(r.icon) : null,
+        glyph:    <RunIcon />,
+        changing: running.has(r.routine_cid),
+        // A switched-off routine is skipped silently by the server, so the tile
+        // says so rather than offering a hold that does nothing. Still openable
+        // in edit mode, which is where it gets switched back on.
+        off:      r.enabled === 0,
+        routine:  r,
+    })), [orderedfavRoutines, running]);
+
+    function handleRoutineReorder(next) {
+        const ordered = next.map(tile => tile.routine);
+        setOrderedfavRoutines(ordered);
+        orderedfavRoutinesRef.current = ordered;
+        saveOrder(ordered, orderedFavDevicesRef.current);
+    }
 
     // ── Mode bar ───────────────────────────────────────────────────────────────
 
@@ -763,33 +768,34 @@ export default function HomePage({
                 onDismiss={onDismissDiscovered}
             />
 
-            {/* ── Favourited Routines ── */}
-            {orderedfavRoutines.length > 0 && (
+            {/* ── Favourited Routines ──
+                Tiles, not cards. They were full routine cards run by DOUBLE-TAP
+                while the modes directly above them were tiles run by HOLD, so
+                two rows of home-screen buttons answered to two different
+                gestures. One widget now draws both (tileBar.jsx) and the hold is
+                the only way to fire either. */}
+            {routineTiles.length > 0 && (
                 <>
                     <div className="grid-section-header font-lg">{t('home.fav_routines')}</div>
-                    <div className="fav-list">
-                        {orderedfavRoutines.map((auto, index) => (
-                            <div
-                                key={auto.routine_cid}
-                                data-fav-auto-row={index}
-                                className="card"
-                                style={autosDrag.getRowStyle(index)}
-                                onClick={e => onRoutineDoubleTap(e, auto.routine_cid)}
-                            >
-                                <CardRoutine
-                                    auto={auto}
-                                    send={send}
-                                    showMenu={false}
-                                    swipe={false}
-                                    onOpenEdit={onOpenRoutineEdit}
-                                    onRun={handleAutoRun}
-                                    onDelete={() => {}}
-                                    onUpdate={handleAutoUpdate}
-                                    dragHandle={renderDragHandle(autosDrag, index)}
-                                />
-                            </div>
-                        ))}
-                    </div>
+                    <TileBar
+                        layout="grid"
+                        items={routineTiles}
+                        dragKey="fav-auto-row"
+                        onReorder={handleRoutineReorder}
+                        onPress={tile => handleAutoRun(tile.key)}
+                        onOpenEditor={tile => onOpenRoutineEdit(tile.key)}
+                        // ⊖ UNFAVOURITES — it does NOT delete the routine. The
+                        // mode bar's badge deletes because a mode lives on that
+                        // bar; a favourite is a view of a routine that lives on
+                        // the Routines page, and destroying it from a home-screen
+                        // corner badge would be a trap.
+                        badge={{
+                            title:   tile => t('home.unfavorite', { name: tile.label }),
+                            onClick: tile => onToggleFavorite?.(tile.key),
+                        }}
+                        editGate={COMMANDS.ROUTINE_UPDATE}
+                        editTitle={t('home.edit_fav_routines')}
+                    />
                 </>
             )}
 
