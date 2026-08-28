@@ -27,6 +27,8 @@ import Sheet                           from '../parts/sheet.jsx';
 import EventLogSection                 from '../parts/eventLogSection.jsx';
 import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
 import AccessCodesSection              from '../parts/accessCodesSection.jsx';
+import OverrideSection                 from '../parts/overrideSection.jsx';
+import InterlockSection                from '../parts/interlockSection.jsx';
 import GroupMembershipPicker             from '../parts/groupMembershipPicker.jsx';
 import KitMembershipPicker               from '../parts/kitMembershipPicker.jsx';
 import ServiceImagePicker               from '../parts/serviceImagePicker.jsx';
@@ -36,7 +38,7 @@ import { ColorControl }              from '../parts/colorControl.jsx';
 import { TelemetrySection }            from '../parts/telemetryChart.jsx';
 import DurationPicker                  from '../parts/durationPicker.jsx';
 import styles                          from './pageDeviceDetail.module.css';
-import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, EditIcon, FavoriteButton } from '../utils/Icons.jsx';
+import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton } from '../utils/Icons.jsx';
 import CollapseCard                 from '../parts/collapseCard.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import PageHero                     from '../parts/pageHero.jsx';
@@ -48,9 +50,9 @@ import { useT }                      from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns, formatCountdown } from '../parts/activeTimerCard.jsx';
 import OfflineLabel                 from '../parts/offlineLabel.jsx';
 
-// (User Override and its hold indicator moved to the service's behaviors page —
-// a hold suppresses the watches/routines/modes listed there, so it belongs with
-// them rather than with identity/reliability config. See _overrideCard.jsx.)
+// (User Override and Safety Interlocks are rows of the Service Settings card
+// below — per-service settings beside state verification. They were cards on the
+// behaviors page; see _overrideSection.jsx for why they came back.)
 
 // ---- Helpers ----------------------------------------------------------------
 
@@ -999,6 +1001,39 @@ export default function ServiceDetailPage({
                                         />
                                     )}
 
+                                    {/* Access Codes — directly under the buttons
+                                        it belongs with. A code is another way to
+                                        work the same lock, so it reads as part of
+                                        that control rather than as a card sitting
+                                        below the containers.
+
+                                        ★ EARNED BY CAPABILITY, NOT BY TYPE. There
+                                        is no lock control in the registry and this
+                                        needs none: the section asks the service
+                                        for its code limits and renders nothing
+                                        when the answer is none, exactly the way
+                                        the state buttons above it come from
+                                        derived state_commands rather than from
+                                        anything knowing what a lock is. Keying it
+                                        to Matter.10 instead would serve one type
+                                        id on one protocol and cost the service its
+                                        image picker (canPickServiceImage).
+
+                                        mt-md rather than the column's own gap:
+                                        .serviceColumn stacks at space-xs, which is
+                                        right for a caption under a timestamp and
+                                        far too tight between the buttons and a
+                                        card. The mode picker and the sliders below
+                                        take the same space-md for the same reason. */}
+                                    {!isGroup && canRun(user, COMMANDS.CREDENTIAL_LIST) && (
+                                        <div className="w-full mt-md">
+                                            <AccessCodesSection
+                                                cluster_cid={primaryAttr?.cluster_cid ?? null}
+                                                send={send}
+                                            />
+                                        </div>
+                                    )}
+
                                     {/* The modes this service can be put into —
                                         off / heat / cool on a thermostat. Above
                                         the sliders on purpose: a setpoint is
@@ -1345,67 +1380,22 @@ export default function ServiceDetailPage({
                         onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
                     />
                 )}
-                {/* Groups — join/leave this service to/from cluster groups. Only
-                    for real-device services (groups are typed on a node's cluster);
-                    needs a scoped endpoint to know which service is the subject. */}
-                {!isGroup && targetService?.endpoint_cid && canRun(user, COMMANDS.GROUP_ADD_MEMBER) && (
-                    <GroupMembershipPicker
-                        endpoint_cid={targetService.endpoint_cid}
-                        primaryClusterCid={targetPrimaryAttr?.cluster_cid ?? null}
-                        groups={groups}
-                        send={send}
-                        onGroupsChange={onGroupsChange}
-                        onOpenGroup={onOpenGroup}
-                    />
-                )}
-                {/* Kits — the same card one below, for the looser container. A
-                    kit takes any service regardless of cluster type, so it is
-                    offered wherever a scoped service exists, on its own command
-                    gate rather than riding the group one: the two containers are
-                    separately authorized and a card must never be shown on the
-                    strength of a permission the server will not honour. */}
-                {!isGroup && targetService?.endpoint_cid && canRun(user, COMMANDS.KIT_ADD_MEMBER) && (
-                    <KitMembershipPicker
-                        endpoint_cid={targetService.endpoint_cid}
-                        devices={devices}
-                        send={send}
-                        onOpenKit={onOpenKit}
-                    />
-                )}
-                {/* Access Codes — the codes this service admits people with.
-                    Gated on the command rather than on a role name: canRun asks
-                    what THIS user may dispatch, and the answer comes from the
-                    same authz_command row the server enforces, so the card and
-                    the handler can never disagree about who may see it. The card
-                    hides itself for anything that does not hold codes, so no
-                    test for "is this a lock" belongs here. */}
-                {!isGroup && canRun(user, COMMANDS.CREDENTIAL_LIST) && (
-                    <AccessCodesSection
-                        cluster_cid={targetPrimaryAttr?.cluster_cid ?? null}
-                        send={send}
-                    />
-                )}
-                {/* Sensor history — telemetry charts for numeric sensor attrs */}
-                <TelemetrySection attrs={telemetryAttrs} send={send} />
+                {/* Service Settings — every standing rule about this service, in
+                    the order they take effect: who wins when a person acts by hand
+                    (override), what refuses everyone alike (interlocks), what we
+                    verify after commanding it, how we respond when it goes quiet,
+                    and what it looks like. House policy per offline tier is set in
+                    Server Config; this picks the tier. Not shown for groups (no
+                    node, so no offline tier).
 
-                {/* Event Log — the page is scoped to one service (ep_filter), so
-                    the list covers that single endpoint and rows carry no
-                    service name. Hides itself entirely when there is nothing to
-                    show. */}
-                <EventLogSection
-                    send={send}
-                    cids={(scopedServices || []).map(s => s.endpoint_cid).filter(Boolean)}
-                    resetKey={activeEp ?? device_cid ?? node_cid ?? null}
-                />
-
-                {/* Service Settings — what this service IS and how far we trust
-                    it: the offline alert tier, its image, and state verification.
-                    House policy per offline tier is set in Server Config; this
-                    picks the tier. (User override and its hold indicator live on
-                    the behaviors page — they govern the watches/routines listed
-                    there.) Admin-only; not shown for groups (no node, so no
-                    offline tier). */}
-                {!isGroup && canRun(user, COMMANDS.DEVICE_UPDATE) && (() => {
+                    ⚠ TWO GATES, AND THE CARD OPENS ON EITHER. Interlocks are
+                    authorized by INTERLOCK_SET, everything else by DEVICE_UPDATE —
+                    separate authz_command rows the server enforces separately. The
+                    card asks for either so it cannot hide interlocks from someone
+                    entitled to set them, and every row inside re-asks for its own,
+                    so none is offered on the strength of the other. */}
+                {!isGroup && (canRun(user, COMMANDS.DEVICE_UPDATE)
+                           || canRun(user, COMMANDS.INTERLOCK_SET)) && (() => {
                     const tier        = device.importance ?? 'notify';
                     const activeTier  = importanceLevel(tier);
                     // State verification is offered per service whose state is
@@ -1422,11 +1412,15 @@ export default function ServiceDetailPage({
                         <>
                         <CollapseCard
                             title={t('detail.settings')}
+                            titleIcon={<SettingsIcon />}
                             expanded={deviceSettingsOpen}
                             onToggle={() => setDeviceSettingsOpen(o => !o)}
                             help={
                                 <HelpButton title={t('help.settings.title')}>
                                     <HelpBody lead={t('help.settings.lead')}>
+                                        <HelpItem term={t('detail.user_override')}       desc={t('help.settings.override')} />
+                                        <HelpItem term={t('detail.hold_indicator')}     desc={t('help.settings.indicator')} />
+                                        <HelpItem term={t('behaviors.interlocks')}      desc={t('help.interlock.lead')} />
                                         <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
                                         <HelpItem term={t('detail.when_offline')}       desc={t('help.settings.offline')} />
                                         <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
@@ -1434,10 +1428,51 @@ export default function ServiceDetailPage({
                                 </HelpButton>
                             }
                         >
+                            {/* User Override — who wins when a person acts by
+                                hand. First because it is the only row here that
+                                can be LIVE: an engaged hold shows at the top of
+                                the card with the Release that ends it. The
+                                section decides for itself whether it applies at
+                                all (an on/off service, an overridable type, or a
+                                hold to clear) and carries its own gates. */}
+                            <OverrideSection
+                                service={targetService}
+                                device_cid={device.device_cid}
+                                devices={devices}
+                                send={send}
+                                timers={timerList}
+                                manualHolds={manualHolds}
+                                onTimersChange={refreshTimers}
+                            />
+
+                            {/* Safety Interlocks — the stronger arbiter, straight
+                                after the weaker one. An override suppresses the
+                                watches and routines but steps aside for the person
+                                standing there; an interlock refuses everyone alike,
+                                a card tap included. Own gate (INTERLOCK_SET), and
+                                it renders nothing when there is neither a rule to
+                                show nor the right to add one. */}
+                            {targetService && (
+                                <>
+                                <div className="drawer-divider" />
+                                <InterlockSection
+                                    service={targetService}
+                                    devices={devices}
+                                    send={send}
+                                    active={active}
+                                />
+                                </>
+                            )}
+
+                            {/* Everything below is DEVICE_UPDATE's — the card may
+                                have opened on INTERLOCK_SET alone. */}
+                            {canRun(user, COMMANDS.DEVICE_UPDATE) && (<>
+
                             {/* State verification — confirm a command actually
                                 changed the device's state, not just that it was
                                 accepted. Opt-in per commandable service (locks,
-                                above all), so it leads the card. */}
+                                above all). */}
+                            {verifiableSvcs.length > 0 && <div className="drawer-divider" />}
                             {verifiableSvcs.map((svc, oi) => (
                                 <div key={`verify-${svc.endpoint_cid}`}>
                                     {oi > 0 && <div className="drawer-divider" />}
@@ -1492,11 +1527,11 @@ export default function ServiceDetailPage({
                                 </>
                             )}
 
-                            {/* (Brightness time-curve, user override and its hold
-                                indicator all moved to the Behaviors page — a curve
-                                drives the service on a clock and an override
-                                suppresses the things that drive it, so both belong
-                                with them, not with identity/reliability config.) */}
+                            {/* (The brightness time-curve stays on the Behaviors
+                                page: it DRIVES the service on a clock, which makes
+                                it one of the things listed there, not a rule about
+                                them.) */}
+                            </>)}
                         </CollapseCard>
 
                         <ServiceImagePicker
@@ -1511,6 +1546,46 @@ export default function ServiceDetailPage({
                     );
                 })()}
 
+                {/* Sensor history — telemetry charts for numeric sensor attrs */}
+                <TelemetrySection attrs={telemetryAttrs} send={send} />
+
+                {/* Event Log — the page is scoped to one service (ep_filter), so
+                    the list covers that single endpoint and rows carry no
+                    service name. Hides itself entirely when there is nothing to
+                    show. */}
+                <EventLogSection
+                    send={send}
+                    cids={(scopedServices || []).map(s => s.endpoint_cid).filter(Boolean)}
+                    resetKey={activeEp ?? device_cid ?? node_cid ?? null}
+                />
+
+                {/* Groups — join/leave this service to/from cluster groups. Only
+                    for real-device services (groups are typed on a node's cluster);
+                    needs a scoped endpoint to know which service is the subject. */}
+                {!isGroup && targetService?.endpoint_cid && canRun(user, COMMANDS.GROUP_ADD_MEMBER) && (
+                    <GroupMembershipPicker
+                        endpoint_cid={targetService.endpoint_cid}
+                        primaryClusterCid={targetPrimaryAttr?.cluster_cid ?? null}
+                        groups={groups}
+                        send={send}
+                        onGroupsChange={onGroupsChange}
+                        onOpenGroup={onOpenGroup}
+                    />
+                )}
+                {/* Kits — the same card one below, for the looser container. A
+                    kit takes any service regardless of cluster type, so it is
+                    offered wherever a scoped service exists, on its own command
+                    gate rather than riding the group one: the two containers are
+                    separately authorized and a card must never be shown on the
+                    strength of a permission the server will not honour. */}
+                {!isGroup && targetService?.endpoint_cid && canRun(user, COMMANDS.KIT_ADD_MEMBER) && (
+                    <KitMembershipPicker
+                        endpoint_cid={targetService.endpoint_cid}
+                        devices={devices}
+                        send={send}
+                        onOpenKit={onOpenKit}
+                    />
+                )}
                 {/* (Sibling services now live in the horizontal tab strip under the
                     hero — an in-page scope swap, no longer a push-navigation card.) */}
 
@@ -1521,6 +1596,7 @@ export default function ServiceDetailPage({
                 {!isGroup && userCan(user, CAP.DEV_TOOLS) && settings?.developer_mode === 1 && (
                     <CollapseCard
                         title={t('detail.developer')}
+                        titleIcon={<DeveloperIcon />}
                         expanded={developerOpen}
                         onToggle={() => setDeveloperOpen(o => !o)}
                     >

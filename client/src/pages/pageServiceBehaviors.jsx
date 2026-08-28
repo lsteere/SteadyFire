@@ -85,12 +85,14 @@
 //     on capability probes, and hiding a live relationship behind one would just
 //     rebuild the invisibility this fixes, one layer up.
 //
-// Above both lenses sits the User Override card (_overrideCard) — not a lens at
-// all but the ARBITER over them: while a hold is engaged it suppresses every
-// watch, routine and mode listed below, so the page would otherwise explain a
-// service's behavior while omitting the one thing currently overruling it. It
-// also surfaces the live hold and its release, which is the real answer to "why
-// is this ignoring its schedule?".
+// ⚠ THE ARBITERS ARE NOT HERE ANY MORE. User Override and Safety Interlocks were
+// cards above both lenses, on the argument that they suppress the very watches,
+// routines and modes listed below. They were also the only two objects HOMED on
+// a page whose whole contract is that it homes nothing — every other row is a
+// name linking to an editor elsewhere. They are per-service settings, so they
+// moved to the Service Settings card on the device page, beside state
+// verification, and this page went back to being purely a reverse index. A live
+// hold still surfaces on the device page's Active Timers card, with its release.
 //
 // A lens is shown only when the subject is CAPABLE of it (decision #12): the
 // Watches lens needs watchable attributes; the Controls lens needs
@@ -115,8 +117,6 @@ import Page          from '../parts/page.jsx';
 import CollapseCard  from '../parts/collapseCard.jsx';
 import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import CurvePicker   from '../parts/curvePicker.jsx';
-import OverrideCard  from '../parts/overrideCard.jsx';
-import InterlockCard from '../parts/interlockCard.jsx';
 import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, HandIcon, LockIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
@@ -637,37 +637,6 @@ export default function ServiceBehaviorsPage({
                 <div className="grid-section-header">
                     <span className="font-lg">{subjectQualified}</span>
                 </div>
-
-                {/* User Override — the arbiter above the lenses: while a hold is
-                    engaged it suppresses every watch, routine and mode below, so
-                    it leads the page (and shows the live hold, with the release
-                    that ends it). Endpoint-scoped like the curve, so never for a
-                    group; the card decides for itself whether it applies. */}
-                {!isGroup && (
-                    <OverrideCard
-                        service={liveService}
-                        device_cid={ownerDevice?.device_cid}
-                        devices={devices}
-                        send={send}
-                        active={active}
-                    />
-                )}
-
-                {/* Safety Interlocks — the OTHER arbiter, and the stronger one.
-                    An override suppresses the drivers listed below but steps
-                    aside for the person standing there; an interlock refuses
-                    everyone alike, a card tap included, because "I tapped it"
-                    is not evidence that the door is shut. Below the override
-                    card because a hold is a live, transient thing a person is
-                    looking for, while these are standing rules. */}
-                {!isGroup && (
-                    <InterlockCard
-                        service={liveService}
-                        devices={devices}
-                        send={send}
-                        active={active}
-                    />
-                )}
 
                 {/* "Control this" — invoker-rooted hierarchy, grouped by kind.
                     Each row links to the shared object's editor (affects all

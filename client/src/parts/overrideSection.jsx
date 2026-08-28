@@ -2,21 +2,22 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _overrideCard.jsx
+// _overrideSection.jsx
 // ============================================================================
-// The "User Override" card on a service's behaviors lens (pageServiceBehaviors)
-// — don't-fight-the-user. When someone sets an on/off service by hand, watch /
+// The "User Override" rows of the Service Settings card (pageDeviceDetail) —
+// don't-fight-the-user. When someone sets an on/off service by hand, watch /
 // routine / mode control of it is suppressed for a while, so the system doesn't
 // immediately undo what they just did.
 //
-// It lives on the behaviors page, ABOVE Controls, because it is a rule about
-// the drivers listed there: an engaged hold silently swallows every watch,
-// schedule, mode and curve on that page, so a lens claiming to explain why a
-// service does what it does can't leave it out. It is deliberately its OWN card
-// rather than another row in Controls — every row there is one participating
-// EDGE, composable with the rest, while this is the arbiter sitting above all
-// of them. Same reason it is not a link row: there is no shared entity behind
-// it, just a per-service setting.
+// ★ ROWS, NOT A CARD. This was its own card on the behaviors lens, sitting above
+// the Controls it suppresses — the adjacency was the argument for it. It lost
+// that argument to a simpler one: an override is a per-service SETTING, exactly
+// like state verification beside it, and the behaviors lens says of itself that
+// it is a reverse index and not the home of any object. It and the interlock
+// rows were the only two things homed there. So the rows moved to where the
+// service's other settings already live and the lens went back to listing
+// nothing but links. It renders a fragment of drawer-items and owns no chrome:
+// its parent card supplies the title, the collapse and the ⓘ.
 //
 // Three things stack here, most-live first:
 //
@@ -43,13 +44,10 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { formatElapsedSince } from '../utils/display.js';
 import { compareLabels } from '../utils/labels.js';
-import CollapseCard from './collapseCard.jsx';
 import BottomSheet  from './bottomSheet.jsx';
-import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
 import { ServiceOptionIcon } from './deviceComponents.jsx';
 import { formatCountdown }   from './activeTimerCard.jsx';
 import { ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
-import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useUser }  from '../context/UserContext.js';
@@ -69,30 +67,25 @@ const OVERRIDE_PRESETS = [
 
 const USE_DEFAULT = '__default__';
 
-export default function OverrideCard({ service, device_cid, devices, send, active }) {
+/**
+ * ⚠ THE LIVE HOLD STATE IS THE PAGE'S, NOT THIS SECTION'S. It used to run its own
+ * TIMER_LIST, its own state and its own useSubscribeTimerEvents — which was right
+ * on the behaviors page, where nothing else knew about timers. On the device page
+ * it is the second copy: that page already loads both lists and already refreshes
+ * them on every timer broadcast, to draw its Active Timers card. So the lists
+ * arrive as props and `onTimersChange` asks the one owner to re-read after a
+ * release. Two subscriptions to one feed is how the two views start disagreeing
+ * about whether a hold is still engaged.
+ */
+export default function OverrideSection({ service, device_cid, devices, send, timers = [], manualHolds = [], onTimersChange }) {
     const { t }       = useT();
     const { user }    = useUser();
     const { fromCid } = useLabel();
-    const [timers,      setTimers]      = useState([]);
-    const [manualHolds, setManualHolds] = useState([]);
     const [modeSheetOpen,      setModeSheetOpen]      = useState(false);
     const [indicatorSheetOpen, setIndicatorSheetOpen] = useState(false);
 
     const endpoint_cid = service?.endpoint_cid ?? null;
     const onOffCid     = service?.on_off_cluster_cid ?? null;
-
-    // Live hold state. Loaded on mount / on return to the top, and refreshed on
-    // every timer + hold broadcast, so engaging or releasing a hold anywhere
-    // (this page, the home card, a physical switch) lands here immediately.
-    async function refreshTimers() {
-        try {
-            const res = await send(COMMANDS.TIMER_LIST, {});
-            setTimers(res.timers || []);
-            setManualHolds(res.manual_holds || []);
-        } catch { /* leave the live rows as they were */ }
-    }
-    useEffect(() => { if (active !== false && onOffCid) refreshTimers(); }, [active, onOffCid]); // eslint-disable-line
-    useSubscribeTimerEvents(refreshTimers);
 
     // This service's live rows. The toggle latch is keyed on the on/off cluster;
     // an override WINDOW is a timer against the same cluster (timer_type
@@ -112,16 +105,16 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
         return () => clearInterval(id);
     }, [!!manualHold, !!overrideTimer]);
 
+    // Both end by asking the owner to re-read, on success and on failure alike:
+    // the row must show what the server actually holds, and a release that was
+    // refused has to put the row back.
     async function releaseHold() {
-        setManualHolds(prev => prev.filter(mh => mh.cluster_cid !== onOffCid));
         try { await send(COMMANDS.OVERRIDE_HOLD_RELEASE, { cluster_cid: onOffCid }); }
-        catch { refreshTimers(); }
+        finally { onTimersChange?.(); }
     }
     async function cancelWindow() {
-        const timer_cid = overrideTimer?.timer_cid;
-        setTimers(prev => prev.filter(tm => tm.timer_cid !== timer_cid));
-        try { await send(COMMANDS.TIMER_CANCEL, { timer_cid }); }
-        catch { refreshTimers(); }
+        try { await send(COMMANDS.TIMER_CANCEL, { timer_cid: overrideTimer?.timer_cid }); }
+        finally { onTimersChange?.(); }
     }
 
     function update(patch) {
@@ -172,7 +165,7 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
 
     // Only an on/off service can be overridden. Configuring it is a DEVICE_UPDATE
     // (admin), but releasing your OWN hold is not — so a user without that gate
-    // still gets the card whenever something is actually holding this service.
+    // still gets the rows whenever something is actually holding this service.
     const canConfigure = canRun(user, COMMANDS.DEVICE_UPDATE);
     const isHeld       = !!manualHold || !!overrideTimer;
 
@@ -182,88 +175,78 @@ export default function OverrideCard({ service, device_cid, devices, send, activ
     // be offering something the server refuses to honour.
     //
     // ⚠ `!== false`, not truthiness: an older server that ships no such field
-    // must keep showing the card rather than silently losing it everywhere. The
+    // must keep showing the rows rather than silently losing them everywhere. The
     // enforcement is server-side either way.
     const typeAllows = service?.is_overridable !== false;
 
     if (!onOffCid) return null;
     // ★ AN ENGAGED HOLD ALWAYS SHOWS, whatever the type or the permission says.
-    // This card carries the Release that ends it, and a hold you cannot see is a
+    // These rows carry the Release that ends it, and a hold you cannot see is a
     // hold you cannot clear. Migration 2032 releases any latch stranded by the
     // flag flip, so this is the belt to that migration's braces.
     if (!isHeld && (!canConfigure || !typeAllows)) return null;
 
     return (
         <>
-            <CollapseCard
-                title={t('detail.user_override')}
-                defaultExpanded={true}
-                persistKey="svc-override"
-                help={(
-                    <HelpButton title={t('help.override.title')}>
-                        <HelpBody lead={t('help.override.lead')}>
-                            <HelpItem term={t('behaviors.override_when_manual')} desc={t('help.settings.override')} />
-                            <HelpItem term={t('detail.hold_indicator')}          desc={t('help.settings.indicator')} />
-                        </HelpBody>
-                    </HelpButton>
+        {/* Live: what is holding this service right now, and how to end
+            it. A latch counts up and is released; a window counts down
+            and is cancelled. */}
+        {manualHold && (
+            <div className="drawer-item drawer-item--spread">
+                <span className="font-md">{t('home.manual_hold', {
+                    state: manualHold.held_state,
+                    time:  formatElapsedSince(manualHold.held_since),
+                })}</span>
+                {canRun(user, COMMANDS.OVERRIDE_HOLD_RELEASE) && (
+                    <button className="btn btn-secondary font-sm shrink-0 py-xs px-md" onClick={releaseHold}>
+                        {t('home.release')}
+                    </button>
                 )}
-            >
-                {/* Live: what is holding this service right now, and how to end
-                    it. A latch counts up and is released; a window counts down
-                    and is cancelled. */}
-                {manualHold && (
-                    <div className="drawer-item drawer-item--spread">
-                        <span className="font-md">{t('home.manual_hold', {
-                            state: manualHold.held_state,
-                            time:  formatElapsedSince(manualHold.held_since),
-                        })}</span>
-                        {canRun(user, COMMANDS.OVERRIDE_HOLD_RELEASE) && (
-                            <button className="btn btn-secondary font-sm shrink-0 py-xs px-md" onClick={releaseHold}>
-                                {t('home.release')}
-                            </button>
-                        )}
-                    </div>
+            </div>
+        )}
+        {overrideTimer && (
+            <div className="drawer-item drawer-item--spread">
+                <span className="font-md">{t('home.override_holding', {
+                    action: overrideTimer.action,
+                    time:   formatCountdown(overrideTimer.fire_at, t),
+                })}</span>
+                {canRun(user, COMMANDS.TIMER_CANCEL) && (
+                    <button className="btn btn-secondary font-sm shrink-0 py-xs px-md" onClick={cancelWindow}>
+                        {t('common.cancel')}
+                    </button>
                 )}
-                {overrideTimer && (
-                    <div className="drawer-item drawer-item--spread">
-                        <span className="font-md">{t('home.override_holding', {
-                            action: overrideTimer.action,
-                            time:   formatCountdown(overrideTimer.fire_at, t),
-                        })}</span>
-                        {canRun(user, COMMANDS.TIMER_CANCEL) && (
-                            <button className="btn btn-secondary font-sm shrink-0 py-xs px-md" onClick={cancelWindow}>
-                                {t('common.cancel')}
-                            </button>
-                        )}
-                    </div>
-                )}
+            </div>
+        )}
 
-                {canConfigure && (
-                    <>
-                    {isHeld && <div className="drawer-divider" />}
-                    {/* What a manual change does. */}
-                    <div className="drawer-item drawer-item--spread" onClick={() => setModeSheetOpen(true)}>
-                        <span className="dim">{t('behaviors.override_when_manual')}</span>
-                        <span className="row">
-                            <span className="font-md">{overrideLabel}</span>
-                            <ForwardIcon />
-                        </span>
-                    </div>
+        {canConfigure && (
+            <>
+            {isHeld && <div className="drawer-divider" />}
+            {/* What a manual change does. The row is NAMED for the setting —
+                "User Override", not "When set by hand" — because it is one row in
+                a card of settings now, not the body of a card that carried the
+                name in its title. Same shape as the Service Image row below it:
+                dim label, value, chevron. */}
+            <div className="drawer-item drawer-item--spread" onClick={() => setModeSheetOpen(true)}>
+                <span className="dim">{t('detail.user_override')}</span>
+                <span className="row">
+                    <span className="font-md">{overrideLabel}</span>
+                    <ForwardIcon />
+                </span>
+            </div>
 
-                    {/* The service lit for the duration of the hold. Hidden when
-                        the mode engages no hold at all. */}
-                    {service?.override_engages_hold && (
-                        <div className="drawer-item drawer-item--spread" onClick={() => setIndicatorSheetOpen(true)}>
-                            <span className="dim shrink-0">{t('detail.hold_indicator')}</span>
-                            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
-                                <span className="font-md" style={{ textAlign: 'right', wordBreak: 'break-word', minWidth: 0 }}>{indicatorLabel}</span>
-                                <span style={{ flexShrink: 0, display: 'inline-flex' }}><ForwardIcon /></span>
-                            </span>
-                        </div>
-                    )}
-                    </>
-                )}
-            </CollapseCard>
+            {/* The service lit for the duration of the hold. Hidden when
+                the mode engages no hold at all. */}
+            {service?.override_engages_hold && (
+                <div className="drawer-item drawer-item--spread" onClick={() => setIndicatorSheetOpen(true)}>
+                    <span className="dim shrink-0">{t('detail.hold_indicator')}</span>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', minWidth: 0, flex: 1, justifyContent: 'flex-end' }}>
+                        <span className="font-md" style={{ textAlign: 'right', wordBreak: 'break-word', minWidth: 0 }}>{indicatorLabel}</span>
+                        <span style={{ flexShrink: 0, display: 'inline-flex' }}><ForwardIcon /></span>
+                    </span>
+                </div>
+            )}
+            </>
+        )}
 
             <BottomSheet
                 open={modeSheetOpen}

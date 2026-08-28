@@ -27,6 +27,12 @@
 //                     the card opens, scrolls into view and flashes
 //   onToggle        — chevron / header click (always fired; required when controlled)
 //   headerLeft      — optional content before the chevron (shown open or collapsed)
+//   titleIcon       — a glyph naming the card, rendered against the TITLE. Not
+//                     headerLeft: that slot sits outside the chevron and answers
+//                     "what else belongs in this header" (the icon picker's live
+//                     preview swatch), which is a different question from "what
+//                     marks this card's name". Put an icon there and the collapse
+//                     affordance lands between the glyph and the words it labels.
 //   help            — the ⓘ that explains this card (a HelpButton). It sits
 //                     IMMEDIATELY AFTER the title, open or collapsed, because it
 //                     annotates the title — it is not one of the card's actions.
@@ -92,7 +98,7 @@ export function useCollapsed(persistKey, defaultExpanded = false) {
     return [open, toggle, set];
 }
 
-export default function CollapseCard({ title, summary, summaryBelow = false, expanded, defaultExpanded = false, persistKey, focus = null, onToggle, headerLeft, help, headerRight, children }) {
+export default function CollapseCard({ title, summary, summaryBelow = false, expanded, defaultExpanded = false, persistKey, focus = null, onToggle, headerLeft, titleIcon, help, headerRight, children }) {
     const isControlled = expanded !== undefined;
     const [internalOpen, toggleInternal, setInternalOpen] = useCollapsed(persistKey, defaultExpanded);
     const open = isControlled ? expanded : internalOpen;
@@ -118,6 +124,7 @@ export default function CollapseCard({ title, summary, summaryBelow = false, exp
         <>
             {headerLeft}
             <CollapseChevron open={open} onToggle={toggle} />
+            {titleIcon}
             <span className="font-lg dim">{title}</span>
             {help}
             {!open && !summaryBelow && summary && <span className="font-md dim">{summary}</span>}

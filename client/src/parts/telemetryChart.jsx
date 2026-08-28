@@ -15,7 +15,7 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { ChevyRightIcon } from '../utils/Icons.jsx';
+import { ChevyRightIcon, SensorHistoryIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser }        from '../context/UserContext.js';
 import { useLabel }       from '../context/LabelContext.jsx';
@@ -219,6 +219,7 @@ export function TelemetrySection({ attrs, send }) {
                         onClick={e => { e.stopPropagation(); setOpen(o => !o); }}
                         style={{ flexShrink: 0, transition: 'transform var(--t)', transform: open ? 'rotate(90deg)' : 'none' }}
                     ><ChevyRightIcon /></button>
+                    <SensorHistoryIcon />
                     <span className="font-lg dim">{t('telemetry.sensor_history')}</span>
                 </div>
                 {open && (

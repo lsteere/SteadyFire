@@ -1000,6 +1000,22 @@ header h1 {
     background: var(--border);
 }
 
+/* A divider only earns its line when it SEPARATES two things. Sections that hide
+   themselves — an override that does not apply to this service, an interlock list
+   with no rules and no right to add one — would otherwise strand the divider the
+   caller wrote to precede them: a rule floating under a card title, or two stacked
+   where a section vanished between them. The caller cannot predict it, because
+   what those sections render depends on the device's own capabilities and on data
+   they load themselves, so making the page guess would duplicate that logic here.
+   The header selector is what covers a card: a divider is never :first-child
+   there, since .card's first child is its header row. */
+.drawer-divider:first-child,
+.drawer-divider:last-child,
+.card-header--sticky + .drawer-divider,
+.drawer-divider + .drawer-divider {
+    display: none;
+}
+
 /* ── Sheet trigger button (looks like a select, opens a bottom sheet) ── */
 .sheet-trigger {
     display: flex;
@@ -1490,6 +1506,24 @@ header h1 {
    peek past its edges; width:auto restores flex-stretch for header rows that
    carry width:100% (e.g. .drawer-item); --card-bg keeps the pinned header
    opaque in status-tinted cards. */
+/* ── Card header rhythm (every width) ──
+   A card header is followed by the card's own `gap: var(--space-sm)`, so the
+   space UNDER a title was always the header's bottom padding PLUS that gap —
+   paid twice for one separation, which is why titles sat noticeably closer to
+   the card's top edge than to their own first row. The negative bottom margin
+   hands half the gap back; the first body row (.drawer-item) still carries its
+   own space-sm on top of what remains, which is the breathing room that gap was
+   there to provide in the first place.
+
+   Vertical only, and deliberately outside the media query below: the pinning and
+   the horizontal bleed are a phones-only concern, but the rhythm under a title is
+   the same question at every width. The phone rule below therefore sets its
+   margins as LONGHANDS — a `margin:` shorthand there would silently reset this
+   bottom margin to 0 at exactly the width where the doubling was worst. */
+.card-header--sticky {
+    margin-bottom: calc(-1 * var(--space-xs));
+}
+
 @media (max-width: 559px) {
     .card-header--sticky {
         position: sticky;
@@ -1497,8 +1531,13 @@ header h1 {
         z-index: var(--z-sticky-card);
         width: auto;
         background: var(--card-bg, var(--surface));
-        margin: calc(-1 * var(--space-md)) calc(-1 * var(--space-md)) 0;
-        padding: var(--space-md) var(--space-md) var(--space-sm);
+        margin-top: calc(-1 * var(--space-md));
+        margin-left: calc(-1 * var(--space-md));
+        margin-right: calc(-1 * var(--space-md));
+        /* Tighter than the card's own padding on purpose: the negative top
+           margin above cancels that padding, so this line alone decides how far
+           the title sits from the card's edge. */
+        padding: var(--space-sm) var(--space-md) var(--space-xs);
         border-radius: var(--radius) var(--radius) 0 0;
     }
 }

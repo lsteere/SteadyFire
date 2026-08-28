@@ -2,15 +2,16 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _interlockCard.jsx
+// _interlockSection.jsx
 // ============================================================================
-// The "Safety Interlocks" card on a service's behaviors lens — the rules that
-// REFUSE. Never lock a door that is not closed; never open the valve while the
-// leak sensor is wet.
+// The "Safety Interlocks" rows of the Service Settings card (pageDeviceDetail) —
+// the rules that REFUSE. Never lock a door that is not closed; never open the
+// valve while the leak sensor is wet.
 //
-// It sits beside the User Override card because both are arbiters over the
-// lenses below rather than participants in them, but they are not the same
-// kind of thing and the page should not suggest they are:
+// ★ ROWS, NOT A CARD, and it sits directly under the User Override rows — see
+// [[overrideSection]] for why both left the behaviors lens. They stay adjacent
+// because both are arbiters rather than participants, but they are not the same
+// kind of thing and the card must not suggest they are:
 //
 //   • an override says DON'T FIGHT THE USER — it suppresses watches, routines
 //     and modes, and deliberately exempts the person standing there.
@@ -40,10 +41,8 @@ import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { invalidInterlockReason } from '../../../shared/Interlock.js';
 import { COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 import { compareLabels } from '../utils/labels.js';
-import CollapseCard from './collapseCard.jsx';
 import BottomSheet  from './bottomSheet.jsx';
 import SwipeRow     from './swipeRow.jsx';
-import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
 import { AddIcon } from '../utils/Icons.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
@@ -67,7 +66,7 @@ const STEP = { NONE: 0, GUARD: 1, DEVICE: 2, ATTR: 3, VALUE: 4, OPERATOR: 5, NUM
 const NUMERIC_OPS = ['lt', 'lte', 'gt', 'gte', 'eq', 'ne', 'between', 'outside']
     .filter(op => COMPARISON_OPERATORS.has(op));
 
-export default function InterlockCard({ service, devices, send, active }) {
+export default function InterlockSection({ service, devices, send, active }) {
     const { t }        = useT();
     const { user }     = useUser();
     const { fromCid, service: labelService } = useLabel();
@@ -126,7 +125,7 @@ export default function InterlockCard({ service, devices, send, active }) {
             setStep(STEP.NONE); setDraft(null);
             await refresh();
         } catch (e) {
-            // Closed on failure too: the reason renders on the card, and an
+            // Closed on failure too: the reason renders on the rows, and an
             // error painted behind an open sheet is an error nobody reads.
             setStep(STEP.NONE);
             setError(e?.message ?? String(e));
@@ -214,32 +213,34 @@ export default function InterlockCard({ service, devices, send, active }) {
 
     return (
         <>
-            <CollapseCard
-                title={t('behaviors.interlocks')}
-                defaultExpanded={true}
-                persistKey="svc-interlock"
-                help={(
-                    <HelpButton title={t('help.interlock.title')}>
-                        <HelpBody lead={t('help.interlock.lead')}>
-                            <HelpItem term={t('help.interlock.unknown_term')} desc={t('help.interlock.unknown')} />
-                            <HelpItem term={t('help.interlock.everyone_term')} desc={t('help.interlock.everyone')} />
-                        </HelpBody>
-                    </HelpButton>
+        {/* ONE card child, heading and rules together, and both halves of that
+            matter. The card is a flex column with a space-sm gap between its
+            children, so rules emitted as siblings of their own heading were
+            pushed a full row-gap away from it — a lake between a label and the
+            thing it labels. Inside this wrapper the gap does not apply at all,
+            and the heading's own padding is the whole separation.
+
+            px-md is the other half: .item-row pads vertically and NOT
+            horizontally (it was written for full-width lists), while every
+            settings row here is a .drawer-item inset by space-md. Without this
+            the rules started a step to the left of the name above them. */}
+        <div>
+            {/* The heading, in the SAME row shape as every other setting in this
+                card — .drawer-item--spread with a dim label — so the interlock
+                name sits on the type and the left edge the Service Image and User
+                Override rows use. The ＋ takes the right-hand slot the toggle and
+                the chevrons take on those rows; space-between pins it there. */}
+            <div className="drawer-item drawer-item--spread">
+                <span className="dim">{t('behaviors.interlocks')}</span>
+                {canConfigure && (
+                    <button className="btn btn-icon btn-icon--small" title={t('behaviors.add_interlock')}
+                            onClick={() => { setError(null); setDraft({}); setStep(STEP.GUARD); }}>
+                        <AddIcon />
+                    </button>
                 )}
-                headerRight={(
-                    <span className="ml-auto flex items-center">
-                        {canConfigure && (
-                            <button className="btn btn-icon btn-icon--small" title={t('behaviors.add_interlock')}
-                                    onClick={e => {
-                                        e.stopPropagation();
-                                        setError(null); setDraft({}); setStep(STEP.GUARD);
-                                    }}>
-                                <AddIcon />
-                            </button>
-                        )}
-                    </span>
-                )}
-            >
+            </div>
+
+            <div className="px-md">
                 {rules.length === 0 && <p className="detail-empty">{t('interlock.empty')}</p>}
 
                 {rules.map(rule => (
@@ -252,7 +253,8 @@ export default function InterlockCard({ service, devices, send, active }) {
                 ))}
 
                 {error && <p className="detail-empty">{error}</p>}
-            </CollapseCard>
+            </div>
+        </div>
 
             {/* ⚠ EVERY SHEET IN THIS WALK DISMISSES THROUGH onCancel, NOT
                 onClose, and that is load-bearing. BottomSheet calls

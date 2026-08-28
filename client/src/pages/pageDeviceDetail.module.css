@@ -52,11 +52,17 @@
     padding: var(--space-lg) var(--space-lg);
 }
 
+/* The hero renders exactly ONE column (serviceRows.slice(0, 1)), so the column
+   takes the full row rather than shrinking to its widest child. align-items keeps
+   the artwork, badges and buttons centred as before; what changes is that a
+   full-width child in the control stack — the Access Codes card — can now span
+   the hero instead of being squeezed to the width of the Lock/Unlock buttons. */
 .serviceColumn {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--space-xs);
+    width: 100%;
 }
 
 .eventLog {

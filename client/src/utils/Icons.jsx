@@ -179,6 +179,8 @@ const _FILE_MAP = {
     Share2:              'share-2',
     Group:               'toolbox',
     LayoutGrid:          'layout-grid',
+    HardHat:             'hard-hat',
+    ChartSpline:         'chart-spline',
     Clapperboard:        'clapperboard',
     CalendarClock:       'calendar-clock',
     Curve:               'spline',
@@ -294,6 +296,14 @@ export const AlertIcon            = (props) => <Glyph d={_d('BellElectric')} {..
 // thing and must not be borrowed for this.
 export const IssueIcon            = (props) => <Glyph d={_d('TriangleAlert')} {...props} />;
 export const SettingsIcon         = (props) => <Glyph d={_d('Settings2')} {...props} />;
+// The developer's own corner of a page — the Device Catalog / Properties /
+// Control links, which are tools for the person BUILDING the system rather than
+// for the person living in the house.
+export const DeveloperIcon        = (props) => <Glyph d={_d('HardHat')} {...props} />;
+// A sensor's readings over TIME. Not CurveIcon (a spline too): that one is the
+// Curve entity, a schedule that drives a level, and borrowing it here would put
+// a thing the user can edit on a card that only reports.
+export const SensorHistoryIcon    = (props) => <Glyph d={_d('ChartSpline')} {...props} />;
 export const InfoIcon             = (props) => <Glyph d={_d('Info')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;
 export const BluetoothIcon        = (props) => <Glyph d={_d('Bluetooth')} {...props} />;

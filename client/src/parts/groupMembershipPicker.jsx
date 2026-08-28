@@ -172,7 +172,8 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
     return (<>
         <CollapseCard
             title={t('groups.title')}
-            summary={myGroups.length > 0 ? <span className="count-badge">{myGroups.length}</span> : null}
+            titleIcon={<GroupIcon />}
+            summary={<span className="count-badge">{myGroups.length}</span>}
             persistKey="svc-groups"
         >
             {/* Each membership swipes left to leave the group (confirmed). */}
@@ -184,13 +185,15 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
                         disabled={busy}
                         onDelete={() => setPendingRemove(g)}
                     >
+                        {/* No glyph in front of the name: the card's own title
+                            icon already says these are groups, and repeating it on
+                            every row states it once per line without adding an
+                            answer. */}
                         <span
-                            style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', cursor: onOpenGroup ? 'pointer' : undefined }}
+                            className="font-md"
+                            style={{ cursor: onOpenGroup ? 'pointer' : undefined }}
                             onClick={onOpenGroup ? () => onOpenGroup(g) : undefined}
-                        >
-                            <GroupIcon />
-                            <span className="font-md">{g.name}</span>
-                        </span>
+                        >{g.name}</span>
                     </SwipeRow>
                 </div>
             ))}

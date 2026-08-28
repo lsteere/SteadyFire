@@ -152,7 +152,8 @@ export default function KitMembershipPicker({ endpoint_cid, devices, send, onOpe
     return (<>
         <CollapseCard
             title={t('kits.title')}
-            summary={myKits.length > 0 ? <span className="count-badge">{myKits.length}</span> : null}
+            titleIcon={<KitIcon />}
+            summary={<span className="count-badge">{myKits.length}</span>}
             persistKey="svc-kits"
         >
             {/* Each membership swipes left to leave the kit (confirmed). */}
@@ -164,13 +165,15 @@ export default function KitMembershipPicker({ endpoint_cid, devices, send, onOpe
                         disabled={busy}
                         onDelete={() => setPendingRemove(k)}
                     >
+                        {/* No glyph in front of the name: the card's own title
+                            icon already says these are kits, and repeating it on
+                            every row states it once per line without adding an
+                            answer. */}
                         <span
-                            style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', cursor: onOpenKit ? 'pointer' : undefined }}
+                            className="font-md"
+                            style={{ cursor: onOpenKit ? 'pointer' : undefined }}
                             onClick={onOpenKit ? () => onOpenKit(k) : undefined}
-                        >
-                            <KitIcon />
-                            <span className="font-md">{k.name}</span>
-                        </span>
+                        >{k.name}</span>
                     </SwipeRow>
                 </div>
             ))}

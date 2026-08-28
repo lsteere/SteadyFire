@@ -40,7 +40,7 @@ import { formatAttributeValue } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, UserActionIcon, ButtonIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, LogsIcon, UserActionIcon, ButtonIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from '../pages/pageDeviceDetail.module.css';
 
 // How the door was opened, as a glyph. The server sends a neutral method token
@@ -498,6 +498,7 @@ export default function EventLogSection({ send, resetKey, cids = [] }) {
                         onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}
                         style={{ flexShrink: 0, transition: 'transform var(--t)', transform: expanded ? 'rotate(90deg)' : 'none' }}
                     ><ChevyRightIcon /></button>
+                    <LogsIcon />
                     <span className="font-lg dim">{t('detail.events')}</span>
                     {expanded && (
                         <button
