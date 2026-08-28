@@ -550,11 +550,69 @@ export class Dictionaries {
             log(this.app, 'INFO', 'Dictionaries',
                 `Loaded cluster_adapter_dict: ${generic_count} generic rows, ${override_count} override rows`);
 
+            this._reportInternalValueDrift(Rows);
+
         } catch (error) {
             log(this.app, 'ERROR', 'Dictionaries', `Failed to load cluster_adapter_dict`, error);
             this.CLUSTER_ADAPTER_DICT          = {};
             this.CLUSTER_ADAPTER_OVERRIDE_DICT = {};
             this._adapter_value_cache          = new Map();
+        }
+    }
+
+    /**
+     * Warn when two protocols give one attribute two different internal
+     * vocabularies.
+     *
+     * ★ `internal_value` IS THE PROTOCOL-AGNOSTIC HALF OF THE ADAPTER TABLE.
+     * `inbound_value` is the protocol's word and is expected to differ;
+     * `internal_value` is ours, and is what the resolver stores, a watch source
+     * holds and the editor offers. The primary key puts protocol on both halves,
+     * so nothing structurally prevents an adapter from inventing a second name
+     * for a state another adapter has already named — and three had (migration
+     * 2072): Matter said 'Occupied' where YoLink said 'Motion' on Occupancy,
+     * and similarly on SensorFault and BatReplacementNeeded.
+     *
+     * The failure is silent and it lands on GROUPS. Watch._checkCondition
+     * compares strings, so a mixed-protocol group offers one value list and the
+     * members speaking the other vocabulary never match — no error, no warning,
+     * half the group simply deaf. Nothing else detects it: the editor is
+     * populated from one member, and both spellings are individually valid.
+     *
+     * Checked at load rather than by a test because the rows come from
+     * migrations and the importer, not from the source tree, and because the
+     * next protocol adapter is where this comes back.
+     *
+     * @param {Array<object>} Rows - every cluster_adapter_dict row, as loaded
+     */
+    _reportInternalValueDrift(Rows) {
+        // (cluster_id.attribute_id) → protocol → sorted internal_value list.
+        // Generic rows only: an endpoint-type override is a deliberate rename
+        // scoped to one type ("Open/Closed" for a valve's cluster-6 boolean),
+        // and types do not span protocols.
+        const by_attr = new Map();
+        for (const Row of Rows) {
+            if (Row.endpoint_type_id) continue;
+            const key = `${Row.cluster_id}.${Row.attribute_id}`;
+            if (!by_attr.has(key)) by_attr.set(key, new Map());
+            const by_protocol = by_attr.get(key);
+            if (!by_protocol.has(Row.protocol)) by_protocol.set(Row.protocol, new Set());
+            by_protocol.get(Row.protocol).add(String(Row.internal_value));
+        }
+
+        for (const [key, by_protocol] of by_attr) {
+            if (by_protocol.size < 2) continue;
+
+            const Listed_ = [...by_protocol].map(([protocol, Values_]) =>
+                ({ protocol, list: [...Values_].sort().join(', ') }));
+            if (Listed_.every(e => e.list === Listed_[0].list)) continue;
+
+            const spellings = Listed_.map(e => `${e.protocol}=[${e.list}]`);
+            log(this.app, 'MISSING_DATA', 'Dictionaries.loadClusterAdapterDict',
+                `cluster_adapter_dict: cluster/attribute ${key} has a different ` +
+                `internal_value set per protocol — ${spellings.join(' ')}. ` +
+                `A group mixing these protocols can only offer one spelling, and ` +
+                `the members using the other will never match a watch.`);
         }
     }
 

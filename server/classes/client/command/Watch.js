@@ -453,32 +453,81 @@ export function watchHandlers(app) {
             return { attrs, events };
         },
 
+        // What a GROUP can be watched for.
+        //
+        // ⚠ EVERY MEMBER, NOT THE FIRST ONE. A group source fires on whichever
+        // member reports, so the only honest list is what ALL of them can
+        // report — but this read the protocol, endpoint type and attribute set
+        // of members[0] and offered its vocabulary to the whole group. A group
+        // holding a Matter occupancy sensor and a YoLink motion sensor offered
+        // 'Occupied' or 'Motion' depending purely on which member sorted first,
+        // and every member speaking the other name was silently deaf: the
+        // string compare in Watch._checkCondition never matched, with no error
+        // anywhere. Migration 2072 unified those two names — this stops the
+        // NEXT pair from being decided by sort order, and also drops attributes
+        // that only some members actually have.
+        //
+        // Resolved once per distinct (protocol, endpoint_type_id) in the group,
+        // because that pair is what _resolveEndpointAttrRows is keyed on, then
+        // intersected. Same rows, same query, same shape as the endpoint list —
+        // a second resolution path would be a second thing to keep in step.
         [COMMANDS.WATCH_GET_GROUP_ATTRS]: async (params, user) => {
             requireParams(params, ['cluster_group_cid']);
 
             const group = app.Group.getGroup(params.cluster_group_cid);
             if (!group || !group.members?.length) return { attrs: [] };
 
-            const first_cid    = group.members[0];
-            const { protocol, cluster_id, endpoint_cid } = parseId(first_cid);
+            const Variants_ = new Map();
+            for (const member_cid of group.members) {
+                const { protocol, cluster_id, endpoint_cid } = parseId(member_cid);
+                const Ep      = app.DeviceService.getEndpoint(endpoint_cid);
+                const Cluster = app.DeviceService.getCluster(member_cid);
 
-            const Ep = app.DeviceService.getEndpoint(endpoint_cid);
-            if (!Ep) return { attrs: [] };
+                // A member missing from the index cannot say what it supports.
+                // Skipping it offers the remaining members' shared list rather
+                // than emptying the picker every time a device is offline.
+                if (!Ep || !Cluster) continue;
 
-            const { endpoint_type_id } = Ep;
+                const key = `${protocol}|${Ep.endpoint_type_id}`;
+                if (!Variants_.has(key)) {
+                    Variants_.set(key, {
+                        protocol, endpoint_type_id: Ep.endpoint_type_id,
+                        cluster_ids: new Set(), supportedAttrs: new Set(),
+                    });
+                }
+                const Variant_ = Variants_.get(key);
+                Variant_.cluster_ids.add(cluster_id);
+                for (const attr_id of Cluster.getAttributeIds()) {
+                    Variant_.supportedAttrs.add(`${cluster_id}.${attr_id}`);
+                }
+            }
+            if (Variants_.size === 0) return { attrs: [] };
 
-            // Use the first member's cluster to determine which attributes are supported
-            const firstCluster = app.DeviceService.getCluster(first_cid);
-            if (!firstCluster) return { attrs: [] };
+            const Row_sets = [];
+            for (const Variant_ of Variants_.values()) {
+                Row_sets.push(await _resolveEndpointAttrRows(app, {
+                    endpoint_type_id: Variant_.endpoint_type_id,
+                    protocol:         Variant_.protocol,
+                    cluster_ids:      [...Variant_.cluster_ids],
+                    kind:             'watch',
+                    supportedAttrs:   Variant_.supportedAttrs,
+                }));
+            }
 
-            const supportedAttrs = new Set(
-                firstCluster.getAttributeIds().map(attr_id => `${cluster_id}.${attr_id}`)
-            );
+            // Intersect down to (cluster, attribute, value). The value belongs
+            // in the key: two members can share an attribute and still name its
+            // states differently — an endpoint type may override them, and a
+            // protocol may have drifted — and a value only one member can
+            // report is a condition that only fires for some of the group.
+            // A numeric attribute has one row with a null internal_value, so it
+            // intersects on the attribute alone, as it should.
+            const keyOf = row => `${row.cluster_id}.${row.attribute_id}.${row.internal_value ?? ''}`;
+            const Shared_ = Row_sets.slice(1).reduce((Keep_, Rows_) => {
+                const Have_ = new Set(Rows_.map(keyOf));
+                return Keep_.filter(row => Have_.has(keyOf(row)));
+            }, Row_sets[0]);
 
-            const rows = await _resolveEndpointAttrRows(app, {
-                endpoint_type_id, protocol, cluster_ids: [cluster_id], kind: 'watch', supportedAttrs,
-            });
-            const attrs = _buildWatchAttrs(rows,
+            const attrs = _buildWatchAttrs(Shared_,
                 row => `${params.cluster_group_cid}:${row.attribute_id}`);
 
             return { attrs };
