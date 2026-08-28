@@ -2266,6 +2266,23 @@ header h1 {
     min-width: 0;
 }
 
+/* ★ A TILE IN THE WRAPPING GRID IS AS WIDE AS ITS LONGEST WORD, AND NO WIDER.
+   A box that merely wraps under a max-width keeps that full width while its
+   lines fall short of it, which is empty space inside the border that no
+   `fit-content` can take back — CSS sizes a shrink-to-fit box from the
+   UNWRAPPED text, then wraps inside the result. `min-content` sizes it from the
+   wrapped text instead: the name breaks at every space and the border closes in
+   around the longest word. The padding below is then the whole of the gap
+   between text and border, so it is a rung wider than the strip's.
+
+   The strip does NOT do this — mode names are one short word, so breaking them
+   would only make the one scrolling row taller for nothing. */
+.tile-bar-grid .tile-btn {
+    width: min-content;
+    padding-left: var(--space-md);
+    padding-right: var(--space-md);
+}
+
 .tile-btn {
     flex-shrink: 0;
     display: flex;
@@ -2281,7 +2298,16 @@ header h1 {
     font-family: inherit;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
-    white-space: nowrap;
+    /* ★ THE NAME WRAPS. A tile is only as wide as its name needs, up to a cap —
+       past that the name breaks onto a second line instead of stretching the
+       button across the row (or off it). Mode names are one short word and never
+       reach the cap; routine names ("Turn Everything Off Downstairs") reach it
+       every time, which is why the favourites row is where this shows. */
+    max-width: 7.5rem;
+    text-align: center;
+    overflow-wrap: break-word;
+    line-height: 1.2;
+    justify-content: center;
     position: relative;
     overflow: hidden;
     user-select: none;

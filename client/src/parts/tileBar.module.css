@@ -6,9 +6,13 @@
    Reuses global .tile-bar / .tile-btn / .btn. Only edit-mode extras here.
    ============================================================================ */
 
+/* A flex box, not a plain block, so the button fills the slot: a wrapped
+   two-line name makes its row taller and every tile beside it grows to match
+   instead of sitting short with a gap under it. */
 .tileSlot {
     position: relative;
     flex-shrink: 0;
+    display: flex;
 }
 
 /* Edit-mode badge, inside the button's top-right corner (the bar clips vertical
