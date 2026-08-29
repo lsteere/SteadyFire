@@ -1180,9 +1180,14 @@ header h1 {
     justify-content: center;
 }
 
-/* "This record is disabled" strip at the top of an editor. Amber + the pause
-   glyph + the word "Disabled" — never colour alone. */
-.disabled-banner {
+/* A standing statement about the record, at the top of its page: amber, always
+   with words and a glyph, never colour alone.
+   .disabled-banner — this record is switched off.
+   .notice-strip    — a fact the user has to act on (a device that was re-paired
+                      and is now defunct). Same strip, different fact, so it
+                      shares the rule rather than copying it. */
+.disabled-banner,
+.notice-strip {
     display: flex;
     align-items: center;
     gap: var(--space-sm);

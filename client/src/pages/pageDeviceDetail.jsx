@@ -44,6 +44,7 @@ import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import PageHero                     from '../parts/pageHero.jsx';
 import { AutoField }                from '../parts/autoNameFields.jsx';
 import DisabledBanner               from '../parts/disabledBanner.jsx';
+import RepairSection            from '../parts/repairSection.jsx';
 import { controlFor }                from '../controls/index.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
@@ -156,6 +157,7 @@ export default function ServiceDetailPage({
     onClusterStateChange,
     favorites,
     onToggleFavorite,
+    showToast,
 }) {
     useBodyScrollLock(open);
     const { user, settings } = useUser();
@@ -809,6 +811,18 @@ export default function ServiceDetailPage({
                     Groups have no node and no service settings — nothing to
                     show, and nothing that could be out of service. */}
                 {!isGroup && (<>
+                    {/* Above the disabled banner on purpose: "this device is
+                        defunct" outranks "this device is switched off" — the
+                        second is a state the user chose, the first is one they
+                        need to know about before they act on anything here. */}
+                    <RepairSection
+                        node_cid={device.node_cid}
+                        devices={devices}
+                        send={send}
+                        connected={connected}
+                        showToast={showToast}
+                        onDone={onClose}
+                    />
                     <DisabledBanner
                         disabled={device.enabled === 0}
                         message={t('disabled.device')}

@@ -1,6 +1,6 @@
 # Re-Commissioning — Design
 
-Status: **ACTIVE.** Phase 0 shipped 2026-08-28 (migration 2074). Phase 1 next.
+Status: **COMPLETE.** Phase 0 @cb116aa (mig 2074), Phase 1 @b0ed22c, Phase 2 (mig 2075).
 Roadmap item: CLAUDE.md → In Progress → "Re-Commissioning"
 
 Grounded against the live database and the live matterjs-server on 2026-08-26;
@@ -387,18 +387,17 @@ than required work. Phase 2 shrinks accordingly.
 
 ---
 
-## 8. Phases
+## 8. Phases — all shipped
 
-| Phase | Scope | Size |
+| Phase | Scope | Shipped |
 |---|---|---|
-| **0 — Identity capture** | serial + unique_id persisted for node-level devices, both protocols; one migration | small, independently useful |
-| **1 — RemapService** | registry-driven prefix remap, ordering, flag re-derivation, final sweep | medium — the core |
-| **2 — Flow** | Re-pair entry point, commission-modal target, post-pair suggestion, `NODE_REMOVE` warning | medium |
+| **0 — Identity capture** | `serial_number`, `unique_id`, `hardware_id` on `node`, both protocols | @cb116aa, mig 2074 |
+| **1 — RemapService** | registry-driven prefix remap, ordering, flag re-derivation, fabric retirement, final sweep | @b0ed22c + @f81b6c5 |
+| **2 — Flow** | `NODE_REMAP_OFFER` / `NODE_REMAP`, the post-pair prompt, the defunct notice, Replace, and what Remove discards | mig 2075 |
 
-Phase 1 is testable without Phase 2 by invoking the remap directly against a
-copied database.
-
----
+Nothing in this spec is outstanding. The one unmeasured assumption left is
+whether `hardware_id` survives a factory reset — it carries the two serial-less
+Levitons on its own (§6.1).
 
 ## 9. Decisions — settled 2026-08-29
 

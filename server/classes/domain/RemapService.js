@@ -104,27 +104,94 @@ export class RemapService {
     /**
      * Which offline node, if any, is the same physical unit as `node_cid`?
      *
-     * Two edge cases are DEFINED here rather than guessed at, because guessing
-     * either one transplants a whole configuration onto the wrong hardware and
-     * every symptom afterwards points somewhere else:
-     *
-     *   - the columns DISAGREE (serial says node A, hardware_id says node B) —
-     *     offer nothing.
-     *   - the candidate is ONLINE — offer nothing. The same unit cannot be on
-     *     the fabric twice, so this means two units share an identity string.
+     * The match itself — and both of its refusals, an ambiguous identity and a
+     * candidate that is still online — lives in _identityTwin, so this and
+     * offerFor can never disagree about what a match is.
      *
      * @param {string} node_cid - the newly commissioned node
      * @returns {Promise<{node_cid: string, matched_on: string[]}|null>}
      */
     async findSameUnit(node_cid) {
         const Fresh = await this.App.Database.get(
-            `SELECT ${IDENTITY_COLUMNS.join(', ')} FROM node WHERE node_cid = ?`, [node_cid]);
+            `SELECT status, ${IDENTITY_COLUMNS.join(', ')} FROM node WHERE node_cid = ?`, [node_cid]);
         if (!Fresh) return null;
 
-        const matches = new Map();          // candidate node_cid → columns that matched
+        const Twin = await this._identityTwin(node_cid, Fresh);
+        if (!Twin) return null;
+
+        // The caller is asking on behalf of a node that just joined, so the
+        // counterpart must be the offline one. _identityTwin already refused the
+        // both-online case; this refuses the inverted one.
+        if (Twin.status === 1) return null;
+
+        return { node_cid: Twin.node_cid, matched_on: Twin.matched_on };
+    }
+
+    /**
+     * Is this node one half of a re-pair, and which half?
+     *
+     * ONE question answering BOTH things the UI needs, because they are the same
+     * identity collision read from opposite ends:
+     *
+     *   direction: 'adopt'      this node is the NEWCOMER and an offline node
+     *                           carries its identity — offer to continue as it
+     *   direction: 'superseded' this node is the OLD one and a live node now
+     *                           carries its identity — it is not offline, it is
+     *                           DEFUNCT, and its page should say so
+     *
+     * Nothing is stored (spec §0.2). The prompt shown seconds after commissioning
+     * and the label shown on a dead device's page a week later are the same
+     * derivation, so they can never disagree, and both stop being true on their
+     * own — the offer the moment the user touches the newcomer, the label the
+     * moment either node is removed.
+     *
+     * @param {string} node_cid
+     * @returns {Promise<{direction: string, node_cid: string, name: string|null,
+     *                    matched_on: string[], untouched: boolean,
+     *                    touched_by: string[]}|null>}
+     */
+    async offerFor(node_cid) {
+        const Self = await this.App.Database.get(
+            `SELECT status, ${IDENTITY_COLUMNS.join(', ')} FROM node WHERE node_cid = ?`, [node_cid]);
+        if (!Self) return null;
+
+        const Counterpart = await this._identityTwin(node_cid, Self);
+        if (!Counterpart) return null;
+
+        // Exactly one of the pair is live. Whichever that is, is the newcomer —
+        // the same unit cannot be on the fabric twice, and findSameUnit already
+        // refuses the both-online case as two units sharing an identity string.
+        const self_is_live = Self.status === 1;
+        const direction    = self_is_live ? 'adopt' : 'superseded';
+        const subject      = self_is_live ? node_cid : Counterpart.node_cid;
+
+        // The offer only stands while the NEWCOMER is untouched, whichever side
+        // is asking. A label saying "re-paired as X" beside a Re-pair button that
+        // would refuse is worse than no label.
+        const { untouched, touched_by } = await this.describeTouched(subject);
+
+        return {
+            direction,
+            node_cid:   Counterpart.node_cid,
+            name:       Counterpart.name,
+            matched_on: Counterpart.matched_on,
+            untouched,
+            touched_by,
+        };
+    }
+
+    /**
+     * The one other node that carries this node's identity, or null.
+     *
+     * Shared by findSameUnit and offerFor so the two can never disagree about
+     * what a match is. Both refusals live here: an ambiguous match (the columns
+     * naming different nodes) and a pair that is both online.
+     */
+    async _identityTwin(node_cid, Self) {
+        const matches = new Map();
 
         for (const column of IDENTITY_COLUMNS) {
-            const value = Fresh[column];
+            const value = Self[column];
             if (value == null || value === '') continue;   // never match on absence
 
             const rows = await this.App.Database.all(
@@ -132,7 +199,9 @@ export class RemapService {
                 [value, node_cid]);
 
             for (const row of rows) {
-                if (!matches.has(row.node_cid)) matches.set(row.node_cid, { columns: [], status: row.status });
+                if (!matches.has(row.node_cid)) {
+                    matches.set(row.node_cid, { columns: [], status: row.status });
+                }
                 matches.get(row.node_cid).columns.push(column);
             }
         }
@@ -141,22 +210,27 @@ export class RemapService {
 
         if (matches.size > 1) {
             log(this.App, 'WARN', 'RemapService',
-                `Identity of ${node_cid} matches ${matches.size} nodes (${[...matches.keys()].join(', ')}) — offering nothing`);
+                `Identity of ${node_cid} matches ${matches.size} nodes ` +
+                `(${[...matches.keys()].join(', ')}) — offering nothing`);
             return null;
         }
 
-        const [candidate_cid, Match] = [...matches][0];
+        const [twin_cid, Match] = [...matches][0];
 
-        // Status 1 is online. An online candidate is not a re-pair; it is two
-        // units answering to one identity string, and merging them would be a
-        // disaster that looks like a success.
-        if (Match.status === 1) {
+        // Both live is not a re-pair; it is two units answering to one identity
+        // string, and adopting one onto the other would be a disaster that looks
+        // like a success.
+        if (Self.status === 1 && Match.status === 1) {
             log(this.App, 'WARN', 'RemapService',
-                `${node_cid} shares an identity with ONLINE node ${candidate_cid} — offering nothing`);
+                `${node_cid} shares an identity with ONLINE node ${twin_cid} — offering nothing`);
             return null;
         }
 
-        return { node_cid: candidate_cid, matched_on: Match.columns };
+        const Named = await this.App.Database.get(
+            'SELECT name FROM device WHERE node_cid = ? ORDER BY bridge_cid IS NOT NULL LIMIT 1',
+            [twin_cid]);
+
+        return { node_cid: twin_cid, status: Match.status, matched_on: Match.columns, name: Named?.name ?? null };
     }
 
     /**
@@ -196,6 +270,33 @@ export class RemapService {
         if (renamed > 0) touched_by.push(`device.name (${renamed})`);
 
         return { untouched: touched_by.length === 0, touched_by };
+    }
+
+    /**
+     * What would move, in the terms the user thinks in.
+     *
+     * The probe's job is to show that the configuration survives — the answer to
+     * "will I lose my groups", which is the whole reason this is taken instead of
+     * Remove. Counted through CID_REFERENCES so it cannot drift from what the
+     * remap actually does, and reported by TABLE because the client already has
+     * words for those things.
+     *
+     * @param {string}  old_node_cid
+     * @param {boolean} same_unit - history only moves for the same unit (§11.2)
+     * @returns {Promise<Array<{table: string, count: number}>>}
+     */
+    async describeMoving(old_node_cid, same_unit) {
+        const moving = [];
+
+        for (const Reference of CID_REFERENCES) {
+            if (_HISTORY_TABLES.has(Reference.table) && !same_unit) continue;
+            if (_SYNC_MINTED.has(`${Reference.table}.${Reference.column}`)) continue;
+
+            const n = await this._countPrefixed(
+                this.App.Database, Reference.table, Reference.column, old_node_cid);
+            if (n > 0) moving.push({ table: Reference.table, count: n });
+        }
+        return moving;
     }
 
     /**

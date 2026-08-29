@@ -1021,6 +1021,33 @@ export class SyncService {
             if (wasOffline) {
                 this.App.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
             }
+
+            // A node that has just appeared for the first time may be a device
+            // the house already knows, factory-reset and back under a new id.
+            // Asked HERE rather than where commissioning returns, because that
+            // returns before this sync has written the row the question is about.
+            //
+            // Only on 'inserted'. An existing node being re-synced cannot have
+            // become a different unit, and asking on every sync would re-offer
+            // at every boot.
+            if (result === 'inserted') {
+                try {
+                    const Offer = await this.App.Remap?.offerFor(Node.node_cid);
+                    if (Offer?.direction === 'adopt' && Offer.untouched) {
+                        log(this.App, 'INFO', 'SyncService._syncNode',
+                            `${Node.node_cid} carries the identity of ${Offer.node_cid} — offering re-pair`);
+                        this.App.broadcastEvent(EVENTS.REMAP_OFFERED, {
+                            new_node_cid: Node.node_cid,
+                            old_node_cid: Offer.node_cid,
+                            name:         Offer.name,
+                        });
+                    }
+                } catch (error) {
+                    // Never let a courtesy break a sync.
+                    log(this.App, 'WARN', 'SyncService._syncNode',
+                        `Re-pair check failed for ${Node.node_cid}`, error);
+                }
+            }
         } finally {
             this._restoringNodes.delete(Node.node_cid);
         }

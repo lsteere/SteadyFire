@@ -439,6 +439,18 @@ function DeviceTab({
     </>);
 }
 
+// Registry table → the words the user knows those rows by. A table absent here
+// is not listed: this exists to tell the user what they are about to lose, and
+// a raw table name does not do that.
+const DISCARD_LABELS = {
+    cluster_group_member: 'discard.cluster_group_member',
+    kit_member:           'discard.kit_member',
+    user_favorites:       'discard.user_favorites',
+    timer:                'discard.timer',
+    service_settings:     'discard.service_settings',
+    service_interlock:    'discard.service_interlock',
+};
+
 export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onNewGroup, onNewKit, showToast, discovered, onAddDiscovered, onDismissDiscovered }) {
     if (!open) return null;
     const { settings, updateSetting } = useUser();
@@ -457,7 +469,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     // through GROUP_DELETE; real devices/bridges through NODE_REMOVE. The list
     // refreshes itself on the resulting DEVICE_REMOVED / DEVICE_LIST_CHANGED event.
     const [removeTarget,      setRemoveTarget]      = useState(null);
-    const [removeImpacts,     setRemoveImpacts]     = useState({ watches: [], routines: [] });
+    const [removeImpacts,     setRemoveImpacts]     = useState({ watches: [], routines: [], discards: [], superseded_by: null });
     const [removeProbing,     setRemoveProbing]     = useState(false);
     const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
 
@@ -471,9 +483,16 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                 : device.is_kit
                 ? await send(COMMANDS.KIT_DELETE,   { kit_cid: device.device_cid, force: false })
                 : await send(COMMANDS.NODE_REMOVE,  { node_cid: device.node_cid, force: false });
-            setRemoveImpacts({ watches: result.watches || [], routines: result.routines || [] });
+            setRemoveImpacts({
+                watches:       result.watches  || [],
+                routines:      result.routines || [],
+                // What removal DELETES, as opposed to what it merely flags. The
+                // probe used to report only the survivors.
+                discards:      result.discards || [],
+                superseded_by: result.superseded_by || null,
+            });
         } catch {
-            setRemoveImpacts({ watches: [], routines: [] });
+            setRemoveImpacts({ watches: [], routines: [], discards: [], superseded_by: null });
         } finally {
             setRemoveProbing(false);
             setRemoveConfirmOpen(true);
@@ -620,6 +639,30 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                             <div style={impactStyle}>
                                 <p><strong>{t('devices.routines_break')}</strong></p>
                                 <ul>{removeImpacts.routines.map(x => <li key={x.routine_cid}>{x.name}</li>)}</ul>
+                            </div>
+                        )}
+                        {/* ★ What removal DELETES. Watches and routines above are
+                            only flagged and can be re-pointed; everything here is
+                            gone for good, and the dialog used to be silent about
+                            all of it. Tables with no name of their own are left
+                            out — a line reading "watch_source: 2" tells nobody
+                            anything. */}
+                        {removeImpacts.discards?.length > 0 && (
+                            <div style={impactStyle}>
+                                <p><strong>{t('devices.remove_discards')}</strong></p>
+                                <ul>
+                                    {removeImpacts.discards
+                                        .filter(d => DISCARD_LABELS[d.table])
+                                        .map(d => <li key={d.table}>{t(DISCARD_LABELS[d.table])}</li>)}
+                                </ul>
+                            </div>
+                        )}
+                        {/* The alternative, offered where the loss is described:
+                            if this device's identity is already on a live node,
+                            Remove is almost certainly the wrong button. */}
+                        {removeImpacts.superseded_by && (
+                            <div style={impactStyle}>
+                                <p>{t('devices.remove_superseded', { name: removeImpacts.superseded_by.name || '' })}</p>
                             </div>
                         )}
                     </>

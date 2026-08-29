@@ -61,6 +61,11 @@ export const COMMANDS = {
     NODE_GET:               'node.get',
     NODE_GET_DETAILS:       'node.getDetails',
     NODE_REMOVE:            'node.remove',
+    // Re-pair and Replace (design/Recommissioning_Design.md). OFFER is the
+    // derived question "is this node one half of a re-pair", asked from either
+    // end; REMAP performs it, probing first with force:false like NODE_REMOVE.
+    NODE_REMAP_OFFER:       'node.remapOffer',
+    NODE_REMAP:             'node.remap',
     NODE_RENAME:            'node.rename',
     NODE_SET_LOCATION:      'node.setLocation',
 
@@ -293,6 +298,13 @@ export const DISCLAIMER_VERSION = '1';
 export const EVENTS = {
     // Device hierarchy (protocol-agnostic)
     DEVICE_LIST_CHANGED:    'device.listChanged',
+
+    // A newly commissioned node carries the identity of a node already on file
+    // (design/Recommissioning_Design.md §0). Fired once, when the new node's
+    // rows land — NOT when commissioning returns, which is earlier than the
+    // sync that creates them. Carries nothing but the two cids: the offer
+    // itself is derived on demand and can expire before the user answers.
+    REMAP_OFFERED:          'device.remapOffered',
 
     // The severity matrix was edited. Clients refetch and re-render; because
     // severity is resolved client-side, a policy change never requires

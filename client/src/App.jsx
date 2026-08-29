@@ -40,6 +40,7 @@ import Header                    from './parts/header.jsx';
 import ConnectionNotice          from './parts/connectionNotice.jsx';
 import Toast                     from './parts/toast.jsx';
 import QuickCaptureFab           from './parts/quickCaptureFab.jsx';
+import ModalConfirm             from './parts/modalConfirm.jsx';
 import NavViewport              from './parts/navViewport.jsx';
 // What a run-list link IS — needed here to route a tapped row to its editor.
 import { itemId }                from './parts/routineLink.js';
@@ -514,6 +515,14 @@ export default function App() {
     const [discovered,    setDiscovered]    = useState([]);
     const [discoveryTick, setDiscoveryTick] = useState(0);
 
+    // ── Re-pair offer ───────────────────────────────────────────────────────
+    // A newly commissioned device carries the identity of one already on file:
+    // the same unit, factory-reset, back under a new node id. The server fires
+    // REMAP_OFFERED once its rows land (the commission call returns before that,
+    // so the modal cannot ask). Held at App level so the offer survives the
+    // commission modal closing — the user may already have walked away from it.
+    const [remapOffer, setRemapOffer] = useState(null);   // { new_node_cid, old_node_cid, name }
+
     // ---- WebSocket ---------------------------------------------------------
 
     const handleEvent = useCallback((event, data) => {
@@ -537,6 +546,11 @@ export default function App() {
             send(COMMANDS.GROUP_GET_ALL)
                 .then(result => setGroups(result.groups || []))
                 .catch(() => {});
+        } else if (event === EVENTS.REMAP_OFFERED) {
+            // Carries only the cids — whether the offer still STANDS is derived
+            // and can expire before the user answers, so it is re-asked at the
+            // moment they say yes rather than trusted from this payload.
+            setRemapOffer(data);
         } else if (event === EVENTS.SERVICE_UPDATED) {
             setDevices(prev => prev.map(d => {
                 if (!d.services?.some(s => s.endpoint_cid === data.endpoint_cid)) return d;
@@ -1217,6 +1231,45 @@ export default function App() {
         }
     }
 
+    // ---- Re-pair -----------------------------------------------------------
+
+    // Adopt the old device's configuration onto the newly paired hardware. The
+    // probe runs first for the same reason NODE_REMOVE probes: the offer is
+    // derived and may have stopped being true between the prompt and the tap.
+    async function acceptRemapOffer() {
+        const Offer = remapOffer;
+        setRemapOffer(null);
+        if (!Offer) return;
+        try {
+            const probe = await send(COMMANDS.NODE_REMAP, {
+                old_node_cid: Offer.old_node_cid,
+                new_node_cid: Offer.new_node_cid,
+                same_unit:    true,
+                force:        false,
+            });
+            if (!probe.ok) {
+                showToast(t('repair.no_longer_available'));
+                return;
+            }
+            const result = await send(COMMANDS.NODE_REMAP, {
+                old_node_cid: Offer.old_node_cid,
+                new_node_cid: Offer.new_node_cid,
+                same_unit:    true,
+                force:        true,
+            });
+            // fabric_removed === false means the old entry is still commissioned
+            // and the next sync will re-admit it as a stranger. That is the
+            // user's ONLY warning, so it is sticky rather than a passing toast.
+            if (result.fabric_removed === false) {
+                showToast(t('repair.done_ghost_warning', { name: Offer.name || '' }), { sticky: true });
+            } else {
+                showToast(t('repair.done', { name: Offer.name || '' }));
+            }
+        } catch (err) {
+            showToast(t('repair.failed', { error: err.message }));
+        }
+    }
+
     // ---- Commission --------------------------------------------------------
 
     async function handleCommission(setupCode) {
@@ -1485,6 +1538,7 @@ export default function App() {
                         onClusterStateChange={devicePatchRef}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
+                        showToast={showToast}
                     />
                 );
 
@@ -1854,6 +1908,20 @@ export default function App() {
                 <Toast message={toastMsg} visible={toastVisible} sticky={toastSticky} onDismiss={hideToast} />
 
                 <QuickCaptureFab send={send} connected={connected} />
+
+                {/* Re-pair offer. Declining does nothing at all: the old device
+                    stays where it is for the user to remove when they are ready,
+                    and its own page keeps offering this for as long as the new
+                    one is untouched. */}
+                <ModalConfirm
+                    open={!!remapOffer}
+                    title={t('repair.offer_title')}
+                    body={<p>{t('repair.offer_body', { name: remapOffer?.name || t('repair.a_known_device') })}</p>}
+                    confirmLabel={t('repair.offer_confirm')}
+                    cancelLabel={t('repair.offer_decline')}
+                    onConfirm={acceptRemapOffer}
+                    onCancel={() => setRemapOffer(null)}
+                />
             </>
         </SeverityProvider>
         </LabelProvider>

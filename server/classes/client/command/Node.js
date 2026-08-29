@@ -3,6 +3,7 @@
 
 import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
+import { CID_REFERENCES } from '../../storage/CidReferences.js';
 
 // ============================================================================
 // NODE HANDLERS — protocol-agnostic node management
@@ -443,10 +444,42 @@ export function nodeHandlers(app) {
                 const watches = watchRows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
                 const routines = routineRows.map(r => ({ routine_cid: r.routine_cid, name: r.name }));
 
+                // ★ The probe used to report only what SURVIVES. Watches and
+                // routines are flagged dangling and can be re-pointed; the sweep
+                // that follows removal DELETES everything below, and the user was
+                // never told. That asymmetry is the whole reason Re-pair and
+                // Replace exist — they are taken INSTEAD of Remove — so the one
+                // dialog standing between the user and the loss has to name it.
+                //
+                // Counted through CID_REFERENCES rather than a hand-written list:
+                // the previous hand list of this exact surface was stale on the
+                // day it was written (it missed service_interlock).
+                const discards = [];
+                for (const Reference of CID_REFERENCES) {
+                    if (Reference.policy !== 'delete' && Reference.policy !== 'null_out') continue;
+                    if (Reference.table === 'device' || Reference.table === 'device_service') continue;
+                    try {
+                        const row = await app.Database.get(
+                            `SELECT COUNT(*) AS n FROM ${Reference.table}
+                              WHERE ${Reference.column} = ? OR ${Reference.column} LIKE ?`,
+                            [params.node_cid, `${params.node_cid}.%`]);
+                        if (row?.n > 0) discards.push({ table: Reference.table, count: row.n });
+                    } catch { /* a table this database has not migrated yet */ }
+                }
+
+                // Offered as the alternative, not as advice: if this device's
+                // identity already turned up on a live node, Remove is almost
+                // certainly the wrong button.
+                const offer = await app.Remap?.offerFor(params.node_cid) ?? null;
+
                 return {
-                    confirm_required: watches.length > 0 || routines.length > 0,
+                    confirm_required: watches.length > 0 || routines.length > 0 || discards.length > 0,
                     watches,
                     routines,
+                    discards,
+                    superseded_by: offer?.direction === 'superseded'
+                        ? { node_cid: offer.node_cid, name: offer.name }
+                        : null,
                 };
             }
 
@@ -476,6 +509,76 @@ export function nodeHandlers(app) {
             await app.SyncService.removeNode(adapter, node.node_id);
             app.broadcastEvent(EVENTS.DEVICE_REMOVED, { node_cid: params.node_cid });
             return { node_cid: params.node_cid };
+        },
+
+        // ====================================================================
+        // RE-PAIR AND REPLACE — design/Recommissioning_Design.md
+        // ====================================================================
+
+        // "Is this node one half of a re-pair?" Asked from either end: the
+        // newcomer asks right after commissioning, the old device's page asks
+        // whenever it is opened. Nothing is stored, so both get the same answer
+        // and it stops being true on its own.
+        [COMMANDS.NODE_REMAP_OFFER]: async (params) => {
+            requireParams(params, ['node_cid']);
+            return await app.Remap.offerFor(params.node_cid) ?? { direction: null };
+        },
+
+        // Perform a re-pair or a replace. Probe with force:false first, exactly
+        // as NODE_REMOVE does — same convention, same dialog shape.
+        [COMMANDS.NODE_REMAP]: async (params) => {
+            requireParams(params, ['old_node_cid', 'new_node_cid']);
+
+            // ★ same_unit is REQUIRED and never inferred. It decides whether the
+            // old node row is absorbed, whether its history moves, and whether
+            // the old unit is unpaired from the fabric. Guessing it wrong either
+            // strands a live device or merges two units' histories, and the one
+            // thing that actually knows is the user's choice of button.
+            if (typeof params.same_unit !== 'boolean') {
+                throw new CommandError(ERRORS.INVALID_OPERATION,
+                    'same_unit must be stated: true for a re-pair, false for a replace');
+            }
+
+            const OldNode = app.DeviceService.getNode(params.old_node_cid);
+            const NewNode = app.DeviceService.getNode(params.new_node_cid);
+            if (!OldNode) throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.old_node_cid}`);
+            if (!NewNode) throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.new_node_cid}`);
+
+            if (params.force !== true) {
+                const touched   = await app.Remap.describeTouched(params.new_node_cid);
+                // A re-pair is the same unit on the same firmware, so its layout
+                // returns identical and the structure check would only ever say
+                // yes. A replace is different hardware and this is its gate.
+                const structure = params.same_unit
+                    ? { ok: true, missing: [] }
+                    : await app.Remap.checkStructure(params.old_node_cid, params.new_node_cid);
+
+                const moving = await app.Remap.describeMoving(params.old_node_cid, params.same_unit);
+
+                return {
+                    ok: touched.untouched && structure.ok,
+                    untouched:  touched.untouched,
+                    touched_by: touched.touched_by,
+                    missing:    structure.missing,
+                    moving,
+                };
+            }
+
+            const result = await app.Remap.remap({
+                old_node_cid: params.old_node_cid,
+                new_node_cid: params.new_node_cid,
+                same_unit:    params.same_unit,
+                reason:       params.same_unit ? 'repair' : 'replace',
+            });
+
+            app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
+            return {
+                node_cid:       params.new_node_cid,
+                moved:          Object.fromEntries(result.moved),
+                // false means a ghost will appear at the next sync. The client
+                // MUST say so — it is the user's only warning.
+                fabric_removed: result.fabric_removed,
+            };
         },
 
     };
