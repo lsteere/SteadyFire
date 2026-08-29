@@ -534,8 +534,18 @@ export class DeviceService {
 
         const Cluster = this.CLUSTERS[cluster_cid];
         if (!Cluster) {
-            const { node_cid } = parseId(cluster_cid);
+            const { node_cid, protocol } = parseId(cluster_cid);
             const is_restoring = this.app.SyncService?.isRestoringNode(node_cid);
+            // A full sync CLEARS this fabric's index entries before refilling
+            // them node by node, and the node ROW still reads ONLINE throughout
+            // — clearing the index does not touch the table. A protocol that
+            // keeps reporting during our boot (YoLink does, continuously) lands
+            // here for a node the rebuild has not reached yet. That is the
+            // documented window `_ensureNodeIndexed` exists for, not a fault,
+            // and it is the fourth benign case: the other three below describe a
+            // node we are not expecting to be indexed, and this one describes an
+            // index we are in the middle of rebuilding.
+            const is_resyncing = this.app.SyncService?.isSyncingProtocol(protocol);
             const node_row = await this.app.Database.get(
                 `SELECT status FROM node WHERE node_cid = ?`, [node_cid]
             );
@@ -544,9 +554,9 @@ export class DeviceService {
             // sentence comes back from scrubbing exactly as it went in, so it
             // rides in `data` and the prose names the device instead.
             const node_name = await cidName(this.app, node_cid);
-            if (!node_row || node_row.status === 2 || is_restoring) {
+            if (!node_row || node_row.status === 2 || is_restoring || is_resyncing) {
                 log(this.app, 'DEBUG', 'DeviceService.processAttributeChange',
-                    `A cluster on ${node_name} is not yet indexed — node offline or restoring, skipping`,
+                    `A cluster on ${node_name} is not yet indexed — node offline, restoring or re-syncing, skipping`,
                     { cluster_cid });
             } else {
                 log(this.app, 'ERROR', 'DeviceService.processAttributeChange',

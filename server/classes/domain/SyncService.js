@@ -170,6 +170,21 @@ export class SyncService {
         return this._fullSyncs.size > 0;
     }
 
+    /**
+     * True while THIS protocol's full sync is rebuilding its fabric's index.
+     *
+     * Per-protocol rather than the broad isSyncing() because callers use it to
+     * decide whether an empty index entry is expected or is a fault. Answering
+     * for every protocol at once would let a genuine fault on one adapter hide
+     * behind an unrelated adapter's sync — the blind spot has to be exactly as
+     * wide as the fabric whose entries were actually cleared.
+     *
+     * @param {string} protocol
+     */
+    isSyncingProtocol(protocol) {
+        return this._fullSyncs.has(protocol);
+    }
+
     // ========================================================================
     // FULL SYNC
     // ========================================================================
