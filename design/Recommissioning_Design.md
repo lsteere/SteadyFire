@@ -57,7 +57,37 @@ an offline node AND the new side is untouched" is computed on demand, so the
 same condition drives the prompt at commissioning time and the offer on the
 device page — and it stops being true on its own.
 
-### 0.3 "No" means no thanks
+### 0.3 ★★ A re-pair must also retire the OLD FABRIC ENTRY
+
+Found 2026-08-29, after Phase 1 was written and before it shipped.
+
+**Our tables are a projection of the fabric, and the fabric is the source.** A
+factory reset wipes the DEVICE's copy of the fabric; it does not touch the
+CONTROLLER's. So the old node id stays commissioned and stays enumerated. Delete
+our node row without unpairing and the next sync reads that entry, finds no
+matching row, and admits it as a brand new device — an auto-named ghost that is
+permanently offline and can never come back. Half the re-pair silently undone.
+
+`NODE_REMOVE` already refuses for precisely this reason — *"the next sync
+rebuilds it from the vendor account, so the user would watch a 'deleted' device
+come back and take its watches and routines with it"* — and the same rule binds
+here. So a re-pair **demands `can_remove_node` up front** and unpairs the old
+node id as its final step.
+
+**⚠ THE ORDER IS NOT A PREFERENCE.** The unpair happens AFTER the rows have
+moved, never before: unpairing fires `node_removed` → `SyncService.removeNode()`
+→ `sweepCidReferences()`, which deletes exactly the config §4 is about. Once the
+remap has committed, that same event finds nothing under the old cid and is the
+harmless no-op `NODE_REMOVE` already relies on. Validate early, act last.
+
+A failed unpair is **reported, not thrown** (`fabric_removed: false`): the
+re-pair itself committed and works, and the leftover is a separate recoverable
+problem. Swallowing it would hand the user the ghost with no way to know why.
+
+**Replace is exempt.** The old unit is alive, its node row stays, and the next
+sync matches it to that row — nothing was deleted, so there is no ghost.
+
+### 0.4 "No" means no thanks
 
 Declining does **not** delete the old node. It sits offline until the user
 removes it deliberately through the existing Remove flow, whenever they are
@@ -382,6 +412,8 @@ copied database.
 - **Do not run the remap outside a transaction.** A half-remapped device is a
   device whose watches point at two different nodes.
 - **Do not auto-merge on a serial match** (§6.2).
+- **Do not unpair the old node BEFORE the remap.** It fires `node_removed`,
+  which sweeps away the config the whole feature exists to preserve (§0.3).
 - **Do not "fix" this by making the sweep gentler.** The sweep is correct; the
   answer is that re-pair replaces Remove, not that Remove stops cleaning up.
 - **Do not create any routine, watch or group as part of this.** The mechanism
@@ -403,6 +435,7 @@ both really exist**. That difference is the whole spec:
 | Trigger | identity match, automatic | user picks: "replace X with Y" |
 | Gate | identity | structural (§11.1) |
 | Old `node` row | absorbed, then gone | **stays** — the hardware may still work |
+| Old FABRIC entry | **unpaired** (§0.3) | left alone — the unit is still in use |
 | History | moves (same unit ⇒ continuity) | **stays behind** (§11.2) |
 | `importance` | rides along on the row | copied to the new node |
 

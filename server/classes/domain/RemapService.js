@@ -31,6 +31,19 @@
 // YoLink node_id IS the vendor deviceId and survives a reset, so YoLink never
 // needs a re-pair — but a YoLink Replace works here unchanged, and so will the
 // next adapter's.
+//
+// ★★ A RE-PAIR MUST ALSO RETIRE THE OLD FABRIC ENTRY. Our tables are a
+// projection of the fabric, and the fabric is the source. A factory reset wipes
+// the device's copy of the fabric but not the CONTROLLER's copy, so the old node
+// id is still commissioned and still enumerated. Delete our row without
+// unpairing and the next sync reads that entry, finds no matching row, and
+// admits it as a brand new device — an auto-named ghost that is permanently
+// offline and can never come back. NODE_REMOVE already refuses for exactly this
+// reason ("the next sync rebuilds it from the vendor account"); the same rule
+// binds here. That is why re-pair demands `can_remove_node` up front.
+//
+// Replace is exempt: the old unit is alive, its node row stays, and the next
+// sync matches it to that row. There is no ghost because nothing was deleted.
 
 import { log, isAutoName } from '../../../shared/Utils.js';
 import { parseId, isProtocolCid } from '../../../shared/cid.js';
@@ -232,7 +245,10 @@ export class RemapService {
      * @param {string}  Params.new_node_cid
      * @param {boolean} Params.same_unit  - true = re-pair, false = replace (§11)
      * @param {string}  [Params.reason]   - logged
-     * @returns {Promise<{moved: Map<string, number>, orphaned: Map<string, number>}>}
+     * @returns {Promise<{moved: Map<string, number>, orphaned: Map<string, number>,
+     *                     fabric_removed: boolean|null}>} fabric_removed is null
+     *          for a Replace (nothing to retire) and false when the old fabric
+     *          entry survived — the caller must tell the user about that one.
      */
     async remap({ old_node_cid, new_node_cid, same_unit, reason = 'remap' }) {
         if (!isProtocolCid(old_node_cid) || !isProtocolCid(new_node_cid)) {
@@ -249,6 +265,26 @@ export class RemapService {
         const NewNode = await this.App.Database.get('SELECT * FROM node WHERE node_cid = ?', [new_node_cid]);
         if (!OldNode) throw new Error(`RemapService.remap: no such node ${old_node_cid}`);
         if (!NewNode) throw new Error(`RemapService.remap: no such node ${new_node_cid}`);
+
+        // ★ VALIDATED HERE, ACTED ON AT THE END. A re-pair that cannot retire the
+        // old fabric entry must not start at all: it would commit the whole
+        // remap and then leave the ghost it exists to prevent. Checked before
+        // the transaction so the refusal costs nothing.
+        let Adapter = null;
+        if (same_unit) {
+            Adapter = this.App[OldNode.protocol];
+            if (!Adapter) {
+                throw new Error(
+                    `RemapService.remap: no adapter registered for ${OldNode.protocol} — ` +
+                    `cannot retire the old fabric entry, so the re-pair would leave a ghost`);
+            }
+            if (!Adapter.can_remove_node) {
+                throw new Error(
+                    `RemapService.remap: ${OldNode.protocol} does not own pairing, so the old ` +
+                    `node cannot be unpaired and the next sync would re-admit it. ` +
+                    `A protocol with stable node ids does not need a re-pair.`);
+            }
+        }
 
         const { untouched, touched_by } = await this.describeTouched(new_node_cid);
         if (!untouched) {
@@ -315,6 +351,36 @@ export class RemapService {
         // and re-derive rows from it, and holding a write lock across them would
         // serialize the whole sync path behind a UI action.
         // ------------------------------------------------------------------
+        // ------------------------------------------------------------------
+        // ⚠ ORDER IS NOT A PREFERENCE. The unpair happens AFTER the rows have
+        // moved, never before, because unpairing fires `node_removed` →
+        // SyncService.removeNode() → sweepCidReferences(), which DELETES group
+        // membership, kits, favourites, timers, settings and interlocks — the
+        // exact config this operation exists to preserve (spec §4). Once the
+        // remap has committed, that same event finds nothing under the old cid
+        // and is the harmless no-op NODE_REMOVE already relies on.
+        //
+        // A failure here does NOT undo the re-pair: the config moved and works.
+        // It is reported instead of thrown, because the leftover is a separate
+        // and recoverable problem, and swallowing it would hand the user the
+        // silent ghost with no way to know why it appeared.
+        // ------------------------------------------------------------------
+        let fabric_removed = null;
+        if (same_unit) {
+            try {
+                await Adapter.removeNode(OldNode.node_id);
+                fabric_removed = true;
+                log(this.App, 'INFO', 'RemapService',
+                    `Retired old fabric entry ${OldNode.protocol} node ${OldNode.node_id}`);
+            } catch (error) {
+                fabric_removed = false;
+                log(this.App, 'ERROR', 'RemapService',
+                    `Re-pair succeeded but the old fabric entry (${OldNode.protocol} node ` +
+                    `${OldNode.node_id}) could not be retired — the next sync will re-admit it ` +
+                    `as a new offline device. Remove it by hand.`, error);
+            }
+        }
+
         if (same_unit) this._evict(old_node_cid);       // that cid names nothing now
         await this._rebuild(new_node_cid);
         if (!same_unit) await this._rebuild(old_node_cid);
@@ -336,7 +402,7 @@ export class RemapService {
                 [...orphaned].map(([t, n]) => `${t} -${n}`).join(', '));
         }
 
-        return { moved, orphaned };
+        return { moved, orphaned, fabric_removed };
     }
 
     // ========================================================================
