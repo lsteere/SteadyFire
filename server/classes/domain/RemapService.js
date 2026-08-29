@@ -55,13 +55,27 @@ import {
 } from '../storage/CidReferences.js';
 import { Node as NodeDef } from './Node.js';
 
-// The three columns that say WHICH PHYSICAL UNIT a node row is (migration 2074).
-// None of them covers the house alone — of 11 Matter nodes, 9 report a serial,
-// 10 a UniqueID and 11 a hardware address — so a match on any one counts, and
-// they are never combined into a composite. A composite built from fields that
-// read null intermittently changes value between reads and silently stops
-// matching, which is the failure the three separate columns exist to avoid.
-const IDENTITY_COLUMNS = Object.freeze(['serial_number', 'unique_id', 'hardware_id']);
+// Which columns say WHICH PHYSICAL UNIT a node row is (migration 2074).
+//
+// ★★ `unique_id` IS DELIBERATELY ABSENT, AND MUST STAY ABSENT. It was MEASURED
+// on 2026-08-29 and it does NOT survive a factory reset — the device comes back
+// reporting a different one. That makes it useless for the only question asked
+// here ("is this the same unit as before"), because the one moment it would be
+// consulted is the one moment it has already changed. The column is still
+// written and still worth having: it answers what the vendor calls this unit
+// RIGHT NOW, which is a different question. Do not add it back to this list.
+//
+// What is left is not a composite, and must never become one: a key built from
+// fields that read null intermittently changes value between reads and silently
+// stops matching. Each column stands alone and a match on either one counts.
+//
+// ⚠ COVERAGE IS THINNER THAN IT LOOKS. Of 11 Matter nodes all 11 report a
+// hardware address but only 9 report a serial, so the two Leviton dimmers
+// (vendor 4251) now rest on `hardware_id` ALONE. It is the radio's factory
+// address and should be as permanent as hardware gets — but if it ever turns
+// out to be re-generated the way UniqueID is, those two devices become
+// unmatchable and re-pair stops working for them specifically.
+const IDENTITY_COLUMNS = Object.freeze(['serial_number', 'hardware_id']);
 
 // device.node_cid and device_service.endpoint_cid are minted by sync itself the
 // moment a node is commissioned, so their presence proves nothing about whether
@@ -332,6 +346,11 @@ export class RemapService {
                       WHERE node_cid = ?`,
                     [new_node_cid, NewNode.node_id, NewNode.status, NewNode.date_commissioned,
                      NewNode.serial_number ?? OldNode.serial_number,
+                     // The NEW value wins where there is one. unique_id in
+                     // particular is REPLACED rather than kept: it changes across
+                     // a factory reset, so the old row's copy is stale the moment
+                     // the device comes back (which is why it is not an
+                     // IDENTITY_COLUMN — see the note there).
                      NewNode.unique_id     ?? OldNode.unique_id,
                      NewNode.hardware_id   ?? OldNode.hardware_id,
                      old_node_cid]);

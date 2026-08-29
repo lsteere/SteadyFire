@@ -302,11 +302,26 @@ So identity capture is roughly:
   `device.unique_id` column
 - match on **serial first, unique_id second**
 
-★ **Shipped as three columns, and matching uses all three.** No single one covers
-the house — 9 serials, 10 unique_ids, 11 hardware_ids — and a composite key built
-from fields that read null intermittently changes value between reads, which
-breaks the matching it exists for. Two edge cases must be defined rather than
-guessed at:
+★ **Shipped as three columns; matching uses TWO of them.** `unique_id` was
+measured on 2026-08-29 and does **not** survive a factory reset (decision #4), so
+it is excluded. That was not merely dead weight — a volatile field inside the
+disagreement rule below can *veto a good match*: a stale or shared `unique_id`
+pointing at some other node makes the columns "disagree" and the offer is
+withheld even though serial and hardware address both agree correctly.
+
+Matching is therefore **serial_number** and **hardware_id**, each standing alone,
+never combined into a composite — a key built from fields that read null
+intermittently changes value between reads and silently stops matching.
+
+⚠ **Coverage is thinner than the three columns suggest.** All 11 Matter nodes
+report a hardware address but only 9 report a serial, so the two Leviton dimmers
+(vendor 4251, nodes 39 and 40) now rest on `hardware_id` **alone**. It is the
+radio's factory address and should be as permanent as hardware gets — but it has
+not been measured across a reset the way `UniqueID` now has. If it turns out to
+be regenerated too, those two devices become unmatchable and re-pair stops
+working for them specifically.
+
+Two edge cases must be defined rather than guessed at:
 
 - **They disagree** — serial points at node A, hardware_id at node B. Stop and
   offer nothing; a wrong match transplants a whole configuration.
@@ -317,9 +332,10 @@ guessed at:
 This is worth doing on its own merits — it is also duplicate detection and a real
 answer to "which physical unit is this?".
 
-⚠ **Verify before relying on it:** a serial number certainly survives a factory
-reset. Whether `UniqueID` is required to is a spec question that has not been
-checked, and the whole match hinges on it.
+✅ **Checked, 2026-08-29.** A serial number survives a factory reset. `UniqueID`
+does **not** — measured on real hardware — so it is out of the match (decision
+#4). `hardware_id` carries the two serial-less devices and is the remaining
+unmeasured assumption.
 
 ### 6.2 Suggest, never merge automatically
 
@@ -395,9 +411,12 @@ copied database.
 3. **Different replacement hardware?** ★ **Reopened 2026-08-29 and answered as a
    SEPARATE operation — see §11.** It is not a looser re-pair; it is a deliberate
    user-initiated swap with a different gate and the opposite history rule.
-4. **Does `UniqueID` survive a factory reset?** Largely moot. It was load-bearing
-   only while `unique_id` was the sole fallback for the two serial-less Levitons;
-   `hardware_id` now covers 11/11, and matching uses all three (§6.1).
+4. **Does `UniqueID` survive a factory reset?** ★★ **MEASURED 2026-08-29: NO.**
+   The device comes back reporting a different one, so `unique_id` is useless for
+   the only question the match asks — the one moment it would be consulted is the
+   one moment it has already changed. **It is excluded from matching** (§6.1) and
+   must stay excluded. The column is still written, because "what does the vendor
+   call this unit right now" is a different and still-useful question.
 5. **The user-facing word.** ✅ **Settled by §11.** The two words stop competing
    for one feature because there are two features: **Re-pair** = the same unit
    came back; **Replace** = different hardware takes over the role. "Re-Commission"
