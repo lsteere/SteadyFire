@@ -53,6 +53,7 @@ import { YoLink }            from './classes/protocol/YoLink.js';
 import { Local }             from './classes/protocol/Local.js';
 import { DeviceService }     from './classes/domain/DeviceService.js';
 import { SyncService }       from './classes/domain/SyncService.js';
+import { RemapService }      from './classes/domain/RemapService.js';
 import { Event }             from './classes/routine/Event.js';
 import { ValueResolver }     from './classes/domain/ValueResolver.js';
 import { Watch }           from './classes/routine/Watch.js';
@@ -246,6 +247,7 @@ class AutoServer {
         this.Dictionaries    = null;
         this.Severity        = null;   // severity matrix, in memory (managers/Severity.js)
         this.SyncService     = null;
+        this.Remap           = null;   // re-pair / replace: moves a config between nodes (domain/RemapService.js)
 
         // Protocol adapter classes
         this.Matter          = null;   // Protocol adapter: Matter
@@ -360,6 +362,9 @@ class AutoServer {
             // (via cidName), so it is constructed after them; it holds no state
             // of its own and needs no load.
             this.AutoName = new AutoName(this);
+            // Re-pair and Replace. Constructed after Device and AutoName because
+            // it rebuilds through both once a remap has moved the rows.
+            this.Remap    = new RemapService(this);
             this.User      = new UserService(this);
             this.Favorites = new FavoriteService(this);
 

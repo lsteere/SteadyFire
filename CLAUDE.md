@@ -274,18 +274,28 @@ test/
   double-tap-to-run is gone
 
 ### In Progress
-- **Re-Commissioning — Phase 0 done.** Re-pair a factory-reset device as the
-  device it already was, keeping its name, groups, kits, settings, watches and
-  routines. Spec: `design/Recommissioning_Design.md`.
-  ★ **Scope is the SAME physical device only** — replacement hardware is out
-  (the spec's open decision #3, closed "no"). Same hardware + same firmware
-  means the endpoint layout returns identical and every cid maps.
-  ★ Phase 0 shipped (migration 2074): `node` now carries `serial_number`,
-  `unique_id` and `hardware_id`, captured for all 39 nodes.
-  ⏭ Next: pick the user-facing word ("Re-pair" vs "Re-Commission" — user's
-  call), confirm the hard identity gate, then build `RemapService` (Phase 1).
-  ⚠ Remove DESTROYS the config re-pair exists to preserve, so re-pair replaces
-  Remove rather than following it — see the spec's §4 before touching this.
+- **Re-Commissioning — Phases 0 and 1 done; Phase 2 (UI) next.**
+  Two operations, one `RemapService` (`App.Remap`), one `same_unit` flag:
+  **Re-pair** — the same unit came back after a factory reset, matched
+  automatically on identity; its old node row is absorbed and its history moves
+  with it. **Replace** — different hardware takes over a device's role, chosen by
+  the user; both node rows survive and the history stays with the unit that
+  generated it. Spec: `design/Recommissioning_Design.md`.
+  ★★ **Both run only while the newly-paired device is UNTOUCHED.** Once the user
+  names it, groups it, or points anything at it, they have chosen to treat it as
+  a new device and the offer is gone. That precondition is why there is no merge
+  or conflict logic anywhere in the feature.
+  ★ The Replace gate is the **references**, not the device type — every cid the
+  old config points at must exist on the new hardware. So there is no device-type
+  compatibility table, and there should never be one.
+  ★ Phase 0 shipped (migration 2074): `node` carries `serial_number`, `unique_id`
+  and `hardware_id`. Phase 1 shipped and is verified against a copy of the live
+  database.
+  ⏭ Phase 2 is the flow: the post-pair prompt, the "this device was re-paired as
+  ‹X›" label on the old device's page, the Replace entry point, and telling
+  `NODE_REMOVE`'s probe what removal *discards*.
+  ⚠ Remove DESTROYS the config both operations exist to preserve, so each is
+  taken *instead of* Remove — see the spec's §4 before touching this.
 
 ### Upcoming
 - **Group-source exclusions ("the group, minus these") — PARKED (backburner).**

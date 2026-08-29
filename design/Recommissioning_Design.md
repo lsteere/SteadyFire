@@ -1,12 +1,68 @@
 # Re-Commissioning — Design
 
-Status: **SCOPE — parked on the backburner 2026-08-27** (no code named re-commission exists)
-Roadmap item: CLAUDE.md → Upcoming → "Re-Commissioning — PARKED"
+Status: **ACTIVE.** Phase 0 shipped 2026-08-28 (migration 2074). Phase 1 next.
+Roadmap item: CLAUDE.md → In Progress → "Re-Commissioning"
 
-> Deprioritized by the user the day after it was scoped. Not cancelled. This spec is
-> complete and measured, so picking it back up costs no re-derivation — start at §4,
-> which is the finding that decides the shape of the whole feature.
-Grounded against the live database and the live matterjs-server on 2026-08-26.
+Grounded against the live database and the live matterjs-server on 2026-08-26;
+every anchor re-verified 2026-08-28.
+
+> **Read §0 first.** The scope was narrowed and five decisions settled on
+> 2026-08-29. Sections written before that are marked where they now read
+> differently.
+
+---
+
+## 0. Settled — the shape of the feature
+
+This is a **courtesy**, not a recovery system. A device that was factory-reset
+without being decommissioned comes back as a stranger; we offer to let it
+continue as what it was. That framing decides everything below, and it keeps the
+mechanism small.
+
+**Scope: the same physical device only.** Not replacement hardware. Same unit,
+same firmware ⇒ the endpoint layout returns identical ⇒ every cid maps. The
+final `sweepCidReferences` stays as a *silent safety net*; if it ever speaks,
+stop — do not build a "here's what didn't map" fix-up UI.
+
+**The offer is made after pairing, and it expires when the bridge is burned.**
+mDNS carries no serial, so identity is only knowable once Basic Information has
+been read — every entry path (QR, code, discovered entry) converges there. The
+offer stands only while the newly-paired device is **untouched**. The moment the
+user does anything with it — renames it, adds it to a group or kit, favourites
+it, gives it a setting, points a watch, routine, timer or interlock at it — they
+have chosen to treat it as a new device, and the offer is gone.
+
+That precondition is what keeps this simple: an untouched new side carries no
+user data, so there is nothing to reconcile and no irreversible choice to
+present. **It replaces the merge/conflict handling this spec used to imply.**
+
+### 0.1 "Untouched" is the same registry walk, run backwards
+
+No second inventory, and nothing persisted. Ask whether the *new* `node_cid`
+appears in any `CID_REFERENCES` column **other than the two that sync itself
+mints** (`device.node_cid`, `device_service.endpoint_cid`). A row in
+`cluster_group_member`, `kit_member`, `user_favorites`, `service_settings`,
+`timer`, `routine_action`, `watch_source` or `service_interlock` only ever gets
+there by user action. Then add the names: `isAutoName()` (`shared/Utils.js`) —
+still `·`-marked means never renamed.
+
+This fails in the safe direction. A cid column added later counts as evidence of
+touching by default, so an unknown makes the courtesy quietly unavailable rather
+than letting it delete something real.
+
+### 0.2 Nothing is stored
+
+No pending-offer flag, no expiry timestamp, no state machine. "Identity matches
+an offline node AND the new side is untouched" is computed on demand, so the
+same condition drives the prompt at commissioning time and the offer on the
+device page — and it stops being true on its own.
+
+### 0.3 "No" means no thanks
+
+Declining does **not** delete the old node. It sits offline until the user
+removes it deliberately through the existing Remove flow, whenever they are
+ready. There is no second deletion path, and no irreversible button inside a
+modal the user hit seconds after commissioning.
 
 ---
 
@@ -139,20 +195,30 @@ about the six that do not.
 
 ## 5. Ordering — both nodes exist at once
 
-At the moment the user says "this replaces X", the database holds **both** node
-rows and **both** sets of device/device_service rows: commissioning fires
+At the moment the user accepts the offer, the database holds **both** node rows
+and **both** sets of device/device_service rows: commissioning fires
 `node_added`, which syncs the new node and lets `Device.syncNode()` mint fresh
 `Device.<uuid>` rows and `AutoName` name them. `node.node_cid` is a primary key
 and `device_service.endpoint_cid` collides, so a naive substitution fails.
 
 The operation, in one transaction:
 
-1. **Delete the new side's `device` + `device_service` rows.** They are seconds
-   old, auto-named, and carry no user data.
+1. **Delete the new side's `device` + `device_service` rows.** §0 guarantees they
+   are untouched — auto-named and carrying no user data — so this is
+   unconditionally safe. Without that precondition it would not be.
 2. **Prefix-substitute OLD → NEW** across every `CID_REFERENCES` column, plus
    `device.node_cid`.
-3. **Delete the old `node` row.** The new one is kept — it carries the correct
-   `node_id` and `date_commissioned`.
+3. ★ **Delete the *new* `node` row, then `UPDATE` the old one** — its `node_cid`,
+   `node_id`, `date_commissioned`, `status` and the three identity columns;
+   clear `offline_acked_since`, because it is online now.
+
+   **Not the other way round.** The node row carries `enabled` — the user's
+   disable switch (`command/Device.js:280`) — and `importance`, which sets how
+   loudly an outage is announced. Keeping the new row and deleting the old
+   silently resets both to defaults. Updating in place makes the default
+   *preserve*, which is the right default for a feature whose whole purpose is
+   preservation; deleting makes the default *lose* and leaves correctness
+   depending on remembering to copy two columns.
 4. **Rebuild:** `Device.syncNode(newNode)` against the live index, re-index
    `DeviceService`, then `AutoName.refreshAll()`.
 5. **Re-derive the dangling flags.** `deriveWatchDangling()` and
@@ -171,7 +237,16 @@ adapter supplies only the old and new `node_cid`.
 
 ## 6. Matching the device to what it was
 
-### 6.1 Identity capture is a WRITE gap, not a READ gap
+### 6.1 Identity capture is a WRITE gap, not a READ gap — ✅ SHIPPED
+
+> **Phase 0 is done** @cb116aa, migration 2074 — but landed on `node`, not
+> `device`, and as **three** columns: `serial_number`, `unique_id`,
+> `hardware_id`. Identity belongs to the unit, and `device.serial_number`
+> answers a different question (which child of a bridge a row is), so it was
+> deliberately left alone. `Node._captureIdentity()` fills nulls only and is
+> its own backfill. Live: Matter 11/11 hardware_id, 9 serial, 10 unique_id;
+> YoLink 27/27. Details → `reference_matter_unit_identity`.
+> The paragraphs below record the original measurement.
 
 Measured against the live matterjs-server, all 11 Matter nodes:
 
@@ -196,6 +271,18 @@ So identity capture is roughly:
   adapter node-info contract (documented at `ProtocolAdapter.js:372`), and add a
   `device.unique_id` column
 - match on **serial first, unique_id second**
+
+★ **Shipped as three columns, and matching uses all three.** No single one covers
+the house — 9 serials, 10 unique_ids, 11 hardware_ids — and a composite key built
+from fields that read null intermittently changes value between reads, which
+breaks the matching it exists for. Two edge cases must be defined rather than
+guessed at:
+
+- **They disagree** — serial points at node A, hardware_id at node B. Stop and
+  offer nothing; a wrong match transplants a whole configuration.
+- **The matched node is online.** Do not offer the re-pair at all. The same unit
+  cannot be on the fabric twice, so this means two units share an identity
+  string.
 
 This is worth doing on its own merits — it is also duplicate detection and a real
 answer to "which physical unit is this?".
@@ -233,20 +320,24 @@ Z-Wave adapter gets it for free.
 
 ## 7. Flow
 
-Entry point is **not** after Remove (§4). It is on the device itself:
+★ **Inverted 2026-08-29.** The post-pair match is the **primary** path, not the
+fallback this section originally made it. Identity is only knowable after pairing
+(§6.2), so every entry path converges there anyway — one check, one prompt.
 
-1. An **offline** device's page offers **Re-pair**.
-2. That opens the existing commission modal carrying
-   `replaces_device_cid` / `replaces_node_cid`. `_modalCommission.jsx` already
-   supports a targeted mode with an "Adding ‹X›" banner from Discovery Phase 1b —
-   re-pair is a **third target kind**, not a new modal.
-3. Commissioning proceeds unchanged (code, QR, or a discovered entry).
-4. `RemapService` runs; the user lands on the same device, with its name, its
-   place in every group, and its watches live again.
-5. Anything that could not be mapped is named explicitly.
+1. Commissioning proceeds unchanged (code, QR, or a discovered entry).
+2. Basic Information is read; if the identity matches an **offline** node and the
+   new side is untouched (§0.1), offer: *"This looks like ‹name›. Continue where
+   it left off?"*
+3. **Yes** → `RemapService` runs; the user lands on the same device, with its
+   name, its place in every group, and its watches live again.
+4. **No / dismissed** → nothing happens (§0.3). The old node stays offline for
+   the user to remove when ready, and the same offer remains available on the new
+   device's page for as long as it is untouched.
 
-The reverse entry also works: commission normally, and if the new node matches an
-offline one, offer the re-pair afterwards (§6.2).
+A **Re-pair** button on the offline device's page — opening the commission modal
+with `replaces_node_cid` as a **third target kind** for `_modalCommission.jsx`
+(Discovery Phase 1b already built targeted mode) — becomes optional polish rather
+than required work. Phase 2 shrinks accordingly.
 
 ---
 
@@ -263,26 +354,24 @@ copied database.
 
 ---
 
-## 9. Open decisions
+## 9. Decisions — settled 2026-08-29
 
-1. **Re-pair a device that was already removed?** Recommendation: **no.** The
-   config is gone (§4) and reconstructing it is a restore-from-backup problem
-   wearing a re-pair costume.
+1. **Re-pair a device that was already removed?** **No.** The config is gone (§4)
+   and reconstructing it is a restore-from-backup problem in a re-pair costume.
 2. **Remap history too** (`event_log`, `telemetry`, `telemetry_rollup`,
-   `notification_log`)? Recommendation: **yes** — it is one more prefix `UPDATE`,
-   ~57k rows across *all* nodes on this database, and it keeps charts continuous
-   across a reset. Note that for genuinely *replacement* hardware this merges two
-   units' histories under one identity.
-3. **Different replacement hardware** (a dead Leviton replaced by a Lutron)?
-   Recommendation: allow it. Endpoint layout differs, so some cids will not map —
-   the final sweep flags them and the user re-points what is left.
-4. **Does `UniqueID` survive a factory reset?** Spec question, unanswered, and the
-   auto-match depends on it (§6.1).
-5. **The user-facing word.** CLAUDE.md says "Re-Commissioning"; the UI says
-   *Device*, not *Node*. "Re-pair" and "Replace" both read better to a novice and
-   mean subtly different things. **User's call — do not coin one.**
-
----
+   `notification_log`)? **Yes, with no checkbox.** The only reason this was a real
+   question was that replacement hardware would merge two units' histories under
+   one identity. Same unit ⇒ that is continuity, not a merge.
+3. **Different replacement hardware?** ★ **Reopened 2026-08-29 and answered as a
+   SEPARATE operation — see §11.** It is not a looser re-pair; it is a deliberate
+   user-initiated swap with a different gate and the opposite history rule.
+4. **Does `UniqueID` survive a factory reset?** Largely moot. It was load-bearing
+   only while `unique_id` was the sole fallback for the two serial-less Levitons;
+   `hardware_id` now covers 11/11, and matching uses all three (§6.1).
+5. **The user-facing word.** ✅ **Settled by §11.** The two words stop competing
+   for one feature because there are two features: **Re-pair** = the same unit
+   came back; **Replace** = different hardware takes over the role. "Re-Commission"
+   stays the internal/roadmap term and nothing user-facing had to be coined.
 
 ## 10. Do not
 
@@ -297,3 +386,89 @@ copied database.
   answer is that re-pair replaces Remove, not that Remove stops cleaning up.
 - **Do not create any routine, watch or group as part of this.** The mechanism
   preserves what the user built; it never authors anything.
+
+---
+
+## 11. Replace — swapping in different hardware
+
+Added 2026-08-29. The old unit died, or the user bought a better one. A
+**different** physical device takes over an existing device's role.
+
+This is not a re-pair with a looser gate. Re-pair collapses **one unit that has
+two rows** down to one; Replace moves **a configuration between two units that
+both really exist**. That difference is the whole spec:
+
+| | Re-pair (§0) | Replace |
+|---|---|---|
+| Trigger | identity match, automatic | user picks: "replace X with Y" |
+| Gate | identity | structural (§11.1) |
+| Old `node` row | absorbed, then gone | **stays** — the hardware may still work |
+| History | moves (same unit ⇒ continuity) | **stays behind** (§11.2) |
+| `importance` | rides along on the row | copied to the new node |
+
+Everything else is shared: the `CID_REFERENCES` prefix walk, the untouched
+precondition (§0.1) on the new side, the ordering, the dangling re-derivation and
+the final sweep. One `RemapService`, one `same_unit` flag.
+
+**The old device becomes a spare, for free.** `device.node_cid` moves, so the
+name, the location, the groups and the watches land on the new hardware, and
+`Device.syncNode()` mints the old unit a fresh auto-named bare row. A working
+device that lost its job is exactly a spare part with no configuration attached
+— nothing to clean up, and no decision to put to the user.
+
+§4 still binds: Replace, like Re-pair, is taken **instead of** Remove, while the
+old device's config is still there.
+
+### 11.1 Gate on the REFERENCES, never on the device type
+
+The user's framing is "a different node of the same type", and type equality is
+the wrong test — it is a proxy for the real requirement and it is both too strict
+and too loose.
+
+**Every cid the old config actually references must exist on the new device.**
+Walk `CID_REFERENCES` for the old node, collect the distinct cids in use
+(typically a handful), substitute the new node id, and ask the live index whether
+each result exists.
+
+- dimmer → **colour bulb**: passes. The extra clusters are capability nobody
+  references yet.
+- dimmer → **on/off-only switch**: fails, correctly — `…8` (LevelControl) is
+  referenced and absent — and the refusal can name the exact watch or routine.
+- → **same model**: trivially passes.
+
+So there is no device-type compatibility table, ever. That is a whole subsystem
+this test deletes.
+
+### 11.2 History stays with the unit that generated it
+
+Decision #2 chose "remap history, no checkbox" *because* replacement hardware was
+out of scope. Replace needs the opposite answer: leave `event_log`, `telemetry`,
+`telemetry_rollup` and `notification_log` on the old node. Moving them would make
+the chart claim the new unit did things it never did. A break in the line at the
+swap is honest — a different sensor started reporting that day. Those columns are
+`policy: 'keep'`, so they also survive the old node's eventual removal.
+
+This is the same `same_unit` flag as the row-collapse question, which is the
+point: both answers follow from "is this the same physical unit?"
+
+### 11.3 Endpoint renumbering — refuse, do not solve
+
+If the replacement numbers its endpoints differently (old on 1, new on 2), every
+referenced cid misses and the swap refuses, naming what did not exist.
+
+Do **not** build an endpoint matcher for v1. Matching endpoint-to-endpoint by
+device type is ambiguous the moment a device has two endpoints of the same type,
+and it is the "here's what didn't map, go re-point it" UX §0 deleted, returning
+through the side door.
+
+Live numbers say wait: config and user-logic references land on endpoint **1**
+45 times and on endpoints 2–5 sixteen times — and those higher ones are the
+bridge children and multi-endpoint devices, which are the cases least suited to
+auto-mapping anyway. When a real swap hits the refusal, that is when we learn
+what the mapping rule should be.
+
+### 11.4 What moves off the old node row
+
+`importance` moves — "how loudly do I care when this goes dark" is a property of
+the **role**, not the unit. `enabled` does not: it is a per-unit switch, and the
+old hardware may have been deliberately disabled.
