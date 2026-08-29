@@ -1980,6 +1980,21 @@ header h1 {
     margin-left: var(--space-sm);
 }
 
+/* A chosen icon (ChosenIcon — a routine's, a mode's) sitting inline with a card
+   name runs ONE RUNG DOWN from the tile it was drawn for: --icon-size is the
+   size of a tile's artwork over its label, and beside a name it has to read as
+   a mark ON the row, not as a second heading. --icon-size-sm is the ladder's
+   rung for exactly that — icons inline with text — and it is the same rung the
+   device-family cards below drop to, for the same reason. */
+.card-flow-text .name .tile-btn-icon {
+    /* The base rule is written for a tile's flex column, where a bare span is a
+       flex item and takes a size; inline beside a name it would not. */
+    display: inline-block;
+    width:  var(--icon-size-sm);
+    height: var(--icon-size-sm);
+    vertical-align: middle;
+}
+
 /* Everything under the name starts BELOW the corner cluster. The title is the
    line that shares the top row with the icons; a location or value line that
    merely half-overlaps the float gets a shortened line box and wraps for no

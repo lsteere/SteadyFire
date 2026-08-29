@@ -498,15 +498,29 @@ export function getIconUrl(name) {
         ?? null;
 }
 
-// Renders a specific mode's chosen glyph (data-driven, masked in currentColor) —
-// the same artwork the mode bar shows, minus the bar's dim/active opacity states.
-// For picklists and list rows that need a mode's icon next to its name.
-export function ModeGlyph({ mode, style }) {
-    const url = getIconUrl(mode?.icon || mode?.name);
+// Renders a chosen icon from the curated set — the artwork a tile shows, minus
+// the bar's dim/active opacity states, for picklists and list rows that need it
+// next to a name. `icon` is the bare name an IconPicker stores (a mode's `icon`
+// column, a routine's).
+//
+// ⚠ NOTHING CHOSEN DRAWS NOTHING. getIconUrl() answers every name — including
+// the empty string — with the shield-check default, so a caller whose icon is
+// optional (a routine's is) would otherwise print the same placeholder on every
+// row that never picked one. The guard is here rather than at each call site.
+export function ChosenIcon({ icon, style }) {
+    if (!icon) return null;
+    const url = getIconUrl(icon);
     if (!url) return null;
     return <span className="tile-btn-icon" aria-hidden="true"
         style={{ '--tile-icon-url': `url("${url}")`, opacity: 1,
             backgroundColor: 'var(--icon-color, var(--icon-default))', ...style }} />;
+}
+
+// A specific mode's glyph. A mode ALWAYS draws one — the name is the fallback,
+// and the default artwork behind it is deliberate here, which is exactly the
+// case ChosenIcon's guard excludes.
+export function ModeGlyph({ mode, style }) {
+    return <ChosenIcon icon={mode?.icon || mode?.name} style={style} />;
 }
 
 // Curated user/ icons offered in the icon picker → [{ name, url }] sorted.

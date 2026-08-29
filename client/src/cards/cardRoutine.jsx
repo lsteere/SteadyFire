@@ -31,7 +31,7 @@
 // the routine, so no page can render one with the controls back on.
 
 import { COMMANDS } from '../../../shared/Shared.js';
-import { RunIcon }  from '../utils/Icons.jsx';
+import { RunIcon, ChosenIcon } from '../utils/Icons.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from '../parts/editableCard.jsx';
 import ReasonLine   from '../parts/reasonLine.jsx';
@@ -147,6 +147,12 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
             saved={!!auto.routine_cid}
             enabled={!!auto.enabled}
             name={auto.name}
+            // The chosen icon sits AFTER the name, inline in the name row, so
+            // the names still start on one straight left edge whether or not a
+            // routine picked one. It is the only place a non-favourited
+            // routine's icon is visible at all — everywhere else it takes a
+            // tile to show, and only a favourite gets one.
+            nameAccessories={<ChosenIcon icon={auto.icon} />}
             onOpen={() => { if (auto.routine_cid) onOpenEdit(auto.routine_cid); }}
             onDelete={isSystem ? undefined : () => onDelete(auto.routine_cid)}
             onToggle={canDisable ? handleToggle : undefined}
