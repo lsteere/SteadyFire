@@ -11,17 +11,23 @@
 //     isn't open yet, the request is queued and flushed on the next open —
 //     callers don't have to wait for `connected` to be true.
 //   • Progress updates (success === null) are silently ignored.
+//   • A SUCCESSFUL response that reports the house DECLINED — a safety
+//     interlock refusing to lock an open door — is handed to onRefusal on its
+//     way past. It is not an error: the request was understood, answered and
+//     resolved, and the caller still gets its data. See the note at the call.
 //   • Server-push events (no id field) are routed to the onEvent callback.
 //   • On visibilitychange→visible, actively probes the socket with a ping;
 //     if it doesn't respond within PROBE_TIMEOUT_MS, force-closes so a zombie
 //     socket reconnects immediately (browsers often keep readyState=OPEN after
 //     the OS has silently killed the underlying TCP connection while backgrounded).
 //
-// Callbacks (onConnected, onDisconnected, onEvent) are stored in a ref so the
-// effect never needs to re-run when they change — avoids reconnect churn.
+// Callbacks (onConnected, onDisconnected, onEvent, onRefusal) are stored in a
+// ref so the effect never needs to re-run when they change — avoids reconnect
+// churn.
 
 import { useEffect, useRef, useCallback } from 'react';
 import CONFIG from '../config.js';
+import { refusalMessage } from '../../../shared/Shared.js';
 
 // Connect to the same origin the PWA was served from, so the socket always
 // follows wherever the server is reachable — no baked-in port to drift when
@@ -50,7 +56,7 @@ const LONG_HIDE_MS        = 25_000;
 // (server restart, brief blip) never flashes an error.
 const UNREACHABLE_AFTER = 2;
 
-export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus } = {}) {
+export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, onRefusal } = {}) {
     const wsRef      = useRef(null);
     const msgIdRef   = useRef(0);
     const pendingRef = useRef(new Map()); // id -> { resolve, reject, timer }
@@ -58,8 +64,8 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus } 
     const tokenRef   = useRef(localStorage.getItem('auto_token') ?? null);
 
     // Keep callbacks current without re-running the connection effect.
-    const cbRef = useRef({ onConnected, onDisconnected, onEvent, onStatus });
-    useEffect(() => { cbRef.current = { onConnected, onDisconnected, onEvent, onStatus }; });
+    const cbRef = useRef({ onConnected, onDisconnected, onEvent, onStatus, onRefusal });
+    useEffect(() => { cbRef.current = { onConnected, onDisconnected, onEvent, onStatus, onRefusal }; });
 
     // Dispatch a single request on an open socket. Caller must guarantee OPEN.
     function dispatch(command, params, resolve, reject) {
@@ -203,7 +209,27 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus } 
                     if (!p) return;
                     pendingRef.current.delete(msg.id);
                     clearTimeout(p.timer);
-                    if (msg.success) p.resolve(msg.data);
+                    if (msg.success) {
+                        // ★★ ONE PLACE, because the alternative is eight. Every
+                        // control that can be refused — the hero toggle, the
+                        // level slider, the mode picker, the control page, the
+                        // tiles — sends through here, and asking each of them to
+                        // remember to check a status is how seven of them end up
+                        // silent. The response funnel is the only spot where
+                        // "the house said no" can be noticed once and for all of
+                        // them.
+                        //
+                        // refusalMessage wraps the SAME predicate the routine
+                        // engine uses to decide whether a step failed, so a
+                        // refusal that stops a routine and a refusal that speaks
+                        // to the user can never come to disagree about what
+                        // counts. Suppressed-disabled and suppressed-override
+                        // are not failures there and stay as quiet here as they
+                        // are today.
+                        const refused = refusalMessage(msg.data);
+                        if (refused) cbRef.current.onRefusal?.(refused);
+                        p.resolve(msg.data);
+                    }
                     else {
                         // Preserve the server's error CODE so the UI can render
                         // a localized message (see I18nContext.tError).

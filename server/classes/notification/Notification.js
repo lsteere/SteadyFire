@@ -704,6 +704,37 @@ export class Notification {
     }
 
     /**
+     * Fire the notice for a SAFETY INTERLOCK REFUSAL — the house was told to do
+     * something it is not in a state to allow, and refused.
+     *
+     * ★ IT EXISTS BECAUSE THE REFUSAL WAS OTHERWISE SILENT. The guard worked
+     * from the day it shipped and nobody was told: the app threw the status away
+     * and a blocked routine step produced one line in the developer's journal.
+     * A safety rule that declines without saying so is indistinguishable from
+     * broken hardware — which is the exact confusion the rule exists to prevent.
+     *
+     * ⚠ THE CALLER DECIDES WHETHER TO CALL, and it calls only when nobody is
+     * looking. A refusal the user provoked from the app is answered in the app;
+     * this is for the one a routine, watch, schedule or mode provoked with no
+     * one there. See DeviceService.interlockRefusal for that split.
+     *
+     * Repeat suppression is what makes this safe to call from a command path: a
+     * watch retrying every thirty seconds against an open door produces one
+     * notice per window, because fireSystem stamps event_type 'system' and
+     * notify() keys the gate on the resolved sentence.
+     *
+     * @param {object} context template tokens ({message}, {source_device_name})
+     */
+    async fireInterlock(context = {}) {
+        const route = this._route([SITUATIONS.INTERLOCK_BLOCKED]);
+        if (!route) return;
+
+        await this.fireSystem(SITUATIONS.INTERLOCK_BLOCKED, {
+            ...context,
+        });
+    }
+
+    /**
      * Send a test through the given channel.
      *
      * Email:

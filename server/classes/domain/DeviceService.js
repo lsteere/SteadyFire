@@ -1859,27 +1859,79 @@ export class DeviceService {
     /**
      * Is a safety interlock refusing this command right now?
      *
-     * @param {string} cluster_cid - PRE-swap cluster, matching how rules are keyed
-     * @param {string} guard_kind  - 'command' | 'attribute'
-     * @param {string} op          - the command's name, or the attribute's id
+     * ★★ IT ALSO DECIDES WHO HEARS ABOUT IT, because this is the one place that
+     * knows a refusal happened at all. Both chokepoints — the command path and
+     * the attribute write — ask here, so telling somebody from here covers both
+     * by construction; doing it at the two call sites would be the same decision
+     * written twice, and the copy that drifts is the one guarding the door.
+     *
+     * ⚠ THE SPLIT IS "IS ANYONE LOOKING", not "was it important". A refusal the
+     * user provoked from the app is answered IN the app — the status object
+     * below is what the card toasts — so mailing them as well would be the house
+     * telling someone what they are already reading. Everything else (routine,
+     * watch, schedule, mode, curve, timer) refused with nobody there, and that
+     * is what Notification.fireInterlock exists for.
+     *
+     * ORIGIN.UI is exactly the set with a live caller waiting on the answer,
+     * which is why the test is on the origin rather than on a list of the things
+     * that are allowed to be quiet.
+     *
+     * @param {string} cluster_cid  - PRE-swap cluster, matching how rules are keyed
+     * @param {string} guard_kind   - 'command' | 'attribute'
+     * @param {string} op           - the command's name, or the attribute's id
+     * @param {string} initiated_by - ORIGIN.*, who asked for this
      * @returns {Promise<{status: string, message: string}|null>} null when permitted
      */
-    async interlockRefusal(cluster_cid, guard_kind, op) {
+    async interlockRefusal(cluster_cid, guard_kind, op, initiated_by = ORIGIN.ROUTINE) {
         const rules = this.INTERLOCKS?.[interlockKey(cluster_cid, guard_kind, op)];
         if (!rules?.length) return null;
 
         const verdict = evaluateInterlocks(rules, cid => this._readInterlockTarget(cid));
         if (!verdict.blocked) return null;
 
-        // A blocked tap needs a REASON, not silence — the status object is what
-        // carries it back to the card. Named through cidName so it reads
-        // "Front Door Contact", never a raw cid: a name a person can act on is
-        // the whole difference between a refusal and an unexplained dead button.
-        const target = await cidName(this.app, verdict.target_cid);
-        return {
-            status:  COMMAND_STATUS.SUPPRESSED_INTERLOCK,
-            message: `Blocked by a safety interlock on ${target}`,
-        };
+        const guarded = await cidName(this.app, parseId(cluster_cid).endpoint_cid);
+        const message = `${await this._interlockOpLabel(cluster_cid, guard_kind, op)} on ` +
+                        `${guarded} was refused — ${await this._interlockReason(verdict.target_cid)}`;
+
+        if (initiated_by !== ORIGIN.UI) {
+            // ⚠ NOT AWAITED, DELIBERATELY. The refusal is the answer to a command
+            // in flight, and a notice can reach a mail server or a routine
+            // carrying a delay — neither of which the door should wait on to be
+            // told it stayed locked.
+            this.app.Notification?.fireInterlock({ message, source_device_name: guarded })
+                .catch(error => log(this.app, 'ERROR', 'DeviceService.interlockRefusal',
+                    `Could not announce a blocked command: ${error.message}`));
+        }
+
+        return { status: COMMAND_STATUS.SUPPRESSED_INTERLOCK, message };
+    }
+
+    /**
+     * What the house was asked to do, named the way the rule names it.
+     *
+     * A command is its own label; an attribute is an id, and an id in a sentence
+     * a person reads is a cid by another name.
+     */
+    async _interlockOpLabel(cluster_cid, guard_kind, op) {
+        if (guard_kind !== 'attribute') return op;
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        const name = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[op]?.name;
+        return `Setting ${name ?? op}`;
+    }
+
+    /**
+     * Why the guard said no, as a sentence naming the sensor and what it says.
+     *
+     * ★ "NOT REPORTING" IS ITS OWN ANSWER. Offline, out of service, never
+     * reported and deleted all read as null here — one path, exactly as the
+     * fail-closed design intends — but "the sensor is not reporting" and "the
+     * door is open" send a person to two different places, and a message that
+     * collapsed them would send them to the wrong one half the time.
+     */
+    async _interlockReason(target_cid) {
+        const name  = await cidName(this.app, parseId(target_cid).endpoint_cid);
+        const value = this._readInterlockTarget(target_cid);
+        return value == null ? `${name} is not reporting` : `${name} is ${value}`;
     }
 
     // ── Reachability, per target ─────────────────────────────────────────────
@@ -2116,6 +2168,15 @@ export class DeviceService {
             return { status: COMMAND_STATUS.SUPPRESSED_DISABLED };
         }
 
+        // Who is driving this command — needed by the interlock below (to decide
+        // whether the refusal has a live caller to answer, or has to go and find
+        // someone), by the override guard, and by the adapter's command
+        // normalization (a 0 curve suppresses an automatic on but must not fight
+        // a manual one). Derived here rather than three lines down because it is
+        // a pure reading of the arguments and the first thing that needs it moved
+        // up.
+        const initiated_by = this._deriveInitiatedBy(source, context);
+
         // Safety interlock: refuse a command the house is not in a state to
         // accept — locking a door that is not closed, opening a valve while the
         // leak sensor is wet (migration 2044).
@@ -2130,17 +2191,12 @@ export class DeviceService {
         // override guard and for the same reason: resolveCommand can retarget a
         // command to a sibling cluster, which would slip past a rule keyed on
         // the original. Rules are keyed pre-swap, so this must ask pre-swap.
-        const refusal = await this.interlockRefusal(cluster_cid, 'command', command_name);
+        const refusal = await this.interlockRefusal(cluster_cid, 'command', command_name, initiated_by);
         if (refusal) {
             log(this.app, 'INFO', 'DeviceService.processClusterCommand',
                 `Command "${command_name}" on ${cluster_cid} — ${refusal.message}`);
             return refusal;
         }
-
-        // Who is driving this command — needed both for the override guard below
-        // and for the adapter's command normalization (a 0 curve suppresses an
-        // automatic on but must not fight a manual one).
-        const initiated_by = this._deriveInitiatedBy(source, context);
 
         // User override: don't let routines/watches/modes fight a state the user
         // just set by hand. Checked BEFORE the adapter's command swap below — that
@@ -2443,6 +2499,11 @@ export class DeviceService {
             throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
         }
 
+        // Derived up here rather than beside the override guard below, because
+        // the interlock needs it first — same reason, same move, as the command
+        // path.
+        const initiated_by = this._deriveInitiatedBy(source, context);
+
         // Safety interlock, the write half. A rule guarding an ATTRIBUTE keys on
         // its id, because that is what this method is given — the guarded
         // COMMANDS of the same cluster are a separate namespace in the map, so
@@ -2452,7 +2513,8 @@ export class DeviceService {
         // Asked before the node-offline throw on purpose: both end the call, and
         // "the door is open" is a more useful answer than "that device is
         // unreachable" when the rule would have refused either way.
-        const writeRefusal = await this.interlockRefusal(cluster_cid, 'attribute', String(attribute_id));
+        const writeRefusal = await this.interlockRefusal(
+            cluster_cid, 'attribute', String(attribute_id), initiated_by);
         if (writeRefusal) {
             log(this.app, 'INFO', 'DeviceService.writeClusterAttribute',
                 `Write of attribute ${attribute_id} on ${cluster_cid} — ${writeRefusal.message}`);
@@ -2472,8 +2534,7 @@ export class DeviceService {
         }
 
         // Generate event_id now so it can be linked to the pending confirmation.
-        const event_id     = buildCid(ENTITY.EVENT);
-        const initiated_by = this._deriveInitiatedBy(source, context);
+        const event_id = buildCid(ENTITY.EVENT);
 
         // User override: on/off can also be driven by writing the attribute (not
         // just the On/Off command), so the same suppression applies here.

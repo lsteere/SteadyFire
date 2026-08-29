@@ -92,12 +92,24 @@ export function endpointHandlers(app) {
             return { ok: true };
         },
 
+        // ★★ THE OUTCOME IS SPREAD INTO THE ANSWER, and for a while it was not.
+        // Both of these awaited the call and returned a hand-built object, so
+        // every status the device layer produces — refused by a safety
+        // interlock, suppressed, already in state — resolved at the client as an
+        // unqualified success. A guard that works perfectly and says nothing is
+        // indistinguishable from a dead button, and that is what the interlock
+        // looked like from the day it shipped. The REST twin in PwaServer never
+        // had the gap: it returns the status object as-is.
+        //
+        // Spread rather than replaced so the identifying fields the client keys
+        // on stay where they were.
         [COMMANDS.CLUSTER_TOGGLE]: async (params, user) => {
             requireParams(params, ['cluster_cid', 'command']);
             const command = params.command;
             const value   = params.value ?? null;
-            await app.DeviceService.processClusterCommand(params.cluster_cid, command, value, 'client');
-            return { cluster_cid: params.cluster_cid, command };
+            const result  = await app.DeviceService.processClusterCommand(
+                params.cluster_cid, command, value, 'client');
+            return { cluster_cid: params.cluster_cid, command, ...result };
         },
 
         [COMMANDS.CLUSTER_SET_STATE]: async (params, user) => {
@@ -105,10 +117,10 @@ export function endpointHandlers(app) {
             const { cluster_cid, attribute_id, value } = params;
             // Resolves on the adapter ack; the state change is delivered separately
             // through the normal attribute-change broadcast.
-            await app.DeviceService.writeClusterAttribute(
+            const result = await app.DeviceService.writeClusterAttribute(
                 cluster_cid, attribute_id, value, 'client'
             );
-            return { cluster_cid, attribute_id };
+            return { cluster_cid, attribute_id, ...result };
         },
 
         // ----------------------------------------------------------------

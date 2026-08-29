@@ -904,6 +904,12 @@ export default function App() {
         onDisconnected: () => setConnected(false),
         onEvent: handleEvent,
         onStatus: setConnStatus,
+        // The house declined something the user asked for — a safety interlock
+        // refusing to lock a door that is standing open. It is not an error and
+        // it is not a state change, so nothing else on this page would ever show
+        // it: the toast is the whole answer, and the message arrives already
+        // naming the service and the sensor that refused.
+        onRefusal: message => showToast(message),
     });
 
     // Load the commissionable set on (re)connect and whenever DISCOVERY_CHANGED

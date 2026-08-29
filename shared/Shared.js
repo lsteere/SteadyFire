@@ -524,6 +524,37 @@ export function isStepFailure(status) {
     return !_STEP_NON_FAILURES.has(status);
 }
 
+// Every value the vocabulary above defines. Its only job is to answer "is this
+// object a command outcome at all" — see refusalMessage.
+const _COMMAND_STATUSES = new Set(Object.values(COMMAND_STATUS));
+
+/**
+ * The sentence to show a user whose command the house declined, or null.
+ *
+ * ★★ THE MEMBERSHIP TEST IS NOT DECORATION, and leaving it out is a bug that
+ * writes itself. isStepFailure reads an UNRECOGNISED status as a failure, which
+ * is correct where it is asked — the routine engine already knows it is holding
+ * a command outcome, and a gate added later must fail closed. A client response
+ * funnel knows nothing of the kind: it sees every reply to every command, and
+ * `status` is an ordinary word. One handler answering { status: 'ok' } would
+ * have popped a toast reading "undefined" on a request that succeeded.
+ *
+ * So the question is asked in two halves — IS this a command outcome, and DID
+ * it fail — and the fail-closed half is preserved exactly where it belongs:
+ * a new COMMAND_STATUS nobody has classified is spoken rather than swallowed.
+ *
+ * @param {{status?: string, message?: string}|null|undefined} result
+ * @returns {string|null} the message to show, or null when nothing was refused
+ */
+export function refusalMessage(result) {
+    const status = result?.status;
+    if (!_COMMAND_STATUSES.has(status)) return null;
+    if (!isStepFailure(status))         return null;
+    // The status itself is a poor sentence, but a visible one — a refusal that
+    // forgot its message must still reach the person, and be obvious to fix.
+    return result.message || status;
+}
+
 // ========================================================================
 // NOTIFICATION EVENT TYPE
 // ========================================================================

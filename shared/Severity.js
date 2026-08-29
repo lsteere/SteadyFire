@@ -187,6 +187,11 @@ const _DISPLAY_LEVEL = Object.freeze({
     // Loud or quiet is now said once, where it is visible: in the alert.
     'subsystem.down':           LEVEL.SERIOUS,
     'system.fault':             LEVEL.SERIOUS,
+    // A constant for the same reason as the two above: the "Safety Interlock
+    // Blocked" routine carries the on/off switch, the channels and the audience,
+    // and a second knob here could only contradict it. The interlock ITSELF is
+    // the user's setting — a house with no rules never sees this.
+    'interlock.blocked':        LEVEL.SERIOUS,
 });
 
 // ── Situations ──────────────────────────────────────────────────────────────
@@ -237,6 +242,18 @@ export const SITUATIONS = Object.freeze({
     // says nothing about whether a person needs to be told, and wiring the two
     // together is what made every ERROR line email the admins.
     SYSTEM_FAULT:             'system.fault',
+
+    // A safety interlock refused a command (migration 2044). It belongs in this
+    // vocabulary and not on a watch for the same reason the rest do: there is no
+    // device event to watch — the event is the house DECLINING to act, which
+    // only the command layer can see.
+    //
+    // ⚠ RAISED ONLY WHEN NOBODY IS LOOKING. A refusal the user provoked from
+    // the app answers in the app (a toast), so this situation exists for the
+    // refusal that would otherwise be silent: a routine, a watch, a schedule or
+    // a mode asking for something the house cannot allow. See
+    // DeviceService.interlockRefusal.
+    INTERLOCK_BLOCKED:        'interlock.blocked',
 });
 
 /**
