@@ -72,8 +72,6 @@ export const COMMANDS = {
     // end; REMAP performs it, probing first with force:false like NODE_REMOVE.
     NODE_REMAP_OFFER:       'node.remapOffer',
     NODE_REMAP:             'node.remap',
-    NODE_RENAME:            'node.rename',
-    NODE_SET_LOCATION:      'node.setLocation',
     // Device FIRMWARE — the manufacturer's, not ours. GET is a local read of what
     // is installed and how an install is progressing; UPDATE starts a transfer
     // that ends in the device rebooting itself.
@@ -88,9 +86,7 @@ export const COMMANDS = {
 
     // Endpoints
     ENDPOINT_GET_ALL:       'endpoint.getAll',
-    ENDPOINT_GET:           'endpoint.get',
     ENDPOINT_RENAME:        'endpoint.rename',
-    ENDPOINT_SET_LOCATION:  'endpoint.setLocation',
 
     // Devices (user-facing — one card per device, services hung off each)
     DEVICE_GET_ALL:         'device.getAll',
@@ -108,8 +104,6 @@ export const COMMANDS = {
     NODE_GET_CONTROL:       'node.getControl',
 
     // Clusters
-    CLUSTER_GET_ALL:            'cluster.getAll',
-    CLUSTER_GET:                'cluster.get',
     CLUSTER_SET_STATE:          'cluster.setState',
     CLUSTER_TOGGLE:             'cluster.toggle',
     COMMAND_GET_COMMANDS:           'cluster.getCommands',

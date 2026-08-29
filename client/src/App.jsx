@@ -982,51 +982,6 @@ export default function App() {
         loadAuthenticatedData(loggedInUser);
     }
 
-    // ---- Properties save ---------------------------------------------------
-
-    async function handleSaveProperties(_nodeRename, endpointRenames, _locationChange, epLocationChange) {
-        for (const ep of endpointRenames) {
-            await send(COMMANDS.ENDPOINT_RENAME, ep);
-        }
-        if (epLocationChange) {
-            await send(COMMANDS.ENDPOINT_SET_LOCATION, epLocationChange);
-        }
-
-        // Patch endpoint names and locations into the flat endpoint list and
-        // device services list in-place (optimistic update — the SERVICE_UPDATED
-        // event will also patch these but local feedback should be immediate).
-        if (endpointRenames.length > 0 || epLocationChange) {
-            const epRenameMap = Object.fromEntries(endpointRenames.map(e => [e.endpoint_cid, e]));
-            setEndpoints(prev => prev.map(ep => {
-                const rename     = epRenameMap[ep.endpoint_cid];
-                const epLocMatch = epLocationChange && ep.endpoint_cid === epLocationChange.endpoint_cid;
-                if (!rename && !epLocMatch) return ep;
-                return {
-                    ...ep,
-                    ...(rename ? { name: rename.name } : {}),
-                    ...(epLocMatch ? {
-                        location_id:           epLocationChange.location_id,
-                        effective_location_id: epLocationChange.location_id,
-                    } : {}),
-                };
-            }));
-
-            if (endpointRenames.length > 0) {
-                setDevices(prev => prev.map(d => {
-                    if (!d.services?.some(s => epRenameMap[s.endpoint_cid])) return d;
-                    return {
-                        ...d,
-                        services: d.services.map(s => {
-                            const rename = epRenameMap[s.endpoint_cid];
-                            return rename ? { ...s, name: rename.name } : s;
-                        }),
-                    };
-                }));
-            }
-        }
-
-        showToast(t('app.saved'));
-    }
 
     // ---- Nav callbacks (pushPage wrappers that also refresh data) ---------
 
@@ -1570,7 +1525,6 @@ export default function App() {
                         endpoints={endpoints}
                         locations={locations}
                         onClose={popPage}
-                        onSave={handleSaveProperties}
                         send={send}
                         onClusterStateChange={propsPatchRef}
                     />
