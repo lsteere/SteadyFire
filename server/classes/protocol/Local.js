@@ -822,6 +822,11 @@ export class Local extends ProtocolAdapter {
             product_id:        'host',
             part_number:       null,
             serial_number:     null,
+            // The host this server runs on. It is never re-paired or replaced
+            // in the sense the identity fields exist to serve, so it declares
+            // none of them rather than minting something that looks comparable.
+            unique_id:         null,
+            hardware_id:       null,
             is_bridge:         false,
             date_commissioned: null,
             available:         true,

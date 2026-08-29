@@ -40,8 +40,14 @@ export class Node {
         this.product_name  = Data.product_name  || null;
         this.product_id    = Data.product_id    || null;
         this.part_number   = Data.part_number   || null;
-        this.serial_number = Data.serial_number || null;
         this.is_bridge     = Data.is_bridge     || 0;
+
+        // WHICH UNIT this is, as opposed to which model. Three questions, three
+        // fields — see the adapter contract and migration 2074 for why they are
+        // never folded into one key. No protocol fills all three.
+        this.serial_number = Data.serial_number || null;   // what the label says
+        this.unique_id     = Data.unique_id     || null;   // what the vendor calls it
+        this.hardware_id   = Data.hardware_id   || null;   // which radio it is
 
         // Timestamps
         this.date_commissioned = Data.date_commissioned || null;
@@ -98,7 +104,8 @@ export class Node {
      */
     async syncToDatabase(Database) {
         const existing = await Database.get(
-            'SELECT status FROM node WHERE node_cid = ?',
+            `SELECT status, serial_number, unique_id, hardware_id
+               FROM node WHERE node_cid = ?`,
             [this.node_cid]
         );
 
@@ -113,8 +120,9 @@ export class Node {
             await Database.run(`
                 INSERT INTO node (
                     node_cid, protocol, fabric_id, node_id, vendor_id, product_id,
+                    serial_number, unique_id, hardware_id,
                     date_commissioned, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
             `, [
                 this.node_cid,
                 this.protocol,
@@ -122,11 +130,16 @@ export class Node {
                 this.node_id,
                 this.vendor_id,
                 this.product_id,
+                this.serial_number,
+                this.unique_id,
+                this.hardware_id,
                 this.date_commissioned
             ]);
             this.status = 1;
             return 'inserted';
         }
+
+        await this._captureIdentity(Database, existing);
 
         // Drive status to ONLINE — this is a meaningful change worth logging.
         if (existing.status !== 1) {
@@ -140,6 +153,53 @@ export class Node {
 
         this.status = 1;
         return 'unchanged';
+    }
+
+    /**
+     * Fill in any identity column the stored row is still missing.
+     *
+     * This is what backfills every node that existed before migration 2074: the
+     * values live on the devices, never in this database, so the only way to
+     * capture them is to notice they are absent while the device is right there
+     * answering. Every sync is an opportunity, and the first one after the
+     * migration takes it.
+     *
+     * ★ FILLS NULLS ONLY — NEVER OVERWRITES, AND NEVER WRITES A NULL.
+     * Both halves matter and they fail in opposite directions:
+     *
+     * - Writing a null erases a good record on a bad read. These attributes are
+     *   not reliably present in every response: measured on this house, one
+     *   sleepy Thread node served its serial from the subscription cache and
+     *   timed out on a live read of the very same attribute minutes later. An
+     *   identity that survives only until the device next answers slowly is not
+     *   an identity.
+     * - Overwriting a stored value would silently discard the one recording that
+     *   proves which physical unit this row has been about. If a device starts
+     *   reporting a different serial under the same node_cid, that is a fact
+     *   worth acting on, not a fact to absorb — so the old value stands and
+     *   deciding what a divergence MEANS is left to whoever compares them.
+     *
+     * @param {object} Database
+     * @param {object} existing - the stored row's identity columns
+     * @returns {Promise<void>}
+     */
+    async _captureIdentity(Database, existing) {
+        const sets   = [];
+        const values = [];
+
+        for (const field of ['serial_number', 'unique_id', 'hardware_id']) {
+            if (existing[field]) continue;   // already recorded — leave it alone
+            if (!this[field])    continue;   // nothing to record this time round
+            sets.push(`${field} = ?`);
+            values.push(this[field]);
+        }
+
+        if (sets.length === 0) return;
+
+        await Database.run(
+            `UPDATE node SET ${sets.join(', ')} WHERE node_cid = ?`,
+            [...values, this.node_cid]
+        );
     }
 
     // ========================================================================
@@ -218,6 +278,8 @@ export class Node {
             product_id:        Data.product_id        || null,
             part_number:       Data.part_number       || null,
             serial_number:     Data.serial_number     || null,
+            unique_id:         Data.unique_id         || null,
+            hardware_id:       Data.hardware_id       || null,
             is_bridge:         Data.is_bridge         || 0,
             date_commissioned: Data.date_commissioned || null,
             status:            4

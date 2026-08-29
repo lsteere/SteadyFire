@@ -370,10 +370,21 @@ export class ProtocolAdapter {
      *     product_name:      string|null,
      *     product_id:        string|null,
      *     serial_number:     string|null,
+     *     unique_id:         string|null,
+     *     hardware_id:       string|null,
      *     is_bridge:         boolean,
      *     date_commissioned: string|null,
      *     available:         boolean
      *   }
+     *
+     * The three identity fields answer three different questions and an adapter
+     * supplies whichever its protocol can actually prove, null for the rest:
+     *   serial_number  what the unit's label says
+     *   unique_id      what the vendor calls this unit
+     *   hardware_id    which radio this is (MAC / EUI64), canonical lower hex
+     * No protocol is expected to fill all three. They are never concatenated
+     * into one key — a field that reads null intermittently would change the
+     * key and break the comparison it exists to serve.
      */
     async getNodeList() {
         throw new Error(`${this.constructor.name}.getNodeList() not implemented`);

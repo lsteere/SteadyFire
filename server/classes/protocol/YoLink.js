@@ -1349,6 +1349,13 @@ export class YoLink extends ProtocolAdapter {
             product_id:        device.modelName || device.type,
             part_number:       null,
             serial_number:     device.deviceId,
+            // The vendor deviceId IS this unit's identity and is stable across a
+            // factory reset — it is also the node_id, which is why a YoLink node
+            // never moves and has nothing to remap. YoLink exposes no radio
+            // address, so hardware_id stays null rather than being invented from
+            // a value that already answers a different question.
+            unique_id:         device.deviceId,
+            hardware_id:       null,
             is_bridge:         false,
             date_commissioned: null,
             available:         true,

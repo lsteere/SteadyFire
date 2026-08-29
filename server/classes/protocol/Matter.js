@@ -103,6 +103,7 @@ export class Matter extends ProtocolAdapter {
         ON_OFF:            6,  // On/Off
         LEVEL_CONTROL:     8,  // Dimming (CurrentLevel 0–254)
         WIFI_DIAGNOSTICS: 54,  // Wi-FiNetworkDiagnostics (RSSI etc.) — Wi-Fi nodes only
+        GENERAL_DIAGNOSTICS: 51,  // NetworkInterfaces — carries the radio's hardware address
         DOOR_LOCK:       257,  // DoorLock — the only cluster carrying user credentials
     };
 
@@ -122,12 +123,16 @@ export class Matter extends ProtocolAdapter {
             PRODUCT_ID:    4,   // integer
             PART_NUMBER:   12,  // string — manufacturer model/part number
             SERIAL_NUMBER: 15,  // string
+            UNIQUE_ID:     18,  // string — vendor's own per-unit identifier
         },
         LEVEL_CONTROL: {
             CURRENT_LEVEL: 0,   // uint8 0–254 — present brightness/level
         },
         WIFI_DIAGNOSTICS: {
             RSSI: 4,   // int8s dBm (negative) — signal strength, read-only pull
+        },
+        GENERAL_DIAGNOSTICS: {
+            NETWORK_INTERFACES: 0,  // list of interface structs — see _getHardwareId
         },
         DOOR_LOCK: {
             TOTAL_USERS:    17,  // uint16 — how many user slots exist at all
@@ -2484,6 +2489,71 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
+     * The hardware address of this node's radio, as canonical lower-case hex
+     * (`e0:d3:62:80:ce:c5` for a 6-byte MAC, 8 bytes for a Thread EUI64).
+     *
+     * Read from GeneralDiagnostics (cluster 51) NetworkInterfaces (attribute 0)
+     * on endpoint 0. It is already in the subscription cache every sync walks,
+     * so this costs no round-trip.
+     *
+     * ★ WHY THIS AND NOT THE DISCOVERY LAYER. A node's link-local IPv6 usually
+     * embeds the address as a modified EUI-64, and reversing it looks like a
+     * free way to get the same answer without reading an attribute. It is not:
+     * measured across this house it worked on 10 of 11 nodes and failed on the
+     * 11th, a Thread node using an RFC 7217 stable-privacy IID. The failure is
+     * the bad kind — it yields a wrong-but-plausible address rather than
+     * nothing. The attribute is the only route that cannot quietly lie.
+     *
+     * ★ WHY NOT THE DAC. The attestation certificate is genuinely per-unit, but
+     * its subject carries only VendorID and ProductID, and matterjs-server does
+     * not surface it after commissioning — reaching it would mean patching a
+     * dependency we deliberately peg to a tested version.
+     *
+     * Struct fields are the spec's numeric keys, with named keys accepted too
+     * for the same reason _parseEndpointType accepts them: implementations
+     * differ and both spellings are cheap to read.
+     *
+     * @param {object} Raw_Node
+     * @returns {string|null} colon-separated lower-case hex, or null
+     */
+    _getHardwareId(Raw_Node) {
+        const Interfaces = this._getRawAttr(Raw_Node, 0,
+            Matter.CLUSTER.GENERAL_DIAGNOSTICS,
+            Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.NETWORK_INTERFACES
+        );
+        if (!Array.isArray(Interfaces)) return null;
+
+        const addresses = [];
+
+        for (const Interface of Interfaces) {
+            if (!Interface) continue;
+
+            const is_operational = Interface[1] ?? Interface.isOperational;
+            if (is_operational === false) continue;
+
+            const raw = Interface[4] ?? Interface.hardwareAddress;
+            if (typeof raw !== 'string' || raw === '') continue;
+
+            // Octet strings arrive base64 on this wire, never as hex.
+            const bytes = Buffer.from(raw, 'base64');
+            if (bytes.length !== 6 && bytes.length !== 8) continue;   // not a MAC or an EUI64
+            if (bytes.every(b => b === 0)) continue;                  // all-zero is "no address"
+
+            addresses.push([...bytes].map(b => b.toString(16).padStart(2, '0')).join(':'));
+        }
+
+        if (addresses.length === 0) return null;
+
+        // A node with two operational radios (Wi-Fi + Ethernet) offers two true
+        // answers, and which one is listed first is not guaranteed to be stable
+        // across reboots. Sorting picks the same one every time — being STABLE
+        // matters here, being the "right" radio does not, because this value is
+        // only ever compared against an earlier reading of itself.
+        addresses.sort();
+        return addresses[0];
+    }
+
+    /**
      * Parse the endpoint type (id + revision) from the Descriptor cluster's
      * EndpointTypeList attribute on a given endpoint.
      *
@@ -2557,6 +2627,8 @@ export class Matter extends ProtocolAdapter {
             product_id:        this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.PRODUCT_ID),
             part_number:       this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.PART_NUMBER),
             serial_number:     this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.SERIAL_NUMBER),
+            unique_id:         this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.UNIQUE_ID),
+            hardware_id:       this._getHardwareId(Raw_Node),
             is_bridge:         Raw_Node.is_bridge ? 1 : 0,
             date_commissioned: Raw_Node.date_commissioned || null,
             available:         Raw_Node.available ? 1 : 0
