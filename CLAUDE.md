@@ -274,12 +274,20 @@ test/
   double-tap-to-run is gone
 
 ### In Progress
-- Nothing currently.
+- **Re-Commissioning — Phase 0 done.** Re-pair a factory-reset device as the
+  device it already was, keeping its name, groups, kits, settings, watches and
+  routines. Spec: `design/Recommissioning_Design.md`.
+  ★ **Scope is the SAME physical device only** — replacement hardware is out
+  (the spec's open decision #3, closed "no"). Same hardware + same firmware
+  means the endpoint layout returns identical and every cid maps.
+  ★ Phase 0 shipped (migration 2074): `node` now carries `serial_number`,
+  `unique_id` and `hardware_id`, captured for all 39 nodes.
+  ⏭ Next: pick the user-facing word ("Re-pair" vs "Re-Commission" — user's
+  call), confirm the hard identity gate, then build `RemapService` (Phase 1).
+  ⚠ Remove DESTROYS the config re-pair exists to preserve, so re-pair replaces
+  Remove rather than following it — see the spec's §4 before touching this.
 
 ### Upcoming
-- **Re-Commissioning — PARKED (backburner).** Re-pair a factory-reset or replaced
-  device without losing its name, groups, kits, settings, watches and routines.
-  Scoped, not started: `design/Recommissioning_Design.md`. Do not start without asking.
 - **Group-source exclusions ("the group, minus these") — PARKED (backburner).**
   A watch When that fires on a group EXCEPT one or two named services. Scoped, not
   started. Today's answer is the "Save as group" subset, which is a snapshot and
