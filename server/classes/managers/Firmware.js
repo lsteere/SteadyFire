@@ -61,6 +61,14 @@ export class Firmware {
         // answer "nothing newer", so the map's size is the count Home renders.
         this.UPDATES = new Map();
 
+        // The sweep in flight, if any. A sweep is N network round-trips, and
+        // there are now two ways to start one — the daily timer and the Check
+        // Now button — so two can be asked for at once. The second gets the
+        // first one's promise rather than a second pass over the same ledger,
+        // which also keeps the newly-found diff from running twice against a
+        // half-updated map and announcing the same device to nobody's benefit.
+        this._sweeping = null;
+
         // When the last sweep finished, and whether one has ever finished.
         // Home and the Monitor must be able to tell "no updates" from "have not
         // looked yet" — the two look identical in a bare count and mean opposite
@@ -97,6 +105,12 @@ export class Firmware {
      * @returns {Promise<number>} how many devices have an update
      */
     async sweep() {
+        if (this._sweeping) return this._sweeping;
+        this._sweeping = this._sweep().finally(() => { this._sweeping = null; });
+        return this._sweeping;
+    }
+
+    async _sweep() {
         const Found = new Map();
 
         for (const Node of Object.values(this.App.DeviceService?.getAllNodes() ?? {})) {
@@ -183,6 +197,30 @@ export class Firmware {
             checked:    this._last_swept_at !== null,
             checked_at: this._last_swept_at,
             devices:    [...this.UPDATES.values()],
+            unmanaged:  this.unmanagedProtocols(),
         };
+    }
+
+    /**
+     * Protocols in this house whose firmware we cannot speak for.
+     *
+     * ⚠ SILENCE IS NOT AN ANSWER. A YoLink device simply never appears in the
+     * sweep, so a house that is half YoLink reads a Firmware card that has
+     * quietly omitted half of it — indistinguishable from a card saying those
+     * devices are fine. Naming the protocol is the difference between "nothing
+     * to do" and "not ours to do".
+     *
+     * DERIVED from the adapters and the live index, never a list: a protocol
+     * that gains the ability later drops off this line by answering true, and a
+     * protocol nobody owns a device on is not mentioned at all.
+     */
+    unmanagedProtocols() {
+        const Protocols = new Set();
+        for (const Node of Object.values(this.App.DeviceService?.getAllNodes() ?? {})) {
+            if (Node.protocol && !this.App[Node.protocol]?.can_update_firmware) {
+                Protocols.add(Node.protocol);
+            }
+        }
+        return [...Protocols].sort();
     }
 }

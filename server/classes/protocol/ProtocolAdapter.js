@@ -256,7 +256,9 @@ export class ProtocolAdapter {
     // network round-trip:
     //   getFirmware(node_id)        local read — what is installed, and whether
     //                               an update is presently running
-    //   checkFirmwareUpdate(...)    goes to the vendor/distribution network
+    //   checkFirmwareUpdate(...)    goes to the vendor/distribution network;
+    //                               swept centrally by App.Firmware, never
+    //                               called per-device from a screen
     //   applyFirmwareUpdate(...)    starts the transfer
     // ========================================================================
 
@@ -303,7 +305,8 @@ export class ProtocolAdapter {
      * Ask whether a newer firmware exists for this device.
      *
      * EXPENSIVE — reaches the protocol's distribution network (for Matter, the
-     * DCL), so it runs only when a person asks, never on a page open.
+     * DCL). Called only by App.Firmware's sweep, which runs daily and on an
+     * explicit Check Now; never on a page open or a status poll.
      *
      * Returns null for "nothing newer", which is a successful answer. A failure
      * to ASK throws: the two must not collapse, or a network outage reads as

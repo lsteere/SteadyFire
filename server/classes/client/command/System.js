@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { COMMANDS } from '../../../../shared/Shared.js';
+import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
+import { CommandError } from './_shared.js';
 import { inventoryCounts, inventoryList } from '../../storage/Inventory.js';
 
 // ============================================================================
@@ -77,6 +78,25 @@ export function systemHandlers(app) {
             };
 
             return output;
+        },
+
+        // Run the firmware sweep NOW instead of waiting for the daily one.
+        //
+        // The SAME pass the timer runs — not a lighter variant — so the state it
+        // leaves behind is one the scheduled sweep could also have produced. A
+        // separate "quick check" path would be a second definition of what an
+        // update check is, and the two would answer differently the first time
+        // one of them was changed.
+        //
+        // Returns the fresh status so the card redraws from the sweep's own
+        // result rather than racing the next poll. App.Firmware collapses
+        // concurrent callers, so a double-tap costs one pass.
+        [COMMANDS.SYSTEM_FIRMWARE_SWEEP]: async (_params, _user) => {
+            if (!app.Firmware) {
+                throw new CommandError(ERRORS.COMMAND_FAILED, 'Firmware sweeps are not running');
+            }
+            await app.Firmware.sweep();
+            return app.Firmware.getStatus();
         },
 
         [COMMANDS.SYSTEM_STATUS]: async (_params, _user) => {

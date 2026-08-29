@@ -16,8 +16,8 @@ export function nodeHandlers(app) {
     // three cannot drift into disagreeing about what "supported" means.
     //
     // `strict` false is for the cheap read, which must still answer for a
-    // device whose protocol cannot update firmware — the card needs to say
-    // "this cannot be updated from here" rather than error out.
+    // device whose protocol cannot update firmware — a progress poll on a
+    // vendor-managed device should report "nothing running", not error.
     const firmwareAdapter = (node_cid, strict = true) => {
         const node = app.DeviceService.getNode(node_cid);
         if (!node) {
@@ -614,9 +614,12 @@ export function nodeHandlers(app) {
         // FIRMWARE — the DEVICE's own, from its manufacturer
         // ====================================================================
         // Node-level, not service-level: one physical unit runs one firmware,
-        // however many services it presents. All three resolve the node, find
-        // its adapter and hand off — the protocol knows how firmware works here
-        // and this layer only knows that some protocols do.
+        // however many services it presents. Both resolve the node, find its
+        // adapter and hand off — the protocol knows how firmware works here and
+        // this layer only knows that some protocols do.
+        //
+        // CHECKING is not here. It is house-wide (SYSTEM_FIRMWARE_SWEEP) because
+        // its answer has to reach App.Firmware's map to be shown or announced.
 
 
         // Cheap and local: what is installed, and is something running. Safe to
@@ -631,20 +634,6 @@ export function nodeHandlers(app) {
                 supported: adapter.can_update_firmware,
                 ...adapter.getFirmware(node.node_id),
             };
-        },
-
-        // Expensive: leaves the house for the protocol's distribution network.
-        // Only ever run because a person asked.
-        //
-        // `update: null` is a real answer — "nothing newer exists". A failure to
-        // ASK throws instead, so a lookup that could not run is never drawn as
-        // an up-to-date device.
-        [COMMANDS.NODE_CHECK_FIRMWARE]: async (params) => {
-            requireParams(params, ['node_cid']);
-            const { node, adapter } = firmwareAdapter(params.node_cid);
-
-            const update = await adapter.checkFirmwareUpdate(node.node_id);
-            return { node_cid: params.node_cid, update: update ?? null };
         },
 
         // Start the transfer. The version is REQUIRED and comes from the check

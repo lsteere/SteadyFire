@@ -44,9 +44,15 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
     // sweeps, and polling every listed device would put a read loop behind a
     // card that is usually just a list.
     const [live,    setLive]    = useState({});
-    const [confirm, setConfirm] = useState(null);   // the row awaiting confirmation
-    const [busy,    setBusy]    = useState(null);   // node_cid mid-request
-    const [error,   setError]   = useState(null);
+    const [confirm,  setConfirm]  = useState(null);   // the row awaiting confirmation
+    const [busy,     setBusy]     = useState(null);   // node_cid mid-request
+    const [error,    setError]    = useState(null);
+    const [sweeping, setSweeping] = useState(false);
+    // The sweep's own result, which supersedes the polled one until the next
+    // poll catches up. Without this the card would redraw from a SYSTEM_STATUS
+    // response that predates the sweep the user just watched finish, and a
+    // Check Now that finds something new would appear to have found nothing.
+    const [swept,    setSwept]    = useState(null);
 
     const watching = Object.keys(live).filter(cid => RUNNING.has(live[cid]?.state));
     const aliveRef = useRef(true);
@@ -90,7 +96,27 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
         }
     }
 
-    const Devices_ = firmware?.devices ?? [];
+    // Ask the server to run the sweep now rather than wait for the daily one.
+    // Whole house, same pass the timer runs — see SYSTEM_FIRMWARE_SWEEP.
+    async function checkNow() {
+        if (sweeping) return;
+        setSweeping(true);
+        setError(null);
+        try {
+            setSwept(await send(COMMANDS.SYSTEM_FIRMWARE_SWEEP, {}));
+        } catch (err) {
+            // ⚠ A FAILED SWEEP IS NOT "UP TO DATE". Say so, and leave the last
+            // known list standing rather than blanking it into a clean bill of
+            // health nobody earned.
+            setError(t('firmware.check_failed', { error: err.message }));
+        } finally {
+            setSweeping(false);
+        }
+    }
+
+    const Shown_    = swept ?? firmware;
+    const Devices_  = Shown_?.devices ?? [];
+    const Unmanaged = Shown_?.unmanaged ?? [];
 
     return (
         <>
@@ -101,14 +127,15 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
             summary={
                 <span className="row-inline gap-lg wrap">
                     <span className="dim font-sm">{t('firmware.summary')}</span>
-                    <span className="count-badge">{firmware?.count ?? 0}</span>
+                    <span className="count-badge">{Shown_?.count ?? 0}</span>
                 </span>
             }
             help={
                 <HelpButton title={t('help.firmware.title')}>
                     <HelpBody lead={t('help.firmware.lead')}>
                         <HelpItem term={t('firmware.install')}  desc={t('help.firmware.install')} />
-                        <HelpItem term={t('firmware.sweep')}    desc={t('help.firmware.sweep')} />
+                        <HelpItem term={t('firmware.check_now')} desc={t('help.firmware.check_now')} />
+                        <HelpItem term={t('firmware.sweep')}     desc={t('help.firmware.sweep')} />
                     </HelpBody>
                 </HelpButton>
             }
@@ -121,7 +148,7 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                 the first sweep has run. */}
             {Devices_.length === 0 && (
                 <span className="dim font-sm">
-                    {firmware?.checked ? t('firmware.none_waiting') : t('firmware.not_checked_yet')}
+                    {Shown_?.checked ? t('firmware.none_waiting') : t('firmware.not_checked_yet')}
                 </span>
             )}
 
@@ -194,6 +221,40 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                     </div>
                 );
             })}
+
+            {/* ⚠ NAMING WHAT WE CANNOT SPEAK FOR. A YoLink device never appears
+                in the sweep at all, so on a half-YoLink house this card silently
+                omits half of it — which reads exactly like saying those devices
+                are fine. This line is the difference between "nothing to do" and
+                "not ours to do".
+
+                DERIVED server-side from the adapters and the live index, so a
+                protocol that gains the ability later drops off it by answering
+                true, and one nobody owns a device on is never mentioned. */}
+            {Unmanaged.length > 0 && (
+                <div className={styles.footnote}>
+                    <span className="dim font-sm">
+                        {t('firmware.vendor_managed', { protocols: Unmanaged.join(', ') })}
+                    </span>
+                </div>
+            )}
+
+            {/* Check Now sits at the BOTTOM, under the list it refreshes, and is
+                secondary: the daily sweep is the real mechanism and this is the
+                escape hatch for somebody who just heard about a patch and does
+                not want to wait up to a day for it. */}
+            {canInstall && (
+                <div className={styles.footnote}>
+                    <button className="btn btn-secondary" disabled={sweeping} onClick={checkNow}>
+                        {sweeping ? t('firmware.checking') : t('firmware.check_now')}
+                    </button>
+                    {Shown_?.checked_at && !sweeping && (
+                        <span className="dim font-sm">
+                            {t('firmware.last_checked', { when: new Date(Shown_.checked_at).toLocaleString() })}
+                        </span>
+                    )}
+                </div>
+            )}
         </CollapseCard>
 
         {/* The cost is the part a person needs before agreeing: minutes offline

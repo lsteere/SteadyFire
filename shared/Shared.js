@@ -22,6 +22,12 @@ export const COMMANDS = {
     SYSTEM_PING:              'system.ping',
     SYSTEM_STATUS:            'system.status',
     SYSTEM_INVENTORY_LIST:    'system.inventoryList',
+    // Run the firmware sweep NOW rather than waiting for the daily one. Whole
+    // house, not one device: it is the same pass the timer runs, so what the
+    // button leaves behind is a state the scheduled sweep could also have
+    // produced — including the newly-found diff that decides whether anything
+    // is announced.
+    SYSTEM_FIRMWARE_SWEEP:    'system.firmwareSweep',
     SYSTEM_DUMP:              'system.dump',
     SYSTEM_BOOTSTRAP_STATUS:  'system.bootstrapStatus',
 
@@ -68,12 +74,16 @@ export const COMMANDS = {
     NODE_REMAP:             'node.remap',
     NODE_RENAME:            'node.rename',
     NODE_SET_LOCATION:      'node.setLocation',
-    // Device FIRMWARE — the manufacturer's, not ours. Three commands because
-    // they cost three different amounts: GET is a local read, CHECK leaves the
-    // house for the vendor's distribution network, UPDATE starts a transfer that
-    // ends in the device rebooting itself.
+    // Device FIRMWARE — the manufacturer's, not ours. GET is a local read of what
+    // is installed and how an install is progressing; UPDATE starts a transfer
+    // that ends in the device rebooting itself.
+    //
+    // ⚠ There is no per-device CHECK. There was, and it went unused the moment
+    // firmware became central: asking one device is not a thing the product does
+    // any more, because the answer has to land in App.Firmware's map for the
+    // card to show it and for the announce-once diff to mean anything. Checking
+    // is SYSTEM_FIRMWARE_SWEEP, above, and it is house-wide.
     NODE_GET_FIRMWARE:      'node.getFirmware',
-    NODE_CHECK_FIRMWARE:    'node.checkFirmware',
     NODE_UPDATE_FIRMWARE:   'node.updateFirmware',
 
     // Endpoints

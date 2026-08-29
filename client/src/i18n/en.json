@@ -1424,5 +1424,12 @@
   "firmware.none_waiting": "Every device is on its latest firmware.",
   "firmware.not_checked_yet": "Haven't checked yet — the first sweep runs a few minutes after startup.",
   "firmware.version_move": "{from} → {to}",
-  "help.firmware.sweep": "Every device is checked once a day, and again a few minutes after the server starts. You are told once when something new turns up, not every day until you install it."
+  "help.firmware.sweep": "Every device is checked once a day, and again a few minutes after the server starts. You are told once when something new turns up, not every day until you install it.",
+  "firmware.check_now": "Check Now",
+  "firmware.checking": "Checking…",
+  "firmware.check_failed": "Couldn't check for updates: {error}",
+  "firmware.last_checked": "Last checked {when}",
+  "firmware.vendor_managed": "{protocols} devices are updated by their maker, not from here.",
+  "help.firmware.check_now": "Runs the same check the system runs daily, right now — for when you have heard about an update and would rather not wait for it.",
+  "firmware.sweep": "Daily check"
 }

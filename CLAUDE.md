@@ -305,7 +305,11 @@ test/
   `updateAvailable` because that event never crosses the websocket AND is
   Matter's alone — the adapter contract serves every protocol.
   ★ One notice per sweep, app notification only, and only for what is NEWLY
-  found (migration 2077's system routine).
+  found (migration 2077's system routine). Checking is house-wide
+  (`system.firmwareSweep`, the same pass the timer runs) — the per-device check
+  was built, orphaned by centralisation, and retired in migration 2078. The card
+  names the protocols it cannot speak for, because silence about a
+  vendor-managed device reads exactly like saying it is fine.
 
 ### In Progress
 

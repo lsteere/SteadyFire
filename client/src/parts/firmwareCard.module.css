@@ -34,3 +34,15 @@
     background: var(--accent);
     transition: width 0.3s ease;
 }
+
+/* The card's closing lines — what we cannot speak for, and the manual check.
+   Separated from the device rows above by the same border those rows use, so
+   the boundary between "your devices" and "about this card" is drawn once. */
+.footnote {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-sm);
+    padding-top: var(--space-sm);
+    border-top: 1px solid var(--border);
+}
