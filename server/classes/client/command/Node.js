@@ -10,6 +10,35 @@ import { CID_REFERENCES } from '../../storage/CidReferences.js';
 // ============================================================================
 
 export function nodeHandlers(app) {
+
+    // Resolve a node to the adapter that can update its firmware, or refuse
+    // with a reason a person can act on. Shared by all three handlers so the
+    // three cannot drift into disagreeing about what "supported" means.
+    //
+    // `strict` false is for the cheap read, which must still answer for a
+    // device whose protocol cannot update firmware — the card needs to say
+    // "this cannot be updated from here" rather than error out.
+    const firmwareAdapter = (node_cid, strict = true) => {
+        const node = app.DeviceService.getNode(node_cid);
+        if (!node) {
+            throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${node_cid}`);
+        }
+
+        const adapter = app[node.protocol];
+        if (!adapter) {
+            throw new CommandError(ERRORS.COMMAND_FAILED,
+                `No adapter registered for protocol: ${node.protocol}`);
+        }
+
+        if (strict && !adapter.can_update_firmware) {
+            throw new CommandError(ERRORS.INVALID_OPERATION,
+                `${node.protocol} devices get their firmware from the vendor — ` +
+                `it cannot be updated from here.`);
+        }
+
+        return { node, adapter };
+    };
+
     return {
 
         [COMMANDS.NODE_GET_ALL]: async (_params, _user) => {
@@ -579,6 +608,67 @@ export function nodeHandlers(app) {
                 // MUST say so — it is the user's only warning.
                 fabric_removed: result.fabric_removed,
             };
+        },
+
+        // ====================================================================
+        // FIRMWARE — the DEVICE's own, from its manufacturer
+        // ====================================================================
+        // Node-level, not service-level: one physical unit runs one firmware,
+        // however many services it presents. All three resolve the node, find
+        // its adapter and hand off — the protocol knows how firmware works here
+        // and this layer only knows that some protocols do.
+
+
+        // Cheap and local: what is installed, and is something running. Safe to
+        // call on every page open, and safe to poll while an update runs — it
+        // reads indexes we already hold and never touches the device.
+        [COMMANDS.NODE_GET_FIRMWARE]: async (params) => {
+            requireParams(params, ['node_cid']);
+            const { node, adapter } = firmwareAdapter(params.node_cid, false);
+
+            return {
+                node_cid:  params.node_cid,
+                supported: adapter.can_update_firmware,
+                ...adapter.getFirmware(node.node_id),
+            };
+        },
+
+        // Expensive: leaves the house for the protocol's distribution network.
+        // Only ever run because a person asked.
+        //
+        // `update: null` is a real answer — "nothing newer exists". A failure to
+        // ASK throws instead, so a lookup that could not run is never drawn as
+        // an up-to-date device.
+        [COMMANDS.NODE_CHECK_FIRMWARE]: async (params) => {
+            requireParams(params, ['node_cid']);
+            const { node, adapter } = firmwareAdapter(params.node_cid);
+
+            const update = await adapter.checkFirmwareUpdate(node.node_id);
+            return { node_cid: params.node_cid, update: update ?? null };
+        },
+
+        // Start the transfer. The version is REQUIRED and comes from the check
+        // the user was shown, never from "whatever is newest now": between the
+        // check and the tap a different image can land, and installing something
+        // the user was never shown is not what they agreed to.
+        [COMMANDS.NODE_UPDATE_FIRMWARE]: async (params) => {
+            requireParams(params, ['node_cid', 'version']);
+            const { node, adapter } = firmwareAdapter(params.node_cid);
+
+            const version = Number(params.version);
+            if (!Number.isFinite(version)) {
+                throw new CommandError(ERRORS.INVALID_OPERATION,
+                    `version must be a number: ${params.version}`);
+            }
+
+            // The adapter refuses an offline or already-updating device, with
+            // text worth showing — let it travel rather than flattening it.
+            await adapter.applyFirmwareUpdate(node.node_id, version);
+
+            // Progress is READ, not pushed: the device reports it on cluster
+            // attributes the adapter already indexes, so the client polls
+            // NODE_GET_FIRMWARE rather than this growing an event of its own.
+            return { node_cid: params.node_cid, started: true, version };
         },
 
     };

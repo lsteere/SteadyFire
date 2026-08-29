@@ -68,6 +68,13 @@ export const COMMANDS = {
     NODE_REMAP:             'node.remap',
     NODE_RENAME:            'node.rename',
     NODE_SET_LOCATION:      'node.setLocation',
+    // Device FIRMWARE — the manufacturer's, not ours. Three commands because
+    // they cost three different amounts: GET is a local read, CHECK leaves the
+    // house for the vendor's distribution network, UPDATE starts a transfer that
+    // ends in the device rebooting itself.
+    NODE_GET_FIRMWARE:      'node.getFirmware',
+    NODE_CHECK_FIRMWARE:    'node.checkFirmware',
+    NODE_UPDATE_FIRMWARE:   'node.updateFirmware',
 
     // Endpoints
     ENDPOINT_GET_ALL:       'endpoint.getAll',

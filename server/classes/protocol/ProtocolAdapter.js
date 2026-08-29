@@ -34,6 +34,12 @@
 //   commissionDiscovered(protocol_ref, opts)   pair a discovered device
 //   can_remove_node / removeNode(node_id)      unpair, IF this protocol owns pairing
 //
+// Firmware interface -- the DEVICE's own firmware, IF this protocol updates it:
+//   can_update_firmware                        does this protocol update firmware
+//   getFirmware(node_id)                       local: installed version + progress
+//   checkFirmwareUpdate(node_id)               network: is something newer out
+//   applyFirmwareUpdate(node_id, version)      start the transfer
+//
 // Lifecycle interface:
 //   connect() / disconnect() / isConnected() / getFabric()
 //
@@ -238,6 +244,100 @@ export class ProtocolAdapter {
      */
     async removeNode(node_id) {
         throw new Error(`${this.constructor.name}.removeNode() not implemented`);
+    }
+
+    // ========================================================================
+    // FIRMWARE — the DEVICE's own firmware, from its manufacturer
+    // ========================================================================
+    // Unrelated to this server's update path: that ships US, this ships THEM.
+    //
+    // Split into three calls because they cost wildly different amounts and a
+    // caller that only wants to draw a version number must not pay for a
+    // network round-trip:
+    //   getFirmware(node_id)        local read — what is installed, and whether
+    //                               an update is presently running
+    //   checkFirmwareUpdate(...)    goes to the vendor/distribution network
+    //   applyFirmwareUpdate(...)    starts the transfer
+    // ========================================================================
+
+    /**
+     * Whether firmware on this protocol's devices can be updated FROM HERE.
+     *
+     * Same shape and the same reason as can_remove_node: "this protocol does not
+     * update firmware" is a permanent property of some protocols, not a gap we
+     * have yet to fill. Matter defines an update path we can drive. YoLink's
+     * firmware is pushed by the vendor cloud on its own schedule and nothing
+     * this server does can start it.
+     *
+     * Callers MUST check this before the two methods below, so an adapter that
+     * leaves it false never has to implement them.
+     *
+     * @returns {boolean}
+     */
+    get can_update_firmware() {
+        return false;
+    }
+
+    /**
+     * What firmware is on this device now, and is an update running?
+     *
+     * Local and cheap — no device round-trip — because it decides whether a UI
+     * surface exists and what it says at rest. An adapter answers from what it
+     * already holds; one that cannot say returns nulls rather than guessing.
+     *
+     * `state` is protocol-neutral and deliberately small, because these are the
+     * only distinctions a person acts on: 'idle' (nothing happening), 'checking',
+     * 'downloading', 'applying', 'failed'. `progress` is 0-100 or null — null
+     * means "running but the device does not say how far", which is a different
+     * thing from 0 and must not be drawn as an empty bar.
+     *
+     * @param {number} node_id
+     * @returns {{version:number|null, version_string:string|null,
+     *            state:string, progress:number|null}}
+     */
+    getFirmware(node_id) {
+        return { version: null, version_string: null, state: 'idle', progress: null };
+    }
+
+    /**
+     * Ask whether a newer firmware exists for this device.
+     *
+     * EXPENSIVE — reaches the protocol's distribution network (for Matter, the
+     * DCL), so it runs only when a person asks, never on a page open.
+     *
+     * Returns null for "nothing newer", which is a successful answer. A failure
+     * to ASK throws: the two must not collapse, or a network outage reads as
+     * "you are up to date" and the device stays unpatched.
+     *
+     * Mandatory-IF-you-declare-it (can_update_firmware).
+     *
+     * @param {number} node_id
+     * @returns {Promise<{version:number, version_string:string|null,
+     *                    release_notes_url:string|null, source:string|null}|null>}
+     */
+    async checkFirmwareUpdate(node_id) {
+        throw new Error(`${this.constructor.name}.checkFirmwareUpdate() not implemented`);
+    }
+
+    /**
+     * Start updating this device to a stated version.
+     *
+     * Returns once the transfer has been STARTED, not once it has finished — a
+     * firmware download runs for minutes and reboots the device at the end, so
+     * there is nothing useful to await. Progress arrives through getFirmware().
+     *
+     * The target version is passed explicitly rather than implied by "the latest"
+     * so that what the user was shown and agreed to is what gets installed, even
+     * if a newer image lands between the check and the tap.
+     *
+     * Mandatory-IF-you-declare-it (can_update_firmware).
+     *
+     * @param {number} node_id
+     * @param {number} version - target version, from checkFirmwareUpdate()
+     * @returns {Promise<void>}
+     */
+    async applyFirmwareUpdate(node_id, version) {
+        throw new Error(`${this.constructor.name}.applyFirmwareUpdate() not implemented`);
     }
 
     // ========================================================================

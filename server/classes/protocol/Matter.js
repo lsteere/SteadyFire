@@ -85,6 +85,14 @@ export class Matter extends ProtocolAdapter {
     // 5 minutes comfortably covers the slowest observed pairing while still
     // bounding a genuinely hung request.
     static COMMISSION_TIMEOUT_MS = 300000;
+    // Firmware lookups leave the house. Every other command here is a local
+    // round-trip to matterjs-server on this Pi, but a firmware check resolves
+    // against the Distributed Compliance Ledger over the internet, so it is
+    // subject to a link the rest of the protocol never touches. Given its own
+    // budget rather than sharing the ordinary one — and generously, because
+    // giving up early on a check that is still running teaches a user to retry.
+    static FIRMWARE_TIMEOUT_MS = 120000;
+
     static FABRIC_IPS_TTL_MS  = 5 * 60 * 1000;  // rebuild the fabric-node IP set at most every 5 min
     static CONNECT_TIMEOUT_MS = 10000;   // WS handshake to a local matterjs-server — must fail
                                          // fast so a hung server doesn't stall each reconnect
@@ -105,6 +113,7 @@ export class Matter extends ProtocolAdapter {
         WIFI_DIAGNOSTICS: 54,  // Wi-FiNetworkDiagnostics (RSSI etc.) — Wi-Fi nodes only
         GENERAL_DIAGNOSTICS: 51,  // NetworkInterfaces — carries the radio's hardware address
         DOOR_LOCK:       257,  // DoorLock — the only cluster carrying user credentials
+        OTA_REQUESTOR:    42,  // OtaSoftwareUpdateRequestor — firmware update progress
     };
 
     // ── Well-known Matter spec attribute IDs, namespaced by cluster ──────────
@@ -124,6 +133,8 @@ export class Matter extends ProtocolAdapter {
             PART_NUMBER:   12,  // string — manufacturer model/part number
             SERIAL_NUMBER: 15,  // string
             UNIQUE_ID:     18,  // string — vendor's own per-unit identifier
+            SOFTWARE_VERSION:        9,   // int32u — the number an update targets
+            SOFTWARE_VERSION_STRING: 10,  // string — the same thing for a person
         },
         LEVEL_CONTROL: {
             CURRENT_LEVEL: 0,   // uint8 0–254 — present brightness/level
@@ -133,6 +144,10 @@ export class Matter extends ProtocolAdapter {
         },
         GENERAL_DIAGNOSTICS: {
             NETWORK_INTERFACES: 0,  // list of interface structs — see _getHardwareId
+        },
+        OTA_REQUESTOR: {
+            UPDATE_STATE:          2,  // OtaUpdateStateEnum — see _FIRMWARE_STATE
+            UPDATE_STATE_PROGRESS: 3,  // uint8 0–100, nullable while not downloading
         },
         DOOR_LOCK: {
             TOTAL_USERS:    17,  // uint16 — how many user slots exist at all
@@ -2344,6 +2359,157 @@ export class Matter extends ProtocolAdapter {
      */
     async removeNode(node_id) {
         return await this.sendCommand('remove_node', { node_id });
+    }
+
+    // ========================================================================
+    // FIRMWARE (Matter OTA)
+    // ========================================================================
+    // Matter splits OTA across two device types and we sit on both sides of the
+    // wire without implementing either ourselves:
+    //   · OTA Requestor (type 18, cluster 42) — the DEVICE. It reports progress
+    //     through the two attributes read below.
+    //   · OTA Provider  (type 20, cluster 41) — serves the images. matterjs-server
+    //     hosts one, announces it to every node on the fabric, resolves images
+    //     against the Distributed Compliance Ledger and transfers them over BDX.
+    //
+    // ★ So there is no image hosting, signature checking or BDX in this file, and
+    // there must never be: all of it lives in the middleware, which exposes the
+    // whole feature as the two commands used below. OTA is ON by default there
+    // (`--disable-ota` is the opt-out, which our unit does not pass); if someone
+    // does disable it, `check_node_update` answers "OTA is disabled" and that
+    // error is shown rather than being turned into a false "up to date".
+
+    // Matter's OtaUpdateStateEnum (cluster 42, attribute 2) collapsed onto the
+    // five states the ProtocolAdapter contract defines. The delay states are not
+    // separate to a person — a device waiting to retry a query is still querying,
+    // and one waiting for permission to apply is still applying — so they fold
+    // into the phase they belong to rather than becoming words nobody can act on.
+    //
+    // ★★ KEYED ON THE RESOLVED NAME, NOT THE ENUM NUMBER. UpdateState is a
+    // `mapped` attribute, so what reaches the index is cluster_adapter_dict's
+    // internal_value ('Idle', 'Downloading'), never the ordinal the device sent.
+    // A table keyed on 0-8 would miss every single time and read as 'idle'
+    // throughout a download — the silent-wrong-answer kind of failure, since
+    // nothing throws and the card simply never moves.
+    //
+    // The ordinals are kept alongside as a fallback for the one case that puts a
+    // raw number in the index: no adapter row for the value, where ValueResolver
+    // logs MISSING_DATA and stores what arrived.
+    static _FIRMWARE_STATE = {
+        Unknown:              'idle',        // the device won't say; nothing known to be running
+        Idle:                 'idle',
+        Querying:             'checking',
+        DelayedOnQuery:       'checking',    // busy response, will re-ask
+        Downloading:          'downloading',
+        Applying:             'applying',
+        DelayedOnApply:       'applying',
+        RollingBack:          'failed',      // image rejected, old firmware going back on
+        DelayedOnUserConsent: 'applying',
+
+        0: 'idle', 1: 'idle', 2: 'checking', 3: 'checking',
+        4: 'downloading', 5: 'applying', 6: 'applying', 7: 'failed', 8: 'applying',
+    };
+
+    /**
+     * matterjs-server hosts the OTA Provider, so firmware genuinely can be
+     * updated from here.
+     */
+    get can_update_firmware() {
+        return true;
+    }
+
+    /**
+     * Installed version + live progress, both read from what we already hold.
+     *
+     * The version comes from the sync cache (Basic Information, refreshed each
+     * sync and after the reboot that ends an update). Progress comes from the
+     * LIVE cluster index instead, because that is the copy attribute reports
+     * keep current — the sync cache would show whatever was true at the last
+     * walk, which during a download is exactly the wrong answer.
+     *
+     * ⚠ The two hold DIFFERENT SPELLINGS of a value and it matters here. The
+     * sync cache is raw wire data, so SoftwareVersion is the integer the device
+     * sent. The cluster index is post-ValueResolver, so a `mapped` attribute
+     * like UpdateState has already become its internal_value string.
+     */
+    getFirmware(node_id) {
+        const Raw_Node = this._SYNC_CACHE.get(Number(node_id));
+
+        const version = Raw_Node
+            ? this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.SOFTWARE_VERSION)
+            : null;
+        const version_string = Raw_Node
+            ? this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.SOFTWARE_VERSION_STRING)
+            : null;
+
+        // Cluster 42 lives on the ROOT endpoint, which is indexed like any other
+        // (getEndpointList always prepends endpoint 0) even though it never
+        // becomes a service.
+        const Cluster = this.app.DeviceService?.getCluster(buildId(
+            this.Fabric.fabric_cid, node_id, 0, Matter.CLUSTER.OTA_REQUESTOR
+        ));
+
+        // No cluster 42 at all — a device that declares no Requestor cannot be
+        // updated over Matter and has no progress to report. 'idle' is the
+        // honest answer: nothing is running. (Measured on this fabric: 8 of 11
+        // nodes carry cluster 42; the other three must not break the card.)
+        //
+        // The value here is a RESOLVED name ('Idle', 'Downloading'), not an
+        // ordinal — see _FIRMWARE_STATE.
+        const reported_state = Cluster?.getAttribute(Matter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE);
+        const state          = Matter._FIRMWARE_STATE[reported_state] ?? 'idle';
+
+        // Spec-nullable, and null means "not saying" rather than zero — drawing
+        // it as 0% would claim a download had made no progress.
+        const raw_progress = Cluster?.getAttribute(Matter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE_PROGRESS);
+        const progress = (state === 'downloading' && typeof raw_progress === 'number')
+            ? raw_progress
+            : null;
+
+        return {
+            version:        typeof version === 'number' ? version : null,
+            version_string: version_string ?? null,
+            state,
+            progress,
+        };
+    }
+
+    /**
+     * Ask the middleware whether a newer image exists for this device.
+     *
+     * A null RESULT means "nothing newer" and is returned as null. A failure to
+     * ask throws — matterjs-server raises for a disabled OTA subsystem, and the
+     * request itself can time out. Collapsing those into "up to date" would let
+     * a broken lookup read as a patched device.
+     */
+    async checkFirmwareUpdate(node_id) {
+        const Result = await this.sendCommand('check_node_update', {
+            node_id: this._wireNodeId(node_id),
+        }, { timeout_ms: Matter.FIRMWARE_TIMEOUT_MS });
+
+        if (!Result || typeof Result.software_version !== 'number') return null;
+
+        return {
+            version:           Result.software_version,
+            version_string:    Result.software_version_string ?? null,
+            release_notes_url: Result.release_notes_url ?? null,
+            source:            Result.update_source ?? null,
+        };
+    }
+
+    /**
+     * Start the update. Returns once matterjs-server has ACCEPTED it, which is
+     * when the image has been queued and the device told to come and get it —
+     * the transfer itself then runs for minutes and ends in a reboot.
+     *
+     * The middleware refuses here, not silently, when the device is offline or
+     * already updating; those errors carry text worth showing and travel up.
+     */
+    async applyFirmwareUpdate(node_id, version) {
+        await this.sendCommand('update_node', {
+            node_id:          this._wireNodeId(node_id),
+            software_version: version,
+        }, { timeout_ms: Matter.FIRMWARE_TIMEOUT_MS });
     }
 
     /**

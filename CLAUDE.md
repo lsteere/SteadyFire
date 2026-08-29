@@ -287,6 +287,17 @@ test/
   cannot answer to two different gestures, which is why the favourites' old
   double-tap-to-run is gone
 
+- **Device firmware updates (Matter OTA).** The manufacturer's firmware on the
+  device, not our own release path. ★★ We never had to become the Provider:
+  matterjs-server already hosts one — BDX, DCL image resolution and provider
+  announcements included — and it is ON by default. Our whole surface is two of
+  its websocket commands behind three protocol-agnostic ones
+  (`node.getFirmware` / `checkFirmware` / `updateFirmware`, migration 2076),
+  split that way because they cost three different amounts: a local index read,
+  an internet round-trip to the DCL, and a transfer that reboots the device.
+  ★ `update: null` from a check means "nothing newer" and is a SUCCESS; failing
+  to ask throws, so a broken lookup never reads as an up-to-date device.
+
 ### In Progress
 
 *(nothing in flight)*

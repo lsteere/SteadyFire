@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   Copyright (C) 2026 Larry Steere
+
+   The firmware download bar. The only progress bar in the app, so it is scoped
+   to this component rather than promoted to a shared class — see
+   client/src/index.css for the token set it draws from. */
+
+.track {
+    width: 100%;
+    height: var(--space-sm);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    overflow: hidden;
+}
+
+/* Width is set inline from the reported percentage — the one value that cannot
+   live in a stylesheet. The transition keeps a five-second poll from reading as
+   a series of jumps. */
+.fill {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.3s ease;
+}
