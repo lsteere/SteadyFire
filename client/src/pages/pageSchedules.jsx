@@ -12,9 +12,17 @@
 //   • Time-Curve — reusable "value that follows the clock" definitions a
 //                  level-capable service can be assigned. Rendered with CardCurve.
 //
-// All three are one scroll rather than tabs: the three roles are easy to
-// confuse, and seeing them side by side with their hints is what teaches the
-// difference. Each card opens its own full-screen editor; "+ New" forks three ways.
+// One TAB per role, drawn with the shared .tab-bar strip (Devices, Routines,
+// Device Catalog). The three used to be one scroll on the argument that seeing
+// them side by side is what teaches the difference — but three heterogeneous
+// card kinds in one balanced multi-column grid put the next role's header
+// halfway down a column of the previous one's cards, and the teaching moved to
+// where it is actually needed: the ⓘ in the page header, which names all three
+// and says what each is for. That is the app's existing explain-this mechanism
+// (helpBody.jsx), so this page invents nothing to carry it.
+//
+// Each card opens its own full-screen editor. "+" creates for the ACTIVE tab —
+// the tab has already declared the kind, so there is no fork to make.
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -23,7 +31,7 @@ import Page         from '../parts/page.jsx';
 import CardCurve    from '../cards/cardCurve.jsx';
 import CardScheduleAllow from '../cards/cardScheduleAllow.jsx';
 import CardWatch    from '../cards/cardWatch.jsx';
-import BottomSheet  from '../parts/bottomSheet.jsx';
+import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import { WatchImpacts } from '../parts/editorFooter.jsx';
 import { useT }     from '../context/I18nContext.jsx';
@@ -37,6 +45,10 @@ const DELETE_SPEC = {
     curve: { command: COMMANDS.CURVE_DELETE,          cid_field: 'curve_cid' },
 };
 
+// The three roles, in bar order — also the ⓘ item order, and the `kind` every
+// per-kind lookup here is keyed by (DELETE_SPEC, the i18n keys, addNew).
+const _TABS = ['do', 'allow', 'curve'];
+
 export default function ScheduleManagerPage({
     open, active = true, onClose, send, devices = [], routines = [],
     watches = [], onWatchesChange,
@@ -48,7 +60,8 @@ export default function ScheduleManagerPage({
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
 
-    const [chooserOpen, setChooserOpen] = useState(false);
+    // The active role. Also what "+" creates and what the ⓘ opens against.
+    const [tab, setTab] = useState('do');
 
     // One delete modal serves all three kinds; `deleteKind` picks the command
     // (via DELETE_SPEC) and the impact copy.
@@ -81,6 +94,7 @@ export default function ScheduleManagerPage({
         const curve = curves.find(c => c.curve_cid === openCid);
         if (!curve) return;                 // not loaded yet, or since deleted
         openedCidRef.current = openCid;
+        setTab('curve');                    // land back on the curve, not on Do
         onOpenCurveEdit?.({ curve });
     }, [openCid, curves]); // eslint-disable-line
 
@@ -108,8 +122,8 @@ export default function ScheduleManagerPage({
         onWatchesChange?.([...others, ...next]);
     }
 
-    function chooseNew(kind) {
-        setChooserOpen(false);
+    // "+" — the active tab names the kind.
+    function addNew(kind) {
         if (kind === 'do')    onOpenWatchEdit?.({ intent: 'do' });
         if (kind === 'allow') onOpenScheduleEdit(null);
         if (kind === 'curve') onOpenCurveEdit?.(null);
@@ -227,47 +241,50 @@ export default function ScheduleManagerPage({
         });
     }
 
-    function sectionHeader(header_key, hint_key) {
-        return (
-            <div className="grid-section-header font-lg">
-                {t(header_key)}
-                <span className="font-sm dim" style={{ display: 'block', fontWeight: 'var(--font-weight-normal)' }}>{t(hint_key)}</span>
-            </div>
-        );
-    }
-
     return (
-        <Page open={open} title={t('nav.schedules')} onClose={onClose} onAdd={() => setChooserOpen(true)}>
-            <main className="card-grid">
-                {/* ── Do — proactive timed actions ── */}
-                {sectionHeader('schedules.do_header', 'schedules.do_hint')}
-                {renderDoSchedules()}
+        <Page
+            open={open}
+            title={t('nav.schedules')}
+            onClose={onClose}
+            onAdd={() => addNew(tab)}
+            actions={
+                // The three roles are genuinely easy to confuse, and the tab
+                // names alone can't say why they differ. This is that sentence,
+                // in the mechanism the app already uses for it.
+                <HelpButton title={t('help.schedules.title')}>
+                    <HelpBody lead={t('help.schedules.lead')}>
+                        {_TABS.map(kind => (
+                            <HelpItem
+                                key={kind}
+                                term={t(`schedules.${kind}_header`)}
+                                desc={t(`schedules.new_${kind}_desc`)}
+                            />
+                        ))}
+                    </HelpBody>
+                </HelpButton>
+            }
+        >
+            <div className="tab-bar" role="tablist">
+                {_TABS.map(kind => (
+                    <button key={kind} role="tab" aria-selected={tab === kind}
+                        className={`tab tab-lg ${tab === kind ? 'tab-active' : ''}`}
+                        onClick={() => setTab(kind)}>
+                        {t(`schedules.${kind}_header`)}
+                    </button>
+                ))}
+            </div>
 
-                {/* ── Allow — reusable time windows ── */}
-                {sectionHeader('schedules.allow_header', 'schedules.allow_hint')}
-                {renderWindows()}
-
-                {/* ── Time-Curve — reusable value-by-clock definitions ── */}
-                {sectionHeader('schedules.curve_header', 'schedules.curve_hint')}
-                {renderCurves()}
-            </main>
-
-            {/* New-schedule fork: the three roles time can play */}
-            <BottomSheet
-                open={chooserOpen}
-                title={t('schedules.new_title')}
-                options={['do', 'allow', 'curve'].map(kind => ({
-                    value: kind,
-                    label: (
-                        <span className="col gap-xs text-left">
-                            <span>{t(`schedules.new_${kind}`)}</span>
-                            <span className="font-sm dim">{t(`schedules.new_${kind}_desc`)}</span>
-                        </span>
-                    ),
-                }))}
-                onSelect={chooseNew}
-                onClose={() => setChooserOpen(false)}
-            />
+            {/* ★ One grid element per tab, owned by that tab alone, inactive
+                ones `hidden` rather than unmounted — the pageDevices mechanism,
+                for the same reason: .card-grid is a balanced multi-column
+                layer that does not fully invalidate when its children are
+                swapped underneath it, so a shared grid inherits the previous
+                tab's column fragments. Hiding destroys the layout box and
+                showing builds a fresh one, and each tab keeps its own scroll
+                position for free. Do not collapse these back into one <main>. */}
+            <main className="card-grid" hidden={tab !== 'do'}>{renderDoSchedules()}</main>
+            <main className="card-grid" hidden={tab !== 'allow'}>{renderWindows()}</main>
+            <main className="card-grid" hidden={tab !== 'curve'}>{renderCurves()}</main>
 
             <ModalConfirm
                 open={deleteConfirmOpen}
