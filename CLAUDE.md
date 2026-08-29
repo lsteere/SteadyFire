@@ -297,6 +297,15 @@ test/
   an internet round-trip to the DCL, and a transfer that reboots the device.
   ★ `update: null` from a check means "nothing newer" and is a SUCCESS; failing
   to ask throws, so a broken lookup never reads as an up-to-date device.
+  ★★ **CENTRAL, never per-device.** `App.Firmware` sweeps every updatable node
+  daily (memory-only, nothing stored) and the answer surfaces in the System
+  Monitor's Firmware card and on Home. There is deliberately no firmware card on
+  a device page: nobody opens a working lock's page, so a surface that waits to
+  be visited never reports. ★ We SWEEP rather than listen to matter.js's
+  `updateAvailable` because that event never crosses the websocket AND is
+  Matter's alone — the adapter contract serves every protocol.
+  ★ One notice per sweep, app notification only, and only for what is NEWLY
+  found (migration 2077's system routine).
 
 ### In Progress
 

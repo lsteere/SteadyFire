@@ -45,7 +45,6 @@ import PageHero                     from '../parts/pageHero.jsx';
 import { AutoField }                from '../parts/autoNameFields.jsx';
 import DisabledBanner               from '../parts/disabledBanner.jsx';
 import RepairSection            from '../parts/repairSection.jsx';
-import FirmwareSection          from '../parts/firmwareSection.jsx';
 import { controlFor }                from '../controls/index.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
@@ -210,7 +209,6 @@ export default function ServiceDetailPage({
     // Collapsible cards (collapsed by default, like Watches)
     const [deviceSettingsOpen, setDeviceSettingsOpen] = useState(false);
     const [developerOpen,      setDeveloperOpen]      = useState(false);
-    const [firmwareOpen,       setFirmwareOpen]       = useState(false);
     // Picklist sheets inside the Device Settings card.
     const [offlineSheetOpen, setOfflineSheetOpen] = useState(false);
     // Service image picker state
@@ -1604,24 +1602,6 @@ export default function ServiceDetailPage({
                 )}
                 {/* (Sibling services now live in the horizontal tab strip under the
                     hero — an in-page scope swap, no longer a push-navigation card.) */}
-
-                {/* Firmware — the DEVICE's own, from its manufacturer. Node-level
-                    and therefore not scoped to the selected service: one unit
-                    runs one firmware. Sits down here with device management
-                    rather than up among the controls because it is maintenance,
-                    not something anyone operates day to day. The section fetches
-                    its own state and renders nothing when the device cannot
-                    report a version at all. */}
-                {!isGroup && canRun(user, COMMANDS.NODE_GET_FIRMWARE) && (
-                    <FirmwareSection
-                        node_cid={device.node_cid}
-                        send={send}
-                        connected={connected}
-                        showToast={showToast}
-                        expanded={firmwareOpen}
-                        onToggle={() => setFirmwareOpen(o => !o)}
-                    />
-                )}
 
                 {/* Developer — quick links to the matching Device Catalog type,
                     plus the raw Device Properties and Control pages. Requires the

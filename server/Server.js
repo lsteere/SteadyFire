@@ -83,6 +83,7 @@ import { Device }            from './classes/managers/Device.js';
 import { UserService }       from './classes/managers/UserService.js';
 import { HealthMonitor }      from './classes/managers/HealthMonitor.js';
 import { Maintenance }        from './classes/managers/Maintenance.js';
+import { Firmware }           from './classes/managers/Firmware.js';
 import { TelemetryPoller }    from './classes/managers/TelemetryPoller.js';
 import { Discovery }          from './classes/managers/Discovery.js';
 import { FavoriteService }   from './classes/managers/FavoriteService.js';
@@ -556,6 +557,12 @@ class AutoServer {
             this.Health = new HealthMonitor(this);
             this.Health.start();
 
+            // Ask each protocol that can update firmware whether anything newer
+            // exists for its devices. Slow (daily), central, and memory-only —
+            // the System Monitor and the Home notice read App.Firmware.
+            this.Firmware = new Firmware(this);
+            this.Firmware.start();
+
             // Start self-maintaining log retention (data-driven purge sweep).
             this.Maintenance = new Maintenance(this);
             this.Maintenance.start();
@@ -753,6 +760,7 @@ class AutoServer {
         this.Health?.stop();
         this.Maintenance?.stop();
         this.TelemetryPoller?.stop();
+        this.Firmware?.stop();
         this.ScheduleDoEngine?.shutdown();
         this.CurveFollower?.shutdown();
         this.Timer?.shutdown();

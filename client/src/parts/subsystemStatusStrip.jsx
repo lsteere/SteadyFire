@@ -104,8 +104,9 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { SITUATIONS, severityOf, levelOfResponse } from '../../../shared/Severity.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
 import { brokenRowPresentation } from './_inventoryRow.js';
-import { MONITOR_ON_HOME, subsystemsNeedAttention, inventoryNeedsAttention } from './monitorVisibility.js';
+import { MONITOR_ON_HOME, subsystemsNeedAttention, inventoryNeedsAttention, firmwareNeedsAttention } from './monitorVisibility.js';
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
+import FirmwareCard from './firmwareCard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useNav }   from '../context/NavContext.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
@@ -171,6 +172,7 @@ function SubsystemIcon({ subKey, detail }) {
 export default function SubsystemStatusStrip({
     open, send, onOpenSubsystem, subsystems: provided = null,
     inventory: providedInventory = null, onOpenCid = null,
+    firmware: providedFirmware = null,
     mode = MONITOR_ON_HOME.ALWAYS,
 }) {
     const { t } = useT();
@@ -186,8 +188,10 @@ export default function SubsystemStatusStrip({
     const { forDevice: severityOfDevice } = useSeverity();
     const [fetched, setFetched] = useState(null); // null = not loaded yet
     const [fetchedInv, setFetchedInv] = useState(null);
+    const [fetchedFw,  setFetchedFw]  = useState(null);
     const subsystems = provided ?? fetched;
     const inventory  = providedInventory ?? fetchedInv;
+    const firmware   = providedFirmware  ?? fetchedFw;
 
     // The inventory is ONE expander over three sections, so there is one open
     // flag and one payload rather than a request per group — opening the line
@@ -211,6 +215,7 @@ export default function SubsystemStatusStrip({
                     // Counts ride the same response the pips do — one poll, two
                     // readings of system health.
                     setFetchedInv(res.inventory || null);
+                    setFetchedFw(res.firmware || null);
                 })
                 .catch(() => { /* keep last-known states on a transient failure */ });
         };
@@ -366,11 +371,12 @@ export default function SubsystemStatusStrip({
     const showHost   = !needed || subsystemsNeedAttention(Host_);
     const showProto  = Protocol_.length > 0 && (!needed || subsystemsNeedAttention(Protocol_));
     const showInv    = !!inventory && (!needed || inventoryNeedsAttention(inventory));
+    const showFw     = !!firmware  && (!needed || firmwareNeedsAttention(firmware));
 
     // Nothing to show means nothing at all — the section header included. A
     // heading standing alone over empty space reads as a card that failed to
     // load, which is the opposite of the reassurance a quiet Home is for.
-    if (!showHost && !showProto && !showInv) return null;
+    if (!showHost && !showProto && !showInv && !showFw) return null;
 
     return (
         <>
@@ -461,6 +467,27 @@ export default function SubsystemStatusStrip({
                               />}
                     </div>
                 </CollapseCard>
+            )}
+
+            {/* ── Firmware ───────────────────────────────────────────────────
+                ★ ITS OWN CARD, NOT A FOURTH SECTION OF SERVICE STATUS. That
+                card's three readings — offline, broken, disabled — are all
+                FAULTS. An available firmware update is not a fault; it is a
+                thing the vendor published, and filing it under the same heading
+                would make routine maintenance read as breakage on a screen whose
+                entire job is telling those apart.
+
+                Rows carry their own Update button because there is nowhere else
+                left to put it: firmware has no per-device card any more, which
+                is the point — nobody opens a working lock's page to discover its
+                maker shipped a fix. */}
+            {showFw && (
+                <FirmwareCard
+                    firmware={firmware}
+                    send={send}
+                    onOpenCid={onOpenCid}
+                    t={t}
+                />
             )}
         </>
     );

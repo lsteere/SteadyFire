@@ -76,6 +76,23 @@ export function subsystemsNeedAttention(Rows_) {
  * @param {{offline?: {count?: number}, broken?: {count?: number}, disabled?: {count?: number}}} inventory
  * @returns {boolean}
  */
+/**
+ * Does the Firmware card have something to say? Only a device actually waiting
+ * on an update counts.
+ *
+ * ⚠ NOT "have we checked yet". A server that has not run its first sweep says
+ * nothing rather than announcing its own ignorance — the card explains that
+ * state when it is open, but it is not a reason to open it. The opposite rule
+ * would put a firmware card on every Home for the first five minutes after
+ * every restart, which trains people to close it.
+ *
+ * @param {{count?: number}} firmware
+ * @returns {boolean}
+ */
+export function firmwareNeedsAttention(firmware) {
+    return (firmware?.count ?? 0) > 0;
+}
+
 export function inventoryNeedsAttention(inventory) {
     if (!inventory) return false;
     return (inventory.offline?.count  ?? 0) > 0

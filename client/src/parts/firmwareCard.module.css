@@ -1,9 +1,21 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
    Copyright (C) 2026 Larry Steere
 
-   The firmware download bar. The only progress bar in the app, so it is scoped
-   to this component rather than promoted to a shared class — see
-   client/src/index.css for the token set it draws from. */
+   Rows and the download bar for the System Monitor's Firmware card. Scoped here
+   rather than promoted to shared classes: this is the only progress bar in the
+   app, and the row is the only place a version move is drawn. */
+
+.row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    padding: var(--space-sm) 0;
+    border-top: 1px solid var(--border);
+}
+
+.row:first-of-type {
+    border-top: none;
+}
 
 .track {
     width: 100%;

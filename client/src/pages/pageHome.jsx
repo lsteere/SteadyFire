@@ -27,6 +27,7 @@ import ModeBar from '../parts/modeBar.jsx';
 import TileBar from '../parts/tileBar.jsx';
 import SubsystemStatusStrip from '../parts/subsystemStatusStrip.jsx';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
+import FirmwareCard from '../parts/firmwareCard.jsx';
 import Gate    from '../parts/gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns } from '../parts/activeTimerCard.jsx';
@@ -530,6 +531,7 @@ export default function HomePage({
     // for exactly the reason the subsystem rows are, so this page still makes
     // one poll rather than two.
     const [inventory,  setInventory]  = useState(null);
+    const [firmware,   setFirmware]   = useState(null);
     useEffect(() => {
         if (!connected) return;
         let alive = true;
@@ -539,6 +541,7 @@ export default function HomePage({
                     if (!alive) return;
                     setSubsystems(res.subsystems || []);
                     setInventory(res.inventory || null);
+                    setFirmware(res.firmware || null);
                 })
                 .catch(() => { /* keep last-known on a transient failure */ });
         };
@@ -550,8 +553,8 @@ export default function HomePage({
     const healthStrip = monitorMode === MONITOR_ON_HOME.NEVER ? null : (
         <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
             <SubsystemStatusStrip open={connected} send={send} onOpenSubsystem={onOpenSubsystem}
-                subsystems={subsystems} inventory={inventory} onOpenCid={onNavigateToCid}
-                mode={monitorMode} />
+                subsystems={subsystems} inventory={inventory} firmware={firmware}
+                onOpenCid={onNavigateToCid} mode={monitorMode} />
         </Gate>
     );
 
@@ -714,6 +717,36 @@ export default function HomePage({
                         </div>
                     )}
                 </>
+            )}
+
+            {/* ── Firmware Updates ──
+                ★ OUTSIDE THE MONITOR'S THREE-WAY SETTING, ON PURPOSE. "System
+                Monitor on Home" defaults to `never`, so a firmware card that
+                only joined the monitor block would be invisible on most
+                installs — and a maintenance notice nobody is shown is the same
+                as no notice at all.
+
+                ⚠ RENDERED ONLY WHEN THE MONITOR BLOCK IS NOT GOING TO. At
+                `always` the block shows every card, and at `when_needed` an
+                available update is exactly what makes it show — so both already
+                carry this card, and rendering it here as well would print it
+                twice. `never` is the only mode that needs it, which is also the
+                only mode the user asked to be overridden.
+
+                It is the SAME component the Monitor uses, so the rows, the
+                progress and the Update buttons cannot drift between the two
+                places they appear. Collapsed it is one line; the detail is a tap
+                away. Sits with the other "waiting for you" queues rather than
+                with Current Issues — an available update is not breakage. */}
+            {monitorMode === MONITOR_ON_HOME.NEVER && (firmware?.count ?? 0) > 0 && (
+                <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
+                    <FirmwareCard
+                        firmware={firmware}
+                        send={send}
+                        onOpenCid={onNavigateToCid}
+                        t={t}
+                    />
+                </Gate>
             )}
 
             {/* ── Newly Commissioned Devices ──

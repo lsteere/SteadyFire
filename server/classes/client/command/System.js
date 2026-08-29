@@ -94,6 +94,13 @@ export function systemHandlers(app) {
                 // Ordered live-health states for the Server Config status strip.
                 subsystems:       app.Health?.getStatus()               || [],
 
+                // Devices with a firmware update waiting. Swept on a slow timer
+                // by App.Firmware and held in memory, so this is a read of what
+                // the last sweep found — never a live trip to a vendor ledger on
+                // a status poll.
+                firmware:         app.Firmware?.getStatus()
+                                  || { count: 0, checked: false, checked_at: null, devices: [] },
+
                 // ── System Monitor inventory ────────────────────────────────
                 // The summary line: how many devices are dark, how many watches
                 // and routines cannot do what they say, and how many things the
