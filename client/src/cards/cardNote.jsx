@@ -14,9 +14,9 @@
 // gathered from every list rather than from one.
 // ============================================================================
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLongPress }     from '../hooks/useLongPress.js';
-import { useSwipeRow }      from '../hooks/useSwipeRow.js';
+import { useSwipeRow, swipeStyle } from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { cardActivate }     from '../utils/helpers.js';
 import { useT }             from '../context/I18nContext.jsx';
@@ -47,7 +47,8 @@ function UndoOverlay({ dir, durationMs, onCancel }) {
 }
 
 // ── TodoItem ─────────────────────────────────────────────────────────────────
-// One checklist row: checkbox + editable text, swipe-left to remove.
+// One checklist row: checkbox + editable text, swipe-left to remove. A slide on
+// a completed row carries every completed row with it (see slideTargets).
 
 // contentEditable text helpers. The editable holds ONLY the typed text — the
 // icon cluster lives outside it (see below) so no non-editable node ever sits
@@ -59,7 +60,7 @@ function _ceSetText(el, text) {
     if (text) el.appendChild(document.createTextNode(text));
 }
 
-export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, onText, onRemove, onArchive, onBlockedArchive, onFlag, onStar, onMove, focusId, clearFocus }) {
+export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, onText, onRemove, onArchive, onBlockedArchive, onFlag, onStar, onMove, onSlide, follow, focusId, clearFocus }) {
     const { t } = useT();
     // Slide-left removes the item; slide-right archives it (retire to history).
     // A 3s undo window lets the user recover from an accidental swipe. An item
@@ -77,6 +78,22 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
         holdMs: 0,
     });
     const taRef = useRef(null);
+
+    // ── Batch slide ──────────────────────────────────────────────────────────
+    // A slide on a completed row acts on every completed row, so they must MOVE
+    // together too — a batch that commits as one block but moves one row reads
+    // as a single-row action. The dragged row publishes its live offset through
+    // onSlide; `follow` is another row's published offset, which this row wears
+    // instead of its own (it has none — nobody is touching it).
+    useEffect(() => {
+        onSlide?.(item.item_id, swipe.dx, swipe.dragging);
+    }, [swipe.dx, swipe.dragging]);   // eslint-disable-line react-hooks/exhaustive-deps
+    // A leader that disappears mid-drag (a sync dropped it) would otherwise leave
+    // its companions parked off to one side; release them on the way out.
+    useEffect(() => () => onSlide?.(item.item_id, 0, false), []);   // eslint-disable-line react-hooks/exhaustive-deps
+    const rowStyle   = follow ? swipeStyle(follow.dx, follow.dragging) : swipe.style;
+    const shownDx    = follow ? follow.dx       : swipe.dx;
+    const shownDrag  = follow ? follow.dragging : swipe.swiping;
 
     // contentEditable is uncontrolled: the browser owns the typed text nodes so
     // the text can flow around the floated icons (a textarea can't wrap around a
@@ -101,11 +118,11 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
     return (
         <div className={styles.todoRowWrap} {...{ [`data-${dataAttr}`]: index }} style={dnd.getRowStyle(index)}>
             {swipe.pending && <UndoOverlay dir={swipe.pending} durationMs={swipe.undoMs} onCancel={swipe.cancel} />}
-            {swipe.swiping && swipe.dx < 0 && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
-            {swipe.swiping && swipe.dx > 0 && onArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
+            {shownDrag && shownDx < 0 && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
+            {shownDrag && shownDx > 0 && onArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
             <div
                 className={styles.todoRow}
-                style={swipe.style}
+                style={rowStyle}
                 // Stop the gesture bubbling to the card's own swipe-to-delete.
                 onPointerDown={e => { e.stopPropagation(); swipe.onPointerDown(e); }}
                 onPointerMove={swipe.onPointerMove}
@@ -188,7 +205,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
 
 // ── NoteCard ─────────────────────────────────────────────────────────────────
 
-export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, canFlag, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItem, onArchiveItem, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onFlag, onItemFlag, onItemStar, onBlockedDelete, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, canFlag, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onFlag, onItemFlag, onItemStar, onBlockedDelete, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     const [editing,   setEditing]   = useState(false);
     const [titleDraft, setTitleDraft] = useState(card.title);
@@ -228,6 +245,22 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     // A to-do card the owner can't delete (it still has incomplete items): let
     // the left swipe track and explain why via a toast instead of doing nothing.
     const blockedDelete = isOwner && card.type === 'todo' && !canDelete;
+    // Sliding a COMPLETED row acts on every completed row in the list: clearing
+    // out what's finished is one intent, not the same gesture repeated N times.
+    // Sliding an unfinished row still acts on that row alone.
+    const doneItemIds  = todoItems.filter(it => it.done).map(it => it.item_id);
+    const slideTargets = item => item.done ? doneItemIds : [item.item_id];
+    // Whichever completed row is being dragged publishes its offset here; the
+    // other completed rows read it and travel with it. Only one row can own a
+    // gesture, so a second row's report is ignored until the first rests.
+    const [groupSlide, setGroupSlide] = useState(null);   // { id, dx, dragging } | null
+    const publishSlide = useCallback((item_id, dx, dragging) => setGroupSlide(prev => {
+        if (!dx && !dragging) return prev && prev.id === item_id ? null : prev;
+        if (prev && prev.id !== item_id) return prev;
+        return prev && prev.dx === dx && prev.dragging === dragging
+            ? prev
+            : { id: item_id, dx, dragging };
+    }), []);
     const swipe = useSwipeRow(canDelete ? onDelete : null, {
         onSwipeRight: canArchive ? onArchive : null,
         onBlockedLeft: blockedDelete ? onBlockedDelete : null,
@@ -401,12 +434,14 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                                 canFlag={canFlag}
                                 onToggle={() => onItem(item.item_id, item.done ? { done: 0 } : { done: 1, flagged: 0, high_priority: 0 })}
                                 onText={text => onItem(item.item_id, { text })}
-                                onRemove={() => onRemoveItem(item)}
-                                onArchive={item.done ? () => onArchiveItem(item) : null}
+                                onRemove={() => onRemoveItems(slideTargets(item))}
+                                onArchive={item.done ? () => onArchiveItems(doneItemIds) : null}
                                 onBlockedArchive={onBlockedArchiveItem}
                                 onFlag={() => onItemFlag(item.item_id)}
                                 onStar={() => onItemStar(item.item_id)}
                                 onMove={() => onMoveItem(item)}
+                                onSlide={item.done ? publishSlide : null}
+                                follow={item.done && groupSlide && groupSlide.id !== item.item_id ? groupSlide : null}
                                 focusId={focusId}
                                 clearFocus={clearFocus}
                             />

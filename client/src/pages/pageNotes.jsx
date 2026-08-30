@@ -316,8 +316,10 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
     function deleteCard(card_id) {
         patchCard(card_id, { deleted: 1 });
     }
-    function deleteItem(card_id, item_id) {
-        patchItems(card_id, items => items.filter(it => it.item_id !== item_id));
+    // Takes a LIST: sliding a completed row deletes every completed row, so one
+    // gesture is one commit rather than N.
+    function deleteItems(card_id, item_ids) {
+        patchItems(card_id, items => items.filter(it => !item_ids.includes(it.item_id)));
     }
 
     // ── Archive (card) — non-destructive; reversible via un-archive ───────────
@@ -335,16 +337,17 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
         setArchived(prev => prev.filter(c => c.card_id !== card.card_id));
     }
 
-    // Archive a single to-do item — works offline. Drop it from the active list
-    // and tag its id in `archive_item_ids`, which rides the next sync; the server
+    // Archive to-do items — works offline. Drop them from the active list and tag
+    // their ids in `archive_item_ids`, which rides the next sync; the server
     // archives those ids (keeping them in history) before pruning removed rows.
-    function archiveItem(card_id, item) {
+    // Takes a LIST for the same reason deleteItems does.
+    function archiveItems(card_id, item_ids) {
         commit(prev => prev.map(c =>
             c.card_id === card_id
                 ? {
                     ...c,
-                    items:            (c.items || []).filter(it => it.item_id !== item.item_id),
-                    archive_item_ids: [...(c.archive_item_ids || []), item.item_id],
+                    items:            (c.items || []).filter(it => !item_ids.includes(it.item_id)),
+                    archive_item_ids: [...(c.archive_item_ids || []), ...item_ids],
                     updated_at:       now(),
                     dirty:            1,
                 }
@@ -535,8 +538,8 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
                         onMarkAllComplete={() => patchItems(card.card_id, items =>
                             items.map(it => ({ ...it, done: 1, flagged: 0, high_priority: 0 })))}
                         onItem={(item_id, patch) => patchItem(card.card_id, item_id, patch)}
-                        onRemoveItem={item => deleteItem(card.card_id, item.item_id)}
-                        onArchiveItem={item => archiveItem(card.card_id, item)}
+                        onRemoveItems={ids => deleteItems(card.card_id, ids)}
+                        onArchiveItems={ids => archiveItems(card.card_id, ids)}
                         onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
                         onReorderItems={(from, to) => reorderItems(card.card_id, from, to)}
                         onMoveItem={item => setMoveTarget({ card_id: card.card_id, item })}

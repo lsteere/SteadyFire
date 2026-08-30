@@ -77,6 +77,21 @@ const _ARM_CLASS = 'swipe-armed';
 // Haptic tick at the moment of arming. Short — a confirmation, not a buzz.
 const _ARM_HAPTIC_MS = 10;
 
+// The style a row wears at horizontal offset `dx`. Exported because a row can be
+// carried by ANOTHER row's drag (notes: sliding one completed item slides every
+// completed item), and a follower must wear the leader's exact style — same
+// transform, same transition — rather than a second copy of this rule.
+export function swipeStyle(dx, dragging) {
+    return {
+        // Only emit a transform while actually offset. A non-`none` transform at
+        // rest creates a stacking context that would trap descendants' z-index
+        // (e.g. a card's dropdown menu paints behind the next card).
+        transform:  dx ? `translateX(${dx}px)` : 'none',
+        transition: dragging ? 'none' : 'transform 0.18s ease',
+        touchAction: 'pan-y',
+    };
+}
+
 export function useSwipeRow(
     onDismiss,
     {
@@ -312,14 +327,7 @@ export function useSwipeRow(
         commit(dir);
     }, [commit, onDismiss, onSwipeRight, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx, disarm, restAt]);
 
-    const style = {
-        // Only emit a transform while actually offset. A non-`none` transform at
-        // rest creates a stacking context that would trap descendants' z-index
-        // (e.g. a card's dropdown menu paints behind the next card).
-        transform:  dx ? `translateX(${dx}px)` : 'none',
-        transition: dragging ? 'none' : 'transform 0.18s ease',
-        touchAction: 'pan-y',
-    };
+    const style = swipeStyle(dx, dragging);
 
     return {
         style,
