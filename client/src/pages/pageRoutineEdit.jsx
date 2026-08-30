@@ -36,6 +36,7 @@ import styles from './pageRoutineEdit.module.css';
 import Page         from '../parts/page.jsx';
 import AutoNameFields from '../parts/autoNameFields.jsx';
 import IconPicker     from '../parts/iconPicker.jsx';
+import ScheduleAllowPicker from '../parts/scheduleAllowPicker.jsx';
 import MessageInput   from '../parts/messageInput.jsx';
 import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
@@ -243,6 +244,7 @@ export default function RoutineEditPage({
     // the return effects only fire when this page is back on top.
     active,
     onCreateWatch, newWatchId, onConsumeNewWatch,
+    onCreateSchedule, newScheduleId, onConsumeNewSchedule,
     // Opens the watch editor — a "Run by" row is a watch, so tapping it edits
     // that watch (not the service the watch happens to listen to).
     onOpenWatchEdit,
@@ -331,6 +333,13 @@ export default function RoutineEditPage({
     // Buffered picks in the open watch sheet — committed on Done, discarded on
     // Cancel/overlay dismissal (same pattern as the watch editor's mode sheet).
     const [pendingWatchCids,  setPendingWatchCids]  = useState([]);
+
+    // ── Allow schedule state ───────────────────────────────────────────────
+    // WHEN the routine may run, as opposed to WHO asks (the watch links above).
+    // Saved with the routine rather than written through, so it follows Save and
+    // Cancel like every other field on this page — the watch links are the odd
+    // one out there, and only because they live on the other record.
+    const [selectedScheduleAllowCids, setSelectedScheduleAllowCids] = useState([]);
 
     // ── "＋ New …" create round-trips ─────────────────────────────────────────
     // Armed while the user is off creating a new watch (Fired by) in its
@@ -444,9 +453,9 @@ export default function RoutineEditPage({
             // without a re-fetch.
             let stored;
             if (cid) {
-                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, icon: iconValue, enabled: enabled ? 1 : 0, actions });
+                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, icon: iconValue, enabled: enabled ? 1 : 0, actions, schedule_allow_cids: selectedScheduleAllowCids });
             } else {
-                stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, icon: iconValue, actions });
+                stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, icon: iconValue, actions, schedule_allow_cids: selectedScheduleAllowCids });
                 cid = stored.routine_cid;
             }
             onSaved({ ...auto, routine_cid: cid,
@@ -554,8 +563,10 @@ export default function RoutineEditPage({
             setIconValue(full.icon ?? null);
             setEditActions(sorted);
             setActionForm(null);
+            const allowCids = full.schedule_allow_cids ?? [];
+            setSelectedScheduleAllowCids(allowCids);
             loadedSig.current = `${(full.name || '').trim()}|${(full.description ?? AUTO_NAME_PREFIX).trim()}|`
-                + `${full.icon ?? ''}|${actionsSig(sorted)}`;
+                + `${full.icon ?? ''}|${allowCids.join(',')}|${actionsSig(sorted)}`;
 
             let cids = [];
             if (full.routine_cid) {
@@ -1890,7 +1901,8 @@ export default function RoutineEditPage({
 
     const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
     const isDirty = open && editAuto !== null && (
-        `${nameValue.trim()}|${descValue.trim()}|${iconValue ?? ''}|${actionsSig(editActions)}` !== loadedSig.current
+        `${nameValue.trim()}|${descValue.trim()}|${iconValue ?? ''}|`
+        + `${selectedScheduleAllowCids.join(',')}|${actionsSig(editActions)}` !== loadedSig.current
         || !sameSet(selectedWatchCids, origWatchCids)
         || !!actionForm?.dirty
     );
@@ -2099,6 +2111,37 @@ export default function RoutineEditPage({
                                 })}
                             </div>
                         )}
+
+                    {/* ── Only during ── The Allow schedule this routine is
+                        gated on: WHEN it may run, where "Fired by" above says
+                        WHO asks. Its own section rather than a row among the
+                        actions, because it is the arbiter OVER them — the same
+                        placement rule that put the user-override card above a
+                        service's controls rather than inside them.
+
+                        ★ HIDDEN ON A SYSTEM ROUTINE, and the server refuses to
+                        store one. A system routine may be neither deleted nor
+                        switched off so the house cannot stop reporting itself,
+                        and an Allow narrow enough is that same shutdown wearing
+                        a schedule. Same test as the footer below.
+
+                        `single`, matching the watch editor. That is not a
+                        limitation: a schedule is already an OR of its segments,
+                        so "weekday evenings or weekend afternoons" is one
+                        schedule with two segments — which is where that OR was
+                        designed to live. */}
+                    {!isSystemRoutine(auto) && (
+                        <ScheduleAllowPicker
+                            value={selectedScheduleAllowCids}
+                            onChange={setSelectedScheduleAllowCids}
+                            send={send}
+                            active={active}
+                            single
+                            onCreateSchedule={onCreateSchedule}
+                            newScheduleId={newScheduleId}
+                            onConsumeNewSchedule={onConsumeNewSchedule}
+                        />
+                    )}
 
                     {/* ★ A SYSTEM ROUTINE GETS NO FOOTER CONTROLS AT ALL — it may
                         be neither deleted nor switched off, and the server

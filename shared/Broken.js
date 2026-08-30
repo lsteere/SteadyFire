@@ -290,6 +290,14 @@ export function recordSituations(record, devices, routines) {
     } else if (record.routine_cid) {
         const actionCount = record.action_count ?? (record.actions || []).length;
         if (actionCount === 0) return _doesNothing('cardroutine.broken_no_action', response);
+
+        // A routine gated on an Allow schedule anchored to sunrise or sunset
+        // cannot resolve that time either, and the Allow is a REQUIREMENT — so
+        // failing to place it closes the gate rather than opening it and the
+        // routine never runs on its own. Same reason line, same server-decides
+        // rule, as the watch branch above.
+        if (record.needs_home_location === 1 || record.needs_home_location === true)
+            return _doesNothing('broken.no_home_location', response);
     } else if (record.curve_cid) {
         // A curve is neither a watch nor a routine: it has no sources, nothing
         // to run, and no targets of its own — it is a shape that something else

@@ -163,7 +163,7 @@ export default function ModeBar({
                     <>
                         <p>{t('modebar.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('modebar.delete_q2')}</p>
                         <WatchImpacts
-                            watches={deleteImpacts.watches}
+                            records={deleteImpacts.watches}
                             soleHeading={t('modebar.impact_sole')}
                             sharedHeading={t('modebar.impact_shared')}
                         />

@@ -74,21 +74,34 @@ export function ImpactList({ heading, items, keyOf, nameOf }) {
 // Each row also carries `kind`, because a watch whose sources are all clock
 // edges is a Do SCHEDULE everywhere the user can see it — calling it a watch in
 // a dialog names something that appears nowhere in the UI. So the headings name
-// no type at all and each row says what it is. Both fields come from
-// Watch.watchesReferencingMod().
-export function WatchImpacts({ watches, soleHeading, sharedHeading }) {
+// no type at all and each row says what it is.
+//
+// ⚠ THE PROP IS `records`, NOT `watches`, BECAUSE A ROUTINE GATES ON AN ALLOW
+// SCHEDULE TOO (migration 2079). The rows come from Watch.watchesReferencingMod
+// and Routine.routinesReferencingMod, and a caller holding both simply hands
+// over the concatenation — the two shapes agree on `name`, `sole` and `kind`,
+// which is the entire contract this renders. Splitting them into two blocks
+// would ask the sole/shared question twice and answer it under four headings.
+const _KIND_KEY = {
+    schedule_do: 'common.kind_schedule',
+    routine:     'common.kind_routine',
+    watch:       'common.kind_watch',
+};
+
+export function WatchImpacts({ records, soleHeading, sharedHeading }) {
     const { t } = useT();
-    const list  = watches ?? [];
+    const list  = records ?? [];
 
     const label = record =>
-        `${record.name} (${t(record.kind === 'schedule_do' ? 'common.kind_schedule' : 'common.kind_watch')})`;
+        `${record.name} (${t(_KIND_KEY[record.kind] ?? _KIND_KEY.watch)})`;
+    const keyOf = record => record.watch_cid ?? record.routine_cid;
 
     return (
         <>
             <ImpactList heading={soleHeading}   items={list.filter(r =>  r.sole)}
-                        keyOf={r => r.watch_cid} nameOf={label} />
+                        keyOf={keyOf} nameOf={label} />
             <ImpactList heading={sharedHeading} items={list.filter(r => !r.sole)}
-                        keyOf={r => r.watch_cid} nameOf={label} />
+                        keyOf={keyOf} nameOf={label} />
         </>
     );
 }

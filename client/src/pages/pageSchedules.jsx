@@ -304,7 +304,8 @@ export default function ScheduleManagerPage({
                             )}
                             {deleteKind === 'allow' && (
                                 <WatchImpacts
-                                    watches={deleteImpacts.watches}
+                                    records={[...(deleteImpacts.watches ?? []),
+                                              ...(deleteImpacts.routines ?? [])]}
                                     soleHeading={t('schedules.impact_sole')}
                                     sharedHeading={t('schedules.impact_shared')}
                                 />

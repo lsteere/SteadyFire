@@ -45,7 +45,10 @@ function harness(routine, actions) {
     const app = {
         Database: {
             get:  async () => ({ routine_cid: 'Rout.test', name: 'Test Routine', enabled: 1, ...routine }),
-            all:  async () => actions.map((a, i) => ({
+            // executeRoutine asks TWICE now — once for the Allow gate rows and
+            // once for the actions — so a fake that answers every query with the
+            // same list hands action rows to the gate and the routine never runs.
+            all:  async (sql) => String(sql ?? '').includes('routine_mod') ? [] : actions.map((a, i) => ({
                 execution_order: i + 1, action_type: 'command',
                 target_cid: null, command: null, params: null, delay_ms: null,
                 target_routine_cid: null, on_error: 'continue', enabled: 1,

@@ -49,13 +49,23 @@ export function scheduleAllowHandlers(app) {
 
             const force = params.force ?? true;
 
-            // Probe: which watches reference this Allow schedule as a gating
-            // modifier (watch_mod 'schedule_allow'). An Allow schedule can never
-            // be a fire source — it only gates.
+            // Probe: what references this Allow schedule as a gating modifier.
+            // An Allow schedule can never be a fire source — it only gates.
+            //
+            // ⚠ BOTH TABLES, OR THE DIALOG UNDERSTATES THE DAMAGE. A routine can
+            // be gated on an Allow directly (routine_mod, migration 2079), and
+            // asking only watch_mod would let a schedule three routines depend on
+            // delete itself with no confirmation at all — the one case where
+            // silence reads as "nothing uses this".
             if (!force) {
-                const watches = await app.Watch.watchesReferencingMod(
-                    'schedule_allow', params.schedule_allow_cid);
-                return { confirm_required: watches.length > 0, watches };
+                const [watches, routines] = await Promise.all([
+                    app.Watch.watchesReferencingMod('schedule_allow', params.schedule_allow_cid),
+                    app.Routine.routinesReferencingMod('schedule_allow', params.schedule_allow_cid),
+                ]);
+                return {
+                    confirm_required: watches.length + routines.length > 0,
+                    watches, routines,
+                };
             }
 
             await app.ScheduleAllow.delete(params.schedule_allow_cid);

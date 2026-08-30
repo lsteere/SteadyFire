@@ -253,12 +253,19 @@ async function _broken(App) {
         actionsByRoutine.get(row.routine_cid).push(row);
     }
 
+    // Which routines are gated on an Allow schedule naming a sun event with no
+    // home location to resolve it against. Empty when the location is set, so
+    // the loop below costs nothing on a configured box — same contract, and the
+    // same failure, as the watch pass further down.
+    const needRoutineLocation = (await App.Sun?.routinesNeedingLocation()) ?? new Set();
+
     for (const routine of routines) {
         routine.actions = actionsByRoutine.get(routine.routine_cid) ?? [];
         // See the note on watch.target_cids below — every device it touches, so a
         // routine that does nothing still knows how important it would have been.
         routine.target_cids = routine.actions.map(a => a.target_cid).filter(Boolean);
         routine.unavailable_cids = await unavailableCids(App, routine.target_cids, unavailableCtx);
+        routine.needs_home_location = needRoutineLocation.has(routine.routine_cid) ? 1 : 0;
     }
     const routineByCid = new Map(routines.map(r => [r.routine_cid, r]));
 

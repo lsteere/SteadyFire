@@ -102,6 +102,43 @@ export class Sun {
     }
 
     /**
+     * The routine_cids gated on an Allow schedule that cannot be placed on the
+     * clock until the home location is set.
+     *
+     * The twin of watchesNeedingLocation above and dead in exactly the same way,
+     * one record type across: a routine gated on "after sunset" with no location
+     * to resolve sunset against never runs, and every screen shows it as a
+     * perfectly healthy routine with a schedule attached. The Allow is a
+     * REQUIREMENT, so failing to resolve it does not widen the gate — it closes
+     * it — which is the safe direction and the silent one.
+     *
+     * ★ Returns an EMPTY set when the location IS configured, same contract as
+     * its twin: nothing is broken then, and no caller should have to remember to
+     * check that itself.
+     *
+     * @returns {Promise<Set<string>>} routine_cids, empty when configured
+     */
+    async routinesNeedingLocation() {
+        if (this.isConfigured()) return new Set();
+
+        const out = new Set();
+
+        const rows = await this.App.Database.all(
+            `SELECT m.routine_cid, s.start_spec, s.end_spec
+               FROM routine_mod m
+               JOIN schedule_allow_segment s
+                 ON s.schedule_allow_cid = m.ref_cid
+              WHERE m.modifier = 'schedule_allow'`
+        );
+        for (const row of rows) {
+            if (needsSun(parseSpec(row.start_spec)) || needsSun(parseSpec(row.end_spec)))
+                out.add(row.routine_cid);
+        }
+
+        return out;
+    }
+
+    /**
      * The curve_cids holding at least one sun-based point, which therefore
      * cannot be evaluated as authored until the home location is set.
      *

@@ -1211,18 +1211,17 @@ export class Watch {
 
     /**
      * Allow-schedule modifier: pass if the current time is inside at least one
-     * of the referenced Allow schedules (App.ScheduleAllow predicate). OR logic — any
-     * listed Allow schedule being active is sufficient.
+     * of the referenced Allow schedules. OR logic — any listed Allow schedule
+     * being active is sufficient.
+     *
+     * The rule itself is ScheduleAllow.anyActive(), because a routine gates on
+     * Allow schedules too (migration 2079) and the two must never drift.
      *
      * @param {string[]} scheduleAllowCids
      * @returns {Promise<boolean>}
      */
     async _checkScheduleAllowMod(scheduleAllowCids) {
-        if (!Array.isArray(scheduleAllowCids) || scheduleAllowCids.length === 0) return false;
-        for (const cid of scheduleAllowCids) {
-            if (await this.app.ScheduleAllow?.isActive(cid)) return true;
-        }
-        return false;
+        return await this.app.ScheduleAllow?.anyActive(scheduleAllowCids) ?? false;
     }
 
     // ========================================================================

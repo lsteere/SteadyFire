@@ -240,11 +240,23 @@ test('a broken schedule is as important as what it was built to act on', () => {
     assert.notDeepEqual(r.response, DEFAULT_RESPONSE);
 });
 
-test('a ROUTINE is never reported as needing the home location', () => {
-    // Only a watch/schedule names a time. The flag on a routine payload must not
-    // leak into the routine branch, which has no way for a user to fix it.
+test('a routine gated on a sun-anchored Allow with no home location does nothing', () => {
+    // This asserted the OPPOSITE until migration 2079, on the premise that only a
+    // watch names a time. A routine can now be gated on an Allow schedule, and an
+    // Allow anchored to sunrise/sunset cannot be placed on the clock without a
+    // home location — so the gate never opens and the routine never runs on its
+    // own, looking perfectly healthy the whole time.
     const routine = { routine_cid: 'Rout.1', action_count: 1, needs_home_location: 1 };
-    assert.deepEqual(recordSituations(routine, [], []).situations, []);
+    const r = recordSituations(routine, [], []);
+    assert.deepEqual(r.situations, [SITUATIONS.RECORD_NOT_CONFIGURED]);
+    assert.equal(r.reasonKey, 'broken.no_home_location');
+});
+
+test('an empty routine outranks its missing location', () => {
+    // Same ordering the watch and curve branches use: doing nothing at all is the
+    // more total failure and claims the reason line.
+    const routine = { routine_cid: 'Rout.1', action_count: 0, needs_home_location: 1 };
+    assert.equal(recordSituations(routine, [], []).reasonKey, 'cardroutine.broken_no_action');
 });
 
 

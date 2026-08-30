@@ -125,6 +125,8 @@ export class Routine {
                 return;
             }
 
+            if (!await this._allowsNow(routine, context)) return;
+
             // ★★ WHAT KIND OF NEWS THIS IS BELONGS TO THE ROUTINE, NOT THE CALLER.
             // A notice's event_type decides which switch on Notification
             // Preferences withholds it — System Alerts or Routine Alerts — and it
@@ -379,6 +381,142 @@ export class Routine {
         }
     }
 
+    // ========================================================================
+    // ALLOW GATE
+    // ========================================================================
+
+    /**
+     * May this routine run right now?
+     *
+     * ★ THE GATE IS HERE BECAUSE EVERY WAY IN PASSES THROUGH HERE. A routine is
+     * reachable from a watch, a mode select/deselect, a Home tile, another
+     * routine's Run Routine step, a system notice and the AI tools — and all six
+     * arrive at executeRoutine. An Allow schedule attached to any of those
+     * callers would gate that one way of asking; attached to the routine it
+     * gates the thing being done, which is what "never run the sprinklers after
+     * dark" actually means.
+     *
+     * ★ NO ALLOW ATTACHED MEANS UNGATED, and that is why the length test comes
+     * before anyActive() rather than relying on its answer — see the warning on
+     * anyActive: "is any of none active" is correctly false, which is the
+     * opposite of what an unconfigured routine wants.
+     *
+     * ★ THE WINDOW IS READ ONCE, AT THE START. A window closing mid-run stops
+     * nothing: routine steps are not interruptible (the same rule _repeatRoutine
+     * states for its deadline), and cutting a body off between "go red" and "go
+     * blue" leaves the light on whichever half the clock landed in. "Turn it off
+     * at 9pm" is a Do schedule, a different tool.
+     *
+     * @param {object} routine - the routine row, already loaded
+     * @param {object} context
+     * @returns {Promise<boolean>}
+     */
+    async _allowsNow(routine, context) {
+        // ★★ A SYSTEM ROUTINE IS NEVER GATED, AND THE RULE LIVES HERE RATHER THAN
+        // ONLY AT THE WRITE PATH. system_key routines cannot be deleted or
+        // switched off, precisely so the house cannot stop reporting itself — and
+        // a narrow Allow attached to one would be that same shutdown wearing a
+        // schedule. The command layer refuses to store the row as well, so the
+        // table cannot hold a gate that silently does nothing, but the refusal
+        // that MATTERS is the one an already-stored row still has to pass.
+        //
+        // It is answered FIRST so the system routines — the ones that fire on
+        // every outage and every fault — never pay for the read below.
+        if (routine.system_key) return true;
+
+        const allow_cids = await this._allowCids(routine.routine_cid);
+        if (allow_cids.length === 0) return true;
+
+        if (await this.app.ScheduleAllow?.anyActive(allow_cids)) return true;
+
+        // ★★ A HAND-RUN IGNORES THE GATE, AND THE WHOLE CHAIN COUNTS AS HAND-RUN.
+        // The Allow says when the HOUSE may act on its own; a person pressing the
+        // tile is not the house acting on its own, which is the same stance user
+        // override takes when it stops routines fighting a manual flip. The flag
+        // rides the context, so _executeRunRoutine's `{...context}` spread carries
+        // it down — press Run on a routine whose third step runs another one and
+        // the whole thing happens, rather than half of it stopping with no
+        // explanation.
+        //
+        // ⚠ IT IS ITS OWN FLAG, NOT `user_initiated`. That one already answers a
+        // different question — whether the device change that fired a watch was
+        // caused by a person — and a hand-flipped switch tripping a motion watch
+        // sets it while being nobody's hand-run of the routine.
+        //
+        // ★ TESTED HERE RATHER THAN AT THE TOP SO THE OVERRIDE IS ON RECORD. An
+        // early return would be one line cheaper and would leave "why did the
+        // sprinklers run at 2am?" unanswerable — the run would look exactly like
+        // any other. Asking last costs a hand-run one indexed read and buys a log
+        // line that names the reason.
+        if (context?.by_hand) {
+            log(this.app, 'INFO', 'Routine',
+                `Routine "${routine.name}" is outside its Allow schedule - running ` +
+                `anyway because it was started by hand`);
+            return true;
+        }
+
+        log(this.app, 'INFO', 'Routine',
+            `Routine "${routine.name}" is outside its Allow schedule - skipping`);
+        return false;
+    }
+
+    /**
+     * The Allow schedules this routine is gated on.
+     *
+     * One row per referenced cid, exactly as watch_mod stores a watch's — the
+     * grouping IS the OR. Unlike watch_mod there is no per-row switch to honour:
+     * a routine's escape hatch from its own Allow is to be run by hand, so the
+     * table carries no `enabled` column to filter on. See migration 2079.
+     *
+     * @param {string} routine_cid
+     * @returns {Promise<string[]>}
+     */
+    async _allowCids(routine_cid) {
+        const rows = await this.app.Database.all(
+            `SELECT ref_cid FROM routine_mod
+              WHERE routine_cid = ? AND modifier = 'schedule_allow'
+              ORDER BY ref_cid`,
+            [routine_cid]
+        );
+        return rows.map(row => row.ref_cid);
+    }
+
+    /**
+     * Which routines reference `cid` as a modifier of `modifier` type, and would
+     * deleting it silence them outright.
+     *
+     * The twin of Watch.watchesReferencingMod, and `sole` means the same thing
+     * for the same reason: a routine gated on three Allow schedules keeps
+     * running under the other two, so telling the user it will go quiet is
+     * false. Only the routine whose entire OR-set is this one schedule stops.
+     *
+     * `kind` is stated rather than inferred by the caller, so the delete dialog
+     * can merge these rows with the watch ones and let each row say what it is.
+     *
+     * @param {string} modifier - 'schedule_allow'
+     * @param {string} cid      - the referenced cid about to be deleted
+     * @returns {Promise<Array<{routine_cid, name, sole: boolean, kind: 'routine'}>>}
+     */
+    async routinesReferencingMod(modifier, cid) {
+        const rows = await this.app.Database.all(
+            `SELECT r.routine_cid, r.name,
+                    (SELECT COUNT(*) FROM routine_mod m2
+                      WHERE m2.routine_cid = r.routine_cid AND m2.modifier = ?) AS mod_count
+               FROM routine r
+               JOIN routine_mod m ON m.routine_cid = r.routine_cid
+              WHERE m.modifier = ? AND m.ref_cid = ?
+              ORDER BY r.name`,
+            [modifier, modifier, cid]
+        );
+
+        return rows.map(row => ({
+            routine_cid: row.routine_cid,
+            name:        row.name,
+            sole:        Number(row.mod_count) === 1,
+            kind:        'routine',
+        }));
+    }
+
     /**
      * Does this action decline to hold up the next one?
      *
@@ -518,6 +656,15 @@ export class Routine {
             event_id:                buildCid(ENTITY.EVENT),
             parent_event_id:         null,
             user_initiated:          1,
+            // ★ THE ONLY PLACE THIS IS SET. This context is built for exactly two
+            // callers — routine.run and routine.dryRun — and both of them are a
+            // person pressing something. Every other way in supplies its own
+            // context (a watch's, a mode's, fireSystem's) and none of them
+            // mentions the flag, so autonomous stays the default by omission
+            // rather than by anyone remembering to say so. _executeRunRoutine
+            // spreads the parent context, which is how the whole chain inherits
+            // it. See _allowsNow.
+            by_hand:                 true,
         };
     }
 

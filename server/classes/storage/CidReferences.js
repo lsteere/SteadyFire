@@ -407,6 +407,37 @@ export const CID_REFERENCES = Object.freeze([
       flag_table: 'watch', flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'watch gated on a mode or Allow schedule that was removed' },
 
+    // ★★ THE ROUTINE TWIN TAKES THE OPPOSITE POLICY TO ITS SIBLING ABOVE, and
+    // that difference is the whole reason these are two tables rather than one
+    // widened one — a single entry cannot say `or_member` for a watch and `keep`
+    // for a routine.
+    //
+    // `or_member` is unavailable here and would be wrong if it were. Unavailable:
+    // its last-member branch resolves to `flag`, and flag needs a flag_table
+    // column to write — `routine` has no is_dangling and inventing one would be
+    // a whole machine (set it, derive it, clear it, load around it) for one case.
+    // Wrong: the reason the watch's last member is flagged is that an empty
+    // modifier set reads as no modifier at all and would WIDEN the watch to every
+    // mode. Nothing widens here, because nothing is deleted — the row stays,
+    // pointing at a schedule that is gone.
+    //
+    // ⚠ THIS `keep` IS VERIFIED, NOT A CLAIM TO CHECK LATER. ScheduleAllow
+    // .isActive loads the schedule's segments and answers false when there are
+    // none, and Routine._allowsNow requires an active Allow to proceed — so a
+    // deleted schedule leaves the routine refusing to run on its own, which is
+    // the safe direction. Same argument, same shape, as service_interlock
+    // .target_cid above. A hand-run still works, which is how the user gets the
+    // routine to fire while re-pointing it.
+    //
+    // The delete dialog is what keeps this from being a surprise:
+    // SCHEDULE_ALLOW_DELETE's probe asks BOTH tables, so deleting a schedule
+    // three routines depend on says so before it happens.
+    { table: 'routine_mod',    column: 'ref_cid', keys: ['routine_cid'],
+      policy: 'keep', accepts: ['schedule_allow'],
+      used_by: { shown_by: 'the routine editor — its Allow schedule card' },
+      note: 'routine gated on an Allow schedule that was removed — the gate closes, ' +
+            'the routine stops running on its own, and a hand-run still works' },
+
     // ---- already owned by another record: nothing for the sweep to do -----
     // Every one of these is the record's own identity, a column owned by its
     // parent, or a note about something already gone — none of them is one
@@ -425,6 +456,8 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'keep', used_by: false, note: 'owned — deleted with its watch source' },
     { table: 'watch_mod',      column: 'watch_cid',
       policy: 'keep', used_by: false, note: 'owned — deleted with its watch' },
+    { table: 'routine_mod',    column: 'routine_cid',
+      policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
     { table: 'schedule_allow_segment', column: 'schedule_allow_cid',
       policy: 'keep', used_by: false, note: 'owned — deleted with its Allow schedule' },
     { table: 'action',         column: 'owner_cid',

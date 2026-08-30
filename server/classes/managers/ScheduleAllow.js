@@ -77,6 +77,39 @@ export class ScheduleAllow {
     }
 
     /**
+     * Is ANY of these Allow schedules active right now? OR across the list — the
+     * rule every gate uses, because a gate naming three schedules means "during
+     * any of them", never "during all three".
+     *
+     * ★ IT LIVES HERE BECAUSE IT HAS TWO CALLERS AND ONE MEANING. Watch has
+     * gated on Allow schedules since the scheduler's Allow branch shipped, and a
+     * routine now gates on them too (migration 2079). Written out at each site
+     * that would be the same three lines twice, and the empty-list case — which
+     * is the one that decides whether an unconfigured gate blocks everything or
+     * nothing — would be answered separately in both.
+     *
+     * ⚠ AN EMPTY LIST IS FALSE, AND EVERY CALLER MUST TEST FOR IT FIRST. "No
+     * Allow schedule is active" is the correct answer to "is any of none
+     * active", but it is NOT the answer to "may this run": a record with no
+     * Allow attached is ungated and must run freely. Callers check that they
+     * have any cids at all before asking.
+     *
+     * A cid naming a schedule that no longer exists answers false: isActive
+     * loads its segments and finds none. That is deliberate — see the migration.
+     *
+     * @param {string[]} schedule_allow_cids
+     * @param {Date}     [at=now]
+     * @returns {Promise<boolean>}
+     */
+    async anyActive(schedule_allow_cids, at = new Date()) {
+        if (!Array.isArray(schedule_allow_cids) || schedule_allow_cids.length === 0) return false;
+        for (const cid of schedule_allow_cids) {
+            if (await this.isActive(cid, at)) return true;
+        }
+        return false;
+    }
+
+    /**
      * The next on/off transition strictly after `after`, or null when none is
      * found within the lookahead. Days are scanned in order, so the first day
      * yielding any edge holds the earliest.

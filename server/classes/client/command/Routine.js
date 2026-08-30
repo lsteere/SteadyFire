@@ -63,6 +63,43 @@ async function _refuseSystemRoutine(app, routine_cid, verb) {
 }
 
 /**
+ * Replace a routine's Allow-schedule gate rows wholesale.
+ *
+ * The twin of replaceMods in command/Watch.js and for the same reason: CREATE
+ * and UPDATE both write this, and two copies of a wholesale replace is how the
+ * two paths drift into storing different shapes.
+ *
+ * An omitted field keeps whatever is stored — that is what lets a caller update
+ * a routine's name without having to know about its gate. An EMPTY ARRAY is a
+ * real answer meaning "ungated", not the same as saying nothing.
+ *
+ * There is no per-row `enabled` to carry: unlike a watch's modifiers, a
+ * routine's Allow cannot be parked, because a hand-run already ignores it. See
+ * migration 2079.
+ *
+ * @param {object}   tx
+ * @param {string}   routine_cid
+ * @param {string[]} [cids]
+ */
+async function _replaceAllowMods(tx, routine_cid, cids) {
+    if (cids === undefined) return;
+
+    await tx.run(
+        `DELETE FROM routine_mod WHERE routine_cid = ? AND modifier = 'schedule_allow'`,
+        [routine_cid]
+    );
+    const now = new Date().toISOString();
+    for (const ref_cid of cids ?? []) {
+        if (!ref_cid) continue;
+        await tx.run(
+            `INSERT INTO routine_mod (routine_cid, modifier, ref_cid, created_at)
+             VALUES (?, 'schedule_allow', ?, ?)`,
+            [routine_cid, ref_cid, now]
+        );
+    }
+}
+
+/**
  * Work out whether an action DANGLES — i.e. whether what it aims at still
  * exists — for the row about to be written.
  *
@@ -304,7 +341,15 @@ export function routineHandlers(app) {
                 [AUTO_NAME_PREFIX]
             );
 
+            // Which routines are gated on an Allow schedule naming a sun event
+            // with no home location to resolve it against — the routine never
+            // runs on its own and every card would otherwise show it as healthy.
+            // Empty when the location is set, so this costs nothing normally.
+            // Mirrors WATCH_GET_ALL, and shared/Broken.js reads the same field.
+            const needLocation = (await app.Sun?.routinesNeedingLocation()) ?? new Set();
+
             for (const routine of routines) {
+                routine.needs_home_location = needLocation.has(routine.routine_cid) ? 1 : 0;
                 routine.actions = await app.Database.all(
                     `SELECT * FROM routine_action
                      WHERE routine_cid = ?
@@ -345,6 +390,13 @@ export function routineHandlers(app) {
             routine.unavailable_cids = await unavailableCids(
                 app, routine.actions.map(a => a.target_cid));
             Object.assign(routine, _paramFields(app, routine.actions));
+
+            routine.schedule_allow_cids = (await app.Database.all(
+                `SELECT ref_cid FROM routine_mod
+                  WHERE routine_cid = ? AND modifier = 'schedule_allow'
+                  ORDER BY ref_cid`,
+                [params.routine_cid]
+            )).map(row => row.ref_cid);
 
             return { routine };
         },
@@ -669,6 +721,10 @@ export function routineHandlers(app) {
                     const a = params.actions[i];
                     await _insertAction(tx, routine_cid, i + 1, a, await _danglingFields(app, a));
                 }
+                // A routine created WITH its Allow already chosen. No system-key
+                // guard here and none needed: system routines are minted by
+                // migrations, never by this command.
+                await _replaceAllowMods(tx, routine_cid, params.schedule_allow_cids);
             });
 
             // Now the actions exist, so an auto field can describe them. The
@@ -690,6 +746,18 @@ export function routineHandlers(app) {
             // which is the point of it being a routine at all.
             if (params.enabled !== undefined && !params.enabled) {
                 await _refuseSystemRoutine(app, params.routine_cid, 'switched off');
+            }
+
+            // ★ REFUSED SO THE TABLE CANNOT HOLD A GATE THAT DOES NOTHING.
+            // executeRoutine skips the Allow check for a system routine outright
+            // — that is the rule, and it is where the rule has to be, because a
+            // row stored before this guard existed still has to be harmless. But
+            // a stored row nothing reads is a lie a future reader will believe,
+            // and the honest answer to "why is this schedule ignored?" is that
+            // it was never accepted. Same reasoning as the `enabled` guard above:
+            // an Allow narrow enough is a system routine switched off.
+            if (params.schedule_allow_cids !== undefined && params.schedule_allow_cids.length) {
+                await _refuseSystemRoutine(app, params.routine_cid, 'given an Allow schedule');
             }
 
             await app.Database.transaction(async (tx) => {
@@ -733,6 +801,8 @@ export function routineHandlers(app) {
                         params.routine_cid
                     ]
                 );
+
+                await _replaceAllowMods(tx, params.routine_cid, params.schedule_allow_cids);
 
                 if (params.actions !== undefined) {
                     await tx.run(
@@ -803,6 +873,7 @@ export function routineHandlers(app) {
 
             await app.Routine.flagActionsDanglingByRoutine(app.Database, params.routine_cid);
             await app.Database.run(`DELETE FROM routine_action  WHERE routine_cid = ?`, [params.routine_cid]);
+            await app.Database.run(`DELETE FROM routine_mod     WHERE routine_cid = ?`, [params.routine_cid]);
             await app.Database.run(`DELETE FROM action          WHERE action_cid = ?`, [params.routine_cid]);
             await app.Database.run(`DELETE FROM routine         WHERE routine_cid = ?`, [params.routine_cid]);
 

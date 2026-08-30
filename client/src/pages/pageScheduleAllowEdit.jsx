@@ -526,7 +526,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                             label={t('schedallow.delete')}
                             title={t('schedules.delete_title')}
                             renderImpacts={r => (
-                                <WatchImpacts watches={r.watches}
+                                <WatchImpacts records={[...(r.watches ?? []), ...(r.routines ?? [])]}
                                     soleHeading={t('schedules.impact_sole')}
                                     sharedHeading={t('schedules.impact_shared')} />
                             )}
