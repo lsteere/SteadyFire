@@ -311,6 +311,22 @@ test/
   names the protocols it cannot speak for, because silence about a
   vendor-managed device reads exactly like saying it is fine.
 
+- **An Allow schedule can gate a ROUTINE, not just a watch** (migration 2079).
+  An Allow on a watch gates one WAY OF ASKING; a routine is reachable from six
+  places and five had no Allow available. The gate is one call in
+  `Routine.executeRoutine`, the point every path arrives at.
+  ★★ A HAND-RUN IGNORES IT, and the whole chain counts as hand-run — pressing
+  Run is the override, which is why `routine_mod` needs no per-row "parked"
+  switch. It is its own `by_hand` context flag, never `user_initiated`, which
+  answers a different question.
+  ★★ NEVER on a system routine: an Allow narrow enough is a system routine
+  switched off, which the system-routine protection exists to prevent.
+  ★ `routine_mod` is a SIBLING of `watch_mod`, not a widening of it — the cid and
+  disable registries each carry one owner kind per table, and the routine side
+  takes the opposite dangling policy (`keep`: a deleted Allow closes the gate,
+  because `isActive` answers false for a schedule with no segments).
+  ★ The window is read ONCE, at the start. "Turn it off at 9pm" is a **Do**.
+
 ### In Progress
 
 *(nothing in flight)*
