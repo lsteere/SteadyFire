@@ -24,7 +24,7 @@ import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, Run
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId, TARGET } from '../../../shared/cid.js';
+import { parseId, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { isSystemRoutine, pickableRoutines } from '../utils/behavior.js';
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
@@ -375,6 +375,11 @@ export default function RoutineEditPage({
     // Someone step can both be open across an edit, and sharing one slot let the
     // speaker's Play schema land in the Control form's arguments.
     const [annunciators,     setAnnunciators]     = useState([]);
+    // The annunciator list REQUEST, not its result. loadPlayArgs needs the
+    // '@speaker' resolution that rides on the same response, and it can be
+    // called (from openEditActionForm) before that response has landed — so it
+    // awaits the promise rather than reading a state that may still be empty.
+    const annunciatorListRef                     = useRef(null);
     const [audienceOptions,  setAudienceOptions]  = useState([]);
     const [playArgSchema,    setPlayArgSchema]    = useState(null);
     const [playArgsLoading,  setPlayArgsLoading]  = useState(false);
@@ -522,8 +527,13 @@ export default function RoutineEditPage({
         // Everything that can be told to Play — the server answers "can it
         // sound?" from the cluster's own Play declaration, so this list never
         // needs a device type written down here.
-        send(COMMANDS.NOTIFICATION_ANNUNCIATOR_LIST)
-            .then(r => !cancelled && setAnnunciators(r.targets || [])).catch(() => {});
+        annunciatorListRef.current = send(COMMANDS.NOTIFICATION_ANNUNCIATOR_LIST);
+        annunciatorListRef.current
+            .then(r => !cancelled && setAnnunciators(r.targets || []))
+            // A rejected promise left in the ref would deny every later Play
+            // schema the '@speaker' resolution it awaits. Dropped so the next
+            // ask re-requests instead of re-failing.
+            .catch(() => { annunciatorListRef.current = null; });
         // Who an email can name. ⚠ ROLES ARE DERIVED FROM THE PEOPLE WHO HOLD
         // THEM, not listed separately, which answers two things at once: a role
         // nobody holds is an audience of nobody, and the `ai` role disappears
@@ -884,19 +894,36 @@ export default function RoutineEditPage({
      * ⚠ ASKED OF THE CHOSEN ANNUNCIATOR, not of a fixed protocol. A SpeakerHub's
      * Play offers an urgency where the host's offers a filename, so a schema
      * fetched once for "Play" would describe the wrong device half the time.
+     *
+     * ⚠ '@speaker' NAMES NO ENDPOINT, so it is resolved to the speaker it
+     * currently stands for before anything is asked of it. Parsed as a cid it
+     * yields an undefined endpoint, the fetch found nothing, and the form lost
+     * Sound, Volume and Repeat the moment the default speaker was chosen — the
+     * one annunciator answer that needs those fields most. The resolution is
+     * the SERVER's (it rides on the annunciator list), never recomputed here:
+     * turning a default_audio_device into a service is the Local adapter's
+     * arithmetic. What is STORED stays the sentinel, so the step still follows
+     * the default rather than freezing today's speaker into the routine.
      */
     async function loadPlayArgs(annunciator_cid, initialPlay = null) {
         if (!annunciator_cid) { setPlayArgSchema(null); return; }
         setPlayArgsLoading(true); setPlayArgSchema(null);
         try {
-            const actions = annunciator_cid.startsWith('Group.')
-                ? (await send(ROUTINE_GET_GROUP_ACTIONS, { cluster_group_cid: annunciator_cid })).actions
+            const target_cid = annunciator_cid === TARGET.SPEAKER
+                ? (await (annunciatorListRef.current ??= send(COMMANDS.NOTIFICATION_ANNUNCIATOR_LIST)))?.default_cid
+                : annunciator_cid;
+            // No default speaker configured: there is no Play to describe, and
+            // the step will find that out the same way when it fires.
+            if (!target_cid) { setPlayArgSchema(null); return; }
+
+            const actions = isGroupCid(target_cid)
+                ? (await send(ROUTINE_GET_GROUP_ACTIONS, { cluster_group_cid: target_cid })).actions
                 : (await send(ROUTINE_GET_ENDPOINT_ACTIONS,
-                    { endpoint_cid: parseId(annunciator_cid).endpoint_cid })).actions;
+                    { endpoint_cid: parseId(target_cid).endpoint_cid })).actions;
             const play = (actions || []).find(a => a.kind === 'command' && a.action_name === 'Play');
             if (!play) { setPlayArgSchema(null); return; }
 
-            const { protocol, cluster_id } = parseId(play.cluster_cid ?? annunciator_cid);
+            const { protocol, cluster_id } = parseId(play.cluster_cid ?? target_cid);
             const schema = await send(COMMAND_GET_ARG_SCHEMA,
                 { cluster_id, command_id: play.command_id, protocol });
             setPlayArgSchema(schema);

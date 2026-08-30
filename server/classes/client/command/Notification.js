@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, requireSelfOrAdmin } from './_shared.js';
+import { CommandError, requireParams, requireSelfOrAdmin, annunciatorClusterCid } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { buildCid, cidName } from '../../../../shared/Utils.js';
-import { ENTITY, parseId } from '../../../../shared/cid.js';
+import { ENTITY, parseId, TARGET } from '../../../../shared/cid.js';
 import { LEVEL } from '../../../../shared/Severity.js';
 
 // ============================================================================
@@ -99,7 +99,16 @@ export function notificationHandlers(app) {
                 groups.push({ cid: group.cluster_group_cid, label: group.name, kind: 'group' });
             }
 
-            return { targets: [...groups, ...services] };
+            // What '@speaker' means RIGHT NOW. The picker offers the sentinel as
+            // an answer, but a sentinel names no endpoint, so an editor asking
+            // the chosen annunciator what arguments its Play takes has nothing
+            // to ask — which is how choosing the default speaker used to take
+            // Sound, Volume and Repeat off the form. Resolved here, beside the
+            // list it belongs to, rather than by a client that would have to
+            // learn what a default_audio_device is.
+            const default_cid = annunciatorClusterCid(app, TARGET.SPEAKER);
+
+            return { targets: [...groups, ...services], default_cid };
         },
 
         // ⚠ NOTIFICATION_CHANNEL_LIST / _SET STOOD HERE AND ARE GONE (2043). They

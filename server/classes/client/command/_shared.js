@@ -891,7 +891,7 @@ async function _describeNotifyParam(app, action, key) {
         return { name: 'Message', input_type: 'message' };
     }
 
-    const cluster_cid = _annunciatorClusterCid(app, _tryParseJson(action.params).annunciator_cid);
+    const cluster_cid = annunciatorClusterCid(app, _tryParseJson(action.params).annunciator_cid);
     if (!cluster_cid) return null;
 
     return await _describeCommandParam(
@@ -904,8 +904,15 @@ async function _describeNotifyParam(app, action, key) {
  * speaker, a group (any member describes the argument, since a group is only
  * assembled from like clusters), or the '@speaker' sentinel, which only the
  * Local adapter can answer.
+ *
+ * ★ EXPORTED because the annunciator LIST answers the same question for the
+ * routine editor. The editor fetches a Play schema from whatever the step
+ * points at, and '@speaker' names no endpoint to fetch it from — so the list
+ * carries the sentinel's resolution with it. Two resolvers would be two answers
+ * to "which speaker is the default", and the one that drifts is the one
+ * describing arguments the other speaker does not have.
  */
-function _annunciatorClusterCid(app, annunciator_cid) {
+export function annunciatorClusterCid(app, annunciator_cid) {
     if (!annunciator_cid) return null;
     if (annunciator_cid === TARGET.SPEAKER) {
         return app.Local?.annunciatorClusterCid(app.config?.default_audio_device) ?? null;
