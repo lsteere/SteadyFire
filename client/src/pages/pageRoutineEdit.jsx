@@ -244,7 +244,7 @@ export default function RoutineEditPage({
     // the return effects only fire when this page is back on top.
     active,
     onCreateWatch, newWatchId, onConsumeNewWatch,
-    onCreateSchedule, newScheduleId, onConsumeNewSchedule,
+    onCreateSchedule, onOpenSchedule, newScheduleId, onConsumeNewSchedule,
     // Opens the watch editor — a "Run by" row is a watch, so tapping it edits
     // that watch (not the service the watch happens to listen to).
     onOpenWatchEdit,
@@ -2138,6 +2138,7 @@ export default function RoutineEditPage({
                             active={active}
                             single
                             onCreateSchedule={onCreateSchedule}
+                            onOpenSchedule={onOpenSchedule}
                             newScheduleId={newScheduleId}
                             onConsumeNewSchedule={onConsumeNewSchedule}
                         />

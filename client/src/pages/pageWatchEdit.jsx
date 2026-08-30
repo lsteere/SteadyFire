@@ -155,8 +155,9 @@ export default function WatchEditPage({
     // Mode picker "＋ New mode…" flow (from App). onOpenMode makes a listed mode
     // row tappable, the same way onOpenItem does for a Run row.
     onCreateMode, onOpenMode, newModeId, onConsumeNewMode,
-    // Schedule modifier picker "＋ New schedule…" flow (from App).
-    onCreateSchedule, newScheduleId, onConsumeNewSchedule,
+    // Schedule modifier picker "＋ New schedule…" flow (from App). onOpenSchedule
+    // makes a listed Allow schedule tappable, exactly as onOpenMode does above.
+    onCreateSchedule, onOpenSchedule, newScheduleId, onConsumeNewSchedule,
 }) {
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
@@ -1728,6 +1729,7 @@ export default function WatchEditPage({
                             active={active}
                             single
                             onCreateSchedule={onCreateSchedule}
+                            onOpenSchedule={onOpenSchedule}
                             newScheduleId={newScheduleId}
                             onConsumeNewSchedule={onConsumeNewSchedule}
                         />

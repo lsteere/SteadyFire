@@ -1587,6 +1587,7 @@ export default function App() {
                         onConsumeNewWatch={() => setLastCreatedWatchId(null)}
                         onOpenWatchEdit={openWatchEdit}
                         onCreateSchedule={() => openScheduleEdit()}
+                        onOpenSchedule={schedule => openScheduleEdit({ schedule })}
                         newScheduleId={lastCreatedScheduleId}
                         onConsumeNewSchedule={() => setLastCreatedScheduleId(null)}
                     />
@@ -1631,6 +1632,7 @@ export default function App() {
                         newModeId={lastCreatedModeId}
                         onConsumeNewMode={() => setLastCreatedModeId(null)}
                         onCreateSchedule={() => openScheduleEdit()}
+                        onOpenSchedule={schedule => openScheduleEdit({ schedule })}
                         newScheduleId={lastCreatedScheduleId}
                         onConsumeNewSchedule={() => setLastCreatedScheduleId(null)}
                         onSaved={upsertWatch}

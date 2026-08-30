@@ -39,6 +39,12 @@ export default function ScheduleAllowPicker({
     label,         // defaults to t('schedallowpicker.default_label') below
     placeholder,   // defaults to t('schedallowpicker.any_time') below
     onCreateSchedule, newScheduleId, onConsumeNewSchedule,
+    // Tapping a listed schedule opens its own editor — the same stance as a mode
+    // row in the watch editor and a Run row opening its routine. Receives the
+    // whole schedule, which this component already holds: SCHEDULE_ALLOW_GET_ALL
+    // returns each row with its segments, so what is handed over is complete
+    // enough for the editor to open on and save from.
+    onOpenSchedule,
 }) {
     const { t } = useT();
     label       = label ?? t('schedallowpicker.default_label');
@@ -86,7 +92,7 @@ export default function ScheduleAllowPicker({
         onChange(value.includes(v) ? value.filter(c => c !== v) : [...value, v]);
     }
 
-    const nameOf = cid => scheduleAllows.find(s => s.schedule_allow_cid === cid)?.name ?? cid;
+    const scheduleOf = cid => scheduleAllows.find(s => s.schedule_allow_cid === cid);
 
     const options = [
         ...scheduleAllows.map(s => ({ value: s.schedule_allow_cid, label: s.name })),
@@ -113,15 +119,25 @@ export default function ScheduleAllowPicker({
             {value.length === 0 && (
                 <p className="detail-empty">{placeholder}</p>
             )}
-            {value.map(cid => (
-                <div key={cid}>
-                    <SwipeRow className="item-row item-row--compact" onDelete={() => onChange(value.filter(c => c !== cid))}>
-                        <div className="item-header">
-                            <span className="font-md">{nameOf(cid)}</span>
-                        </div>
-                    </SwipeRow>
-                </div>
-            ))}
+            {value.map(cid => {
+                const schedule = scheduleOf(cid);
+                const canOpen  = !!schedule && !!onOpenSchedule;
+                return (
+                    <div key={cid}>
+                        <SwipeRow className="item-row item-row--compact" onDelete={() => onChange(value.filter(c => c !== cid))}>
+                            <div className="item-header">
+                                {/* A schedule known only by cid — deleted, or the
+                                    list not loaded yet — has nothing to open, so it
+                                    stays inert rather than offering a dead tap. */}
+                                <span className={`font-md${canOpen ? ' pointer' : ''}`}
+                                    onClick={canOpen ? () => onOpenSchedule(schedule) : undefined}>
+                                    {schedule?.name ?? cid}
+                                </span>
+                            </div>
+                        </SwipeRow>
+                    </div>
+                );
+            })}
 
             {single
                 ? <BottomSheet open={sheetOpen} title={label} options={options}
