@@ -13,7 +13,7 @@
 //   onClose    — called when the page is dismissed
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useId } from 'react';
 import { COMMANDS, canRun, userCan, CAP } from '../../../shared/Shared.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
@@ -149,6 +149,24 @@ function FieldInfo({ labelKey, descKey, className = 'dim font-sm' }) {
                 <HelpBody lead={t(descKey)} />
             </HelpButton>
         </span>
+    );
+}
+
+// A label + switch row. The association is EXPLICIT (htmlFor/id) and has to
+// stay that way: a <label> forwards a click to its FIRST labelable descendant,
+// and FieldInfo's ⓘ is a <button> — labelable, and earlier in the row than the
+// checkbox. Implicit wrapping made every tap on the switch open the help sheet
+// instead of toggling it.
+function ToggleRow({ labelKey, descKey, checked, onChange }) {
+    const id = useId();
+    return (
+        <label className="drawer-item drawer-item--spread" htmlFor={id}>
+            <FieldInfo labelKey={labelKey} descKey={descKey} className="" />
+            <span className="toggle-switch">
+                <input id={id} type="checkbox" checked={checked} onChange={onChange} />
+                <span className="toggle-slider" />
+            </span>
+        </label>
     );
 }
 
@@ -1798,14 +1816,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <input type="number" min={0} value={advancedDraft.user_override_minutes}
                             onChange={e => setAdvancedDraft(p => ({ ...p, user_override_minutes: e.target.value }))} />
                     </div>
-                    <label className="drawer-item drawer-item--spread">
-                        <FieldInfo labelKey="serverconfig.watch_parallel" descKey="serverconfig.help_watch_parallel" className="" />
-                        <span className="toggle-switch">
-                            <input type="checkbox" checked={!!advancedDraft.watch_parallel}
-                                onChange={e => setAdvancedDraft(p => ({ ...p, watch_parallel: e.target.checked }))} />
-                            <span className="toggle-slider" />
-                        </span>
-                    </label>
+                    <ToggleRow labelKey="serverconfig.watch_parallel" descKey="serverconfig.help_watch_parallel"
+                        checked={!!advancedDraft.watch_parallel}
+                        onChange={e => setAdvancedDraft(p => ({ ...p, watch_parallel: e.target.checked }))} />
                     {advancedDraft.watch_parallel && (
                         <div className="drawer-item font-md">
                             <span className="fw-semibold text-warning">{t('common.warning')}</span>
@@ -1836,14 +1849,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     {/* Telemetry */}
                     <div className="drawer-divider" />
                     <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_telemetry')}</div>
-                    <label className="drawer-item drawer-item--spread">
-                        <FieldInfo labelKey="serverconfig.adv_telemetry_enabled" descKey="serverconfig.help_telemetry_enabled" className="" />
-                        <span className="toggle-switch">
-                            <input type="checkbox" checked={!!advancedDraft.telemetry_enabled}
-                                onChange={e => setAdvancedDraft(p => ({ ...p, telemetry_enabled: e.target.checked }))} />
-                            <span className="toggle-slider" />
-                        </span>
-                    </label>
+                    <ToggleRow labelKey="serverconfig.adv_telemetry_enabled" descKey="serverconfig.help_telemetry_enabled"
+                        checked={!!advancedDraft.telemetry_enabled}
+                        onChange={e => setAdvancedDraft(p => ({ ...p, telemetry_enabled: e.target.checked }))} />
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.adv_telemetry_poll" descKey="serverconfig.help_telemetry_poll" />
                         <input type="number" min={1} value={advancedDraft.telemetry_poll_seconds}
@@ -1858,14 +1866,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <input type="number" min={1} value={advancedDraft.maintenance_interval_hours}
                             onChange={e => setAdvancedDraft(p => ({ ...p, maintenance_interval_hours: e.target.value }))} />
                     </div>
-                    <label className="drawer-item drawer-item--spread">
-                        <FieldInfo labelKey="serverconfig.adv_maintenance_run_on_start" descKey="serverconfig.help_maintenance_run_on_start" className="" />
-                        <span className="toggle-switch">
-                            <input type="checkbox" checked={!!advancedDraft.maintenance_run_on_start}
-                                onChange={e => setAdvancedDraft(p => ({ ...p, maintenance_run_on_start: e.target.checked }))} />
-                            <span className="toggle-slider" />
-                        </span>
-                    </label>
+                    <ToggleRow labelKey="serverconfig.adv_maintenance_run_on_start" descKey="serverconfig.help_maintenance_run_on_start"
+                        checked={!!advancedDraft.maintenance_run_on_start}
+                        onChange={e => setAdvancedDraft(p => ({ ...p, maintenance_run_on_start: e.target.checked }))} />
 
                     {/* Notifications */}
                     <div className="drawer-divider" />
@@ -1879,14 +1882,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     {/* Device discovery */}
                     <div className="drawer-divider" />
                     <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_discovery')}</div>
-                    <label className="drawer-item drawer-item--spread">
-                        <FieldInfo labelKey="serverconfig.adv_discovery_enabled" descKey="serverconfig.help_discovery_enabled" className="" />
-                        <span className="toggle-switch">
-                            <input type="checkbox" checked={!!advancedDraft.discovery_enabled}
-                                onChange={e => setAdvancedDraft(p => ({ ...p, discovery_enabled: e.target.checked }))} />
-                            <span className="toggle-slider" />
-                        </span>
-                    </label>
+                    <ToggleRow labelKey="serverconfig.adv_discovery_enabled" descKey="serverconfig.help_discovery_enabled"
+                        checked={!!advancedDraft.discovery_enabled}
+                        onChange={e => setAdvancedDraft(p => ({ ...p, discovery_enabled: e.target.checked }))} />
                     {advancedDraft.discovery_enabled && (
                         <div className="drawer-item drawer-item--stack">
                             <FieldInfo labelKey="serverconfig.adv_discovery_poll" descKey="serverconfig.help_discovery_poll" />
