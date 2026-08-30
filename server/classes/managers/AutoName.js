@@ -39,11 +39,28 @@ import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoNa
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
+import { NOTIFY_CHANNELS }              from '../../../shared/Notify.js';
 
 // What a name says when the thing it describes has been deleted. The record is
 // flagged dangling too (CID_REFERENCES), so this is the wording that flag reads
 // as in a list — deliberately plain, and never the raw cid.
 const _DELETED_TARGET = '(deleted)';
+
+// How a Tell Someone step reaches a person, in English — this deriver's language
+// (see the header: stored text is single-language, so it uses plain literals
+// where the editor uses i18n). The words are the editor's own labels for the
+// same ticks, because a description that invents a synonym for "TTS" describes a
+// setting the user cannot find.
+//
+// ⚠ THE ORDER COMES FROM NOTIFY_CHANNELS, not from params: two steps ticked the
+// same way must read the same however they were ticked, and that list is already
+// the order the editor lists them under "How".
+const _CHANNEL_WORDS = {
+    app_notification: 'App',
+    email:            'Email',
+    sound:            'Sound',
+    tts:              'TTS',
+};
 
 /**
  * Registry key for a SERVICE.
@@ -536,14 +553,18 @@ export class AutoName {
     }
 
     /**
-     * One routine action in words. `deviceFirst` swaps "On — Lamp" for
-     * "Lamp — On".
+     * One routine action in words.
+     *
+     * ★ ONE FLAG, ONE QUESTION: `forName` is "is this the routine's NAME", and
+     * both of the differences are DERIVED from it rather than passed alongside
+     * it — the name leads with the device ("Lamp — On"), and the description is
+     * the side with room to spell a step's settings out.
      */
-    async _actionSummary(action, deviceFirst) {
+    async _actionSummary(action, forName) {
         const compose = async (verb, detail) => {
             const suffix = detail ? ` (${detail})` : '';
             const label  = await this._targetLabel(action.target_cid);
-            return deviceFirst ? `${label} — ${verb}${suffix}` : `${verb} — ${label}${suffix}`;
+            return forName ? `${label} — ${verb}${suffix}` : `${verb} — ${label}${suffix}`;
         };
 
         switch (action.action_type) {
@@ -595,19 +616,34 @@ export class AutoName {
                     ? `${line} for ${secs} second${secs === 1 ? '' : 's'}`
                     : line;
             }
-            // ⚠ NAMES THE STEP, AND DELIBERATELY NOT ITS AUDIENCE OR CHANNELS.
-            // The editor's row says "Tell Everyone by App + Email", and that
-            // line has real rules behind it (an app-only step stores no audience
-            // because it has none). Re-deriving them here would be a second copy
-            // of reasoning that already exists in one place — and this is a
-            // NAME, which wants the step's identity, not its settings. Same
-            // shape as 'clear_mode' below.
+            // ⚠ THE NAME IS THE STEP AND DELIBERATELY NOT ITS AUDIENCE. A name
+            // wants the step's identity, not its settings — same shape as
+            // 'clear_mode' below — and the audience has real rules behind it (an
+            // app-only step stores none because it HAS none, so printing one
+            // would mean re-deriving that reasoning here, a second copy of what
+            // the editor's row already says once).
             //
-            // It was missing entirely until now: `notify` is a live action type
-            // with rows on the box, so a routine auto-named from one was called
+            // ★ THE DESCRIPTION ANSWERS "HOW", because every other step spells
+            // its settings out there and this one read as the only step with no
+            // configuration at all: three routines all describing themselves
+            // "Tell Someone" while one emails, one sounds a siren and one speaks.
+            // The channels are the one part that needs no rules to state — they
+            // are ticked, stored and printed as ticked.
+            //
+            // `notify` was missing entirely before that: a live action type with
+            // rows on the box, so a routine auto-named from one was called
             // "notify" — the code word, leaked through `default` onto a screen.
-            case 'notify':
-                return 'Tell Someone';
+            case 'notify': {
+                if (forName) return 'Tell Someone';
+                const ticked = _tryParse(action.params).channels;
+                const how = NOTIFY_CHANNELS
+                    .filter(c => Array.isArray(ticked) && ticked.includes(c))
+                    .map(c => _CHANNEL_WORDS[c])
+                    .join(' + ');
+                // No readable channel (an unsaveable row, or one written around
+                // notifyProblem) says nothing rather than "by" and a blank.
+                return how ? `Tell Someone by ${how}` : 'Tell Someone';
+            }
             case 'set_mode':
                 return `Change mode: ${await this._modeName(_tryParse(action.params).mode_cid)}`;
             case 'clear_mode':
