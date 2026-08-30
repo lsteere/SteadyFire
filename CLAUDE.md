@@ -321,6 +321,23 @@ test/
   started. Today's answer is the "Save as group" subset, which is a snapshot and
   silently misses members added later. When side only — the Then/Do sides were
   deliberately deferred. Do not start without asking.
+- **Device Data Path ("is this device phoning home") — PARKED (backburner).**
+  Per-device visibility into what leaves the house. ★★ Deliberately NOT a score: a
+  number is most confident exactly where we know least — a wifi Matter camera would
+  read "local, private" while we can see zero of its packets. A facts panel that
+  names what is invisible, on the Firmware card's precedent. ★★ Attribution is
+  already solved — `node.hardware_id` holds real MACs and resolves against
+  `ip neigh` today; MAC length is the free wifi/Thread discriminator. ★★ Router
+  polling is dead twice over (the gateway exposes no NetFlow/SNMP/SSH, and polling
+  ephemeral conntrack is structurally wrong on any router). Phase 1 is a `data_path`
+  getter on `ProtocolAdapter` beside `can_update_firmware`, no new table.
+  ★★ Phase 2 direction is DECIDED: the Pi carries the Matter-WiFi devices on **its
+  own segment** (an AP on the free `eth0`; Pi does DHCP/DNS/NAT for that segment
+  only) rather than becoming the house resolver — being in the path gives full
+  destinations instead of just lookups, and the single-point-of-failure objection
+  does not survive the scoping, since Matter control is mDNS on the LAN and needs
+  no recursive DNS. The device move should ride along with the WiFi password
+  rotation; it is the same migration. Do not start without asking.
 - Commission via device broadcast.
 - Routine and watch conflict detection logic
 - Zigbee/Z-Wave protocol adapters
