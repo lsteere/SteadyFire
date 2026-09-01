@@ -157,17 +157,65 @@ export function AutoField({ label, value, onChange, placeholder, autoPlaceholder
     );
 }
 
-export default function AutoNameFields({ name, description, onNameChange, onDescriptionChange }) {
+/**
+ * A name the server will never write: label, optional leading glyph, input.
+ *
+ * ★ THE GLYPH TAKES THE SLOT THE AUTO BUTTON VACATED, which is the whole reason
+ * this variant looks like the auto one. Both are "the thing to the left of the
+ * name that says what kind of record this is" — one says who owns the wording,
+ * the other says what the record IS — so a field that loses the toggle does not
+ * also lose its alignment with the field above or below it.
+ */
+function PlainNameField({ label, icon, value, onChange, placeholder }) {
+    return (
+        <div className="field">
+            <label className="font-sm dim">{label}</label>
+            <div className="row">
+                {icon}
+                <div className="flex-1">
+                    <NameInput value={value} onChange={onChange} placeholder={placeholder} />
+                </div>
+            </div>
+        </div>
+    );
+}
+
+/**
+ * @param autoName  — can the SERVER write this record's name? False for a record
+ *                    whose derived name would say nothing: a Do schedule derives
+ *                    to the literal word "Schedule" (AutoName._deriveWatch),
+ *                    which is the tab it is already filed under. Its DESCRIPTION
+ *                    still derives — that one says the times and the modes, which
+ *                    is worth having written for you.
+ *                    ⚠ WITH THE TOGGLE GONE, BLANK NO LONGER MEANS BLANK: a blank
+ *                    name still reads as auto to the server (isAutoName), so a
+ *                    host passing false must not let one be saved. pageWatchEdit
+ *                    holds Save closed until the field has something in it, the
+ *                    same rule ScheduleAllow.create enforces by throwing.
+ * @param nameIcon  — a glyph for the left of the name field, in the slot the Auto
+ *                    toggle would occupy. Only drawn on the plain variant.
+ */
+export default function AutoNameFields({ name, description, onNameChange, onDescriptionChange, autoName = true, nameIcon = null, nameLabel, namePlaceholder }) {
     const { t } = useT();
     return (
         <div className="separator-line">
+            {autoName ? (
             <AutoField
-                label={t('common.name')}
+                label={nameLabel ?? t('common.name')}
                 value={name}
                 onChange={onNameChange}
-                placeholder={t('common.name_placeholder')}
+                placeholder={namePlaceholder ?? t('common.name_placeholder')}
                 autoPlaceholder={t('common.name_auto_placeholder')}
             />
+            ) : (
+            <PlainNameField
+                label={nameLabel ?? t('common.name')}
+                icon={nameIcon}
+                value={name}
+                onChange={onNameChange}
+                placeholder={namePlaceholder ?? t('common.name_placeholder')}
+            />
+            )}
             <AutoField
                 label={t('common.description_optional')}
                 value={description}

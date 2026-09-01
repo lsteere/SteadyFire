@@ -27,7 +27,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, DAYS } from '../../../shared/Shared.js';
-import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
+import { AddIcon, CancelIcon, SaveIcon, ScheduleAllowIcon } from '../utils/Icons.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
 import EditorFooter, { WatchImpacts } from '../parts/editorFooter.jsx';
@@ -360,7 +360,16 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                     <div className="separator-line">
                         <div className="field">
                             <label className="font-sm dim">{t('schedallow.name_label')}</label>
-                            <NameInput value={nameValue} onChange={setNameValue} placeholder={t('schedallow.name_placeholder')} />
+                            {/* The glyph sits where the Auto toggle sits on a
+                                field the server can write, so the three schedule
+                                editors line up with each other and with the tab
+                                each was opened from. */}
+                            <div className="row">
+                                <ScheduleAllowIcon />
+                                <div className="flex-1">
+                                    <NameInput value={nameValue} onChange={setNameValue} placeholder={t('schedallow.name_placeholder')} />
+                                </div>
+                            </div>
                         </div>
                     </div>
 

@@ -13,7 +13,7 @@
 
 import { useState, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { SaveIcon } from '../utils/Icons.jsx';
+import { SaveIcon, CurveIcon } from '../utils/Icons.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
 import CurveEditor  from '../parts/curveEditor.jsx';
@@ -115,7 +115,13 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                     <div className="separator-line">
                         <div className="field">
                             <label className="font-sm dim">{t('curveedit.name_label')}</label>
-                            <NameInput value={nameValue} onChange={setNameValue} placeholder={t('curveedit.name_placeholder')} />
+                            {/* See the Allow editor: same slot, same reason. */}
+                            <div className="row">
+                                <CurveIcon />
+                                <div className="flex-1">
+                                    <NameInput value={nameValue} onChange={setNameValue} placeholder={t('curveedit.name_placeholder')} />
+                                </div>
+                            </div>
                         </div>
                     </div>
 

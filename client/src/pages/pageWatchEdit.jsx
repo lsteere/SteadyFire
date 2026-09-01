@@ -47,7 +47,7 @@ import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
-import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, ScheduleDoIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from '../parts/deviceComponents.jsx';
 import Page                from '../parts/page.jsx';
 import NameInput           from '../parts/nameInput.jsx';
@@ -1108,7 +1108,13 @@ export default function WatchEditPage({
         }
     );
 
-    const canSave = !saving;
+    // ⚠ A Do MUST BE NAMED BY HAND, because nothing else will name it now. Its
+    // Auto toggle is gone (the server derived it to the word "Schedule", which
+    // is the tab it already sits under), and a blank name still reads as auto to
+    // the server — so leaving Save open on an empty one would hand the naming
+    // straight back to the deriver the toggle was removed to escape. A condition
+    // watch keeps its toggle and so keeps its blank.
+    const canSave = !saving && (!isScheduleDo || nameValue.trim() !== '');
 
     // Whether any subset of the current sources can be promoted to a group.
     const canSaveAsGroup = promotableGroups().size > 0;
@@ -1536,13 +1542,20 @@ export default function WatchEditPage({
                         the sentence alone. */}
                     <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
 
-                    {/* Name + description, with the Auto toggle that hands each
-                        field to the server or takes it back. Shared with the
-                        routine editor — the two rendered identical copies of this
-                        block, and any record that gains a deriver gets it free. */}
+                    {/* Name + description. The Auto toggle hands a field to the
+                        server or takes it back; shared with the routine editor,
+                        which rendered an identical copy of this block.
+
+                        ★ A Do's NAME IS ITS OWN — the toggle is withheld there
+                        and the wand takes its place, because the derived name was
+                        the word "Schedule" on a card already filed under Do. The
+                        description still derives: it says the times and the
+                        modes, which is the half worth writing for you. */}
                     <AutoNameFields
                         name={nameValue}               onNameChange={onNameChange}
                         description={descriptionValue} onDescriptionChange={onDescChange}
+                        autoName={!isScheduleDo}
+                        nameIcon={<ScheduleDoIcon />}
                     />
 
                     {/* ── Do grid (schedule watch): Time → Run rows ── */}
