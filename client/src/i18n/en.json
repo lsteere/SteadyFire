@@ -1367,6 +1367,8 @@
   "color.label": "Color",
   "color.temperature": "Color temperature",
   "color.kelvin": "Kelvin",
+  "color.hue": "Hue",
+  "color.saturation": "Saturation",
   "color.apply": "Set color",
   "level.label": "Brightness",
   "slider.increase": "Increase {label}",

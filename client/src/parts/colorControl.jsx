@@ -44,7 +44,7 @@
 // names cannot be trusted.
 // ============================================================================
 
-import { useState }   from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { COMMANDS }    from '../../../shared/Shared.js';
 import { useT }        from '../context/I18nContext.jsx';
 import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './holdSlider.jsx';
@@ -122,14 +122,62 @@ function pickerColorCss(Color) {
 // The saturation axis is painted by laying a white→transparent wash over the
 // full-strength spectrum, so the gradient is the colour space itself rather
 // than a table of samples that would have to be kept in step with hueSatToRgb.
+//
+// ★ THE TWO NUMBER FIELDS ABOVE IT ARE THE SAME PICK, TYPED. A drag is the only
+// way to reach a colour by eye, and it is the only way there was: the square had
+// no readout at all, so a colour could not be read off one lamp and repeated on
+// another, and nobody who cannot separate the marker from the wash it sits on
+// could aim it. The fields are also the square's only keyboard route.
+//
+// ★★ A KEYSTROKE MOVES THE MARKER; LEAVING THE PAIR SENDS. On the live control
+// every pick reaches the lamp, so committing per keystroke turns typing "210"
+// into red, then orange, then blue — two commands nobody asked for. And the
+// commit waits for focus to leave BOTH fields, because the routine editor closes
+// its sheet on a pick: committing on the first blur would slam the sheet shut on
+// the way from hue to saturation, with saturation never entered.
+//
+// ⚠ THE ROUND TRIP DOES NOT RETURN WHAT WAS TYPED. Matter carries hue and
+// saturation as bytes, so 210° comes back as ~209.8° and the field shows the
+// rounded 210. Commits therefore compare ROUNDED values against what was last
+// picked or last arrived: without that, simply opening the sheet and tabbing
+// through would re-send a colour nobody touched.
 
 // Exported: the routine editor picks a colour with the same square, so that a
 // colour authored into a routine is chosen exactly the way a colour set by hand
 // is. It takes and returns degrees and percent — the units the app says colour
 // in — and knows nothing about how any protocol encodes them.
 export function HueSatSquare({ hue_deg, sat_pct, onPick }) {
-    const [pos, setPos] = useState({ h: hue_deg, s: sat_pct });
-    const [box, setBox] = useState(null);
+    const { t } = useT();
+    const [pos,   setPos]   = useState({ h: hue_deg, s: sat_pct });
+    const [box,   setBox]   = useState(null);
+    // What the two fields are SHOWING while they are being typed in, as text.
+    // A number cannot hold a half-typed value — "" and "2" on the way to "210"
+    // are both states the field has to survive without the marker jumping to 0.
+    // null means "not being edited": the field shows the position instead.
+    const [draft, setDraft] = useState({ h: null, s: null });
+    // The last colour handed OUT (picked) or handed IN (reported). A commit that
+    // matches it sends nothing — see the round-trip note above.
+    const settled = useRef({ h: hue_deg, s: sat_pct });
+
+    // Follow the props when they move on their own — the lamp reporting the
+    // colour it landed on, or another client changing it while the sheet is
+    // open. Held off while a drag or an edit is in flight, because those are the
+    // person's own hands and a reported value must not yank them mid-gesture;
+    // the value is applied once the gesture ends instead of being dropped.
+    //
+    // ⚠ IT FOLLOWS A CHANGE IN THE PROPS, NOT A RE-RUN OF THIS EFFECT. Keyed on
+    // the gesture alone it would fire the instant a drag ended, overwriting the
+    // colour just picked with the one the lamp has not reported moving off yet —
+    // the marker snapping back to where it started, every drag.
+    const seen    = useRef({ h: hue_deg, s: sat_pct });
+    const editing = draft.h !== null || draft.s !== null;
+    useEffect(() => {
+        if (hue_deg === seen.current.h && sat_pct === seen.current.s) return;
+        if (box || editing) return;
+        seen.current    = { h: hue_deg, s: sat_pct };
+        settled.current = { h: hue_deg, s: sat_pct };
+        setPos({ h: hue_deg, s: sat_pct });
+    }, [hue_deg, sat_pct, box, editing]);
 
     function _from(e, rect) {
         const h = Math.max(0, Math.min(360, ((e.clientX - rect.left) / rect.width) * 360));
@@ -155,13 +203,80 @@ export function HueSatSquare({ hue_deg, sat_pct, onPick }) {
         setBox(null);
         try { e.currentTarget.releasePointerCapture?.(e.pointerId); } catch { /* not captured */ }
         setPos(next);
+        _pick(next);
+    }
+
+    function _pick(next) {
+        settled.current = next;
         onPick(next);
+    }
+
+    // ---- The typed pair ----
+    // Both fields run through here: a keystroke moves the marker, and only
+    // leaving the pair picks. `max` is the axis's own top — 360° and 100%.
+    function onType(axis, text, max) {
+        setDraft(d => ({ ...d, [axis]: text }));
+        const n = Number(text);
+        if (text.trim() === '' || Number.isNaN(n)) return;
+        setPos(p => ({ ...p, [axis]: Math.max(0, Math.min(max, n)) }));
+    }
+
+    // Focus moving from hue to saturation is still inside the pair, so it is not
+    // a commit — see the header. relatedTarget is the element focus is going TO;
+    // it is null when focus leaves the document entirely, which counts as
+    // leaving. The pair is marked with a data attribute rather than refs because
+    // "is this element one of my two fields" is the whole question.
+    function onFieldBlur(e) {
+        if (e.relatedTarget?.dataset?.huesat) return;
+        commit();
+    }
+
+    function commit() {
+        setDraft({ h: null, s: null });
+        const s = settled.current;
+        if (Math.round(pos.h) === Math.round(s.h) && Math.round(pos.s) === Math.round(s.s)) return;
+        _pick(pos);
+    }
+
+    // Enter commits where it stands. The blur that follows finds nothing left to
+    // send, because commit() has already settled the value.
+    function onFieldKeyDown(e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        commit();
+        e.currentTarget.blur();
+    }
+
+    function field(axis, label, max) {
+        return (
+            <label className="col gap-xs">
+                <span className="font-md dim">{label}</span>
+                <input
+                    className="name-edit"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={max}
+                    step={1}
+                    data-huesat={axis}
+                    style={{ width: 90 }}
+                    value={draft[axis] ?? String(Math.round(pos[axis]))}
+                    onChange={e => onType(axis, e.target.value, max)}
+                    onBlur={onFieldBlur}
+                    onKeyDown={onFieldKeyDown}
+                />
+            </label>
+        );
     }
 
     const swatch = rgbToCss(hueSatToRgb(pos.h, pos.s));
 
     return (
         <div className="col gap-md p-md">
+            <div className="row gap-md">
+                {field('h', t('color.hue'), 360)}
+                {field('s', t('color.saturation'), 100)}
+            </div>
             <div
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
