@@ -280,6 +280,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                 onDelete={headerSwipe?.onDelete}
                 onDisable={headerSwipe?.onDisable}
                 onEnable={headerSwipe?.onEnable}
+                onBlockedDisable={headerSwipe?.onBlockedDisable}
                 open={!!headerSwipe?.open}
             >
 

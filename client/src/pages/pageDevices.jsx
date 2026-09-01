@@ -101,6 +101,11 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
         // already been told the row is live. So it slides, and spends the commit
         // saying where the real action lives. Same shape as `blocked` above.
         onDeleteServiceBlocked: () => showToast?.(t('devices.service_not_removable')),
+        // Slide-right on a GROUP or KIT header. There is no collective out-of-
+        // service flag to set — members carry their own — so the slide spends
+        // itself naming where that flag lives, rather than refusing to move.
+        onDisableContainerBlocked: () => showToast?.(
+            t(device.is_kit ? 'devices.kit_not_disablable' : 'devices.group_not_disablable')),
     };
 
     return (

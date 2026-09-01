@@ -23,9 +23,10 @@ import assert from 'node:assert/strict';
 import { headerSwipeFor, rowsSlideWithin } from '../client/src/utils/deviceGestures.js';
 
 const Swipe_ = {
-    onDelete:        () => 'deleted',
-    onToggleDevice:  () => 'toggled-device',
-    onToggleService: () => 'toggled-service',
+    onDelete:                  () => 'deleted',
+    onToggleDevice:            () => 'toggled-device',
+    onToggleService:           () => 'toggled-service',
+    onDisableContainerBlocked: () => 'explained',
 };
 
 test('a group or kit header offers delete', () => {
@@ -38,14 +39,19 @@ test('a group or kit header offers delete', () => {
     }
 });
 
-test('a group or kit header offers no out-of-service slide', () => {
+test('a group or kit header sets no out-of-service flag, but answers the slide', () => {
     // The half of the container rule that IS true: no collective on/off, so
     // there is no flag for the header to carry. Fixing delete must not smuggle
     // this back in — a group has no `enabled` of its own to read.
+    //
+    // It still answers the gesture, though: a card that refuses to move reads as
+    // broken rather than as an answer, so the blocked handler must be there to
+    // say where the flag actually lives.
     for (const Container_ of [{ is_group: true }, { is_kit: true }]) {
         const Header_ = headerSwipeFor(Container_, Swipe_);
         assert.equal(Header_.onDisable, undefined);
         assert.equal(Header_.onEnable,  undefined);
+        assert.equal(Header_.onBlockedDisable, Swipe_.onDisableContainerBlocked);
     }
 });
 

@@ -27,9 +27,10 @@
 // The row can *rest* slid open to the right by `restOpenPx` px, exposing a
 // gutter behind it. It is a stateful toggle, not a transient action:
 //   • `open` (controlled) says whether the row currently rests open.
-//   • From CLOSED, sliding right until the gutter is fully exposed
-//     (>= restOpenPx) commits onOpen(); sliding left past `threshold` still
-//     commits onDismiss() (delete).
+//   • From CLOSED, sliding right past HALF the gutter commits onOpen(); sliding
+//     left past `threshold` still commits onDismiss() (delete). With no onOpen
+//     but an onBlockedRight, that same slide fires the blocked callback and
+//     springs back — a gutter is there to be answered, not to be inert.
 //   • From OPEN, sliding left past `threshold` commits onClose(); sliding
 //     right is clamped at the detent.
 //   • onOpen/onClose route through the same `undoMs` pending machinery as
@@ -364,7 +365,18 @@ export function useSwipeRow(
             // and did nothing, which reads as the gesture ignoring you. Snap the
             // row open first so it completes visually, rather than sitting
             // half-slid until the `open` prop round-trips (mirrors 'close').
-            if (d >= restOpenPx / 2)           { set(restOpenPx); return commit('open'); }
+            //
+            // A row with a BLOCKED right — a gutter to slide but nothing to open,
+            // because a group has no collective on/off — explains itself and
+            // springs back. Exactly the pair the left side already carries two
+            // lines down. It shares the real gesture's gutter AND its halfway
+            // commit deliberately: the answer has to be reachable at the distance
+            // the user already learned, or "nothing happened" is what they get
+            // instead of the reason.
+            if (d >= restOpenPx / 2) {
+                if (onOpen)         { set(restOpenPx); return commit('open'); }
+                if (onBlockedRight) { onBlockedRight(); return set(0); }
+            }
             // Delete is transient (unlike disable/enable it fires no `open` prop
             // change to reset us), so snap the row back to rest before firing — else a
             // cancelled delete-confirm leaves the row stuck offset.
@@ -384,7 +396,7 @@ export function useSwipeRow(
         if (dir === 'left'  && !onDismiss)    { onBlockedLeft?.();  return; }
         if (dir === 'right' && !onSwipeRight) { onBlockedRight?.(); return; }
         commit(dir);
-    }, [commit, onDismiss, onSwipeRight, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx, disarm, restAt]);
+    }, [commit, onDismiss, onSwipeRight, onOpen, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx, disarm, restAt]);
 
     const style = swipeStyle(dx, dragging);
 

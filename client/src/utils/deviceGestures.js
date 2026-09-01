@@ -21,7 +21,8 @@
  *
  * ★ NEITHER HEADER CARRIES THE DEVICE'S OWN out-of-service flag, for the same
  * reason said twice. A bridged child's belongs to the BRIDGE, shared with every
- * sibling; a group/kit has no such flag at all. Both can still be removed.
+ * sibling; a group/kit has no such flag at all. Both can still be removed, and
+ * the group/kit still ANSWERS the slide — see ★ in the branch below.
  *
  * ★★ BUT A BRIDGED CHILD WITH ONE SERVICE CARRIES THE SERVICE'S. This is not an
  * exception to the rule above — it is the SAME rule the sole-service collapse in
@@ -41,7 +42,8 @@
  *                             (cardDevice owns that count — it filters out the
  *                             untyped services first, and re-deriving it here
  *                             would be a second copy of that rule)
- * @returns {?{onDelete?: function, onDisable?: function, onEnable?: function, open?: boolean}}
+ * @returns {?{onDelete?: function, onDisable?: function, onEnable?: function,
+ *             onBlockedDisable?: function, open?: boolean}}
  */
 export function headerSwipeFor(device, swipe, sole_svc = null) {
     if (!device || !swipe) return null;
@@ -49,13 +51,26 @@ export function headerSwipeFor(device, swipe, sole_svc = null) {
     const isMemberContainer = !!(device.is_group || device.is_kit);
     const isBridgeChild     = !!device.bridge_cid && !device.is_bridge;
 
-    if (isMemberContainer || isBridgeChild) {
+    // ★ A CONTAINER STILL ANSWERS THE RIGHT-SLIDE, it just answers "no". It has
+    // no collective on/off — its members carry their own flags on their own
+    // cards — but a card that refuses to move reads as broken, not as an answer,
+    // and whoever slid it has already held it for 350ms to be told it is live.
+    // So the gutter opens and names where the flag actually lives.
+    //
+    // ⚠ NOT the same shape as a bridged child, which is why the two no longer
+    // share a body: a bridged child's flag EXISTS and is reachable — on its rows,
+    // or on this header when it has one service — so there is nothing to explain
+    // and no blocked handler to give it.
+    if (isMemberContainer) {
+        return swipe.onDelete
+            ? { onDelete: swipe.onDelete, onBlockedDisable: swipe.onDisableContainerBlocked }
+            : null;
+    }
+
+    if (isBridgeChild) {
         if (!swipe.onDelete) return null;
-        // The sole service's flag rides up to the header — see ★★ above. Only
-        // for a bridged child: a container's members are foreign leaves whose
-        // flags live on their own cards, so there is nothing to bring up even
-        // when it holds exactly one.
-        if (isBridgeChild && sole_svc && swipe.onToggleService) {
+        // The sole service's flag rides up to the header — see ★★ above.
+        if (sole_svc && swipe.onToggleService) {
             const off = sole_svc.enabled === 0;
             return {
                 onDelete:  swipe.onDelete,

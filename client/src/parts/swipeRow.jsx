@@ -10,10 +10,16 @@
 // useSwipeRow hook so the gesture behaves identically everywhere it's used.
 //
 // Slide-to-disable (opt-in): when `onDisable`/`onEnable` are supplied the row
-// gains a right-side rest-open detent — slide right until the pause gutter is
-// fully exposed to disable (the row then RESTS slid-open showing the pause
-// icon); slide it back left to re-enable. Rows without these props keep the
-// plain swipe-left-to-delete behaviour, unchanged.
+// gains a right-side rest-open detent — slide right past half the pause gutter
+// to disable (the row then RESTS slid-open showing the pause icon); slide it
+// back left to re-enable. Rows without these props keep the plain
+// swipe-left-to-delete behaviour, unchanged.
+//
+// `onBlockedDisable` opens the same gutter for a row that has no out-of-service
+// flag to set — the slide tracks, the commit spends itself on an explanation,
+// and the row springs back. Withholding the gesture instead made the row read as
+// broken rather than as an answer, which is the same reason an unremovable
+// device still slides left (pageDevices' removeBlockReason).
 //
 // Props beyond the ones below are spread onto the moving row element, so a
 // caller can pass `className`/`style` to keep the row's existing look.
@@ -36,6 +42,11 @@ export default function SwipeRow({
     onDelete,
     onDisable  = null,
     onEnable   = null,
+    // A right-slide that CANNOT disable, but must say why rather than refuse to
+    // move. Gets the same pause gutter and the same halfway commit as the real
+    // thing — an explanation reachable only at some other distance is no better
+    // than no explanation. See the group/kit header in deviceGestures.js.
+    onBlockedDisable = null,
     open       = false,              // currently disabled → the row rests slid-open
     disabled   = false,
     // Restrict where the gesture may START, without changing what MOVES. A card
@@ -48,12 +59,13 @@ export default function SwipeRow({
     children,
     ...rowProps
 }) {
-    const detent = !!(onDisable || onEnable);
+    const detent = !!(onDisable || onEnable || onBlockedDisable);
     const swipe  = useSwipeRow(onDelete, {
         restOpenPx: detent ? GUTTER : 0,
         open,
         onOpen:     onDisable,
         onClose:    onEnable,
+        onBlockedRight: onBlockedDisable,
         handleSelector: handle,
     });
 

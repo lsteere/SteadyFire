@@ -256,6 +256,8 @@
   "devices.empty_kits_hint": "Tap + to create a kit.",
   "devices.not_connected": "Not connected to a server.",
   "devices.bridge_fallback": "Bridge",
+  "devices.group_not_disablable": "A group can’t be taken out of service as a whole — take each member out of service on its own card, on the Devices tab.",
+  "devices.kit_not_disablable": "A kit can’t be taken out of service as a whole — take each member out of service on its own card, on the Devices tab.",
   "devices.service_not_removable": "A service can’t be removed on its own — long-press the device header above and slide left to remove the whole device.",
   "devices.bridged_child_msg": "This device is provided by a bridge and can’t be removed on its own.",
   "devices.vendor_paired_msg": "This device is paired in your {protocol} account. Remove it in the {protocol} app.",
