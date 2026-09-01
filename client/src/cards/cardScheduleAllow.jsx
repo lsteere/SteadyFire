@@ -23,7 +23,6 @@
 
 import { COMMANDS } from '../../../shared/Shared.js';
 import EditableCard from '../parts/editableCard.jsx';
-import { CARD_TAG_STYLE } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 
 function summarize(schedule, t) {
@@ -36,7 +35,7 @@ function summarize(schedule, t) {
     return parts.join(' · ') || t('schedule.no_times');
 }
 
-export default function CardScheduleAllow({ schedule, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true, tag = null }) {
+export default function CardScheduleAllow({ schedule, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true }) {
     const { t } = useT();
 
     async function duplicate() {
@@ -59,7 +58,6 @@ export default function CardScheduleAllow({ schedule, send, onOpenEdit, onDelete
         <EditableCard
             saved={!!schedule.schedule_allow_cid}
             name={schedule.name}
-            nameAccessories={tag ? <span style={CARD_TAG_STYLE}>{tag}</span> : null}
             onOpen={() => { if (schedule.schedule_allow_cid) onOpenEdit(schedule); }}
             onDelete={() => onDelete(schedule.schedule_allow_cid)}
             onDuplicate={duplicate}

@@ -19,14 +19,13 @@
 
 import { COMMANDS } from '../../../shared/Shared.js';
 import EditableCard from '../parts/editableCard.jsx';
-import { CARD_TAG_STYLE } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import ReasonLine from '../parts/reasonLine.jsx';
 import { specLabel } from '../parts/timeSpec.js';
 
-export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true, tag = null }) {
+export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true }) {
     const { t } = useT();
     const { settings } = useUser();
     const severity = useSeverity();
@@ -57,7 +56,6 @@ export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplica
         <EditableCard
             saved={!!curve.curve_cid}
             name={curve.name}
-            nameAccessories={tag ? <span style={CARD_TAG_STYLE}>{tag}</span> : null}
             onOpen={() => { if (curve.curve_cid) onOpenEdit(curve); }}
             onDelete={() => onDelete(curve.curve_cid)}
             onDuplicate={duplicate}

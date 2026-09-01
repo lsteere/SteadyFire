@@ -104,10 +104,6 @@ export const IMPORTANCE_LEVELS = [
     { key: 'wake',   labelKey: 'response.wake_label',   descKey: 'response.wake_desc'   },
 ];
 
-// Small inline pill used as a card name-accessory tag (e.g. the Do/Allow badge
-// on the Schedules page). Matches the alert card's system-badge styling.
-export const CARD_TAG_STYLE = { fontSize: '0.72rem', fontWeight: 600, padding: '1px 7px', borderRadius: 10, background: 'var(--surface2)', color: 'var(--text-muted)' };
-
 /** Look up a response's presentation row, defaulting to Notify me. */
 export function importanceLevel(key) {
     return IMPORTANCE_LEVELS.find(i => i.key === key) ?? IMPORTANCE_LEVELS[2];

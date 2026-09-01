@@ -188,7 +188,6 @@ export default function ScheduleManagerPage({
                         send={send}
                         devices={devices}
                         routines={routines}
-                        tag={t('schedules.do_header')}
                         onOpenEdit={() => onOpenWatchEdit?.({ watch })}
                         onDelete={() => probeDelete('do', watch)}
                         onUpdate={updated => updateWatches(prev => prev.map(tr =>
@@ -212,7 +211,6 @@ export default function ScheduleManagerPage({
                     <CardScheduleAllow
                         schedule={schedule}
                         send={send}
-                        tag={t('schedules.allow_header')}
                         onOpenEdit={s => onOpenScheduleEdit({ schedule: s })}
                         onDelete={cid => { const s = scheduleAllows.find(x => x.schedule_allow_cid === cid); if (s) probeDelete('allow', s); }}
                         onDuplicate={dup => setScheduleAllows(prev => [...prev, dup])}

@@ -34,7 +34,6 @@ import { GroupIcon, ChevyRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useUser }      from '../context/UserContext.js';
 import { formatDateTime } from '../utils/display.js';
 import { watchFireMode } from '../utils/behavior.js';
-import { CARD_TAG_STYLE } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from '../parts/editableCard.jsx';
 import ReasonLine   from '../parts/reasonLine.jsx';
@@ -50,7 +49,7 @@ function formatHoldCountdown(fireMs, t) {
     return t('watch.counting_down', { time });
 }
 
-export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, onNavigate = null, showMenu = true, tag = null, devices = null, routines = null, onDelete, onUpdate, onDuplicate }) {
+export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, onNavigate = null, showMenu = true, devices = null, routines = null, onDelete, onUpdate, onDuplicate }) {
     const { settings } = useUser();
     const { t } = useT();
     const severity = useSeverity();
@@ -155,7 +154,6 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
             saved={!!watch.watch_cid}
             enabled={watch.enabled !== 0}
             name={watch.name || (isNew ? t('watch.new') : t('common.unnamed_paren'))}
-            nameAccessories={tag ? <span style={CARD_TAG_STYLE}>{tag}</span> : null}
             onOpen={() => {
                 if (onNavigate) { onNavigate(); return; }
                 if (!isNew) onOpenEdit();
