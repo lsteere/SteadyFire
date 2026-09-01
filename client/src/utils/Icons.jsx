@@ -184,6 +184,8 @@ const _FILE_MAP = {
     Clapperboard:        'clapperboard',
     CalendarClock:       'calendar-clock',
     Curve:               'spline',
+    Wand:                'wand',
+    Handshake:           'handshake',
     BellElectric:        'bell-electric',
     BellRing:            'bell-ring',
     TriangleAlert:       'triangle-alert',
@@ -297,6 +299,22 @@ export const ActionIcon           = (props) => <Glyph d={_d('Clapperboard')} {..
 export const WatchIcon          = (props) => <Glyph d={_d('Eye')} {...props} />;
 export const ScheduleIcon         = (props) => <Glyph d={_d('CalendarClock')} {...props} />;
 export const CurveIcon            = (props) => <Glyph d={_d('Curve')} {...props} />;
+
+// The three kinds of schedule, and the glyph each is known by. ONE registry for
+// the same reason KIND_ICONS is one: the tabs name them, and anything that
+// later marks a Do or an Allow beside a name has to reach for the same picture.
+//
+// The Curve entry is CurveIcon itself — the spline that already stands for a
+// curve everywhere else, including the event log's origin marks. A second
+// spline would be a second curve.
+//
+// ⚠ NOT what the event log marks a Do WITH. There, a schedule_do origin wears
+// ScheduleIcon (the calendar-clock) alongside the other origins, which is the
+// generic "a schedule did this". These two say WHICH KIND of schedule, a
+// distinction the origin list has never had to draw.
+export const ScheduleDoIcon       = (props) => <Glyph d={_d('Wand')} {...props} />;
+export const ScheduleAllowIcon    = (props) => <Glyph d={_d('Handshake')} {...props} />;
+export const SCHEDULE_ICONS = { do: ScheduleDoIcon, allow: ScheduleAllowIcon, curve: CurveIcon };
 export const SliderIcon           = (props) => <Glyph d={_d('SliderVertical')} {...props} />;
 export const AlertIcon            = (props) => <Glyph d={_d('BellElectric')} {...props} />;
 // Something is WRONG with this record — the mark that fronts a reason line.

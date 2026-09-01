@@ -36,6 +36,7 @@ import ModalConfirm from '../parts/modalConfirm.jsx';
 import { WatchImpacts } from '../parts/editorFooter.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { watchFireMode } from '../utils/behavior.js';
+import { SCHEDULE_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
 
 // One delete flow serves all three kinds — only the command and the cid column
 // differ. The impact copy in the modal is the only place they diverge further.
@@ -265,13 +266,22 @@ export default function ScheduleManagerPage({
             }
         >
             <div className="tab-bar" role="tablist">
-                {_TABS.map(kind => (
-                    <button key={kind} role="tab" aria-selected={tab === kind}
-                        className={`tab tab-lg ${tab === kind ? 'tab-active' : ''}`}
-                        onClick={() => setTab(kind)}>
-                        {t(`schedules.${kind}_header`)}
-                    </button>
-                ))}
+                {_TABS.map(kind => {
+                    const Icon = SCHEDULE_ICONS[kind];
+                    return (
+                        <button key={kind} role="tab" aria-selected={tab === kind}
+                            className={`tab tab-lg ${tab === kind ? 'tab-active' : ''}`}
+                            onClick={() => setTab(kind)}>
+                            {/* A row inside the button: .tab is a COLUMN, so a
+                                bare glyph stacks above the word instead of
+                                sitting beside it (pageDevices does the same). */}
+                            <span className="row gap-xs">
+                                <Icon size={ICON_SIZE_SM} />
+                                {t(`schedules.${kind}_header`)}
+                            </span>
+                        </button>
+                    );
+                })}
             </div>
 
             {/* ★ One grid element per tab, owned by that tab alone, inactive
